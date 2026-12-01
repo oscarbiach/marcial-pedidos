@@ -6,6 +6,7 @@ const O='dbcd0e59-fc02-4c23-b1d6-aba342da21e8',J='e3e52cc0-d8e3-41e0-a641-26e33f
  await db.exec(fs.readFileSync('supabase/migrations/20261125_bitacora.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261126_bitacora_calculos.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261126_bitacora_pausas_pagos.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261201_bitacora_trabajadores.sql','utf8'));
  const as=uid=>db.query("select set_config('test.uid',$1,false)",[uid||'']);
  const call=async(n,a=[])=>{const r=await db.query(`select ${n}(${a.map((_,i)=>'$'+(i+1)).join(',')}) as r`,a);return r.rows[0].r;};
  await as(X);await assert.rejects(call('bitacora_leer'),/Sin acceso/);await assert.rejects(call('bitacora_marcar',[randomUUID(),'entrada']),/Sin permiso/);
@@ -69,5 +70,20 @@ const O='dbcd0e59-fc02-4c23-b1d6-aba342da21e8',J='e3e52cc0-d8e3-41e0-a641-26e33f
  const pagado2=await call('bitacora_pago_marcar',[randomUUID(),O,semana,1,21600]);assert.equal((await call('bitacora_pagos_historial')).length,2);assert.notEqual(pagado2.pago.id,pago.pago.id);
  await as(M);await assert.rejects(call('bitacora_pago_anular',[pagado2.pago.id]),/Solo Joaquín/);
  assert.equal((await db.query("select has_table_privilege('authenticated','bitacora_pagos','SELECT') as ok")).rows[0].ok,false);
+ const alta='bitacora_agregar_trabajador', altaOp=randomUUID();
+ await assert.rejects(call(alta,[altaOp,'Ana Ruiz']),/Solo Joaquín/);
+ await as(J);await assert.rejects(call(alta,[altaOp,'   ']),/Ingresá un nombre/);
+ const ana=await call(alta,[altaOp,'  Ana   Ruiz  ']);assert.equal(ana.nombre,'Ana Ruiz');
+ assert.deepEqual(await call(alta,[altaOp,'Ana Ruiz']),ana);
+ await assert.rejects(call(alta,[randomUUID(),'ana RUIZ']),/Ya hay una persona/);
+ await assert.rejects(call(alta,[altaOp,'Otra persona']),/Operación ya utilizada/);
+ assert.equal((await db.query('select id from auth.users where id=$1',[ana.user_id])).rows.length,0);
+ const abierta=await call('bitacora_corregir',[randomUUID(),null,ana.user_id,null,desde,null,'']);
+ await call('bitacora_corregir',[randomUUID(),abierta.jornada.id,ana.user_id,1,desde,hasta,'']);
+ assert.equal((await call('bitacora_leer',[semana])).personas.find(p=>p.user_id===ana.user_id).segundos_cerrados,14400);
+ assert.ok((await call('bitacora_calculos_leer',[semana])).some(p=>p.usuario===ana.user_id));
+ await as(ana.user_id);await assert.rejects(call('bitacora_leer'),/Sin acceso/);
+ await assert.rejects(call('bitacora_marcar',[randomUUID(),'entrada']),/Sin permiso/);
+ assert.equal((await db.query("select has_function_privilege('anon','bitacora_agregar_trabajador(uuid,text)','EXECUTE') as ok")).rows[0].ok,false);
  console.log('OK: bitácora, roles, hora del servidor, idempotencia, superposición, auditoría y corte semanal argentino.');
  }finally{await db.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
