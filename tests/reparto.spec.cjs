@@ -18,6 +18,7 @@ async function setup(browser,{turnosPlegados=false}={}){
  const itemRows=id=>db.prep_items.filter(x=>db.pedidos.find(p=>p.id===id)?.pedido_items.some(i=>i.id===x.item_id));
  async function emit(table){await Promise.all(pages.filter(p=>!p.isClosed()).map(p=>p.evaluate(t=>(window.__listeners||[]).filter(([name])=>name===t).forEach(([,cb])=>cb({})),table)));}
  async function request(q){
+  if(q.name==='proveedores_llegadas_leer')return {data:structuredClone((db.proveedores_llegadas||[]).filter(p=>p.fecha>=q.args.p_desde&&p.fecha<=q.args.p_hasta))};
   if(q.name==='proveedores_pagos_leer')return {data:{pagos:structuredClone(db.proveedores_pagos||[]),puede_transferir:['Oscar','Joaquin','Thiago'].includes(q.who),puede_cargar:q.who==='Joaquin'}};
   if(q.name==='proveedores_pagos_guardar'){
    const a=q.args;if(failItem)return {error:{message:'Sin conexión'}};
@@ -1619,6 +1620,49 @@ test('Pagos proveedores: carga, errores, permisos y transferencia sin salir de l
  await t.locator('[data-pgv="transferir"]').click();await expect(t.locator('.pgv-pago')).toHaveCount(0);await t.locator('[data-modo="transferido"]').click();await expect(t.locator('.pgv-pago')).toContainText('Pagado');await expect(t.locator('[data-pgv="editar"]')).toHaveCount(0);
  await t.setViewportSize({width:390,height:844});await t.screenshot({path:'test-results/pagos-proveedores-movil.png',animations:'disabled'});expect(await t.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await t.locator('[data-pgv="config"]').click();await expect(t.locator('[data-pgv="editar"]')).toBeVisible();await t.locator('[data-pgv="editar"]').click();await expect(t.locator('#pgv-modal input')).toHaveCount(3);await t.locator('#pgv-modal [name="importe"]').fill('200');await t.locator('#pgv-modal [type="submit"]').click();await expect(t.locator('.pgv-pago')).toContainText('200,00');await t.locator('[data-pgv="eliminar"]').click();await t.locator('#pgv-modal [type="submit"]').click();await t.locator('[data-modo="eliminados"]').click();await expect(t.locator('[data-pgv="restaurar"]')).toBeVisible();await t.locator('[data-pgv="restaurar"]').click();await expect(t.locator('.pgv-pago')).toHaveCount(0);expect(s.db.proveedores_pagos[0].importe).toBe('200');expect(s.errors).toEqual([]);await s.close();
+});
+
+test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde PC y móvil',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Oscar');
+ await p.evaluate(()=>{
+  window.cpEscrituras=[];window.cpFija=null;window.cpExcepciones={};window.cpFalla=false;
+  const original=sb.rpc;
+  sb.rpc=async(n,a)=>{
+   if(n==='proveedores_llegadas_leer'){
+    const rows=cpFija?['2026-11-20','2026-11-27','2026-12-04'].filter(d=>!cpFija.hasta||d<=cpFija.hasta).map(d=>cpExcepciones[d]||{id:d,proveedor:cpFija.p_proveedor,detalle:cpFija.p_detalle,fecha:d,fecha_original:d,fija_id:cpFija.p_id,hora:cpFija.p_hora,version:0,fija_hasta:cpFija.hasta}):[];
+    return {data:rows.filter(r=>r.fecha>=a.p_desde&&r.fecha<=a.p_hasta)};
+   }
+   if(n==='proveedores_llegadas_fija_crear'){cpEscrituras.push({n,a});if(cpFalla)return {error:{message:'Sin conexión'}};cpFija=a;return {data:null};}
+   if(n==='proveedores_llegadas_fija_guardar'){cpEscrituras.push({n,a});cpExcepciones[a.p_original]={id:a.p_original,proveedor:a.p_proveedor,detalle:a.p_detalle,fecha:a.p_fecha,fecha_original:a.p_original,fija_id:a.p_fija,hora:a.p_hora,recibido:a.p_recibido,version:a.p_version+1};if(a.p_detener)cpFija.hasta=a.p_original;return {data:null};}
+   return original(n,a);
+  };goTab('llegadas');
+ });
+ await p.getByRole('button',{name:'Nueva llegada',exact:true}).click();
+ await p.getByLabel('Proveedor',{exact:true}).fill('Pan semanal');
+ await p.locator('.cp-dialog [name="detalle"]').fill('10 cajas');
+ await p.getByLabel('Fecha de llegada').fill('2026-11-20');
+ await p.getByLabel('Repetir cada semana').check();
+ await expect(p.locator('[data-repeticion]')).toContainText('viernes');
+ await p.evaluate(()=>cpFalla=true);await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ await expect(p.locator('.cp-form-error')).toContainText('Sin conexión');
+ await p.evaluate(()=>cpFalla=false);await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ await expect(p.locator('.cp-card')).toContainText('Fijo');
+ expect(await p.evaluate(()=>cpEscrituras[0].a.p_id===cpEscrituras[1].a.p_id)).toBe(true);
+ await p.locator('.cp-card').click();await p.getByLabel('Fecha de llegada').fill('2026-11-19');
+ await p.getByLabel('Pedido recibido').check();await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ await expect(p.locator('.cp-day').nth(3).locator('.cp-card')).toContainText('Reprogramado');
+ await expect(p.locator('.cp-day').nth(4).locator('.cp-card')).toHaveCount(0);
+ await p.getByRole('button',{name:'Semana siguiente'}).click();
+ await expect(p.locator('.cp-day').nth(4).locator('.cp-card')).toContainText('Pan semanal');
+ await expect(p.locator('.cp-check')).toHaveCount(0);
+ await p.setViewportSize({width:390,height:844});await p.locator('.cp-card').click();
+ await expect(p.getByLabel('Fecha de llegada')).toHaveValue('2026-11-27');
+ await p.getByLabel('Dejar de repetir después de esta llegada').check();
+ await p.screenshot({path:'test-results/llegadas-fijas-movil.png'});
+ expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ await p.getByRole('button',{name:'Semana siguiente'}).click();await expect(p.locator('.cp-card')).toHaveCount(0);
+ expect(s.errors).toEqual([]);await s.close();
 });
 
 test('Llegadas de proveedores: semana laborable para Oscar, Joaquín y Thiago',async({browser})=>{

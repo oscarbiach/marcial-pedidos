@@ -25,7 +25,7 @@
         const dia=sumar(semana,i),lista=filas.filter(p=>p.fecha===dia).sort((a,b)=>(a.hora||'99').localeCompare(b.hora||'99')||a.proveedor.localeCompare(b.proveedor,'es'));
         return '<section class="cp-day'+(dia===hoy()?' cp-today':'')+'"><div class="cp-dia-head"><div><small>'+nombre+'</small><strong>'+format(dia,{day:'numeric',month:'short'})+'</strong></div>'+
           (dia===hoy()?'<span class="cp-today-label">Hoy</span>':'')+'<button class="cp-add" data-cp="nuevo" data-fecha="'+dia+'" aria-label="Programar llegada el '+nombre.toLowerCase()+'">'+icon('plus')+'</button></div>'+
-          (lista.length?lista.map(p=>'<button type="button" class="cp-card'+(p.recibido?' cp-recibido':'')+'" data-cp="editar" data-id="'+esc(p.id)+'"><span class="cp-time">'+icon('clock')+(p.hora?esc(p.hora.slice(0,5))+' h':'Sin horario')+'</span><b>'+esc(p.proveedor)+'</b><span class="cp-det">'+esc(p.detalle)+'</span>'+(p.recibido?'<span class="cp-check">'+icon('check')+'Recibido</span>':'')+'</button>').join(''):'<p class="cp-empty">Sin llegadas</p>')+'</section>';
+          (lista.length?lista.map(p=>'<button type="button" class="cp-card'+(p.recibido?' cp-recibido':'')+'" data-cp="editar" data-id="'+esc(p.id)+'"><span class="cp-time">'+icon('clock')+(p.hora?esc(p.hora.slice(0,5))+' h':'Sin horario')+'</span><b>'+esc(p.proveedor)+'</b><span class="cp-det">'+esc(p.detalle)+'</span>'+(p.fija_id?'<span class="cp-fija">↻ Fijo'+(p.fecha!==p.fecha_original?' · Reprogramado':'')+'</span>':'')+(p.recibido?'<span class="cp-check">'+icon('check')+'Recibido</span>':'')+'</button>').join(''):'<p class="cp-empty">Sin llegadas</p>')+'</section>';
       }).join('');
     }
     async function cargar(){
@@ -49,10 +49,16 @@
         '<label>Pedido <small>(opcional)</small><input name="detalle" maxlength="300" value="'+esc(p?.detalle)+'" placeholder="Productos o número de pedido"></label>'+
         '<div class="cp-fields"><label>Fecha de llegada<input name="fecha" type="date" required value="'+dia+'"></label>'+
         '<label>Hora <small>(opcional)</small><input name="hora" type="time" value="'+esc(p?.hora?.slice(0,5))+'"></label></div>'+
+        (!p?'<label class="cp-recepcion cp-repeat"><input name="fija" type="checkbox"> Repetir cada semana</label><p class="cp-ayuda" data-repeticion hidden></p>':p.fija_id?'<p class="cp-ayuda">Los cambios se aplican solo a esta llegada. El pedido fijo sigue los '+dias[(fecha(p.fecha_original).getUTCDay()+6)%7].toLowerCase()+'.</p>'+(p.fija_hasta?'<p class="cp-ayuda">Repetición detenida.</p>':'<label class="cp-recepcion"><input name="detener" type="checkbox"> Dejar de repetir después de esta llegada</label><p class="cp-ayuda" data-detener hidden>Se conservan las otras llegadas que ya editaste.</p>'):'')+
         (p?'<label class="cp-recepcion"><input name="recibido" type="checkbox" '+(p.recibido?'checked':'')+'> Pedido recibido</label>':'')+
         '<div class="cp-form-error" role="alert"></div><footer><button type="button" data-cerrar>Cancelar</button><button type="submit" class="cp-primary">Guardar llegada</button></footer></form>';
       root.append(doc);doc.showModal();
       const form=doc.querySelector('form'),error=doc.querySelector('[role="alert"]');
+      form.addEventListener('change',()=>{
+        const ayuda=form.querySelector('[data-repeticion]');
+        if(ayuda){const marcada=form.elements.fija.checked;ayuda.hidden=!marcada;const d=form.elements.fecha.value;ayuda.textContent=d?'Todos los '+format(d,{weekday:'long'})+' desde el '+format(d,{day:'numeric',month:'short'})+'.':'';}
+        const detener=form.querySelector('[data-detener]');if(detener)detener.hidden=!form.elements.detener.checked;
+      });
       let guardando=false;
       doc.addEventListener('close',()=>{doc.remove();if(editor===doc)editor=null;});
       doc.addEventListener('cancel',e=>{if(guardando)e.preventDefault();});
@@ -66,7 +72,9 @@
         error.textContent='';guardando=true;
         form.querySelectorAll('button,input').forEach(x=>x.disabled=true);
         try{
-          await datos.guardar(nueva,p?.version??0);
+          if(p?.fija_id)await datos.guardarFija(nueva,p,f.has('detener'));
+          else if(f.has('fija'))await datos.crearFija(nueva);
+          else await datos.guardar(nueva,p?.version??0);
           if(!permitido()||!root.isConnected||editor!==doc)return;
           doc.close();semana=lunes(fechaElegida);await cargar();
         }catch(e){
@@ -90,14 +98,18 @@
   }
 
   const permitido=()=>['Oscar','Joaquin','Thiago'].includes(state.who) && !!state.pin;
-  const tabla='proveedores_llegadas';
   const datos={
     async leer(desde,hasta){
-      const filas=[];
-      for(let desdeFila=0;;desdeFila+=500){
-        const {data,error}=await RepartoRed.pedir(sb.from(tabla).select('id,proveedor,detalle,fecha,hora,recibido,version').gte('fecha',desde).lte('fecha',hasta).order('id').range(desdeFila,desdeFila+499));
-        if(error)throw error;filas.push(...data);if(data.length<500)return filas;
-      }
+      const {data,error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_leer',{p_desde:desde,p_hasta:hasta}));
+      if(error)throw error;return data||[];
+    },
+    async crearFija(fila){
+      const {error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_fija_crear',{p_id:fila.id,p_proveedor:fila.proveedor,p_detalle:fila.detalle,p_fecha:fila.fecha,p_hora:fila.hora}));
+      if(error)throw error;
+    },
+    async guardarFija(fila,original,detener){
+      const {error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_fija_guardar',{p_fija:original.fija_id,p_original:original.fecha_original,p_proveedor:fila.proveedor,p_detalle:fila.detalle,p_fecha:fila.fecha,p_hora:fila.hora,p_recibido:fila.recibido,p_version:original.version,p_detener:detener}));
+      if(error)throw error;
     },
     async guardar(fila,version){
       const {error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_guardar',{p_id:fila.id,p_proveedor:fila.proveedor,p_detalle:fila.detalle,p_fecha:fila.fecha,p_hora:fila.hora,p_recibido:fila.recibido,p_version:version}));
