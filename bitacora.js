@@ -6,21 +6,33 @@
  const fecha=t=>t?new Date(t).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'En curso';
  const local=t=>t?new Date(new Date(t).getTime()-10800000).toISOString().slice(0,16):'';
  const iso=t=>t?new Date(t+':00-03:00').toISOString():null;
+ const asistencia=window.BitacoraAsistencia;
+ const ahoraServidor=()=>Date.parse(E.data.ahora)+Math.max(0,Date.now()-E.leidoEn);
+ function limpiarDiario(){E.diaria=false;E.dia=null;E.busqueda='';E.aviso='';}
  const clave=()=>`marcial-bitacora-op:${E.who}`;
  function pendiente(p){E.pending=p;try{if(p)sessionStorage.setItem(clave(),JSON.stringify(p));else sessionStorage.removeItem(clave());}catch(e){}}
  async function rpc(n,a){const r=await RepartoRed.pedir(sb.rpc(n,a));if(r.error){const e=new Error(r.error.message);e.confirmado=true;throw e;}return r.data;}
  function iniciar(){
   document.body.classList.toggle('bitacora-visible',permitido());
   if(E.who===state.who)return;E.who=state.who;E.epoch++;E.data=null;E.calculos=[];E.semana=null;E.actual=true;E.registro=false;E.busy=E.loading=false;E.error='';E.pending=null;
-  clearInterval(E.timer);$('bt-modal')?.remove();$('bt-raiz').innerHTML='';
+  limpiarDiario();clearInterval(E.timer);clearInterval(E.reloj);$('bt-modal')?.remove();$('bt-raiz').innerHTML='';
   try{E.pending=JSON.parse(sessionStorage.getItem(clave())||'null');}catch(e){}
  }
- async function cargar(){
-  if(!permitido()||E.loading||E.busy)return;const ep=E.epoch;E.loading=true;
+ let lectura=0;
+ async function cargar(reemplazar=false){
+  if(!permitido()||E.busy||(E.loading&&!reemplazar))return;
+  const ep=E.epoch,id=++lectura,vigente=()=>ep===E.epoch&&id===lectura;
+  E.loading=true;
   if(!E.data)render();
-  try{const d=await rpc('bitacora_leer',{p_semana:E.actual?null:E.semana});if(ep!==E.epoch)return;const calculos=d.yo.rol==='supervisor'?await rpc('bitacora_calculos_leer',{p_semana:d.semana}):[];if(ep!==E.epoch)return;E.calculos=calculos||[];E.data=d;E.leidoEn=Date.now();E.semana=d.semana;E.error='';}
-  catch(e){if(ep===E.epoch)E.error=e.message||'No se pudo actualizar.';}
-  finally{if(ep===E.epoch){E.loading=false;render();}}
+  try{
+   const d=await rpc('bitacora_leer',{p_semana:E.diaria?E.dia:E.actual?null:E.semana});
+   if(!vigente())return;
+   const leidoEn=Date.now();
+   const calculos=!E.diaria&&d.yo.rol==='supervisor'?await rpc('bitacora_calculos_leer',{p_semana:d.semana}):[];
+   if(!vigente())return;
+   E.calculos=calculos||[];E.data=d;E.leidoEn=leidoEn;E.semana=d.semana;E.error='';
+  }catch(err){if(vigente())E.error=err.message||'No se pudo actualizar.';}
+  finally{if(vigente()){E.loading=false;render();}}
  }
  const dinero=n=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2}).format(n);
  const configPago=id=>E.calculos.find(c=>c.usuario===id)||{valor_hora:0,bonos:[],version:0};
@@ -67,20 +79,37 @@
   const r=$('bt-raiz');if(!r)return;
   if(!E.data){r.innerHTML=`<div class="bt-vacio">${E.error?esc(E.error):'Cargando bitácora…'}${E.error?'<button data-bt="actualizar">Reintentar</button>':''}</div>`;return;}
   const d=E.data,supervisor=d.yo.rol==='supervisor',persona=d.personas[0],activa=persona?.activa,pausa=persona?.pausa_desde;
-  r.innerHTML=`<div class="bt-cab"><div><span class="bt-eyebrow">MARCIAL · EQUIPO</span><h2>${supervisor?'Equipo · entradas y salidas':'Mi bitácora'}</h2><p>${supervisor?'Estado actual y horas de cada semana':'Marcá al empezar y al terminar tu jornada'}</p></div><button data-bt="actualizar" aria-label="Actualizar bitácora" ${E.loading?'disabled':''}>↻</button></div>
+  const abiertos=new Set([...r.querySelectorAll('.bt-fila[open]')].map(f=>f.dataset.persona));
+  const hoyAbierto=Boolean($('bt-marcas-hoy')?.open);
+  const cabecera=`<div class="bt-cab"><div><span class="bt-eyebrow">MARCIAL · EQUIPO</span><h2>${supervisor?'Equipo · entradas y salidas':'Mi bitácora'}</h2><p>${supervisor?(E.diaria?'Fichajes y horas trabajadas por día':'Estado actual y horas de cada semana'):'Marcá al empezar y al terminar tu jornada'}</p></div><button data-bt="actualizar" aria-label="Actualizar bitácora" ${E.loading?'disabled':''}>↻</button></div>
   ${E.error?`<div class="bt-error" role="alert">${esc(E.error)} <button data-bt="actualizar">Actualizar</button></div>`:''}
+  ${supervisor?`<nav class="bt-vistas" aria-label="Vistas de Bitácora"><button data-bt="semanal" aria-pressed="${!E.diaria}" ${E.loading?'disabled':''}>Horas y pagos</button><button data-bt="diaria" aria-pressed="${!!E.diaria}" ${E.loading?'disabled':''}>Asistencia diaria</button></nav>`:''}`;
+  if(supervisor&&E.diaria){
+   r.innerHTML=cabecera+asistencia.tablero(d,E.dia||asistencia.diaArg(Date.parse(d.ahora)),E.busqueda,abiertos);
+   return;
+  }
+  r.innerHTML=cabecera+`${!supervisor&&!E.registro&&E.aviso?`<p role="status" class="bt-confirmado">✓ ${esc(E.aviso)}</p>`:''}
   ${!supervisor&&!E.registro?`<section class="bt-marca ${pausa?'pausada':activa?'activa':''}"><div><b>${pausa?'En pausa':activa?'Estás en jornada':'Fuera de jornada'}</b><p>${pausa?'Desde '+fecha(pausa)+' · este tiempo no suma horas':activa?'Entrada: '+fecha(activa.entrada):'Tu próxima entrada queda registrada con la hora del sistema'}</p></div><div class="bt-marcacion-acciones">${(activa||pausa)&&!E.pending?`<button data-bt="${pausa?'reanudar':'pausa'}" ${E.busy||E.loading||!navigator.onLine?'disabled':''}>${pausa?'▶ Reanudar':'Ⅱ Pausar'}</button>`:''}<button data-bt="marcar" ${E.busy||E.loading||!navigator.onLine?'disabled':''}>${E.busy?'Guardando…':E.pending?'Reintentar '+E.pending.accion:pausa?'Terminar jornada':activa?'Marcar salida':'Marcar entrada'}</button></div></section>`:''}
+  ${!supervisor&&!E.registro?asistencia.personal(d,ahoraServidor()):''}
   <div class="bt-semana">${E.registro?`<button data-bt="anterior" aria-label="Semana anterior" ${E.loading||E.busy?'disabled':''}>←</button>`:''}<b>${fmtDate(d.semana)} — ${fmtDate(sumarDias(d.semana,6))}</b>${E.registro?`<button data-bt="siguiente" aria-label="Semana siguiente" ${E.loading||E.busy?'disabled':''}>→</button><button data-bt="hoy" ${E.loading||E.busy?'disabled':''}>Esta semana</button>`:''}<button data-bt="registro" ${E.loading||E.busy?'disabled':''}>${E.registro?'Volver a esta semana':'Consultar registro'}</button>${supervisor?'<button data-bt="agregar">Agregar horario</button><button data-bt="trabajador">＋ Agregar trabajador</button><button data-bt="historial-pagos">Historial de pagos</button>':''}</div>
   <div class="bt-personas">${d.personas.map(p=>`<article class="${p.pausa_desde?'bt-en-pausa':p.activa?'bt-en-jornada':''}"><header><h3>${esc(p.nombre)}</h3><span class="bt-estado ${p.pausa_desde?'paused':p.activa?'on':''}">${p.pausa_desde?'Ⅱ En pausa':p.activa?'● En jornada':'Fuera de jornada'}</span></header><strong>${horas(p.segundos)}</strong><p>${p.pausa_desde?'Pausa desde '+fecha(p.pausa_desde):p.activa?'Entrada: '+fecha(p.activa.entrada):'Sin jornada abierta'}</p><small>Cerradas: ${horas(p.segundos_cerrados)}${p.segundos>p.segundos_cerrados?' · total incluye tiempo en curso':''}</small>${supervisor?`<div class="bt-fichar"><button data-bt="fichar" data-id="${esc(p.user_id)}">${p.activa?'Anotar salida':p.pausa_desde?'Agregar horario':'Anotar entrada'}</button></div>${resumenPago(p)}`:''}</article>`).join('')}</div>
   <section class="bt-registros"><h3>Registros de la semana</h3>${d.jornadas.length?`<div class="bt-tabla"><table><thead><tr>${supervisor?'<th>Persona</th>':''}<th>Entrada</th><th>Salida</th><th>Horas en esta semana</th>${supervisor?'<th></th>':''}</tr></thead><tbody>${d.jornadas.map(j=>`<tr>${supervisor?`<td><b>${esc(j.nombre)}</b></td>`:''}<td>${fecha(j.entrada)}</td><td>${fecha(j.salida)}${j.fin_pausa?'<span class="bt-corte">Pausa</span>':''}</td><td><b>${horas(j.segundos_semana)}</b></td>${supervisor?`<td><div class="bt-fila-acciones"><button data-bt="editar" data-id="${esc(j.id)}">Corregir</button><button class="bt-eliminar" data-bt="eliminar" data-id="${esc(j.id)}" ${!j.salida?'disabled title="Registrá la salida primero"':''}>Eliminar</button></div></td>`:''}</tr>`).join('')}</tbody></table></div>`:'<p>No hay marcaciones en esta semana.</p>'}</section>
   ${supervisor&&d.cambios.length?`<details class="bt-auditoria"><summary>Correcciones registradas (${d.cambios.length})</summary>${d.cambios.map(c=>`<article><b>${esc(c.autor)} · ${fecha(c.en)}</b>${c.motivo?`<p>${esc(c.motivo)}</p>`:''}<p>${c.antes?fecha(c.antes.entrada)+' → '+fecha(c.antes.salida):'Sin registro previo'}<br><strong>${c.accion==='eliminar'?'Registro eliminado':fecha(c.despues.entrada)+' → '+fecha(c.despues.salida)}</strong></p></article>`).join('')}</details>`:''}
   <p class="bt-actualizado">Actualizado ${fecha(d.ahora)} · horario de Argentina${!navigator.onLine?' · Sin conexión':''}</p>`;
+  if(hoyAbierto&&$('bt-marcas-hoy'))$('bt-marcas-hoy').open=true;
  }
  async function marcar(accion){
   if(E.registro||E.busy||E.loading||!E.data||!navigator.onLine)return;const ep=E.epoch;
   if(!E.pending)pendiente({op:crypto.randomUUID(),accion:accion||(E.data.personas[0]?.activa||E.data.personas[0]?.pausa_desde?'salida':'entrada')});
-  E.busy=true;E.error='';render();
-  try{await rpc('bitacora_marcar',{p_op:E.pending.op,p_accion:E.pending.accion});if(ep===E.epoch)pendiente(null);}
+  E.busy=true;E.error='';E.aviso='';render();
+  const accionPendiente=E.pending.accion;
+  try{
+   await rpc('bitacora_marcar',{p_op:E.pending.op,p_accion:accionPendiente});
+   if(ep===E.epoch){
+    E.aviso={entrada:'Entrada registrada',salida:'Salida registrada',pausa:'Pausa registrada',reanudar:'Jornada reanudada'}[accionPendiente];
+    pendiente(null);
+   }
+  }
   catch(e){if(ep===E.epoch){E.error=e.message||'No se pudo confirmar. Reintentá la misma marcación.';if(e.confirmado)pendiente(null);}}
   finally{if(ep===E.epoch){E.busy=false;if(!E.error)await cargar();else render();}}
  }
@@ -171,8 +200,30 @@
   fecha.oninput=mostrarFechaSalida;mostrarFechaSalida();
   (cerrar?f.elements.salida:f.elements.entrada).focus();
  }
- document.addEventListener('click',e=>{const b=e.target.closest('#bt-raiz [data-bt]');if(!b||b.disabled)return;const a=b.dataset.bt;if(a==='marcar')marcar();else if(a==='pausa'||a==='reanudar')marcar(a);else if(a==='pagar'||a==='pago-pendiente')pagoCambiar(b.dataset.id,a==='pago-pendiente');else if(a==='historial-pagos')historialPagos();else if(a==='actualizar')cargar();else if(a==='calcular')calcular(b.dataset.id);else if(a==='eliminar')eliminar(b.dataset.id);else if(a==='trabajador')agregarTrabajador();else if(a==='fichar')editar(null,b.dataset.id);else if(a==='agregar'||a==='editar')editar(b.dataset.id);else if(a==='registro'){E.registro=!E.registro;E.actual=true;E.semana=null;E.data=null;cargar();}else if(E.registro&&['hoy','anterior','siguiente'].includes(a)){E.actual=a==='hoy';E.semana=a==='hoy'?null:sumarDias(E.semana,a==='anterior'?-7:7);cargar();}});
+ function cambiarVista(diaria){
+  if(E.loading||E.data?.yo.rol!=='supervisor'||E.diaria===diaria)return;
+  E.diaria=diaria;E.actual=true;E.registro=false;E.semana=null;E.data=null;cargar();
+ }
+ document.addEventListener('input',e=>{
+  if(e.target.id==='bt-buscar'){E.busqueda=e.target.value;asistencia.filtrar(E.busqueda);}
+ });
+ document.addEventListener('change',e=>{
+  if(e.target.id!=='bt-dia'||!E.diaria||!E.data)return;
+  if(!e.target.value||!e.target.validity.valid){e.target.reportValidity();return;}
+  E.dia=e.target.value;E.data=null;cargar(true);
+ });
+ document.addEventListener('click',e=>{const b=e.target.closest('#bt-raiz [data-bt]');if(!b||b.disabled)return;const a=b.dataset.bt;if(a==='diaria'||a==='semanal')cambiarVista(a==='diaria');else if(a==='exportar')asistencia.exportar(E.data,E.dia||asistencia.diaArg(Date.parse(E.data.ahora)),dia=>rpc('bitacora_leer',{p_semana:dia}));else if(a==='marcar')marcar();else if(a==='pausa'||a==='reanudar')marcar(a);else if(a==='pagar'||a==='pago-pendiente')pagoCambiar(b.dataset.id,a==='pago-pendiente');else if(a==='historial-pagos')historialPagos();else if(a==='actualizar')cargar();else if(a==='calcular')calcular(b.dataset.id);else if(a==='eliminar')eliminar(b.dataset.id);else if(a==='trabajador')agregarTrabajador();else if(a==='fichar')editar(null,b.dataset.id);else if(a==='agregar'||a==='editar')editar(b.dataset.id);else if(a==='registro'){E.registro=!E.registro;E.actual=true;E.semana=null;E.data=null;cargar();}else if(E.registro&&['hoy','anterior','siguiente'].includes(a)){E.actual=a==='hoy';E.semana=a==='hoy'?null:sumarDias(E.semana,a==='anterior'?-7:7);cargar();}});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('bt-modal')&&!document.querySelector('#bt-modal button[type="submit"]')?.disabled)$('bt-modal').remove();});
  window.addEventListener('online',()=>{if(activeTab==='bitacora')cargar();});window.addEventListener('offline',()=>{if(activeTab==='bitacora')render();});
- window.Bitacora={iniciar,permitido,abrir(){iniciar();E.registro=false;E.actual=true;E.semana=null;E.data=null;cargar();clearInterval(E.timer);E.timer=setInterval(()=>{if(activeTab==='bitacora'&&!document.hidden&&!$('bt-modal'))cargar();},30000);}};
+ function refrescarVisible(){
+  if(activeTab==='bitacora'&&!document.hidden&&!$('bt-modal')&&!document.activeElement?.matches('#bt-buscar,#bt-dia'))cargar();
+ }
+ document.addEventListener('visibilitychange',refrescarVisible);
+ window.Bitacora={iniciar,permitido,abrir(){
+  iniciar();limpiarDiario();E.registro=false;E.actual=true;E.semana=null;E.data=null;cargar(true);
+  clearInterval(E.timer);E.timer=setInterval(refrescarVisible,30000);
+  clearInterval(E.reloj);E.reloj=setInterval(()=>{
+   if(activeTab==='bitacora'&&!document.hidden&&E.data&&$('bt-reloj'))asistencia.actualizarReloj(E.data,ahoraServidor());
+  },1000);
+ }};
 })();
