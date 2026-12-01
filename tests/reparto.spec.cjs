@@ -1511,18 +1511,19 @@ test('bitácora: Joaquín calcula, paga y consulta el jornal de una persona',asy
  });
  await p.locator('[data-bt=calcular]').click();const modal=p.getByRole('dialog');
  await expect(modal.getByLabel('Valor por hora ($)',{exact:true})).toHaveValue('1000');
- await modal.getByLabel('Forma de pago').selectOption('dia');
- await expect(modal.locator('#bt-cantidad')).toHaveText('2 jornadas');
- await expect(modal.getByLabel('Valor por jornada ($)',{exact:true})).toHaveValue('');
- await modal.getByLabel('Valor por jornada ($)',{exact:true}).fill('18000');
+ await modal.getByLabel('Forma de pago').selectOption({label:'Por día'});
+ await expect(modal.locator('#bt-cantidad')).toHaveText('2 días');
+ await expect(modal.getByLabel('Valor por día ($)',{exact:true})).toHaveValue('');
+ await modal.getByLabel('Valor por día ($)',{exact:true}).fill('18000');
  await modal.locator('[data-pago=sumar]').click();await modal.locator('[data-bono=importe]').fill('500');
  await expect(modal.locator('#bt-total')).toContainText('36.500');
  await modal.getByRole('button',{name:'Guardar cálculo'}).click();
- await expect(p.locator('.bt-pago')).toContainText('2 jornadas');
+ await expect(p.locator('.bt-personas article>strong')).toHaveText('2 días');
+ await expect(p.locator('.bt-pago')).toContainText('2 días');
  await p.getByRole('button',{name:'Marcar semana pagada'}).click();
  await expect(p.locator('.bt-pagado')).toContainText('36.500');
  await p.getByRole('button',{name:'Historial de pagos'}).click();
- await expect(p.locator('.bt-historial-pago')).toContainText('2 jornadas');await expect(p.locator('.bt-historial-pago')).toContainText('18.000');
+ await expect(p.locator('.bt-historial-pago')).toContainText('2 días');await expect(p.locator('.bt-historial-pago')).toContainText('18.000');
  expect(s.errors).toEqual([]);await s.close();
 });
 
