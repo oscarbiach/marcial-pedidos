@@ -1326,10 +1326,10 @@ test('monitor conserva medidas distintas, no cuenta cola local y abre desde enla
 test('bitácora: marcación personal, resumen de Joaquín y corrección con motivo',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar');
  await p.evaluate(()=>{
-  window.btRows=[];window.btCorrecciones=[];window.btPagos=[];const rpc=sb.rpc;
+  window.btEquipo=['Oscar','Juan Marcos'];window.btRows=[];window.btCorrecciones=[];window.btPagos=[];const rpc=sb.rpc;
   sb.rpc=async(n,a)=>{
    if(n==='bitacora_leer'){
-    const supervisor=state.who==='Joaquin',personas=(supervisor?['Oscar','Juan Marcos']:[state.who]).map(nombre=>({nombre,user_id:nombre,activa:btRows.find(j=>j.user_id===nombre&&!j.salida)||null,segundos:7200,segundos_cerrados:5400}));
+    const supervisor=state.who==='Joaquin',personas=(supervisor?btEquipo:[state.who]).map(nombre=>({nombre,user_id:nombre,activa:btRows.find(j=>j.user_id===nombre&&!j.salida)||null,segundos:7200,segundos_cerrados:5400}));
     return {data:{ahora:'2026-11-16T15:00:00Z',semana:a.p_semana||'2026-11-16',yo:{nombre:state.who,rol:supervisor?'supervisor':'trabajador'},personas,jornadas:btRows.filter(j=>supervisor||j.user_id===state.who).map(j=>({...j,nombre:j.user_id,segundos_semana:3600})),cambios:[]}};
    }
    if(n==='bitacora_marcar'){
@@ -1338,11 +1338,13 @@ test('bitácora: marcación personal, resumen de Joaquín y corrección con moti
    }
    if(n==='bitacora_calculos_leer')return {data:btPagos};
    if(n==='bitacora_calculos_guardar'){btPagos=[{usuario:a.p_usuario,valor_hora:a.p_valor_hora,bonos:a.p_bonos,version:1}];return {data:{ok:true}};}
-   if(n==='bitacora_corregir'){btCorrecciones.push(a);const j=btRows.find(x=>x.id===a.p_id);j.entrada=a.p_entrada;j.salida=a.p_salida;j.version++;return {data:{ok:true}};}
+   if(n==='bitacora_agregar_trabajador'){btEquipo.push(a.p_nombre);return {data:{nombre:a.p_nombre,user_id:a.p_nombre}};}
+   if(n==='bitacora_corregir'){btCorrecciones.push(a);let j=btRows.find(x=>x.id===a.p_id);if(!j){j={id:'b'+(btRows.length+1),user_id:a.p_usuario,version:0};btRows.push(j);}j.entrada=a.p_entrada;j.salida=a.p_salida;j.version++;return {data:{ok:true}};}
    return rpc(n,a);
   };goTab('bitacora');
  });
  await expect(p.getByRole('button',{name:'Semana anterior',exact:true})).toHaveCount(0);
+ await expect(p.locator('[data-bt="trabajador"]')).toHaveCount(0);
  await p.getByRole('button',{name:'Consultar registro',exact:true}).click();
  await expect(p.getByRole('button',{name:'Marcar entrada',exact:true})).toHaveCount(0);
  await p.getByRole('button',{name:'Semana anterior',exact:true}).click();
@@ -1357,7 +1359,7 @@ test('bitácora: marcación personal, resumen de Joaquín y corrección con moti
  await expect(p.locator('.bt-personas article')).toHaveCount(2);await expect(p.locator('.bt-estado.on')).toHaveCount(1);
  await expect(p.locator('[data-bt="marcar"]')).toHaveCount(0);
  await p.getByRole('button',{name:'Corregir',exact:true}).click();
- await p.locator('#bt-modal [name="salida"]').fill('2026-11-16T11:30');await expect(p.locator('#bt-modal [name="motivo"]')).not.toHaveAttribute('required');
+ await p.locator('#bt-modal [name="salida"]').fill('11:30');await expect(p.locator('#bt-modal [name="motivo"]')).not.toHaveAttribute('required');
  await p.getByRole('button',{name:'Guardar corrección',exact:true}).click();await expect(p.locator('#bt-modal')).toHaveCount(0);
  expect(await p.evaluate(()=>btCorrecciones[0].p_salida)).toBe('2026-11-16T14:30:00.000Z');
  await expect(p.locator('.bt-estado.on')).toHaveCount(0);
@@ -1370,6 +1372,26 @@ test('bitácora: marcación personal, resumen de Joaquín y corrección con moti
  await expect(p.locator('.bt-pago').first()).toContainText('5.250');
  expect(await p.evaluate(()=>btCorrecciones[0].p_motivo)).toBe('');
  await p.screenshot({path:'test-results/bitacora-joaquin.png'});
+ await p.setViewportSize({width:390,height:844});
+ await p.locator('[data-bt="trabajador"]').click();
+ let modal=p.getByRole('dialog');await modal.getByLabel('Nombre y apellido').fill('Ana Ruiz');
+ await modal.getByRole('button',{name:'Agregar trabajador'}).click();
+ const ana=p.locator('.bt-personas article').filter({hasText:'Ana Ruiz'});
+ await ana.getByRole('button',{name:'Anotar entrada'}).click();
+ await expect(modal.getByLabel('Fecha',{exact:true})).toHaveValue('2026-11-16');
+ await expect(modal.locator('input[type=date]:visible')).toHaveCount(1);
+ await modal.getByLabel('Fecha',{exact:true}).fill('2026-11-15');
+ await modal.getByLabel('Entrada',{exact:true}).fill('22:00');
+ await modal.getByRole('button',{name:'Anotar entrada'}).click();
+ await ana.getByRole('button',{name:'Anotar salida'}).click();
+ await expect(modal.getByLabel('Entrada',{exact:true})).toHaveValue('22:00');
+ await expect(modal.getByLabel('Fecha de salida')).toHaveValue('2026-11-16');
+ await modal.getByLabel('Salida',{exact:true}).fill('06:15');
+ await modal.getByRole('button',{name:'Anotar salida'}).click();
+ await expect(ana).toContainText('Sin jornada abierta');
+ const nocturna=await p.evaluate(()=>btCorrecciones.at(-1));
+ expect(nocturna.p_usuario).toBe('Ana Ruiz');expect(nocturna.p_entrada).toBe('2026-11-16T01:00:00.000Z');
+ expect(nocturna.p_salida).toBe('2026-11-16T09:15:00.000Z');
  await p.evaluate(()=>{state.who='Juan Marcos';mostrarApp();goTab('bitacora');});await expect(p.locator('.bt-personas article')).toHaveCount(1);await expect(p.locator('.bt-personas')).toContainText('Juan Marcos');
  await p.setViewportSize({width:390,height:844});await p.screenshot({path:'test-results/bitacora-juan-marcos.png'});
  await p.evaluate(()=>{state.who='Thiago';mostrarApp();goTab('bitacora');});await expect(p.locator('#tab-bitacora')).not.toHaveClass(/active/);await expect(p.locator('#pcNav [data-tab="bitacora"]')).toBeHidden();

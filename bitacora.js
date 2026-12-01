@@ -18,7 +18,7 @@
  async function cargar(){
   if(!permitido()||E.loading||E.busy)return;const ep=E.epoch;E.loading=true;
   if(!E.data)render();
-  try{const d=await rpc('bitacora_leer',{p_semana:E.actual?null:E.semana});if(ep!==E.epoch)return;const calculos=d.yo.rol==='supervisor'?await rpc('bitacora_calculos_leer',{p_semana:d.semana}):[];if(ep!==E.epoch)return;E.calculos=calculos||[];E.data=d;E.semana=d.semana;E.error='';}
+  try{const d=await rpc('bitacora_leer',{p_semana:E.actual?null:E.semana});if(ep!==E.epoch)return;const calculos=d.yo.rol==='supervisor'?await rpc('bitacora_calculos_leer',{p_semana:d.semana}):[];if(ep!==E.epoch)return;E.calculos=calculos||[];E.data=d;E.leidoEn=Date.now();E.semana=d.semana;E.error='';}
   catch(e){if(ep===E.epoch)E.error=e.message||'No se pudo actualizar.';}
   finally{if(ep===E.epoch){E.loading=false;render();}}
  }
@@ -70,8 +70,8 @@
   r.innerHTML=`<div class="bt-cab"><div><span class="bt-eyebrow">MARCIAL · EQUIPO</span><h2>${supervisor?'Equipo · entradas y salidas':'Mi bitácora'}</h2><p>${supervisor?'Estado actual y horas de cada semana':'Marcá al empezar y al terminar tu jornada'}</p></div><button data-bt="actualizar" aria-label="Actualizar bitácora" ${E.loading?'disabled':''}>↻</button></div>
   ${E.error?`<div class="bt-error" role="alert">${esc(E.error)} <button data-bt="actualizar">Actualizar</button></div>`:''}
   ${!supervisor&&!E.registro?`<section class="bt-marca ${pausa?'pausada':activa?'activa':''}"><div><b>${pausa?'En pausa':activa?'Estás en jornada':'Fuera de jornada'}</b><p>${pausa?'Desde '+fecha(pausa)+' · este tiempo no suma horas':activa?'Entrada: '+fecha(activa.entrada):'Tu próxima entrada queda registrada con la hora del sistema'}</p></div><div class="bt-marcacion-acciones">${(activa||pausa)&&!E.pending?`<button data-bt="${pausa?'reanudar':'pausa'}" ${E.busy||E.loading||!navigator.onLine?'disabled':''}>${pausa?'▶ Reanudar':'Ⅱ Pausar'}</button>`:''}<button data-bt="marcar" ${E.busy||E.loading||!navigator.onLine?'disabled':''}>${E.busy?'Guardando…':E.pending?'Reintentar '+E.pending.accion:pausa?'Terminar jornada':activa?'Marcar salida':'Marcar entrada'}</button></div></section>`:''}
-  <div class="bt-semana">${E.registro?`<button data-bt="anterior" aria-label="Semana anterior" ${E.loading||E.busy?'disabled':''}>←</button>`:''}<b>${fmtDate(d.semana)} — ${fmtDate(sumarDias(d.semana,6))}</b>${E.registro?`<button data-bt="siguiente" aria-label="Semana siguiente" ${E.loading||E.busy?'disabled':''}>→</button><button data-bt="hoy" ${E.loading||E.busy?'disabled':''}>Esta semana</button>`:''}<button data-bt="registro" ${E.loading||E.busy?'disabled':''}>${E.registro?'Volver a esta semana':'Consultar registro'}</button>${supervisor?'<button data-bt="agregar">Agregar horario</button><button data-bt="historial-pagos">Historial de pagos</button>':''}</div>
-  <div class="bt-personas">${d.personas.map(p=>`<article class="${p.pausa_desde?'bt-en-pausa':p.activa?'bt-en-jornada':''}"><header><h3>${esc(p.nombre)}</h3><span class="bt-estado ${p.pausa_desde?'paused':p.activa?'on':''}">${p.pausa_desde?'Ⅱ En pausa':p.activa?'● En jornada':'Fuera de jornada'}</span></header><strong>${horas(p.segundos)}</strong><p>${p.pausa_desde?'Pausa desde '+fecha(p.pausa_desde):p.activa?'Entrada: '+fecha(p.activa.entrada):'Sin jornada abierta'}</p><small>Cerradas: ${horas(p.segundos_cerrados)}${p.segundos>p.segundos_cerrados?' · total incluye tiempo en curso':''}</small>${supervisor?resumenPago(p):''}</article>`).join('')}</div>
+  <div class="bt-semana">${E.registro?`<button data-bt="anterior" aria-label="Semana anterior" ${E.loading||E.busy?'disabled':''}>←</button>`:''}<b>${fmtDate(d.semana)} — ${fmtDate(sumarDias(d.semana,6))}</b>${E.registro?`<button data-bt="siguiente" aria-label="Semana siguiente" ${E.loading||E.busy?'disabled':''}>→</button><button data-bt="hoy" ${E.loading||E.busy?'disabled':''}>Esta semana</button>`:''}<button data-bt="registro" ${E.loading||E.busy?'disabled':''}>${E.registro?'Volver a esta semana':'Consultar registro'}</button>${supervisor?'<button data-bt="agregar">Agregar horario</button><button data-bt="trabajador">＋ Agregar trabajador</button><button data-bt="historial-pagos">Historial de pagos</button>':''}</div>
+  <div class="bt-personas">${d.personas.map(p=>`<article class="${p.pausa_desde?'bt-en-pausa':p.activa?'bt-en-jornada':''}"><header><h3>${esc(p.nombre)}</h3><span class="bt-estado ${p.pausa_desde?'paused':p.activa?'on':''}">${p.pausa_desde?'Ⅱ En pausa':p.activa?'● En jornada':'Fuera de jornada'}</span></header><strong>${horas(p.segundos)}</strong><p>${p.pausa_desde?'Pausa desde '+fecha(p.pausa_desde):p.activa?'Entrada: '+fecha(p.activa.entrada):'Sin jornada abierta'}</p><small>Cerradas: ${horas(p.segundos_cerrados)}${p.segundos>p.segundos_cerrados?' · total incluye tiempo en curso':''}</small>${supervisor?`<div class="bt-fichar"><button data-bt="fichar" data-id="${esc(p.user_id)}">${p.activa?'Anotar salida':p.pausa_desde?'Agregar horario':'Anotar entrada'}</button></div>${resumenPago(p)}`:''}</article>`).join('')}</div>
   <section class="bt-registros"><h3>Registros de la semana</h3>${d.jornadas.length?`<div class="bt-tabla"><table><thead><tr>${supervisor?'<th>Persona</th>':''}<th>Entrada</th><th>Salida</th><th>Horas en esta semana</th>${supervisor?'<th></th>':''}</tr></thead><tbody>${d.jornadas.map(j=>`<tr>${supervisor?`<td><b>${esc(j.nombre)}</b></td>`:''}<td>${fecha(j.entrada)}</td><td>${fecha(j.salida)}${j.fin_pausa?'<span class="bt-corte">Pausa</span>':''}</td><td><b>${horas(j.segundos_semana)}</b></td>${supervisor?`<td><button data-bt="editar" data-id="${esc(j.id)}">Corregir</button></td>`:''}</tr>`).join('')}</tbody></table></div>`:'<p>No hay marcaciones en esta semana.</p>'}</section>
   ${supervisor&&d.cambios.length?`<details class="bt-auditoria"><summary>Correcciones registradas (${d.cambios.length})</summary>${d.cambios.map(c=>`<article><b>${esc(c.autor)} · ${fecha(c.en)}</b>${c.motivo?`<p>${esc(c.motivo)}</p>`:''}<p>${c.antes?fecha(c.antes.entrada)+' → '+fecha(c.antes.salida):'Sin registro previo'}<br><strong>${fecha(c.despues.entrada)} → ${fecha(c.despues.salida)}</strong></p></article>`).join('')}</details>`:''}
   <p class="bt-actualizado">Actualizado ${fecha(d.ahora)} · horario de Argentina${!navigator.onLine?' · Sin conexión':''}</p>`;
@@ -84,21 +84,82 @@
   catch(e){if(ep===E.epoch){E.error=e.message||'No se pudo confirmar. Reintentá la misma marcación.';if(e.confirmado)pendiente(null);}}
   finally{if(ep===E.epoch){E.busy=false;if(!E.error)await cargar();else render();}}
  }
- function editar(id){
-  if(E.data?.yo.rol!=='supervisor')return;const j=E.data.jornadas.find(x=>x.id===id);const m=document.createElement('div');m.id='bt-modal';m.className='bt-overlay';
-  m.innerHTML=`<form class="bt-dialog" role="dialog" aria-modal="true" aria-labelledby="bt-titulo"><h3 id="bt-titulo">${j?'Corregir horario':'Agregar horario faltante'}</h3><label>Persona<select name="usuario" ${j?'disabled':''}>${E.data.personas.map(p=>`<option value="${p.user_id}" ${j?.user_id===p.user_id?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select></label><label>Entrada<input name="entrada" type="datetime-local" required value="${local(j?.entrada)}"></label><label>Salida<input name="salida" type="datetime-local" value="${local(j?.salida)}"></label><p>Salida vacía: jornada abierta. Horario de Argentina.</p><label>Motivo (opcional)<input name="motivo" maxlength="500" placeholder="Ej.: se olvidó de marcar la salida"></label><div id="bt-form-error" role="alert"></div><div class="bt-form-acciones"><button type="button" data-bt="cancelar">Cancelar</button><button type="submit">Guardar corrección</button></div></form>`;
-  $('bt-modal')?.remove();document.body.appendChild(m);const f=m.querySelector('form');let op=crypto.randomUUID(),guardando=false;
+ function formularioEquipo(titulo,contenido,accion,guardar){
+  const m=document.createElement('div');
+  m.id='bt-modal';m.className='bt-overlay';
+  m.innerHTML=`<form class="bt-dialog" role="dialog" aria-modal="true" aria-labelledby="bt-titulo">
+   <h3 id="bt-titulo">${titulo}</h3>${contenido}
+   <div id="bt-form-error" role="alert"></div>
+   <div class="bt-form-acciones"><button type="button" data-bt="cancelar">Cancelar</button><button type="submit">${accion}</button></div></form>`;
+  $('bt-modal')?.remove();document.body.appendChild(m);
+  const f=m.querySelector('form'),ep=E.epoch;
+  let guardando=false,operacion,ultimoPedido;
   m.onclick=e=>{if(!guardando&&(e.target===m||e.target.closest('[data-bt="cancelar"]')))m.remove();};
-  f.onsubmit=async e=>{e.preventDefault();if(guardando||!f.reportValidity())return;guardando=true;const ep=E.epoch;
-   const a={p_op:op,p_id:j?.id||null,p_usuario:j?.user_id||f.elements.usuario.value,p_version:j?.version||null,p_entrada:iso(f.elements.entrada.value),p_salida:iso(f.elements.salida.value),p_motivo:f.elements.motivo.value.trim()};
-   const controles=[...f.elements];controles.forEach(x=>x.disabled=true);$('bt-form-error').textContent='';
-   try{await rpc('bitacora_corregir',a);if(ep===E.epoch){m.remove();await cargar();}}
-   catch(err){if(ep===E.epoch){$('bt-form-error').textContent=err.message||'No se pudo guardar. Reintentá.';if(err.confirmado)op=crypto.randomUUID();}}
-   finally{guardando=false;controles.forEach(x=>x.disabled=false);if(j)f.elements.usuario.disabled=true;}
-  };f.elements.entrada.focus();
+  f.onsubmit=async e=>{
+   e.preventDefault();if(guardando)return;
+   const error=f.querySelector('[role="alert"]');
+   const habilitados=[...f.elements].filter(el=>!el.disabled);
+   try{
+    error.textContent='';
+    const {metodo,datos}=guardar(f),pedido=JSON.stringify(datos);
+    if(pedido!==ultimoPedido){operacion=crypto.randomUUID();ultimoPedido=pedido;}
+    guardando=true;habilitados.forEach(el=>el.disabled=true);
+    await rpc(metodo,{...datos,p_op:operacion});
+    if(ep===E.epoch){m.remove();await cargar();}
+   }catch(err){if(ep===E.epoch)error.textContent=err.message||'No se pudo guardar. Reintentá.';}
+   finally{guardando=false;habilitados.forEach(el=>el.disabled=false);}
+  };
+  return f;
  }
- document.addEventListener('click',e=>{const b=e.target.closest('#bt-raiz [data-bt]');if(!b||b.disabled)return;const a=b.dataset.bt;if(a==='marcar')marcar();else if(a==='pausa'||a==='reanudar')marcar(a);else if(a==='pagar'||a==='pago-pendiente')pagoCambiar(b.dataset.id,a==='pago-pendiente');else if(a==='historial-pagos')historialPagos();else if(a==='actualizar')cargar();else if(a==='calcular')calcular(b.dataset.id);else if(a==='agregar'||a==='editar')editar(b.dataset.id);else if(a==='registro'){E.registro=!E.registro;E.actual=true;E.semana=null;E.data=null;cargar();}else if(E.registro&&['hoy','anterior','siguiente'].includes(a)){E.actual=a==='hoy';E.semana=a==='hoy'?null:sumarDias(E.semana,a==='anterior'?-7:7);cargar();}});
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('bt-modal')&&!$('bt-modal button[type="submit"]')?.disabled)$('bt-modal').remove();});
+ function agregarTrabajador(){
+  if(E.data?.yo.rol!=='supervisor')return;
+  const f=formularioEquipo('Agregar trabajador',
+   '<label>Nombre y apellido<input name="nombre" maxlength="80" required autocomplete="off"></label>',
+   'Agregar trabajador',form=>({metodo:'bitacora_agregar_trabajador',datos:{p_nombre:form.elements.nombre.value.trim()}}));
+  f.elements.nombre.focus();
+ }
+ function editar(id,personaId){
+  if(E.data?.yo.rol!=='supervisor')return;
+  const persona=E.data.personas.find(p=>p.user_id===personaId);
+  const j=persona?.activa||E.data.jornadas.find(x=>x.id===id);
+  const cerrar=Boolean(persona?.activa);
+  const ahora=new Date(Date.parse(E.data.ahora)+Date.now()-E.leidoEn).toISOString();
+  const hoy=local(ahora).slice(0,10), semana=E.data.semana;
+  const diaInicial=(!persona&&E.registro&&(hoy<semana||hoy>sumarDias(semana,6)))?semana:hoy;
+  const entrada=local(j?.entrada),salida=local(j?.salida||(cerrar?ahora:null));
+  const dia=entrada.slice(0,10)||diaInicial, diaSalida=salida.slice(0,10)||dia;
+  const titulo=cerrar?'Anotar salida':j?'Corregir horario':persona?'Anotar entrada':'Agregar horario';
+  const usuario=j?.user_id||personaId;
+  const campos=`<label>Trabajador<select name="usuario" ${usuario?'disabled':''}>${E.data.personas.map(p=>`<option value="${esc(p.user_id)}" ${p.user_id===usuario?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select></label>
+   <label>Fecha<input name="fecha" type="date" required max="${hoy}" value="${dia}"></label>
+   <div class="bt-horas"><label>Entrada<input name="entrada" type="time" required value="${entrada.slice(11)||(persona?local(ahora).slice(11):'')}"></label>
+   <label>Salida<input name="salida" type="time" ${cerrar?'required':''} value="${salida.slice(11)}"></label></div>
+   ${cerrar?'':'<p>Si todavía está trabajando, dejá la salida vacía.</p>'}
+   <label class="bt-otro-dia"><input type="checkbox" name="otroDia" ${diaSalida!==dia?'checked':''}> La salida es otro día</label>
+   <div data-fecha-salida ${diaSalida===dia?'hidden':''}><label>Fecha de salida<input type="date" name="fechaSalida" max="${hoy}" value="${diaSalida}"></label></div>
+   <details class="bt-nota"><summary>Motivo (opcional)</summary><label>Motivo<input name="motivo" maxlength="500"></label></details>`;
+  const f=formularioEquipo(titulo,campos,j&&!cerrar?'Guardar corrección':titulo==='Agregar horario'?'Guardar horario':titulo,form=>{
+   const {usuario,fecha,entrada,salida,otroDia,fechaSalida,motivo}=form.elements;
+   const inicio=fecha.value+'T'+entrada.value;
+   const fin=salida.value?(otroDia.checked?fechaSalida.value:fecha.value)+'T'+salida.value:null;
+   const conservar=(valor,original)=>valor&&valor===local(original)?original:iso(valor);
+   const desde=conservar(inicio,j?.entrada|| (persona?ahora:null));
+   const hasta=conservar(fin,j?.salida||(cerrar?ahora:null));
+   if(hasta&&Date.parse(hasta)<=Date.parse(desde))throw new Error('La salida debe ser posterior a la entrada. Si terminó otro día, elegí la fecha de salida.');
+   return {metodo:'bitacora_corregir',datos:{p_id:j?.id||null,p_usuario:usuario.value,p_version:j?.version||null,p_entrada:desde,p_salida:hasta,p_motivo:motivo.value.trim()}};
+  });
+  const {otroDia,fecha,fechaSalida}=f.elements;
+  function mostrarFechaSalida(){
+   f.querySelector('[data-fecha-salida]').hidden=!otroDia.checked;
+   fechaSalida.required=otroDia.checked;f.elements.salida.required=cerrar||otroDia.checked;
+   fechaSalida.min=fecha.value;
+  }
+  otroDia.onchange=()=>{if(otroDia.checked&&fechaSalida.value<=fecha.value)fechaSalida.value=sumarDias(fecha.value,1);mostrarFechaSalida();};
+  fecha.oninput=mostrarFechaSalida;mostrarFechaSalida();
+  (cerrar?f.elements.salida:f.elements.entrada).focus();
+ }
+ document.addEventListener('click',e=>{const b=e.target.closest('#bt-raiz [data-bt]');if(!b||b.disabled)return;const a=b.dataset.bt;if(a==='marcar')marcar();else if(a==='pausa'||a==='reanudar')marcar(a);else if(a==='pagar'||a==='pago-pendiente')pagoCambiar(b.dataset.id,a==='pago-pendiente');else if(a==='historial-pagos')historialPagos();else if(a==='actualizar')cargar();else if(a==='calcular')calcular(b.dataset.id);else if(a==='trabajador')agregarTrabajador();else if(a==='fichar')editar(null,b.dataset.id);else if(a==='agregar'||a==='editar')editar(b.dataset.id);else if(a==='registro'){E.registro=!E.registro;E.actual=true;E.semana=null;E.data=null;cargar();}else if(E.registro&&['hoy','anterior','siguiente'].includes(a)){E.actual=a==='hoy';E.semana=a==='hoy'?null:sumarDias(E.semana,a==='anterior'?-7:7);cargar();}});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('bt-modal')&&!document.querySelector('#bt-modal button[type="submit"]')?.disabled)$('bt-modal').remove();});
  window.addEventListener('online',()=>{if(activeTab==='bitacora')cargar();});window.addEventListener('offline',()=>{if(activeTab==='bitacora')render();});
  window.Bitacora={iniciar,permitido,abrir(){iniciar();E.registro=false;E.actual=true;E.semana=null;E.data=null;cargar();clearInterval(E.timer);E.timer=setInterval(()=>{if(activeTab==='bitacora'&&!document.hidden&&!$('bt-modal'))cargar();},30000);}};
 })();
