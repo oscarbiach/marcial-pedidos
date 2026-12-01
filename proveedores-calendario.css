@@ -40,6 +40,9 @@
 .cp-dialog .cp-recepcion{display:flex;align-items:center;gap:8px}
 .cp-dialog footer{justify-content:flex-end;gap:8px;margin-top:20px}
 .cp-form-error{color:#a62828;font-size:13px;margin-top:10px}
+.cp-fija{font-size:11px;font-weight:700;color:#496194;background:#eef2fa;padding:3px 7px;border-radius:6px}
+.cp-ayuda{font-size:12px;color:var(--m-tinta-3);line-height:1.5;margin:8px 0 0}
+.cp-repeat{padding:12px;background:#eef2fa;border-radius:9px;color:#334d7b}
 @media(min-width:761px) and (max-width:1100px){.cp-board{gap:6px}.cp-day{padding-left:5px;padding-right:5px}.cp-today-label{padding:2px 4px}}
 @media(max-width:760px){.cp-header{padding:15px 0;flex-wrap:wrap}.cp-bar{align-items:start;flex-wrap:wrap;padding:14px}.cp-board{grid-template-columns:1fr;gap:10px}.cp-day{min-height:0}.cp-dia-head{padding:10px 2px}.cp-empty{margin:12px 0 5px}.cp-periodo h3{font-size:17px}.cp-header .cp-primary{font-size:13px}.cp-day .cp-add{width:38px;height:38px}}
 
