@@ -101,7 +101,7 @@ window.BitacoraAsistencia = (() => {
 
   async function informe(desde, hasta, persona, detallado, leer, vigente) {
     const cabecera = ['Fecha', 'Trabajador'];
-    const filas = [cabecera.concat(detallado ? ['Entrada', 'Salida', 'Fin de tramo', 'Tiempo en el día'] : ['Tiempo cerrado', 'Tiempo en curso', 'Total trabajado'])];
+    const filas = [cabecera.concat(detallado ? ['Entrada', 'Salida', 'Estado del registro', 'Tiempo en el día'] : ['Tiempo cerrado', 'Tiempo en curso', 'Total trabajado'])];
     let dia = desde, corte;
     while (dia <= hasta && vigente()) {
       const datos = await leer(dia);
