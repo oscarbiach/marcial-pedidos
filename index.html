@@ -1620,7 +1620,8 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
      (que es justo cuando se carga un pedido en el campo). Version fija. -->
 <script src="./vendor/supabase-2.45.4.min.js"></script>
 <link rel="stylesheet" href="calendario.css?v=170">
-<script src="calendario.js?v=170"></script>
+<script src="calendario.js?v=173"></script>
+<link rel="stylesheet" href="pantallas-compactas.css?v=173">
 </head>
 <body>
 
@@ -3210,6 +3211,7 @@ window.addEventListener('online', () => refrescarSiCorresponde(20000));
 const TAB_TITLES = { cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', clientes:'Clientes', whatsapp:'WhatsApp', stock:'Stock', notas:'Notas', bitacora:'Bitácora', pagos:'Pagos a proveedores', llegadas:'Llegadas de proveedores' };
 
 function setTab(tab) {
+  window.cerrarMenuSecciones?.();
   if (tab === 'whatsapp' && state.who === 'Thiago') tab = 'pedidos';
   if(tab==='llegadas'&&!window.CalendarioProveedores?.permitido())tab='pedidos';
   if(tab==='pagos'&&!window.ProveedoresPagos?.permitido())tab='pedidos';
@@ -6704,5 +6706,6 @@ function abrirInstalar() {
 <script src="armado-pedido.js?v=165"></script>
 <script src="reparto-control.js?v=165"></script>
 <script src="reparto-vivo.js?v=170"></script>
+<script src="navegacion.js?v=173"></script>
 </body>
 </html>
