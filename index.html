@@ -1605,7 +1605,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="proveedores-pagos.css?v=162">
 <link rel="stylesheet" href="stock-pantalla.css?v=152">
 <link rel="stylesheet" href="preparacion.css">
-<link rel="stylesheet" href="reparto-vivo.css?v=174">
+<link rel="stylesheet" href="reparto-vivo.css?v=184">
 <link rel="stylesheet" href="turnos.css?v=157">
 <link rel="stylesheet" href="armado-pedido.css?v=165">
 <link rel="stylesheet" href="reparto-fotos.css?v=165">
@@ -5956,7 +5956,7 @@ function openPedidoEdit(id, pedidoActual) {
   const p = pedidoActual || state.pedidos.find(x => x.id === id);
   if (!p) return;
   closeModal('detailModal');
-  edicionSoloProductos=pedidoActual?{...p}:null;
+  edicionSoloProductos=(pedidoActual||state.who==='Mateo')?{...p}:null;
   document.getElementById('pedidoModal').classList.toggle('solo-productos',!!edicionSoloProductos);
   document.getElementById('p_editId').value = id;
   document.getElementById('p_cliente').value = p.cliente || '';
@@ -6717,8 +6717,8 @@ function abrirInstalar() {
 <script src="admin.js?v=164"></script>
 <script src="reparto-fotos.js?v=165"></script>
 <script src="armado-pedido.js?v=165"></script>
-<script src="reparto-control.js?v=165"></script>
-<script src="reparto-vivo.js?v=174"></script>
+<script src="reparto-control.js?v=184"></script>
+<script src="reparto-vivo.js?v=184"></script>
 <script src="navegacion.js?v=173"></script>
 </body>
 </html>

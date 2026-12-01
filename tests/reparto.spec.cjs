@@ -170,17 +170,16 @@ test('turnos siempre desplegados y preparación muestra incidencias en vivo',asy
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('turnos manuales: grupos, cambio en vivo, error y carga independiente por turno',async({browser})=>{
+test('turnos manuales: grupos, cambio en vivo, error y carga conjunta de la tanda',async({browser})=>{
  const s=await setup(browser);s.db.pedidos[0].turno='manana';s.db.pedidos[1].turno='tarde';
  s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:1},{pedido_id:'p2',etapa:'preparando',version:1}];
  const o=await s.open('Oscar'),m=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});
- await expect(m.locator('.rv-listo [data-turno="manana"]')).toContainText('Almacén del Centro');
- await expect(m.locator('.rv-preparando [data-turno="tarde"]')).toContainText('La Esquina');
- await expect(m.locator('.turno-selector')).toHaveCount(0);
- await m.locator('[data-rv-turno="manana"]').click();await expect(m.locator('.rv-card')).toHaveCount(1);
- await expect(m.locator('[data-rv="camioneta"]')).toBeEnabled();
- await m.locator('[data-rv="camioneta"]').click();await expect(m.locator('.rc-order')).toHaveCount(1);
- await expect(m.locator('.rc-order')).toContainText('Almacén del Centro');await m.locator('[data-rc="cerrar"]').click();
+ await expect(m.locator('.rv-listo .rv-card')).toContainText('Almacén del Centro');
+ await expect(m.locator('.rv-preparando .rv-card')).toContainText('La Esquina');
+ await expect(m.locator('#rv-raiz .turno-selector,#rv-raiz .turno-grupo,[data-rv-turno]')).toHaveCount(0);
+ await expect(o.locator('.rv-listo [data-turno="manana"]')).toContainText('Almacén del Centro');
+ await expect(o.locator('.rv-listo select')).toHaveCount(0);
+ await expect(m.locator('[data-rv="camioneta"]')).toBeDisabled();
  await o.locator('[data-turno-id="p2"]').selectOption('manana');
  await expect(o.locator('[data-turno-id="p2"]')).toBeEnabled();await s.emit('pedidos');
  await expect(m.locator('.rv-card')).toHaveCount(2);await expect(m.locator('[data-rv="camioneta"]')).toBeDisabled();
@@ -190,8 +189,9 @@ test('turnos manuales: grupos, cambio en vivo, error y carga independiente por t
  await expect(o.locator('#tab-pedidos .cal-dia.es-hoy .cal-turno[data-turno="manana"]')).toContainText('La Esquina');
  await o.evaluate(()=>openPedidoDetail('p2'));await o.locator('#detailBody [data-turno-id="p2"]').selectOption('');
  await expect(o.locator('#detailBody [data-turno-id="p2"]')).toBeEnabled();await s.emit('pedidos');
- await m.locator('[data-rv-turno=""]').click();await expect(m.locator('.rv-card')).toHaveCount(1);
- await expect(m.locator('.rv-card')).toContainText('Sin turno');
+ await m.locator('.rv-preparando [data-to="listo"]').click();
+ await m.locator('[data-rv="camioneta"]').click();
+ await expect(m.locator('.rc-order')).toHaveCount(2);await expect(m.locator('#rc-raiz .turno-grupo')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -223,9 +223,8 @@ test('dos pantallas: envío, avance, retorno y sincronización sin refrescar',as
  await expect(mateo.locator('.rv-preparando .rv-card')).toHaveCount(1);
  await envio.click();await expect(oscar.locator('#tab-reparto')).toHaveClass(/active/);
  await mateo.locator('.rv-card[data-id="p1"]').press('ArrowLeft');
- await expect(oscar.locator('.rv-por_preparar .rv-card')).toHaveCount(1);
- await mateo.locator('.rv-card[data-id="p1"]').press('ArrowRight');
- await expect(oscar.locator('.rv-preparando .rv-card')).toHaveCount(1);
+ await expect(oscar.locator('.rv-preparando .rv-card[data-etapa="preparando"]')).toHaveCount(1);
+ await expect(oscar.locator('[data-stage="por_preparar"]')).toHaveCount(0);
  await mateo.locator('[data-id="p1"][data-to="listo"]').click();
  await expect(oscar.locator('.rv-listo .rv-card')).toHaveCount(1);
  await mateo.locator('.rv-card[data-id="p1"]').press('ArrowLeft');
@@ -243,19 +242,20 @@ async function touch(page,points,hold=false){
 }
 test('gesto corto no cambia de columna, scroll vertical y fallo de escritura',async({browser})=>{
  const s=await setup(browser);enCola(s,'por_preparar');s.db.prep_cola.push({pedido_id:'p2',etapa:'por_preparar',version:1});const page=await s.open('Thiago',{width:390,height:844},{hasTouch:true});
- await expect(page.locator('.rv-por_preparar .rv-card')).toHaveCount(2);
- const card=page.locator('.rv-card[data-id="p1"]');
+ await expect(page.locator('.rv-preparando .rv-card[data-etapa="por_preparar"]')).toHaveCount(2);
+ const card=page.locator('.rv-card[data-id="p1"] li').first();
+ await card.scrollIntoViewIfNeeded();
  let box=await card.boundingBox();
- await touch(page,[{x:box.x+20,y:box.y+50},{x:box.x+23,y:box.y+80},{x:box.x+25,y:box.y+110}]);
+ await touch(page,[{x:box.x+10,y:box.y+5},{x:box.x+13,y:box.y+35},{x:box.x+15,y:box.y+65}]);
  expect(s.moves).toHaveLength(0);
  await card.scrollIntoViewIfNeeded();box=await card.boundingBox();
- await touch(page,[{x:box.x+20,y:box.y+50},{x:box.x+50,y:box.y+50},{x:box.x+130,y:box.y+50}]);
+ await touch(page,[{x:box.x+10,y:box.y+5},{x:box.x+40,y:box.y+5},{x:box.x+120,y:box.y+5}]);
  expect(s.moves).toHaveLength(0);
  await expect(page.locator('#ap-raiz')).toBeHidden();
  await page.clock.runFor(400); // terminar la supresión del click que genera el gesto táctil
  s.fail();await page.locator('[data-id="p2"][data-to="preparando"]').click();
  await expect.poll(()=>s.moves.length).toBe(1);
- await expect(page.locator('.rv-por_preparar .rv-card')).toHaveCount(2);
+ await expect(page.locator('.rv-preparando .rv-card[data-etapa="por_preparar"]')).toHaveCount(2);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'test-results/reparto-mobile.png',fullPage:true});
  expect(s.errors).toEqual([]);await s.close();
@@ -273,12 +273,11 @@ async function soltarEn(page,etapa){
  await page.mouse.move(r.x+r.width/2,r.y+r.height/2,{steps:12});await page.mouse.up();
 }
 test('arrastre libre: destinos válidos, retorno, fuera y Escape',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');const page=await s.open('Oscar');
+ const s=await setup(browser);enCola(s,'preparando');const page=await s.open('Oscar');
  await agarrar(page,'p1');
- await expect(page.locator('[data-stage="preparando"]')).toHaveClass(/rv-drop-allowed/);
- await expect(page.locator('[data-stage="listo"]')).not.toHaveClass(/rv-drop-allowed/);
- await soltarEn(page,'listo');expect(s.moves).toHaveLength(0);
- await agarrar(page,'p1');await soltarEn(page,'por_preparar');expect(s.moves).toHaveLength(0);
+ await expect(page.locator('[data-stage="preparando"]')).not.toHaveClass(/rv-drop-allowed/);
+ await expect(page.locator('[data-stage="listo"]')).toHaveClass(/rv-drop-allowed/);
+ await soltarEn(page,'preparando');expect(s.moves).toHaveLength(0);
  await agarrar(page,'p1');await page.keyboard.press('Escape');await page.mouse.up();
  await expect(page.locator('.rv-ghost')).toHaveCount(0);expect(s.moves).toHaveLength(0);
  await agarrar(page,'p1');await page.mouse.move(5,90);await page.mouse.up();expect(s.moves).toHaveLength(0);
@@ -288,28 +287,27 @@ test('arrastre libre: destinos válidos, retorno, fuera y Escape',async({browser
  await expect(page.locator('.rv-listo .rv-card')).toHaveCount(1);
  await agarrar(page,'p1');await soltarEn(page,'preparando');
  await expect(page.locator('.rv-preparando .rv-card')).toHaveCount(1);
- await agarrar(page,'p1');await soltarEn(page,'por_preparar');
- await expect(page.locator('.rv-por_preparar .rv-card')).toHaveCount(1);
- expect(s.moves.map(m=>m.p_etapa)).toEqual(['preparando','listo','preparando','por_preparar']);
+ await agarrar(page,'p1');await soltarEn(page,'preparando');
+ expect(s.moves.map(m=>m.p_etapa)).toEqual(['listo','preparando']);
  await expect(page.locator('#ap-raiz')).toBeHidden();
  expect(s.errors).toEqual([]);await s.close();
 });
 test('arrastre no pisa cambios que llegan de otra pantalla',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');const page=await s.open('Oscar');
+ const s=await setup(browser);enCola(s,'preparando');const page=await s.open('Oscar');
  await agarrar(page,'p1');
- s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:2,actualizado_por:'Thiago'}];
+ s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:2,actualizado_por:'Thiago'}];
  await s.emit('prep_cola');await page.waitForTimeout(350);
  await expect(page.locator('.rv-ghost')).toBeVisible();
- await soltarEn(page,'preparando');
+ await soltarEn(page,'listo');
  expect(s.moves).toHaveLength(0);
- await expect(page.locator('.rv-preparando .rv-card')).toHaveCount(1);
+ await expect(page.locator('.rv-listo .rv-card')).toHaveCount(1);
  expect(s.errors).toEqual([]);await s.close();
 });
 test('oficina saca con la X de cada columna y puede reenviar la misma preparación',async({browser})=>{
  for(const [who,stage] of [['Oscar','por_preparar'],['Joaquin','preparando'],['Thiago','listo']]){
   const s=await setup(browser);enCola(s,stage);s.db.prep_items.push({item_id:1,peso:2.5,foto:'prueba.jpg'});
   const p=await s.open(who),quitar=p.locator('.rv-quitar[data-id="p1"]');
-  await expect(p.locator('[data-stage]')).toHaveCount(3);await expect(p.locator('[data-rv-turno]')).toHaveCount(0);
+  await expect(p.locator('[data-stage]')).toHaveCount(2);await expect(p.locator('[data-rv-turno]')).toHaveCount(0);
   await quitar.click();await expect(p.locator('.rv-card[data-id="p1"]')).toHaveCount(0);
   await irAPedidos(p,s);const envio=p.locator('[data-envio-pedido="p1"]').first();await expect(envio).toHaveText('ENVIAR A REPARTO');
   await envio.click();await expect(envio).toHaveAttribute('aria-label','En reparto · Preparando');expect(s.db.prep_items[0]).toMatchObject({peso:2.5,foto:'prueba.jpg'});
@@ -321,7 +319,7 @@ test('autoscroll durante arrastre y limpieza al cambiar de pestaña',async({brow
  const s=await setup(browser);for(let i=10;i<25;i++)s.db.pedidos.push(pedido('p'+i,'Cliente '+i));
  s.db.prep_cola=s.db.pedidos.map(p=>({pedido_id:p.id,etapa:'por_preparar',version:1}));
  const page=await s.open('Oscar');await agarrar(page,'p1');
- const list=page.locator('[data-col="por_preparar"]'),r=await list.boundingBox();
+ const list=page.locator('[data-col="preparando"]'),r=await list.boundingBox();
  await page.mouse.move(r.x+50,Math.min(r.y+r.height-5,930),{steps:10});
  await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThan(40);
  await page.evaluate(()=>goTab('pedidos'));
@@ -330,19 +328,19 @@ test('autoscroll durante arrastre y limpieza al cambiar de pestaña',async({brow
  expect(s.errors).toEqual([]);await s.close();
 });
 test('Mateo mueve desde el cuerpo de la tarjeta con pulsación larga',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');
- const page=await s.open('Mateo',{width:390,height:844},{hasTouch:true});
+ const s=await setup(browser);enCola(s,'preparando');
+ const page=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});
  const r=await page.locator('.rv-card[data-id="p1"] li').boundingBox();
- const target=await page.locator('[data-stage="preparando"]>h3').boundingBox();
+ const target=await page.locator('[data-stage="listo"]>h3').boundingBox();
  await touch(page,[{x:r.x+16,y:r.y+16},{x:r.x+16,y:r.y+50},{x:target.x+target.width/2,y:target.y+20}],true);
- await expect(page.locator('.rv-preparando .rv-card')).toHaveCount(1);
+ await expect(page.locator('.rv-listo .rv-card')).toHaveCount(1);
  await expect(page.locator('#ap-raiz')).toBeHidden();
  await expect(page.locator('.rv-ghost')).toHaveCount(0);
  await page.locator('.rv-card[data-id="p1"] li').scrollIntoViewIfNeeded();
- const back=await page.locator('.rv-card[data-id="p1"] li').boundingBox(),queue=await page.locator('[data-stage="por_preparar"]>h3').boundingBox();
+ const back=await page.locator('.rv-card[data-id="p1"] li').boundingBox(),queue=await page.locator('[data-stage="preparando"]>h3').boundingBox();
  await touch(page,[{x:back.x+25,y:back.y+10},{x:queue.x+40,y:queue.y+20}],true);
- await expect(page.locator('.rv-por_preparar .rv-card')).toHaveCount(1);
- expect(s.moves.map(m=>m.p_etapa)).toEqual(['preparando','por_preparar']);
+ await expect(page.locator('.rv-preparando .rv-card')).toHaveCount(1);
+ expect(s.moves.map(m=>m.p_etapa)).toEqual(['listo','preparando']);
  expect(s.errors).toEqual([]);await s.close();
 });
 test('detalle conserva peso en edición; novedades y navegación de Mateo',async({browser})=>{
@@ -496,8 +494,8 @@ test('novedades remotas preservan borradores; pedido despachado deja de ser edit
 });
 
 test('arrastrar desde el nombre y los productos no selecciona texto ni abre el armado',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');const page=await s.open('Oscar');
- for(const [selector,stage] of [['h3','preparando'],['li','por_preparar']]){
+ const s=await setup(browser);enCola(s,'preparando');const page=await s.open('Oscar');
+ for(const [selector,stage] of [['h3','listo'],['li','preparando']]){
   await page.locator('.rv-card[data-id="p1"] '+selector).first().scrollIntoViewIfNeeded();
   const r=await page.locator('.rv-card[data-id="p1"] '+selector).first().boundingBox();
   await page.mouse.move(r.x+12,r.y+8);await page.mouse.down();await page.mouse.move(r.x+70,r.y+15,{steps:8});
@@ -582,20 +580,19 @@ test('control viejo rechaza carga y muestra el cambio para revisar de nuevo',asy
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('Por preparar solo muestra el pedido; Mateo no ve autor ni fecha',async({browser})=>{
+test('Un pedido anterior abre el armado desde Preparando; Mateo no ve autor ni fecha',async({browser})=>{
  const s=await setup(browser);enCola(s,'por_preparar');
  s.db.pedidos[0].pedido_items.push(...[10,11,12].map(id=>({id,producto:'Producto '+id,cantidad:id,orden:id})));
  const mateo=await s.open('Mateo',{width:390,height:844},{hasTouch:true}),oscar=await s.open('Oscar');
  const card=mateo.locator('.rv-card[data-id="p1"]');
- await expect(card.locator('button,.rv-grip,.rv-card-top')).toHaveCount(0);
+ await expect(card.locator('.rv-grip,.rv-card-top')).toHaveCount(0);
  await expect(card.locator('li')).toHaveCount(4);
  await expect(oscar.locator('.rv-card[data-id="p1"] .rv-card-top')).toContainText('Oscar');
  await expect(oscar.locator('.rv-card[data-id="p1"] .rv-card-top')).toContainText('16/11/2026');
- await card.locator('h3').tap();await expect(mateo.locator('#ap-raiz')).toBeHidden();
- await card.press('Enter');await card.press('Space');await expect(mateo.locator('#ap-raiz')).toBeHidden();
- await oscar.locator('.rv-card[data-id="p1"] h3').click();await expect(oscar.locator('#ap-raiz')).toBeHidden();
- await card.press('ArrowRight');await expect(mateo.locator('.rv-preparando .rv-card')).toHaveCount(1);
- await expect(mateo.locator('.rv-preparando .rv-card button')).toHaveText('Marcar listo →');
+ await card.getByRole('button',{name:'Abrir para armar'}).tap();
+ await expect(mateo.locator('#ap-raiz')).toBeVisible();
+ await expect(oscar.locator('.rv-preparando .rv-card[data-etapa="preparando"]')).toHaveCount(1);
+ expect(s.moves.map(m=>m.p_etapa)).toEqual(['preparando']);
  expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -671,9 +668,11 @@ test('desplazamiento vertical desde una tarjeta de Mateo no mueve ni abre pedido
  const s=await setup(browser);enCola(s,'por_preparar');
  for(let i=10;i<16;i++){s.db.pedidos.push(pedido('p'+i,'Cliente '+i));s.db.prep_cola.push({pedido_id:'p'+i,etapa:'por_preparar',version:1});}
  const page=await s.open('Mateo',{width:390,height:844},{hasTouch:true});
- const r=await page.locator('.rv-card[data-id="p1"]').boundingBox();
- await touch(page,[{x:r.x+80,y:r.y+r.height-20},{x:r.x+80,y:r.y+r.height-55},{x:r.x+80,y:r.y+10}]);
- expect(await page.evaluate(()=>scrollY)).toBeGreaterThan(30);expect(s.moves).toHaveLength(0);
+ const producto=page.locator('.rv-card[data-id="p1"] li').first();await producto.scrollIntoViewIfNeeded();
+ const r=await producto.boundingBox(),scroll=()=>page.locator('.rv-preparando .rv-list').evaluate(el=>scrollY+el.scrollTop);
+ const antes=await scroll();
+ await touch(page,[{x:r.x+10,y:r.y+8},{x:r.x+10,y:r.y-27},{x:r.x+10,y:r.y-90}]);
+ expect((await scroll())-antes).toBeGreaterThan(30);expect(s.moves).toHaveLength(0);
  await expect(page.locator('#ap-raiz')).toBeHidden();await expect(page.locator('.rv-ghost')).toHaveCount(0);
  await page.context().setOffline(true);await expect(page.locator('.rv-connection')).toHaveText('Sin conexión');
  await expect(page.locator('.rv-card').first()).toHaveCSS('touch-action','pan-y');
@@ -817,9 +816,14 @@ test('remito anticipado solo para Oscar y Joaquin; Mateo lo ve al pasar a Listos
  await expect(oscar.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
  await oscar.locator('.rv-listo [data-rv="marcar-remito"]').click();
  await expect(oscar.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
+ await s.emit('pedidos');
+ await expect(joaquin.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
  await joaquin.locator('.rv-listo [data-rv="marcar-remito"]').click();
  await expect(joaquin.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
+ await expect(joaquin.locator('.rv-listo .rv-card')).toHaveCSS('background-color','rgb(238, 248, 242)');
+ await expect(joaquin.locator('.rv-listo .rv-card')).toHaveClass(/rv-remito-confirmado/);
  await expect(joaquin.locator('#rc-raiz')).toHaveCount(0);
+ await s.emit('pedidos');
  await expect(mateo.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
  for(const p of [mateo,thiago])await expect(p.locator('[data-rv="marcar-remito"]')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
@@ -832,8 +836,8 @@ test('Listos muestra remito hecho y preparación distingue productos completos e
  s.db.prep_items=[{item_id:1,separado:true,peso:5.45,foto:'peso.jpg'}];await s.emit('prep_items');
  await expect(page.locator('.rv-product-done')).toHaveCount(1);
  s.db.prep_cola[0].etapa='listo';s.db.pedidos[0].remito_hecho=true;await s.emit('pedidos');
- await expect(page.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
- s.db.pedidos[0].remito_hecho=false;await s.emit('pedidos');await expect(page.locator('.rv-remito-done')).toHaveCount(0);
+ await expect(page.locator('.rv-listo [data-rv="marcar-remito"][aria-pressed="true"]')).toHaveText('Remito hecho');
+ s.db.pedidos[0].remito_hecho=false;await s.emit('pedidos');await expect(page.locator('[data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
  expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -952,7 +956,7 @@ test('movimiento confirmado con respuesta perdida se recupera sin duplicar ni ac
 test('una lectura iniciada antes de mover no devuelve la tarjeta a la columna vieja',async({browser})=>{
  const s=await setup(browser);enCola(s,'por_preparar');const p=await s.open('Oscar');await p.evaluate(()=>{const db=window.__db;window.__db=async q=>{const data=await db(q);if(q.table==='prep_cola'&&!window.lecturaVieja){window.lecturaVieja=true;return new Promise(resolve=>window.soltarLecturaVieja=()=>resolve(data));}return data;};RepartoVivo.refrescar();});
  await expect.poll(()=>p.evaluate(()=>!!window.soltarLecturaVieja)).toBe(true);await p.locator('[data-rv="mover"][data-id="p1"]').click();await expect(p.locator('.rv-preparando .rv-card[data-id="p1"]')).toBeVisible();
- await p.evaluate(()=>{new MutationObserver(()=>{if(document.querySelector('.rv-por_preparar .rv-card[data-id="p1"]'))window.retroceso=true;}).observe(document.getElementById('rv-raiz'),{childList:true,subtree:true});window.soltarLecturaVieja();});
+ await p.evaluate(()=>{new MutationObserver(()=>{if(document.querySelector('.rv-preparando .rv-card[data-id="p1"][data-etapa="por_preparar"]'))window.retroceso=true;}).observe(document.getElementById('rv-raiz'),{childList:true,subtree:true});window.soltarLecturaVieja();});
  await p.waitForTimeout(400);expect(await p.evaluate(()=>!!window.retroceso)).toBe(false);await expect(p.locator('.rv-preparando .rv-card[data-id="p1"]')).toBeVisible();expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -1769,7 +1773,7 @@ test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus s
  await expect(nav.locator('button:visible')).toHaveCount(4);
  const altos=await nav.locator('button:visible').evaluateAll(bs=>bs.map(b=>Math.round(b.getBoundingClientRect().top)));
  expect(new Set(altos).size).toBe(1);
- await expect(p.locator('.rv-oficina [data-stage="por_preparar"]')).toBeVisible();
+ await expect(p.locator('.rv-oficina [data-stage="preparando"]')).toBeVisible();
  await mas.click();await expect(mas).toHaveAttribute('aria-expanded','true');await p.keyboard.press('Escape');await expect(mas).toBeFocused();
  await mas.click();await p.locator('#appTitle').click();await expect(mas).toHaveAttribute('aria-expanded','false');
  await mas.click();await nav.locator('[data-tab="llegadas"]').click();await expect(p.locator('#tab-llegadas')).toHaveClass(/active/);

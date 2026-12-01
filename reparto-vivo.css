@@ -170,7 +170,7 @@ body.reparto-vivo #repBar { display:none !important; }
 .entrega-switch button span{border-radius:12px;padding:2px 5px;background:#ffffff65;font-size:11px}.entrega-switch [aria-pressed="true"] span{background:#ffffff25}
 .rv-enviar{color:#245790;border-color:#bccfe2}.rv-enviar svg,.rv-quitar svg{flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .oc-pie:has(.rv-enviar),.blk-acc:has(.rv-enviar){gap:6px;flex-wrap:wrap}
-.rv-board.rv-oficina{grid-template-columns:repeat(3,minmax(0,1fr))}
+.rv-board.rv-oficina{grid-template-columns:repeat(2,minmax(0,1fr))}
 .rv-oficina .rv-card-top{padding-right:38px}
 .rv .rv-quitar{position:absolute;top:2px;right:2px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:none;background:transparent;color:#657b90}
 .rv-quitar svg{box-sizing:content-box;border:1px solid #d6dfeb;border-radius:50%;padding:4px;background:white}
@@ -179,3 +179,29 @@ body.reparto-vivo #repBar { display:none !important; }
 
 .rv .rv-quitar svg{transition:background-color .18s,border-color .18s,color .18s,transform .18s}
 .rv .rv-quitar:is(:hover,:focus-visible) svg{background:#b82032;border-color:#a0182a;color:white;transform:scale(1.1)}
+
+.rv .rv-card .rv-remito-toggle {
+ display:flex; align-items:center; justify-content:center; gap:7px; width:fit-content; min-height:40px;
+ border-radius:20px; margin:10px auto 0; color:#42576b; background:white;
+}
+.rv-remito-toggle svg {
+ width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;
+}
+.rv .rv-card .rv-remito-toggle[aria-pressed="true"] {color:#135a43;background:#cceada;border-color:#8dc5a9}
+.rv-listo .rv-card:has(.rv-remito-toggle[aria-pressed="true"]) {background:#eef8f2;border-color:#97c8ac}
+.rv-listo .rv-card:has(.rv-remito-toggle[aria-pressed="true"]) .rv-remito-toggle {background:#196447;border-color:#196447;color:white}
+@media(prefers-reduced-motion:no-preference) {
+ .rv-card.rv-remito-confirmado {isolation:isolate;overflow:hidden}
+ .rv-remito-confirmado::before {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(110deg,transparent 10%,#b8dfc9 49%,transparent 88%);animation:pasadaRemito 1.05s cubic-bezier(.22,.69,.22,1) both}
+ .rv-remito-confirmado .rv-remito-toggle svg {animation:firmaRemito .6s .14s cubic-bezier(.17,.8,.24,1) both}
+ .rv-remito-confirmado::before {animation-delay:var(--demora-remito,0ms)}
+ .rv-remito-confirmado .rv-remito-toggle svg {animation-delay:calc(.14s + var(--demora-remito,0ms))}
+ @keyframes pasadaRemito {from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+ @keyframes firmaRemito {from{opacity:0;transform:translateY(4px) scale(.75)}to{opacity:1;transform:none}}
+}
+.rv-board.rv-mateo {
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ max-width:860px;
+ margin:8px auto 0;
+}
+@media(max-width:760px){.rv-board.rv-mateo{grid-template-columns:1fr}}
