@@ -45,9 +45,9 @@ body:has(#tab-cargar.active){background:radial-gradient(ellipse at 5% 5%,#e0e7fc
   --fondo-pedido:#edf1f5;--borde-pedido:#bcc8d5;--acento-pedido:#718399;
   background:var(--fondo-pedido);border-color:var(--borde-pedido);border-top-color:var(--acento-pedido)
 }
-:is(#tab-cargar,#pedidoModal) .form-card:has(:is(#n_turno,#p_turno) option[value="manana"]:checked){--fondo-pedido:#ffe2a0;--borde-pedido:#dcae50;--acento-pedido:#bc820c}
-:is(#tab-cargar,#pedidoModal) .form-card:has(:is(#n_turno,#p_turno) option[value="tarde"]:checked){--fondo-pedido:#d6dffd;--borde-pedido:#98a8de;--acento-pedido:#5269b1}
-:is(#tab-cargar,#pedidoModal) .form-card:has(:is(#n_retiro,#p_retiro):checked){--fondo-pedido:#d4eee3;--borde-pedido:#80b9a9;--acento-pedido:#117a65}
+#tab-cargar .form-card:has(#n_turno option[value="manana"]:checked){--fondo-pedido:#ffe2a0;--borde-pedido:#dcae50;--acento-pedido:#bc820c}
+#tab-cargar .form-card:has(#n_turno option[value="tarde"]:checked){--fondo-pedido:#d6dffd;--borde-pedido:#98a8de;--acento-pedido:#5269b1}
+#tab-cargar .form-card:has(#n_retiro:checked){--fondo-pedido:#d4eee3;--borde-pedido:#80b9a9;--acento-pedido:#117a65}
 :is(#tab-cargar,#pedidoModal) .items-section h4::before{background:var(--acento-pedido)}
 @media(prefers-reduced-motion:no-preference){:is(#tab-cargar,#pedidoModal) .form-card{transition:background-color .18s,border-color .18s}}
 
