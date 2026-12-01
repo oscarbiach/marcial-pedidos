@@ -1167,28 +1167,28 @@ test('monitor de comprometido: clientes, fechas, retiros, actualización y panta
  const s=await setup(browser);s.db.pedidos.forEach(p=>p.pedido_items=p.pedido_items.map(i=>({...i,producto:'Pan clásico'})));const p=await s.open('Oscar',{width:1920,height:1080});
  await p.evaluate(rows=>{state.pedidos=rows.filter(r=>!r.eliminado_en).map(mapPedido_);goTab('pedidos');StockPantalla.abrir();},s.db.pedidos);
  await expect(p.locator('#stock-pantalla')).toBeVisible();
- await expect(p.locator('#sp-cifras')).toHaveText('1 producto · 3 pedidos');
- await expect(p.locator('#sp-grid')).toContainText('Almacén del Centro');await expect(p.locator('.sp-fila span')).toHaveCount(0);
- await expect(p.locator('#sp-grid')).not.toContainText('Despachado');await expect(p.locator('#sp-grid')).not.toContainText('Eliminado');
+ await expect(p.locator('#sm-indice button')).toHaveCount(1);await expect(p.locator('.sm-fila')).toHaveCount(3);
+ await expect(p.locator('#sm-filas')).toContainText('Almacén del Centro');
+ await expect(p.locator('#sm-filas')).not.toContainText('Despachado');await expect(p.locator('#sm-filas')).not.toContainText('Eliminado');
  expect(await p.evaluate(()=>document.getElementById('appShell').inert)).toBe(true);
- await p.locator('#sp-filtro').selectOption('freezer');await expect(p.locator('.sp-vacio')).toBeVisible();
+ await p.locator('#sp-filtro').selectOption('freezer');await expect(p.locator('#sm-producto')).toHaveText('Sin stock comprometido');
  await p.locator('#sp-filtro').selectOption('panes');
  await p.evaluate(()=>{state.pedidos.find(p=>p.id==='p1').estado='Despachado';renderPedidos();});
- await expect(p.locator('#sp-cifras')).toHaveText('1 producto · 2 pedidos');
+ await expect(p.locator('.sm-fila')).toHaveCount(2);
  await p.evaluate(()=>{state.pedidos=Array.from({length:18},(_,i)=>({id:'k'+i,cliente:'Cliente '+i,estado:'Pendiente',fechaEntrega:'2026-11-16',items:[{prod:'Pan variedad '+Math.floor(i/3),qty:1}]}));renderPedidos();});
- await expect(p.locator('.sp-card')).toHaveCount(6);
- await expect(p.locator('.sp-fila')).toHaveCount(18);
- await expect(p.locator('#sp-paginas')).toBeHidden();
+ await expect(p.locator('#sm-indice button')).toHaveCount(6);
+ await expect(p.locator('.sm-fila')).toHaveCount(3);
+ await p.locator('#sm-indice button').last().click();await expect(p.locator('#sm-producto')).toHaveText('Pan variedad 5');
  await p.screenshot({path:'test-results/stock-monitor-1920.png'});
- await expect(p.locator('#sp-capacidad')).toBeHidden();
- const antes=await p.locator('#sp-grid').innerHTML();await p.clock.runFor(16000);expect(await p.locator('#sp-grid').innerHTML()).toBe(antes);
+ await expect(p.locator('#sm-mandos')).toBeVisible();
+ await p.getByRole('button',{name:'Pausar',exact:true}).click();const antes=await p.locator('#sm-filas').innerHTML();await p.clock.runFor(16000);expect(await p.locator('#sm-filas').innerHTML()).toBe(antes);
  await p.setViewportSize({width:1366,height:768});
  await p.screenshot({path:'test-results/stock-monitor-1366.png'});
- await expect(p.locator('#sp-capacidad')).toBeHidden();
- expect(await p.locator('.sp-fila b').evaluateAll(es=>es.every(e=>parseFloat(getComputedStyle(e).fontSize)>=18))).toBe(true);
- expect(await p.locator('#sp-grid').evaluate(e=>e.scrollWidth<=e.clientWidth+2&&e.scrollHeight<=e.clientHeight+2)).toBe(true);
+ await expect(p.locator('#sm-producto')).toBeVisible();
+ expect(await p.locator('.sm-fila span').evaluateAll(es=>es.every(e=>parseFloat(getComputedStyle(e).fontSize)>=18))).toBe(true);
+ expect(await p.locator('#sm-filas').evaluate(e=>e.scrollWidth<=e.clientWidth+2&&e.scrollHeight<=e.clientHeight+2)).toBe(true);
  await p.context().setOffline(true);await expect(p.locator('#sp-estado')).toContainText('Sin conexión');
- await p.locator('[data-sp="cerrar"]').click();await expect(p.locator('#stock-pantalla')).toHaveCount(0);
+ await p.locator('[data-sp="cerrar"]').click();await expect(p.locator('body.stock-monitor')).toHaveCount(0);
  expect(await p.evaluate(()=>document.getElementById('appShell').inert)).toBe(false);
  expect(s.errors).toEqual([]);await s.close();
 });
@@ -1226,7 +1226,7 @@ test('Juan Marcos consulta stock comprometido sin obtener administración',async
  await expect(p.locator('#pcNav [data-tab="stock"]')).toBeVisible();
  await p.locator('#pcNav [data-tab="stock"]').click();
  await expect(p.locator('#tab-stock #stock-pantalla')).toBeVisible();
- await expect(p.locator('.sp-card')).toContainText('Hifry');
+ await expect(p.locator('#sc-detalle')).toContainText('Hifry');
  expect(await p.evaluate(()=>StockUI._E.ok)).toBe(false);
  await expect(p.locator('#adminBtn')).toBeHidden();
  await p.locator('[data-sp="completa"]').click();
@@ -1249,11 +1249,11 @@ test('Stock abre comprometido normal, separa fechas y permite volver del kiosco'
  await expect(p.locator('#tab-stock #stock-pantalla.sp-normal')).toBeVisible();
  await expect(p.locator('#comp-monitor')).toHaveCount(0);
  await expect(p.getByText('Recuento',{exact:true})).toHaveCount(0);
- await expect(p.locator('.sp-card')).toHaveCount(4);
- await expect(p.locator('.sp-hoy')).toContainText('Hifry');await expect(p.locator('.sp-hoy')).not.toContainText('La Morena');
- await expect(p.locator('.sp-futuro')).toContainText('Mañana · 17/11/2026');
- await expect(p.locator('.sp-atrasado')).toContainText('ATRASADO');
- await expect(p.locator('.sp-sin-fecha')).toContainText('Sin fecha de entrega');
+ await expect(p.locator('.sc-fecha')).toHaveCount(4);
+ await p.locator('[data-sc-dia="2026-11-16"]').click();await expect(p.locator('.sc-cliente')).toHaveCount(1);await expect(p.locator('.sc-cliente')).toContainText('Hifry');
+ await p.getByText('Ver todas las fechas').click();await expect(p.locator('.sc-cliente')).toHaveCount(4);
+ await expect(p.locator('.sc-fecha')).toContainText(['Atrasado','Hoy','Mañana','Sin fecha de entrega']);
+
  expect(await p.evaluate(()=>document.getElementById('appShell').inert)).toBe(false);
  await p.screenshot({path:'test-results/stock-normal.png'});
  await p.locator('[data-sp="completa"]').click();await expect(p.locator('body.stock-monitor')).toHaveCount(1);
@@ -1268,11 +1268,11 @@ test('Stock: sectores completos y encabezado sin superposición al desplazar',as
  const s=await setup(browser),p=await s.open('Oscar',{width:1366,height:768});
  const sectores={panes:['Pan liso - Kalis'],deposito:['Aceitunas verdes','Mayonesa','Aderezo','Tomate triturado','DDL Cunete','Dulce de leche','Condimentos','Pimiento morrón','Tomate perita','Pickles','Aceite de girasol','Aceite de oliva','Orégano','Pistacho pelado','Variegato','Frutilla para sembrar','Harina 000'],camara:['Panceta','Mozzarella','Jamón','Carne picada','Crema'],freezer:['Papas Swift 2kg','Papas One Fry']};
  await p.evaluate(sectores=>{document.body.classList.add('stock-visible');state.pedidos=Object.values(sectores).flat().map((prod,i)=>({id:'s'+i,cliente:'Cliente '+i,estado:'Pendiente',fechaEntrega:'2026-11-16',retiro:true,turno:'tarde',items:[{prod,qty:2}]}));goTab('stock');},sectores);
- for(const [sector,nombres] of Object.entries(sectores)){await p.locator('#sp-filtro').selectOption(sector);expect(await p.locator('.sp-producto h2').allTextContents()).toEqual([...nombres].sort((a,b)=>a.localeCompare(b,'es')));}
- expect(await p.locator('#sp-filtro option').allTextContents()).toEqual(['Panes','Depósito','Cámara','Freezer']);
- await p.locator('#sp-filtro').selectOption('deposito');
- await p.evaluate(()=>window.scrollTo(0,420));
- expect(await p.locator('.sp-cab').evaluate(e=>e.getBoundingClientRect().bottom)).toBeLessThan(0);
+ for(const [sector,nombres] of Object.entries(sectores)){await p.locator('#sc-sector').selectOption(sector);expect(await p.locator('#sc-lista button > span').allTextContents()).toEqual([...nombres].sort((a,b)=>a.localeCompare(b,'es')));}
+ expect(await p.locator('#sc-sector option').allTextContents()).toEqual(['Todos los sectores','Panes','Cámara','Depósito','Freezer']);
+ await p.locator('#sc-sector').selectOption('deposito');await p.locator('#sc-busqueda').fill('girasol');await expect(p.locator('.sc-ficha h2')).toHaveText('Aceite de girasol');await p.locator('#sc-busqueda').fill('');
+ await p.locator('#sc-lista button').last().scrollIntoViewIfNeeded();
+ await expect(p.locator('#sc-lista button').last()).toBeInViewport();
  expect(await p.locator('#appShell>header').evaluate(e=>document.elementFromPoint(100,20)===e||e.contains(document.elementFromPoint(100,20)))).toBe(true);
  await p.screenshot({path:'test-results/stock-scroll.png'});
  await p.evaluate(()=>window.scrollTo(0,0));await p.screenshot({path:'test-results/stock-sectores.png'});
@@ -1283,33 +1283,33 @@ test('Stock: sectores completos y encabezado sin superposición al desplazar',as
 test('Stock suma pendientes de lunes a domingo sin mezclar cajas y unidades',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar');
  await p.evaluate(()=>{state.products.push({n:'Papas congeladas',u:'caja',box:6});state.pedidos=[['2026-11-16',3,false,'Pan clásico'],['2026-11-22',4,false,'Pan clásico'],['2026-11-18',2,true,'Pan clásico'],['2026-11-19',5,false,'Pan integral'],['2026-11-23',100,false,'Pan clásico'],['2026-11-15',99,false,'Pan clásico'],['',999,false,'Pan clásico'],['2026-11-20',1,false,'Papas congeladas'],['2026-11-21',4,true,'Papas congeladas']].map(([fechaEntrega,qty,unidades,prod],i)=>({id:'sum'+i,cliente:'Cliente '+i,estado:'Pendiente',fechaEntrega,items:[{prod,qty,unidades}]}));StockPantalla.abrir();});
- await expect(p.locator('#sp-semana')).toContainText('16/11/2026 — 22/11/2026');await expect(p.locator('#sp-semana strong')).toHaveText(['7 + 2 un.','5']);await expect(p.locator('.sp-semana-producto > span')).toHaveText(['Pan clásico','Pan integral']);await p.screenshot({path:'test-results/stock-semana-variedades.png'});
- await p.locator('#sp-filtro').selectOption('freezer');await expect(p.locator('#sp-semana strong')).toHaveText('1 caja + 4 un.');
+ await expect(p.locator('#sm-indice button b')).toHaveText(['7 cajas','2 un.','5 cajas']);await expect(p.locator('#sm-indice button > span')).toHaveText(['Pan clásico','Pan clásico','Pan integral']);await p.screenshot({path:'test-results/stock-semana-variedades.png'});
+ await p.locator('#sp-filtro').selectOption('freezer');expect((await p.locator('#sm-indice button b').allTextContents()).sort()).toEqual(['1 caja','4 un.']);
  await p.screenshot({path:'test-results/stock-total-semana.png'});
- await p.locator('#sp-filtro').selectOption('deposito');await expect(p.locator('#sp-semana')).toBeHidden();
+ await p.locator('#sp-filtro').selectOption('deposito');await expect(p.locator('#sm-producto')).toHaveText('Sin stock comprometido');
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('kiosco pagina automáticamente, pausa al tocar y reparte productos largos sin perder clientes',async({browser})=>{
+test('kiosco pagina automáticamente, permite pausar y reparte productos largos sin perder clientes',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar',{width:1366,height:768});
  await p.clock.pauseAt(new Date('2026-11-16T15:01:00Z'));
  await p.evaluate(()=>{ultimoRefresh=Date.now();reload=async()=>{};refrescarSiCorresponde=()=>{};state.pedidos=Array.from({length:40},(_,i)=>({id:'k'+i,cliente:'Cliente '+String(i).padStart(2,'0'),estado:'Pendiente',fechaEntrega:'2026-11-16',items:[{prod:i<25?'Pan clásico':'Pan variedad '+i,qty:1}]}));StockPantalla.abrir();});
- await expect(p.locator('#sp-paginas')).toBeVisible();
- const total=Number((await p.locator('#sp-pagina').textContent()).split('/')[1]);expect(total).toBeGreaterThan(1);
+ await expect(p.locator('#sm-mandos')).toBeVisible();
+ const total=Number((await p.locator('#sm-pagina').textContent()).split('/')[1]);expect(total).toBeGreaterThan(1);
  const clientes=[];
  for(let i=0;i<total;i++){
-  clientes.push(...await p.locator('.sp-fila b').allTextContents());
-  expect(await p.locator('#sp-grid').evaluate(e=>e.scrollHeight<=e.clientHeight+2&&e.scrollWidth<=e.clientWidth+2)).toBe(true);
-  await p.clock.runFor(12000);
+  clientes.push(...await p.locator('.sm-fila > span').allTextContents());
+  expect(await p.locator('#sm-filas').evaluate(e=>e.scrollHeight<=e.clientHeight+2&&e.scrollWidth<=e.clientWidth+2)).toBe(true);
+  await p.clock.runFor(14000);
  }
  expect(clientes).toHaveLength(40);expect(new Set(clientes).size).toBe(40);
- await expect(p.locator('#sp-pagina')).toHaveText('1/'+total);
- await p.locator('[data-sp="siguiente"]').click();await expect(p.locator('#sp-pagina')).toContainText('En pausa');
- const pausa=await p.locator('#sp-grid').innerHTML();await p.clock.runFor(12000);expect(await p.locator('#sp-grid').innerHTML()).toBe(pausa);
- await p.clock.runFor(19000);await expect(p.locator('#sp-pagina')).not.toContainText('En pausa');
+ await expect(p.locator('#sm-pagina')).toHaveText('1 / '+total);
+ await p.locator('[data-sp="siguiente"]').click();await p.getByRole('button',{name:'Pausar',exact:true}).click();
+ const pausa=await p.locator('#sm-filas').innerHTML();await p.clock.runFor(14000);expect(await p.locator('#sm-filas').innerHTML()).toBe(pausa);
+ await p.getByRole('button',{name:'Reanudar',exact:true}).click();await p.clock.runFor(15000);expect(await p.locator('#sm-filas').innerHTML()).not.toBe(pausa);
  await p.screenshot({path:'test-results/stock-kiosco-paginas.png'});
- await p.evaluate(()=>{state.pedidos=state.pedidos.slice(0,1);renderPedidos();});await expect(p.locator('#sp-paginas')).toBeHidden();
- const fija=await p.locator('#sp-grid').innerHTML();await p.clock.runFor(36000);expect(await p.locator('#sp-grid').innerHTML()).toBe(fija);
+ await p.evaluate(()=>{state.pedidos=state.pedidos.slice(0,1);renderPedidos();});await expect(p.locator('#sm-mandos')).toBeHidden();
+ const fija=await p.locator('#sm-filas').innerHTML();await p.clock.runFor(36000);expect(await p.locator('#sm-filas').innerHTML()).toBe(fija);
  expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -1320,10 +1320,10 @@ test('monitor conserva medidas distintas, no cuenta cola local y abre desde enla
  const d=await p.evaluate(()=>StockPantalla._datos());expect(d.productos).toHaveLength(4);expect(d.pedidos).toHaveLength(1);
  expect(d.productos.filter(x=>x.prod==='Pan clásico').map(x=>x.qty).sort()).toEqual([2,3]);
  await p.evaluate(()=>{state.products.push({n:'Pan clásico',u:'caja',box:48});StockPantalla.cerrar();StockPantalla.abrir();});
- await expect(p.locator('#sp-grid')).not.toContainText('cajas');expect(await p.locator('.sp-total strong').allTextContents()).toContain('2');
- await expect(p.locator('#sp-grid')).toContainText('3 un.');
- await expect(p.locator('#sp-grid')).not.toContainText('(=');
- await expect(p.locator('#sp-grid')).toContainText('Sin fecha de entrega');await expect(p.locator('#sp-grid')).not.toContainText('999');
+ const medidas=[];for(const boton of await p.locator('#sm-indice button').filter({hasText:'Pan clásico'}).all()){await boton.click();medidas.push(await p.locator('#sm-cantidad').innerText());}
+ expect(medidas.sort()).toEqual(['2 cajas','3 un.']);
+ await expect(p.locator('#sm-filas')).not.toContainText('(=');
+ await expect(p.locator('#sm-filas')).toContainText('Sin fecha');await expect(p.locator('#sm-filas')).not.toContainText('999');
  await p.evaluate(()=>{state.who='Mateo';StockPantalla.render();});await expect(p.locator('#stock-pantalla')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
