@@ -1,0 +1,30 @@
+/* Una señal común para el día actual; los colores de turnos se conservan. */
+:root{--hoy-acento:#145cc5;--hoy-fondo:#edf4ff;--hoy-borde:#a7c9ff}
+.cal-dia.es-hoy,.cp-day.cp-today,.sv-card.sv-day--hoy{
+ border-color:var(--hoy-acento);background:var(--hoy-fondo);box-shadow:0 0 0 2px var(--hoy-acento);
+}
+.cal-dia.es-hoy>.cal-dia-cab,.cp-today>.cp-dia-head,.sv-day--hoy>.sv-dh{
+ background:var(--hoy-acento);color:#fff;border:0;border-radius:8px;padding:10px;gap:6px;margin-bottom:12px;
+}
+.cal-dia.es-hoy>.cal-dia-cab{flex-wrap:wrap;font-size:14px}
+.cal-dia.es-hoy>.cal-dia-cab strong{font-size:24px}
+.cp-today>.cp-dia-head{margin-top:10px}
+.cp-today .cp-dia-head small,.cp-today .cp-dia-head strong,.sv-day--hoy .sv-dh b{color:#fff}
+.cal-dia.es-hoy .cal-dia-cab small,.cp-today-label,.sv-day--hoy .sv-hoy{
+ background:#fff;color:var(--hoy-acento);border-radius:5px;padding:4px 7px;font-size:12px;font-weight:850;letter-spacing:.05em;text-transform:uppercase;
+}
+.cp-today .cp-add{background:#fff;color:var(--hoy-acento);border-color:#fff}
+.sv-day--hoy .sv-dh{flex-wrap:wrap}.sv-day--hoy .sv-count{color:#fff;background:#ffffff26}
+.calendario .cal-tira [aria-current=date]{background:var(--hoy-acento);color:white;border-color:var(--hoy-acento);box-shadow:0 0 0 1px var(--hoy-acento);font-weight:850}
+.calendario .cal-tira [aria-current=date] small{background:#ffffff26;color:#fff}
+.calendario .cal-tira [aria-current=date][aria-pressed=true]{outline:2px solid #0f2a45;outline-offset:2px}
+.rv .rv-day-today>.rv-day-toggle{background:var(--hoy-acento);color:#fff;font-size:14px;font-weight:800;border-radius:8px;box-shadow:0 0 0 2px var(--hoy-borde)}
+.rv-day-today>.rv-day-toggle>b{background:#fff;color:var(--hoy-acento)}
+.sm-dia.hoy:not(:empty),.sc-fecha.sc-fecha-hoy{background:var(--hoy-acento);color:white;border-radius:7px;padding:8px;font-weight:800}
+@media(min-width:768px){
+ :is(#almanaque,#p_almanaque) .dias button{height:42px}
+ :is(#almanaque,#p_almanaque) .dias [aria-current=date]{background:var(--hoy-acento);color:white;border:2px solid var(--hoy-acento);font-weight:850;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1}
+ :is(#almanaque,#p_almanaque) .dias .fecha-hoy{color:white;font-size:8px;letter-spacing:.04em;pointer-events:none}
+ :is(#almanaque,#p_almanaque) .dias [aria-current=date][aria-pressed=true]{outline:2px solid #0f2a45;outline-offset:1px}
+}
+@media(max-width:1099px){.cal-dia.es-hoy>.cal-dia-cab{display:flex}}

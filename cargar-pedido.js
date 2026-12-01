@@ -55,7 +55,7 @@ function elegirCuero(select){
 }
 function claveFecha(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 function diaCorto(v){const d=new Date(v+'T12:00:00');return ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][d.getDay()]+' '+d.getDate()+'/'+(d.getMonth()+1)}
-function fechaEn(n){const d=new Date();d.setDate(d.getDate()+n);return claveFecha(d)}
+function fechaEn(n){return sumarDias(hoyArg(),n)}
 function iniciarFechaPedido(raiz,campoFecha,prefijo){
  const porId=id=>document.getElementById(prefijo+id);
 const fechaInput=document.getElementById(campoFecha), calendario=porId('almanaque'), fechaBoton=porId('fechaPC');
@@ -81,7 +81,7 @@ function dibujarMes(){
   for(let n=1;n<=new Date(y,m+1,0).getDate();n++){
     const dia=document.createElement('button'), fecha=claveFecha(new Date(y,m,n));dia.type='button';dia.textContent=n;dia.dataset.fecha=fecha;
     dia.setAttribute('aria-label',fecha.split('-').reverse().join('/'));dia.setAttribute('aria-pressed',String(fecha===fechaInput.value));
-    if(fecha===claveFecha(new Date()))dia.setAttribute('aria-current','date');
+    if(fecha===fechaEn(0)){dia.setAttribute('aria-current','date');dia.setAttribute('aria-label','Hoy, '+fecha.split('-').reverse().join('/'));const marca=document.createElement('small');marca.className='fecha-hoy';marca.textContent='HOY';dia.append(marca);}
     grid.append(dia);
   }
 }
@@ -90,7 +90,7 @@ function asignarFecha(v){fechaInput.value=v;fechaInput.dispatchEvent(new Event('
 fechaInput.addEventListener('change',()=>pintarFecha(true));
 fechaBoton.onclick=()=>{
  if(!calendario.hidden){cerrarFecha();return}
- const d=fechaInput.value?new Date(fechaInput.value+'T12:00:00'):new Date();
+ const d=new Date((fechaInput.value||fechaEn(0))+'T12:00:00');
  mesVisible=new Date(d.getFullYear(),d.getMonth(),1);dibujarMes();calendario.hidden=false;fechaBoton.setAttribute('aria-expanded','true');
  calendario.style.top='';calendario.style.bottom='';
  if(calendario.getBoundingClientRect().top<4){calendario.style.top='calc(100% + 5px)';calendario.style.bottom='auto'}
@@ -98,7 +98,7 @@ fechaBoton.onclick=()=>{
  (calendario.querySelector('[aria-pressed=true]')||calendario.querySelector('[aria-current=date]')||porId('mesSig')).focus({preventScroll:true});
 };
 for(const [id,salto] of [['mesAnt',-1],['mesSig',1]])porId(id).onclick=()=>{mesVisible.setMonth(mesVisible.getMonth()+salto);dibujarMes()};
-porId('dias').onclick=e=>{if(e.target.dataset.fecha)asignarFecha(e.target.dataset.fecha)};
+porId('dias').onclick=e=>{const b=e.target.closest('button[data-fecha]');if(b)asignarFecha(b.dataset.fecha)};
 porId('quitarFecha').onclick=()=>asignarFecha('');
 document.addEventListener('pointerdown',e=>{if(!fechaBoton.closest('.fecha-wrap').contains(e.target))cerrarFecha()});
 document.addEventListener('focusin',e=>{if(!fechaBoton.closest('.fecha-wrap').contains(e.target))cerrarFecha()});
