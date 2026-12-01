@@ -6,6 +6,7 @@ const O='dbcd0e59-fc02-4c23-b1d6-aba342da21e8',J='e3e52cc0-d8e3-41e0-a641-26e33f
  await db.exec(fs.readFileSync('supabase/migrations/20261125_bitacora.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261126_bitacora_calculos.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261126_bitacora_pausas_pagos.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261201_bitacora_eliminar.sql','utf8'));
  const as=uid=>db.query("select set_config('test.uid',$1,false)",[uid||'']);
  const call=async(n,a=[])=>{const r=await db.query(`select ${n}(${a.map((_,i)=>'$'+(i+1)).join(',')}) as r`,a);return r.rows[0].r;};
  await as(X);await assert.rejects(call('bitacora_leer'),/Sin acceso/);await assert.rejects(call('bitacora_marcar',[randomUUID(),'entrada']),/Sin permiso/);
@@ -69,5 +70,18 @@ const O='dbcd0e59-fc02-4c23-b1d6-aba342da21e8',J='e3e52cc0-d8e3-41e0-a641-26e33f
  const pagado2=await call('bitacora_pago_marcar',[randomUUID(),O,semana,1,21600]);assert.equal((await call('bitacora_pagos_historial')).length,2);assert.notEqual(pagado2.pago.id,pago.pago.id);
  await as(M);await assert.rejects(call('bitacora_pago_anular',[pagado2.pago.id]),/Solo Joaquín/);
  assert.equal((await db.query("select has_table_privilege('authenticated','bitacora_pagos','SELECT') as ok")).rows[0].ok,false);
+ await as(J);
+ const objetivo=(await call('bitacora_leer',[semana])).jornadas.find(j=>j.user_id===O);
+ await assert.rejects(call('bitacora_eliminar',[objetivo.id,objetivo.version]),/semana está pagada/);
+ await call('bitacora_pago_anular',[pagado2.pago.id]);
+ await as(M);await assert.rejects(call('bitacora_eliminar',[objetivo.id,objetivo.version]),/Solo Joaquín/);
+ await as(J);await assert.rejects(call('bitacora_eliminar',[objetivo.id,objetivo.version+1]),/horario cambió/);
+ const antesEliminar=await call('bitacora_leer',[semana]);
+ await call('bitacora_eliminar',[objetivo.id,objetivo.version]);await call('bitacora_eliminar',[objetivo.id,objetivo.version]);
+ const despuesEliminar=await call('bitacora_leer',[semana]);
+ assert.ok(!despuesEliminar.jornadas.some(j=>j.id===objetivo.id));
+ assert.equal(despuesEliminar.personas.find(p=>p.user_id===O).segundos_cerrados,antesEliminar.personas.find(p=>p.user_id===O).segundos_cerrados-objetivo.segundos_semana);
+ assert.equal(despuesEliminar.cambios.filter(c=>c.accion==='eliminar'&&c.jornada_id===objetivo.id).length,1);
+ assert.equal((await db.query("select has_function_privilege('anon','bitacora_eliminar(uuid,integer)','execute') as ok")).rows[0].ok,false);
  console.log('OK: bitácora, roles, hora del servidor, idempotencia, superposición, auditoría y corte semanal argentino.');
  }finally{await db.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
