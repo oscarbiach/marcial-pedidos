@@ -1485,10 +1485,15 @@ test('editar pedidos usa los controles de carga y conserva los renglones origina
     await modal.locator('#p_quitarFecha').click();
    }
    await modal.getByRole('button',{name:'Mañana',exact:true}).click();
-   await modal.locator('#p_turno').selectOption('tarde');
-   await expect(modal.locator('.form-card')).toHaveCSS('background-color','rgb(214, 223, 253)');
+   const tarjeta=modal.locator('.form-card');
+   for(const turno of ['', 'manana', 'tarde']){
+    await modal.locator('#p_turno').selectOption(turno);
+    await expect(tarjeta).toHaveCSS('--fondo-pedido','#edf1f5');
+    await expect(tarjeta).toHaveCSS('background-color','rgb(237, 241, 245)');
+   }
    await modal.locator('#p_retiro').check();await expect(modal.locator('#p_turno')).toBeHidden();
-   await expect(modal.locator('.form-card')).toHaveCSS('background-color','rgb(212, 238, 227)');
+   await expect(tarjeta).toHaveCSS('--fondo-pedido','#edf1f5');
+   await expect(tarjeta).toHaveCSS('border-top-color','rgb(113, 131, 153)');
    await modal.locator('#p_extrasBtn').click();await modal.locator('#p_notas').fill('Cambio de prueba');
    await modal.getByRole('button',{name:'Guardar cambios'}).click();
    await expect.poll(()=>p.evaluate(()=>window.cambioDePrueba?.p.notas)).toBe('Cambio de prueba');
