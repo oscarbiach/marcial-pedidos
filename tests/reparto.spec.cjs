@@ -1300,16 +1300,41 @@ test('kiosco pagina automáticamente, permite pausar y reparte productos largos 
  for(let i=0;i<total;i++){
   clientes.push(...await p.locator('.sm-fila > span').allTextContents());
   expect(await p.locator('#sm-filas').evaluate(e=>e.scrollHeight<=e.clientHeight+2&&e.scrollWidth<=e.clientWidth+2)).toBe(true);
-  await p.clock.runFor(14000);
+  await p.clock.runFor(15000);
  }
  expect(clientes).toHaveLength(40);expect(new Set(clientes).size).toBe(40);
  await expect(p.locator('#sm-pagina')).toHaveText('1 / '+total);
  await p.locator('[data-sp="siguiente"]').click();await p.getByRole('button',{name:'Pausar',exact:true}).click();
- const pausa=await p.locator('#sm-filas').innerHTML();await p.clock.runFor(14000);expect(await p.locator('#sm-filas').innerHTML()).toBe(pausa);
+ const pausa=await p.locator('#sm-filas').innerHTML();await p.clock.runFor(15000);expect(await p.locator('#sm-filas').innerHTML()).toBe(pausa);
  await p.getByRole('button',{name:'Reanudar',exact:true}).click();await p.clock.runFor(15000);expect(await p.locator('#sm-filas').innerHTML()).not.toBe(pausa);
  await p.screenshot({path:'test-results/stock-kiosco-paginas.png'});
- await p.evaluate(()=>{state.pedidos=state.pedidos.slice(0,1);renderPedidos();});await expect(p.locator('#sm-mandos')).toBeHidden();
+ await p.evaluate(()=>{state.pedidos=state.pedidos.slice(0,1);renderPedidos();});await expect(p.locator('[data-sp="siguiente"]')).toBeDisabled();
  const fija=await p.locator('#sm-filas').innerHTML();await p.clock.runFor(36000);expect(await p.locator('#sm-filas').innerHTML()).toBe(fija);
+ expect(s.errors).toEqual([]);await s.close();
+});
+
+test('el monitor rota por sectores cada 15 segundos y continúa la página anterior',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Oscar');
+ await p.clock.pauseAt(new Date('2026-11-16T15:01:00Z'));
+ await p.evaluate(()=>{
+  ultimoRefresh=Date.now();reload=async()=>{};refrescarSiCorresponde=()=>{};
+  state.pedidos=['Pan clásico','Pan integral','Mayonesa','Mozzarella','Papas congeladas'].map((prod,i)=>({
+   id:'sector'+i,cliente:'Cliente '+i,estado:'Pendiente',fechaEntrega:state.today,items:[{prod,qty:1}]
+  }));
+  StockPantalla.abrir();
+ });
+ const sector=p.locator('#sm-sector');
+ await p.clock.runFor(14999);await expect(sector).toHaveText('Panes');
+ await p.clock.runFor(1);await expect(sector).toHaveText('Depósito');
+ await p.getByRole('button',{name:'Pausar',exact:true}).click();
+ await p.clock.runFor(30000);await expect(sector).toHaveText('Depósito');
+ await p.getByRole('button',{name:'Reanudar',exact:true}).click();
+ for(const nombre of ['Cámara','Freezer','Panes']){
+  await p.clock.runFor(15000);await expect(sector).toHaveText(nombre);
+ }
+ await expect(p.locator('#sm-pagina')).toHaveText('2 / 2');
+ await p.evaluate(()=>{state.pedidos=state.pedidos.filter(p=>p.items[0].prod!=='Mayonesa');StockPantalla.render();});
+ await p.clock.runFor(15000);await expect(sector).toHaveText('Cámara');
  expect(s.errors).toEqual([]);await s.close();
 });
 

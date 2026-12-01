@@ -1,7 +1,7 @@
 /* Monitor de compromisos: solo lectura, misma fuente y medidas que Pedidos. */
 (function(){
  'use strict';
- const E={abierto:false,kiosk:false,filtro:'panes',timer:null,owner:null,firma:'',paginas:[],pagina:0,proxima:0,pausa:0};
+ const E={abierto:false,kiosk:false,filtro:'panes',timer:null,owner:null,firma:'',paginas:[],pagina:0,pausa:false};
  const esPan=n=>/\bpan(?:es)?\b/i.test(String(n).normalize('NFD').replace(/[\u0300-\u036f]/g,''));
  const normalizar=n=>String(n||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const sector=n=>{const t=normalizar(n);if(esPan(t))return 'panes';if(/\bpapas?\b/.test(t))return 'freezer';if(/\b(aceitunas?|aderezos?|mayonesa|ketchup|mostaza|barbacoa|alioli|pickles?|aceites?|condimentos?|oregano|pimienta|pimenton|comino|provenzal|curry|canela|laurel|romero|tomillo|nuez moscada|aji molido|morron|morrones|ddl|harina|variegato)\b|salsa golf|dulce de leche|pistacho.*pelado|frutilla.*sembrar|tomate.*(?:triturado|perita)/.test(t))return 'deposito';return 'camara';};
@@ -93,17 +93,59 @@
   el.classList.toggle('sp-error',malo);
   el.textContent=!navigator.onLine?'Sin conexión · datos sin actualizar':fallosSeguidos>0?'No se pudo actualizar · reintentando':viejo?'Datos pendientes de actualizar': 'Actualizado '+new Date(ultimoRefresh).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Argentina/Buenos_Aires'});
  }
- const INTERVALO=14000;
+ const INTERVALO=15000;
+ const recorrido=['panes','deposito','camara','freezer'];
+ const ultimaPagina=new Map();
+ let turnoMonitor=null;
+ function programarCambio(){
+  clearTimeout(turnoMonitor);
+  if(E.abierto&&E.kiosk&&!E.pausa&&!document.hidden)turnoMonitor=setTimeout(avanzarMonitor,INTERVALO);
+ }
+ function avanzarMonitor(){
+  if(!E.abierto||!E.kiosk||E.pausa||document.hidden)return;
+  const ocupados=new Set(datos(null).productos.map(g=>sector(g.prod)));
+  const actual=recorrido.indexOf(E.filtro);
+  for(let paso=1;paso<=recorrido.length;paso++){
+   const siguiente=recorrido[(actual+paso)%recorrido.length];
+   if(!ocupados.has(siguiente))continue;
+   if(siguiente!==E.filtro)cambiarSector(siguiente,true);
+   else if(E.paginas.length>1){
+    E.pagina=(E.pagina+1)%E.paginas.length;mostrarPagina(true);
+   }
+   break;
+  }
+  programarCambio();
+ }
+ function cambiarSector(nuevo,automatico){
+  const saliente=E.paginas[E.pagina];
+  if(saliente)ultimaPagina.set(E.filtro,{clave:saliente.clave,inicio:saliente.inicio});
+  E.filtro=nuevo;E.paginas=[];E.firma='';$('sp-filtro').value=nuevo;
+  render();
+  const anterior=ultimaPagina.get(nuevo);
+  if(automatico&&anterior&&E.paginas.length){
+   const i=E.paginas.findIndex(p=>p.clave===anterior.clave&&anterior.inicio>=p.inicio&&anterior.inicio<p.fin);
+   E.pagina=(i+1)%E.paginas.length;mostrarPagina(false);
+  }
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   animarSector($('sm-sector').closest('.sm-lateral'),-16,0);
+   animarSector($('sm-ficha'),30,70);
+  }
+ }
+ function animarSector(panel,desde,demora){
+  panel.getAnimations().forEach(a=>a.cancel());
+  panel.animate([{opacity:.24,transform:'translateX('+desde+'px)'},{opacity:1,transform:'translateX(0)'}],
+   {duration:800,delay:demora,fill:'backwards',easing:'cubic-bezier(.16,.72,.22,1)'});
+ }
  function iniciarMonitor(panel){
-  panel.innerHTML=`<div class="sm-barra"><div class="sm-marca"><img src="marca/logo/logo-blanco.svg" alt="Marcial"><h1>Stock comprometido</h1></div><div class="sm-controles"><select id="sp-filtro" aria-label="Sector">${Object.entries(sectores).map(([id,n])=>`<option value="${id}">${n}</option>`).join('')}</select><button data-sp="actualizar" aria-label="Actualizar" title="Actualizar">${icono('actualizar')}</button><button data-sp="completa" aria-label="Alternar pantalla completa" title="Pantalla completa">${icono('monitor')}</button><button data-sp="cerrar">Salir</button></div></div>
+  panel.innerHTML=`<div class="sm-barra"><div class="sm-marca"><img src="marca/logo/logo-blanco.svg" alt="Marcial"><h1>Stock comprometido</h1></div><div class="sm-controles"><select id="sp-filtro" aria-label="Sector">${recorrido.map(id=>`<option value="${id}">${sectores[id]}</option>`).join('')}</select><button data-sp="actualizar" aria-label="Actualizar" title="Actualizar">${icono('actualizar')}</button><button data-sp="completa" aria-label="Alternar pantalla completa" title="Pantalla completa">${icono('monitor')}</button><button data-sp="cerrar">Salir</button></div></div>
    <div class="sm-cuerpo"><aside class="sm-lateral"><h2 id="sm-sector"></h2><div class="sm-indice-cab"><span>Producto</span><span>Esta semana</span></div><div id="sm-indice"></div></aside>
    <section class="sm-ficha" id="sm-ficha"><div class="sm-ficha-cab"><div><span>Producto</span><h2 id="sm-producto"></h2><div id="sm-variante"></div></div><div class="sm-total"><span>Total comprometido</span><strong id="sm-cantidad"></strong></div></div><div class="sm-columnas"><span>Entrega</span><span>Cliente</span><span>Cantidad</span></div><div id="sm-filas"></div></section></div>
    <div class="sm-pie"><span id="sp-estado" role="status"></span><div id="sm-mandos"><button data-sp="anterior" aria-label="Página anterior">‹</button><span id="sm-pagina"></span><button data-sp="siguiente" aria-label="Página siguiente">›</button><button data-sp="pausa"></button></div></div>`;
   $('sp-filtro').value=E.filtro;
-  $('sp-filtro').onchange=e=>{E.filtro=e.target.value;E.pagina=0;E.firma='';E.paginas=[];render();};
+  $('sp-filtro').onchange=e=>{cambiarSector(e.target.value,false);programarCambio();};
   $('sm-indice').onclick=e=>{
    const b=e.target.closest('[data-producto]');if(!b)return;
-   E.pagina=E.paginas.findIndex(p=>p.indice===Number(b.dataset.producto));mostrarPagina(true);
+   E.pagina=E.paginas.findIndex(p=>p.indice===Number(b.dataset.producto));mostrarPagina(true);programarCambio();
   };
  }
  function filaMonitor(f,anterior){
@@ -148,7 +190,10 @@
  }
  function mostrarPagina(animar){
   const p=E.paginas[E.pagina],filas=$('sm-filas');
-  $('sm-mandos').hidden=E.paginas.length<2;
+  const mandos=$('sm-mandos');
+  for(const accion of ['anterior','siguiente'])mandos.querySelector('[data-sp="'+accion+'"]').disabled=E.paginas.length<2;
+  $('sm-pagina').textContent=p?(E.pagina+1)+' / '+E.paginas.length:'—';
+  mandos.querySelector('[data-sp="pausa"]').textContent=E.pausa?'Reanudar':'Pausar';
   if(!p){$('sm-producto').textContent='Sin stock comprometido';$('sm-variante').textContent='';$('sm-cantidad').textContent='';filas.replaceChildren();return;}
   encabezadoMonitor(p.g);
   filas.innerHTML=p.g.filas.slice(p.inicio,p.fin).map((f,i)=>filaMonitor(f,i?p.g.filas[p.inicio+i-1].fecha:null)).join('');
@@ -157,9 +202,6 @@
    const activo=Number(boton.dataset.producto)===p.indice;boton.setAttribute('aria-pressed',String(activo));
    if(activo){const lista=$('sm-indice');if(boton.offsetTop<lista.scrollTop||boton.offsetTop+boton.offsetHeight>lista.scrollTop+lista.clientHeight)lista.scrollTop=boton.offsetTop;}
   }
-  $('sm-pagina').textContent=(E.pagina+1)+' / '+E.paginas.length;
-  $('sm-mandos').querySelector('[data-sp="pausa"]').textContent=E.pausa?'Reanudar':'Pausar';
-  E.proxima=Date.now()+INTERVALO;
   if(animar&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
    $('sm-ficha').animate([{opacity:.65,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:480,easing:'cubic-bezier(.2,.75,.2,1)'});
   }
@@ -172,9 +214,6 @@
  }
  function tick(){
   if(document.hidden)return;render();
-  if(E.kiosk&&!E.pausa&&E.paginas.length>1&&Date.now()>=E.proxima){
-   E.pagina=(E.pagina+1)%E.paginas.length;mostrarPagina(true);
-  }
  }
  async function completa(){if(!E.kiosk){E.filtro=consulta.sector==='todos'?E.filtro:consulta.sector;cerrar();abrir(true);}try{if(!document.fullscreenElement)await $('stock-pantalla').requestFullscreen();else await document.exitFullscreen();}catch(e){toast('Podés usar F11 para ver la pantalla completa.');}}
  function abrir(kiosk=true){
@@ -185,7 +224,7 @@
   const panel=document.createElement('section');panel.id='stock-pantalla';panel.setAttribute('aria-label','Monitor de stock comprometido');
   panel.classList.toggle('sp-normal',!kiosk);(kiosk?document.body:$('st-raiz')).appendChild(panel);
   if(kiosk){
-   document.body.classList.add('stock-monitor');$('appShell').inert=true;iniciarMonitor(panel);
+   document.body.classList.add('stock-monitor');$('appShell').inert=true;ultimaPagina.clear();iniciarMonitor(panel);programarCambio();
   }else iniciarConsulta(panel);
   panel.onclick=e=>{
    const boton=e.target.closest('[data-sp]');if(!boton)return;
@@ -193,26 +232,26 @@
     case 'cerrar': cerrar();goTab('stock');break;
     case 'completa': completa();break;
     case 'actualizar': reload(true);break;
-    case 'pausa': E.pausa=!E.pausa;mostrarPagina(false);break;
+    case 'pausa': E.pausa=!E.pausa;mostrarPagina(false);programarCambio();break;
     case 'anterior':
     case 'siguiente':
      if(!E.paginas.length)return;
      E.pagina=(E.pagina+(boton.dataset.sp==='anterior'?-1:1)+E.paginas.length)%E.paginas.length;
-     mostrarPagina(true);break;
+     mostrarPagina(true);programarCambio();break;
    }
   };
   E.timer=setInterval(tick,1000);
   render();if(kiosk)$('sp-filtro').focus();refrescarSiCorresponde(30000);
  }
  function cerrar(){
-  if(!E.abierto)return;clearInterval(E.timer);E.abierto=false;
+  if(!E.abierto)return;clearInterval(E.timer);clearTimeout(turnoMonitor);E.abierto=false;
   if(document.fullscreenElement===$('stock-pantalla'))document.exitFullscreen().catch(()=>{});
   $('stock-pantalla')?.remove();document.body.classList.remove('stock-monitor');$('appShell').inert=false;
   const u=new URL(location.href);u.searchParams.delete('pantalla');if(location.protocol!=='file:')history.replaceState(null,'',u);
   $('comp-monitor')?.focus();
  }
  document.addEventListener('keydown',e=>{if(!E.abierto||e.target.matches('select,input,textarea'))return;if(E.kiosk&&e.key==='Escape'&&!document.fullscreenElement){cerrar();goTab('stock');}});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)E.proxima=Date.now()+12000;});
+ document.addEventListener('visibilitychange',programarCambio);
  window.addEventListener('resize',render);window.addEventListener('online',estado);window.addEventListener('offline',estado);
  window.StockPantalla={abrir,cerrar,render,mostrar(){abrir(false);},iniciar(){if(new URL(location.href).searchParams.get('pantalla')==='comprometido')abrir();},_datos:datos,_sector:sector};
 })();
