@@ -13,14 +13,14 @@
   const S = { filas: new Map(), pedidos: [], canal: null, timer: null, debounce: null, loading: false,
     again: false, ready: false, live: false, error: '', busy: new Set(), legacy: false, drag: null, dirty: false, usuario: '', generation: 0, revision:0,
     items: new Map(), dias: new Map(), diaActual: '', busqueda:'', turno:'todos' };
-  const visible = p => envia()||S.turno==='todos'||Turnos.clave(p)===S.turno;
+  const visible = p => mateo() ? etapa(p.id)!=='pendiente' : envia()||S.turno==='todos'||Turnos.clave(p)===S.turno;
   const mateo = () => state.who === 'Mateo';
   const envia = () => ['Oscar','Thiago','Joaquin'].includes(state.who);
   const opera = () => envia() || mateo();
   const etapa = id => S.filas.get(id)?.etapa || 'pendiente';
   const elegible = p => p.estado === 'Pendiente' && !p.retiro && !p.enCola && !p.errorCola && !p.eliminado_en;
   const permiso = (de, a) => opera() && (siguiente[de] === a || anterior[de] === a) &&
-    de !== 'pendiente' && a !== 'pendiente';
+    de !== 'pendiente' && a !== 'pendiente' && a !== 'por_preparar';
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function acceso() {
@@ -170,18 +170,19 @@
   function tarjeta(p) {
     const e = etapa(p.id), busy = S.busy.has(p.id), next = siguiente[e];
     const fecha = etiquetaFecha(p.fechaEntrega);
-    const abre=['preparando','listo'].includes(e);
+    const abre=['preparando','listo'].includes(e) || (mateo()&&e==='por_preparar');
     const remitoEditable=abre&&['Oscar','Joaquin'].includes(state.who);
     return `<article class="rv-card${!navigator.onLine||S.error||busy?' rv-no-drag':''}" tabindex="0" data-id="${esc(p.id)}" data-etapa="${e}" aria-label="${esc(p.cliente)} · ${etapas[e]}${abre?' · Tocar para ver el pedido':''}" aria-keyshortcuts="ArrowLeft ArrowRight${abre?' Enter Space':''}" aria-busy="${busy}">
       ${envia()?`<button type="button" class="rv-quitar" data-rv="quitar" data-id="${esc(p.id)}" title="Sacar del reparto" aria-label="Sacar del reparto a ${esc(p.cliente)}" ${busy||!S.ready||S.error?'disabled':''}>${icono('x')}</button>`:''}
       ${!mateo()?`<div class="rv-card-top"><span>${esc(fecha)}</span><span>${esc(p.quien || '')}</span></div>`:''}
       <h3>${esc(p.cliente)}</h3>${e==='listo'&&p.remitoHecho&&!remitoEditable?'<div class="rv-remito-done">✓ Remito hecho</div>':''}
-      ${mateo()?`<span class="turno-chip">${Turnos.nombre(p.turno)}</span>`:Turnos.selector(p,busy||!S.ready||!!S.error)}
+      ${mateo()||(envia()&&e==='listo')?'':Turnos.selector(p,busy||!S.ready||!!S.error)}
       <p class="rv-dir">${esc(p.direccion || 'Sin dirección')}</p>
       <ul>${p.items.map(it=>productoTarjeta(it,e)).join('')}</ul>
       ${p.notas ? `<p class="rv-note ${esReposicion(p)?'nota-reposicion':''}">${esc(p.notas)}</p>` : ''}
       ${envia()&&e!=='pendiente'?`<button data-rv="editar" data-id="${esc(p.id)}">Editar pedido</button>`:''}
-      ${remitoEditable?`<button data-rv="marcar-remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" class="rv-remito-toggle${p.remitoHecho?' rv-remito-done':''}" ${busy||!S.ready||S.error?'disabled':''}>${p.remitoHecho?'✓ Remito hecho':'Marcar remito hecho'}</button>`:''}
+      ${remitoEditable?`<button data-rv="marcar-remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" class="rv-remito-toggle" ${busy||!S.ready||S.error?'disabled':''}>${icono(p.remitoHecho?'check':'file-text')}${p.remitoHecho?'Remito hecho':'Marcar remito hecho'}</button>`:''}
+      ${mateo()&&e==='por_preparar'?`<div class="rv-actions"><button class="rv-primary" data-rv="abrir-armado" data-id="${esc(p.id)}" ${busy||!S.ready||S.error?'disabled':''}>Abrir para armar</button></div>`:''}
       ${(e==='preparando'||(envia()&&e==='por_preparar')) && permiso(e,next) ? `<div class="rv-actions"><button class="rv-primary" data-rv="mover" data-id="${esc(p.id)}" data-to="${next}" ${busy || !S.ready || S.error ? 'disabled' : ''}>${busy ? 'Guardando…' : accion[e] + ' →'}</button></div>` : ''}
     </article>`;
   }
@@ -223,7 +224,7 @@
     const foco = document.activeElement?.closest('[data-rv]');
     const focusKey = foco && { id: foco.dataset.id, action: foco.dataset.rv, to: foco.dataset.to, day: foco.dataset.day };
     const scrolls = [...r.querySelectorAll('.rv-list')].map(el => [el.dataset.col,el.scrollTop]);
-    const cols = mateo() || envia() ? ['por_preparar','preparando','listo'] : ['pendiente','por_preparar','preparando','listo'];
+    const cols = opera() ? ['preparando','listo'] : ['pendiente','por_preparar','preparando','listo'];
     const total = S.pedidos.filter(p => visible(p)&&etapa(p.id) !== 'pendiente').length;
     const listos = S.pedidos.filter(p => visible(p)&&etapa(p.id) === 'listo').length;
     const conexion=`<span class="rv-connection ${S.live && !S.error && navigator.onLine ? 'online' : ''}" role="status">${!navigator.onLine ? 'Sin conexión' : S.error ? 'Sin sincronizar' : S.live ? 'En vivo' : 'Reconectando…'}</span>`;
@@ -232,23 +233,30 @@
       const barra=$('rv-mateo-progress'),contenido=resumen+conexion;
       if(barra&&barra._html!==contenido){barra._html=contenido;barra.innerHTML=contenido;}
     }
-    const html = `${mateo()?'':`<header class="rv-header"><div><span class="rv-eyebrow">DEPÓSITO · REPARTO</span>
-      <h2>Preparación en vivo</h2>
-      <p>Arrastrá para mover. En el celular, mantené presionada la tarjeta. Tocá en Preparando para armar.</p></div>
+    const html = `${mateo()?'':`<header class="rv-header"><div><span class="rv-eyebrow">DEPÓSITO · REPARTO</span><h2>Preparación en vivo</h2></div>
       <div class="rv-status">${conexion}
       <button data-rv="refresh" aria-label="Actualizar preparación">↻ Actualizar</button><button data-rv="hojas">Hojas de reparto</button></div></header>${resumen}`}
       ${S.error ? `<div class="rv-error" role="alert">${esc(S.error)} <button data-rv="refresh">Reintentar</button></div>` : ''}
-      ${envia()?'':Turnos.filtros(S.turno,'data-rv-turno')}
+      ${mateo()||envia()?'':Turnos.filtros(S.turno,'data-rv-turno')}
       <div class="rv-board ${mateo() ? 'rv-mateo' : envia()?'rv-oficina':''}">${cols.map(e => {
-        const pedidos = S.pedidos.filter(p => visible(p)&&etapa(p.id) === e && (e!=='pendiente'||coincide(p))).sort((a,b) => {
+        const pedidos = S.pedidos.filter(p => {
+          const fase=etapa(p.id);
+          return visible(p)&&(fase===e||(opera()&&e==='preparando'&&fase==='por_preparar'))&&(e!=='pendiente'||coincide(p));
+        }).sort((a,b) => {
           if(e === 'pendiente') return (a.fechaEntrega || '9999').localeCompare(b.fechaEntrega || '9999');
           return String(S.filas.get(a.id)?.enviado_en || '').localeCompare(String(S.filas.get(b.id)?.enviado_en || '')) || a.id.localeCompare(b.id);
         });
-        return `<section class="rv-column rv-${e}" data-stage="${e}" aria-label="${etapas[e]}"><h3><span class="rv-dot"></span>${etapas[e]}<b>${pedidos.length}</b></h3>${e==='pendiente'?`<input class="rv-search" data-rv="buscar" type="text" inputmode="search" aria-label="Buscar en Sin enviar" placeholder="Buscar pedido…" autocomplete="off" value="${esc(S.busqueda)}">`:''}<div class="rv-list" data-col="${e}">${(e === 'pendiente' ? porFecha(pedidos) : Turnos.grupos(pedidos,tarjeta,'reparto:'+e)) || `<div class="rv-empty"><b>${!S.ready ? 'Cargando pedidos…' : e==='pendiente'&&S.busqueda.trim()?'Sin coincidencias':e==='por_preparar'?'Todo al día':'Sin pedidos'}</b>${!mateo()&&!(e==='pendiente'&&S.busqueda.trim())?`<p>${e === 'por_preparar' ? 'Cuando el equipo envíe un pedido, aparece acá.' : e === 'listo' ? 'Los pedidos preparados se reúnen acá.' : 'Arrastrá un pedido hasta acá.'}</p>`:''}</div>`}</div></section>`;
+        const contenido=mateo()?pedidos.map(tarjeta).join(''):
+          e==='pendiente'?porFecha(pedidos):Turnos.grupos(pedidos,tarjeta,'reparto:'+e);
+        return `<section class="rv-column rv-${e}" data-stage="${e}" aria-label="${etapas[e]}"><h3><span class="rv-dot"></span>${etapas[e]}<b>${pedidos.length}</b></h3>${e==='pendiente'?`<input class="rv-search" data-rv="buscar" type="text" inputmode="search" aria-label="Buscar en Sin enviar" placeholder="Buscar pedido…" autocomplete="off" value="${esc(S.busqueda)}">`:''}<div class="rv-list" data-col="${e}">${contenido || `<div class="rv-empty"><b>${!S.ready ? 'Cargando pedidos…' : e==='pendiente'&&S.busqueda.trim()?'Sin coincidencias':e==='por_preparar'?'Todo al día':'Sin pedidos'}</b>${!mateo()&&!(e==='pendiente'&&S.busqueda.trim())?`<p>${e === 'por_preparar' ? 'Cuando el equipo envíe un pedido, aparece acá.' : e === 'listo' ? 'Los pedidos preparados se reúnen acá.' : 'Arrastrá un pedido hasta acá.'}</p>`:''}</div>`}</div></section>`;
       }).join('')}</div>`;
     if (r._html === html) return;
+    const porConfirmar=new Set([...r.querySelectorAll('.rv-listo [data-rv="marcar-remito"][aria-pressed="false"]')].map(b=>b.dataset.id));
     r._html = html;
     r.innerHTML = html;
+    if(!reduced())for(const b of r.querySelectorAll('.rv-listo [data-rv="marcar-remito"][aria-pressed="true"]')){
+      if(porConfirmar.has(b.dataset.id))b.closest('.rv-card').classList.add('rv-remito-confirmado');
+    }
     scrolls.forEach(([col,top]) => { const el = r.querySelector(`[data-col="${col}"]`); if (el) el.scrollTop = top; });
     if (focusKey) [...r.querySelectorAll('[data-rv]')].find(el => el.dataset.id === focusKey.id && el.dataset.rv === focusKey.action && el.dataset.to === focusKey.to && el.dataset.day === focusKey.day)?.focus({preventScroll:true});
     if (!reduced()) r.querySelectorAll('.rv-card').forEach(el => {
@@ -307,6 +315,7 @@
       if (!row) throw new Error('No llegó la confirmación. Actualizá antes de reintentar.');
       S.revision++; S.filas.set(id,row);
       toast(to==='pendiente'?'Se sacó del reparto. El pedido sigue en Pedidos.':'Pedido en '+etapas[to].toLowerCase());
+      return true;
     } catch (e) { if(generation===S.generation){if(e.code==='REPARTO_TIMEOUT')S.error='Verificando el estado del pedido…';toast(e.message || 'No se pudo mover el pedido.');} }
     finally { if (generation === S.generation) { S.busy.delete(id); actualizarAccionesPedidos();pintar(); cargar(); } }
   }
@@ -325,7 +334,7 @@
   function clic(e) {
     if (Date.now() < (S.noClickUntil || 0)) { e.preventDefault(); return; }
     const filtro=e.target.closest('[data-rv-turno]');
-    if(filtro){S.turno=filtro.dataset.rvTurno;pintar();return;}
+    if(filtro&&!mateo()){S.turno=filtro.dataset.rvTurno;pintar();return;}
     const b = e.target.closest('[data-rv]');
     if (!b) {
       const card = e.target.closest('.rv-card');
@@ -333,6 +342,7 @@
       return;
     }
     if (b.disabled) return;
+    if (b.dataset.rv==='abrir-armado') abrirArmado(b.dataset.id);
     if (b.dataset.rv === 'marcar-remito') marcarRemito(b.dataset.id);
     if (b.dataset.rv === 'dia') { S.dias.set(b.dataset.day,b.getAttribute('aria-expanded') !== 'true'); pintar(); }
     if (b.dataset.rv === 'mover') mover(b.dataset.id,b.dataset.to);
@@ -343,8 +353,11 @@
     if (b.dataset.rv === 'camioneta') RepartoControl.camioneta(S.pedidos.filter(p=>visible(p)&&etapa(p.id)==='listo').map(p=>p.id));
     if (b.dataset.rv === 'hojas') { S.legacy = true; montar(); renderReparto(); }
   }
-  function abrirArmado(id) {
+  async function abrirArmado(id) {
     const p = S.pedidos.find(x => x.id === id);
+    if(p && mateo() && etapa(id)==='por_preparar'){
+      if(!await mover(id,'preparando') || !mateo() || activeTab!=='reparto')return;
+    }
     if (p && ['preparando','listo'].includes(etapa(id)) && !S.busy.has(id)) {
       if(etapa(id)==='listo'&&!mateo()) RepartoControl.remito(p.id);
       else Preparacion.abrirPedido(p);
@@ -395,13 +408,13 @@
     document.body.appendChild(ghost); d.ghost = ghost;
     d.card.classList.add('rv-origin'); document.body.classList.add('rv-arrastrando');
     $('rv-raiz').querySelectorAll('[data-stage]').forEach(el => {
-      el.classList.toggle('rv-drop-allowed',permiso(d.from,el.dataset.stage));
+      el.classList.toggle('rv-drop-allowed',!el.contains(d.card)&&permiso(d.from,el.dataset.stage));
     });
     d.raf = requestAnimationFrame(tickDrag);
   }
   function destino(x,y,d) {
     const el = document.elementFromPoint(x,y)?.closest('.rv-column[data-stage]');
-    return el && $('rv-raiz').contains(el) && permiso(d.from,el.dataset.stage) ? el : null;
+    return el && $('rv-raiz').contains(el) && !el.contains(d.card) && permiso(d.from,el.dataset.stage) ? el : null;
   }
   function posicionarDrag(d) {
     d.ghost.style.transform = `translate(${d.lastX-d.offsetX}px,${d.lastY-d.offsetY}px)`;
