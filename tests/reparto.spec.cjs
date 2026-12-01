@@ -1173,6 +1173,25 @@ test('Auditoría: administradores, filtros, detalle seguro y paginación',async(
  expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Juan Marcos consulta stock comprometido sin obtener administración',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Juan Marcos');
+ await p.evaluate(async()=>{await StockUI.aplicarAcceso();state.pedidos=[{id:'pan',cliente:'Hifry',estado:'Pendiente',fechaEntrega:'2026-11-16',items:[{prod:'Pan clásico',qty:2}]}];});
+ await expect(p.locator('#pcNav [data-tab="stock"]')).toBeVisible();
+ await p.locator('#pcNav [data-tab="stock"]').click();
+ await expect(p.locator('#tab-stock #stock-pantalla')).toBeVisible();
+ await expect(p.locator('.sp-card')).toContainText('Hifry');
+ expect(await p.evaluate(()=>StockUI._E.ok)).toBe(false);
+ await expect(p.locator('#adminBtn')).toBeHidden();
+ await p.locator('[data-sp="completa"]').click();
+ await expect(p.locator('body.stock-monitor')).toHaveCount(1);
+ await p.locator('[data-sp="cerrar"]').click();
+ await expect(p.locator('#tab-stock #stock-pantalla.sp-normal')).toBeVisible();
+ await p.evaluate(async()=>{state.who='Mateo';await StockUI.aplicarAcceso();});
+ await expect(p.locator('#pcNav [data-tab="stock"]')).toBeHidden();
+ await expect(p.locator('#stock-pantalla')).toHaveCount(0);
+ expect(s.errors).toEqual([]);await s.close();
+});
+
 test('Stock abre comprometido normal, separa fechas y permite volver del kiosco',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar',{width:1366,height:900});
  await p.evaluate(()=>{

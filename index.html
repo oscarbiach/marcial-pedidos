@@ -3212,7 +3212,7 @@ function setTab(tab) {
   if(tab==='llegadas'&&!window.CalendarioProveedores?.permitido())tab='pedidos';
   if(tab==='pagos'&&!window.ProveedoresPagos?.permitido())tab='pedidos';
   if(tab==='bitacora'&&!window.Bitacora?.permitido())tab='pedidos';
-  if (state.who === 'Juan Marcos' && !['cargar','pedidos','whatsapp','clientes','bitacora'].includes(tab)) tab = 'pedidos';
+  if (state.who === 'Juan Marcos' && !['cargar','pedidos','whatsapp','clientes','bitacora','stock'].includes(tab)) tab = 'pedidos';
   // Productos ya no es una pestaña: vive en el panel de Administración (admin.js).
   if (tab === 'productos') { if (window.AdminUI && window.GestionUI && GestionUI.admin()) { AdminUI.abrir('productos'); return; } tab = 'pedidos'; }
   if(tab==='notas'&&!window.GestionUI?.oficina())tab='pedidos';
@@ -3223,7 +3223,7 @@ function setTab(tab) {
   // Excepción (19/11/2026): Clientes también en el celular, solo para Oscar y Joaquin (SegClientes.CONFIG.celular).
   if (bloqueadaEnCelular(tab)) tab = 'pedidos';
   if (tab !== 'clientes' && window.SegUI && SegUI.cerrarVentanas) SegUI.cerrarVentanas();   // la ficha de Clientes es una ventana: no queda abierta sobre otra pestaña
-  // Stock: solo Oscar y Joaquín (lo confirma la base con stock_es_admin; ver stock.js).
+  // Stock comprometido: también Juan Marcos; la administración conserva su permiso propio.
   if (tab === 'stock' && !document.body.classList.contains('stock-visible')) tab = 'pedidos';
   activeTab = tab;
   if (window.RepartoVivo) RepartoVivo.navegacion();
@@ -6680,7 +6680,7 @@ function abrirInstalar() {
 <script src="whatsapp-fotos.js"></script>
 <script src="whatsapp-oportunidades.js"></script>
 <script src="whatsapp-precios.js"></script>
-<script src="stock.js"></script>
+<script src="stock.js?v=171"></script>
 <script src="bitacora.js?v=147"></script>
 <script src="proveedores-calendario.js?v=1"></script>
 <script src="proveedores-pagos.js?v=162"></script>
