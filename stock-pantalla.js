@@ -5,14 +5,13 @@
  const esPan=n=>/\bpan(?:es)?\b/i.test(String(n).normalize('NFD').replace(/[\u0300-\u036f]/g,''));
  const normalizar=n=>String(n||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const sector=n=>{const t=normalizar(n);if(esPan(t))return 'panes';if(/\bpapas?\b/.test(t))return 'freezer';if(/\b(aceitunas?|aderezos?|mayonesa|ketchup|mostaza|barbacoa|alioli|pickles?|aceites?|condimentos?|oregano|pimienta|pimenton|comino|provenzal|curry|canela|laurel|romero|tomillo|nuez moscada|aji molido|morron|morrones|ddl|harina|variegato)\b|salsa golf|dulce de leche|pistacho.*pelado|frutilla.*sembrar|tomate.*(?:triturado|perita)/.test(t))return 'deposito';return 'camara';};
- const cantidad=t=>sector(t.prod)==='panes'&&!t.unidades?esc(Number(t.qty).toLocaleString('es-AR')):itemLabelCorto(t);
  const $=id=>document.getElementById(id);
  const key=t=>JSON.stringify([t.prod.toLocaleLowerCase('es'),t.fetear,t.sinCuero,t.unidades]);
  const fecha=p=>p.fechaEntrega||'';
  const dia=f=>!f?'Sin fecha de entrega':f===state.today?'Hoy · '+fmtDate(f):f===sumarDias(state.today,1)?'Mañana · '+fmtDate(f):fmtDate(f);
- function datos(){
+ function datos(filtro=E.filtro){
   const pendientes=state.pedidos.filter(p=>p.estado==='Pendiente'&&!p.eliminado_en&&!p.enCola&&!p.errorCola);
-  const pedidos=pendientes.map(p=>({...p,items:p.items.filter(i=>sector(i.prod)===E.filtro)})).filter(p=>p.items.length);
+  const pedidos=pendientes.map(p=>({...p,items:p.items.filter(i=>(!filtro||sector(i.prod)===filtro))})).filter(p=>p.items.length);
   const grupos=new Map();
   pedidos.forEach(p=>totalsOf([p]).forEach(t=>{
    const k=key(t);if(!grupos.has(k))grupos.set(k,{...t,qty:0,filas:[]});
@@ -23,9 +22,70 @@
   const tarjetas=productos.flatMap(g=>[...new Set(g.filas.map(f=>f.fecha))].map(fecha=>({...g,fecha,filas:g.filas.filter(f=>f.fecha===fecha),qty:g.filas.filter(f=>f.fecha===fecha).reduce((s,f)=>s+f.item.qty,0)}))).sort((a,b)=>(a.fecha||'9999').localeCompare(b.fecha||'9999')||a.prod.localeCompare(b.prod,'es'));
   return {pedidos,productos,tarjetas,pendientes};
  }
- function tarjeta(g){const clase=!g.fecha?'sin-fecha':g.fecha<state.today?'atrasado':g.fecha===state.today?'hoy':'futuro';return `<article class="sp-card sp-${clase}"><div class="sp-fecha"><b>${esc(dia(g.fecha))}</b><span>${!g.fecha?'POR DEFINIR':g.fecha<state.today?'ATRASADO':g.fecha===state.today?'ENTREGA HOY':new Intl.DateTimeFormat('es-AR',{weekday:'long'}).format(new Date(g.fecha+'T12:00:00'))}</span></div><div class="sp-producto"><div><h2>${esc(g.prod)}</h2>${g.fetear?`<span class="sp-preparacion">FETEAR${isPanceta(g.prod)?g.sinCuero?' · SIN CUERO':' · CON CUERO':''}</span>`:''}</div><div class="sp-total"><span>Total</span><strong>${cantidad(g)}</strong></div></div>
-  <div class="sp-filas">${g.filas.map(f=>`<div class="sp-fila"><div><b>${esc(f.cliente)}</b></div><strong>${cantidad(f.item)}</strong></div>`).join('')}</div>
-  ${g.partes>1?`<div class="sp-parte">Detalle ${g.parte}/${g.partes} · total del producto en el encabezado</div>`:''}</article>`;}
+ const consulta={sector:'todos',busqueda:'',producto:'',fecha:null,visibles:[]};
+ const sectores={panes:'Panes',camara:'Cámara',deposito:'Depósito',freezer:'Freezer'};
+ function formato(t){
+  if(sector(t.prod)==='panes'&&!t.fetear){
+   const numero=Number(t.qty).toLocaleString('es-AR');
+   if(!t.unidades)return numero+(t.qty===1?' caja':' cajas');
+   if(t.unidades===true)return numero+' un.';
+  }
+  return esc(itemLabelCorto(t));
+ }
+ const variante=t=>!t.fetear?'':isPanceta(t.prod)?(t.sinCuero?'Fetear sin cuero':'Fetear con cuero'):'Fetear';
+ const iconos={
+  buscar:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
+  monitor:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  actualizar:'<path d="M20 5v5h-5M4 19v-5h5"/><path d="M5.5 9a7 7 0 0 1 12-4l2.5 5M4 14l2.5 5a7 7 0 0 0 12-4"/>',
+  caja:'<path d="m3 7 9-4 9 4-9 5-9-5zm0 0v10l9 5 9-5V7m-9 5v10m-5-17 9 5"/>'
+ };
+ const icono=nombre=>'<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+iconos[nombre]+'</svg>';
+ function iniciarConsulta(panel){
+  panel.innerHTML=`<div class="sc-cab"><div><div id="sc-hoy"></div><h1>Stock comprometido</h1></div><div class="sc-acciones"><span id="sp-estado" role="status"></span><button data-sp="actualizar" aria-label="Actualizar">${icono('actualizar')}</button><button data-sp="completa">${icono('monitor')} Ver en monitor</button></div></div>
+   <div class="sc-marco"><section class="sc-indice"><div class="sc-tools"><h2>Productos</h2><label class="sc-buscar">${icono('buscar')}<input id="sc-busqueda" type="search" aria-label="Buscar producto" placeholder="Buscar producto"></label><select id="sc-sector" aria-label="Filtrar por sector"><option value="todos">Todos los sectores</option>${Object.entries(sectores).map(([id,n])=>`<option value="${id}">${n}</option>`).join('')}</select></div><div id="sc-lista"></div></section><section id="sc-detalle" aria-label="Detalle del producto"></section></div>`;
+  $('sc-sector').value=consulta.sector;$('sc-busqueda').value=consulta.busqueda;
+  $('sc-sector').onchange=e=>{consulta.sector=e.target.value;consulta.fecha=null;render();};
+  $('sc-busqueda').oninput=e=>{consulta.busqueda=e.target.value;consulta.fecha=null;render();};
+  $('sc-lista').onclick=e=>{
+   const boton=e.target.closest('[data-fila]');if(!boton)return;
+   consulta.producto=key(consulta.visibles[Number(boton.dataset.fila)]);consulta.fecha=null;render();
+   $('sc-lista').querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+   if(matchMedia('(max-width: 760px)').matches)$('sc-detalle').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
+  };
+  $('sc-detalle').onclick=e=>{
+   const boton=e.target.closest('[data-sc-dia]');if(!boton)return;
+   consulta.fecha=consulta.fecha===boton.dataset.scDia||!boton.dataset.scDia?null:boton.dataset.scDia;
+   render();$('sc-detalle').querySelector('[data-sc-dia="'+(consulta.fecha||boton.dataset.scDia)+'"]')?.focus({preventScroll:true});
+  };
+ }
+ function detalle(g){
+  const fechas=new Map();
+  for(const f of g.filas){
+   if(!fechas.has(f.fecha))fechas.set(f.fecha,{total:0,filas:[]});
+   const dia=fechas.get(f.fecha);dia.total+=f.item.qty;dia.filas.push(f);
+  }
+  const lunes=sumarDias(state.today,-((new Date(state.today+'T12:00:00Z').getUTCDay()+6)%7));
+  const semana=Array.from({length:7},(_,i)=>sumarDias(lunes,i));
+  const valores=semana.map(d=>fechas.get(d)?.total||0),max=Math.max(1,...valores);
+  const label=qty=>formato({...g,qty}),totalSemana=valores.reduce((a,b)=>a+b,0);
+  return `<div class="sc-ficha"><span class="sc-sector-nombre">${icono('caja')} ${sectores[sector(g.prod)]}</span><h2>${esc(g.prod)}</h2>${variante(g)?`<small>${variante(g)}</small>`:''}<div class="sc-cifras"><div><span>Total comprometido</span><strong>${formato(g)}</strong></div><div><span>Esta semana</span><strong>${label(totalSemana)}</strong></div></div></div>
+   <div class="sc-semana"><div class="sc-sub"><h3>Entregas de la semana</h3><span>${fmtDate(lunes)} – ${fmtDate(semana[6])}</span></div><div class="sc-grafico">${semana.map((d,i)=>`<button type="button" data-sc-dia="${d}" aria-pressed="${consulta.fecha===d}" aria-label="${esc(dia(d))}, ${label(valores[i])}" ${valores[i]?'':'disabled'}><b>${valores[i].toLocaleString('es-AR')}</b><i><em style="height:${100*valores[i]/max}%"></em></i><span>${d===state.today?'Hoy':['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][i]}</span></button>`).join('')}</div></div>
+   <div class="sc-pedidos"><div class="sc-sub"><h3>Pedidos de clientes</h3>${consulta.fecha?'<button data-sc-dia="">Ver todas las fechas</button>':'<span>Todas las fechas</span>'}</div>${[...fechas].filter(([f])=>consulta.fecha===null||consulta.fecha===f).map(([f,v])=>`<div class="sc-fecha"><b>${f&&f<state.today?'Atrasado · ':''}${esc(dia(f))}</b><b>${label(v.total)}</b></div>`+v.filas.map(f=>`<div class="sc-cliente"><span>${esc(f.cliente)}</span><b>${formato(f.item)}</b></div>`).join('')).join('')}</div>`;
+ }
+ function renderConsulta(productos){
+  const visibles=productos.filter(g=>(consulta.sector==='todos'||sector(g.prod)===consulta.sector)&&normalizar(g.prod+' '+variante(g)).includes(normalizar(consulta.busqueda.trim())));
+  consulta.visibles=visibles;
+  const g=visibles.find(t=>key(t)===consulta.producto)||visibles.find(t=>t.prod==='Pan clásico')||visibles[0];
+  if(g&&consulta.producto!==key(g)){consulta.producto=key(g);consulta.fecha=null;}
+  const firma=JSON.stringify([visibles,consulta.producto,consulta.fecha,state.today]);
+  if(firma===E.firma)return;E.firma=firma;
+  $('sc-hoy').textContent=new Intl.DateTimeFormat('es-AR',{weekday:'long',day:'numeric',month:'long'}).format(new Date(state.today+'T12:00:00'));
+  $('sc-lista').innerHTML=Object.entries(sectores).map(([id,n])=>{
+   const filas=visibles.map((t,i)=>sector(t.prod)!==id?'':`<button data-fila="${i}" aria-pressed="${t===g}"><span>${esc(t.prod)}${variante(t)?`<small>${variante(t)}</small>`:''}</span><b>${formato(t)}</b></button>`).join('');
+   return filas?`<h3>${n}</h3>`+filas:'';
+  }).join('')||'<p class="sc-vacio">No hay productos para esta búsqueda.</p>';
+  $('sc-detalle').innerHTML=g?detalle(g):'';
+ }
  function estado(){
   const el=$('sp-estado');if(!el)return;
   const viejo=!ultimoRefresh||Date.now()-ultimoRefresh>90000;
@@ -33,92 +93,125 @@
   el.classList.toggle('sp-error',malo);
   el.textContent=!navigator.onLine?'Sin conexión · datos sin actualizar':fallosSeguidos>0?'No se pudo actualizar · reintentando':viejo?'Datos pendientes de actualizar': 'Actualizado '+new Date(ultimoRefresh).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Argentina/Buenos_Aires'});
  }
- function resumenSemana(pedidos){
-  const panel=$('sp-semana');panel.hidden=!['panes','freezer'].includes(E.filtro);if(panel.hidden)return;
-  const diaSemana=new Date(state.today+'T12:00:00Z').getUTCDay(),inicio=sumarDias(state.today,-((diaSemana+6)%7)),fin=sumarDias(inicio,6),totales=new Map();
-  for(const p of pedidos.filter(p=>fecha(p)>=inicio&&fecha(p)<=fin))for(const i of p.items){
-   const medida=E.filtro==='panes'?(i.unidades?'unidad':'caja'):medidaDe(prodInfo(i.prod),i.fetear,i.unidades)||'sin medida',k=normalizar(i.prod);
-   if(!totales.has(k))totales.set(k,{nombre:i.prod,medidas:new Map()});
-   const medidas=totales.get(k).medidas;medidas.set(medida,(medidas.get(medida)||0)+Number(i.qty||0));
+ const INTERVALO=14000;
+ function iniciarMonitor(panel){
+  panel.innerHTML=`<div class="sm-barra"><div class="sm-marca"><img src="marca/logo/logo-blanco.svg" alt="Marcial"><h1>Stock comprometido</h1></div><div class="sm-controles"><select id="sp-filtro" aria-label="Sector">${Object.entries(sectores).map(([id,n])=>`<option value="${id}">${n}</option>`).join('')}</select><button data-sp="actualizar" aria-label="Actualizar" title="Actualizar">${icono('actualizar')}</button><button data-sp="completa" aria-label="Alternar pantalla completa" title="Pantalla completa">${icono('monitor')}</button><button data-sp="cerrar">Salir</button></div></div>
+   <div class="sm-cuerpo"><aside class="sm-lateral"><h2 id="sm-sector"></h2><div class="sm-indice-cab"><span>Producto</span><span>Esta semana</span></div><div id="sm-indice"></div></aside>
+   <section class="sm-ficha" id="sm-ficha"><div class="sm-ficha-cab"><div><span>Producto</span><h2 id="sm-producto"></h2><div id="sm-variante"></div></div><div class="sm-total"><span>Total comprometido</span><strong id="sm-cantidad"></strong></div></div><div class="sm-columnas"><span>Entrega</span><span>Cliente</span><span>Cantidad</span></div><div id="sm-filas"></div></section></div>
+   <div class="sm-pie"><span id="sp-estado" role="status"></span><div id="sm-mandos"><button data-sp="anterior" aria-label="Página anterior">‹</button><span id="sm-pagina"></span><button data-sp="siguiente" aria-label="Página siguiente">›</button><button data-sp="pausa"></button></div></div>`;
+  $('sp-filtro').value=E.filtro;
+  $('sp-filtro').onchange=e=>{E.filtro=e.target.value;E.pagina=0;E.firma='';E.paginas=[];render();};
+  $('sm-indice').onclick=e=>{
+   const b=e.target.closest('[data-producto]');if(!b)return;
+   E.pagina=E.paginas.findIndex(p=>p.indice===Number(b.dataset.producto));mostrarPagina(true);
+  };
+ }
+ function filaMonitor(f,anterior){
+  const nueva=f.fecha!==anterior;
+  const clase=!f.fecha?'indefinida':f.fecha<state.today?'atrasada':f.fecha===state.today?'hoy':'';
+  const nombre=!f.fecha?'Sin fecha':f.fecha===state.today?'Hoy':f.fecha===sumarDias(state.today,1)?'Mañana':fmtDate(f.fecha);
+  return `<div class="sm-fila${nueva?' sm-inicio':''}"><div class="sm-dia ${clase}">${nueva?esc(nombre)+(clase==='atrasada'?'<small>Atrasado</small>':''):''}</div><span>${esc(f.cliente)}</span><b>${formato(f.item)}</b></div>`;
+ }
+ function encabezadoMonitor(g){
+  $('sm-producto').textContent=g.prod;$('sm-variante').textContent=variante(g);$('sm-cantidad').innerHTML=formato(g);
+ }
+ function renderMonitor(productos){
+  const ficha=$('sm-ficha'),filas=$('sm-filas'),indice=$('sm-indice');
+  const firma=JSON.stringify([productos,E.filtro,state.today,innerWidth,innerHeight,ficha.clientHeight,document.fullscreenElement!==null]);
+  if(firma===E.firma)return;
+  E.firma=firma;
+  const previa=E.paginas[E.pagina];
+  E.paginas=[];
+  $('sm-sector').textContent=sectores[E.filtro];
+  const lunes=sumarDias(state.today,-((new Date(state.today+'T12:00:00Z').getUTCDay()+6)%7)),domingo=sumarDias(lunes,6);
+  indice.innerHTML=productos.map((g,i)=>{
+   const qty=g.filas.reduce((total,f)=>total+(f.fecha>=lunes&&f.fecha<=domingo?Number(f.item.qty):0),0);
+   return `<button data-producto="${i}"><span>${esc(g.prod)}${variante(g)?`<small>${variante(g)}</small>`:''}</span><b>${formato({...g,qty})}</b></button>`;
+  }).join('');
+  ficha.classList.toggle('sm-vacia',!productos.length);
+  for(const [indice,g] of productos.entries()){
+   encabezadoMonitor(g);
+   filas.replaceChildren();
+   let inicio=0;
+   const guardar=fin=>E.paginas.push({clave:key(g),indice,g,inicio,fin});
+   for(const [i,f] of g.filas.entries()){
+    filas.insertAdjacentHTML('beforeend',filaMonitor(f,i===inicio?null:g.filas[i-1].fecha));
+    if(i>inicio&&filas.scrollHeight>filas.clientHeight+1){
+     guardar(i);inicio=i;filas.innerHTML=filaMonitor(f,null);
+    }
+   }
+   guardar(g.filas.length);
   }
-  panel.innerHTML=`<div class="sp-semana-cab"><b>Comprometido esta semana</b><span>${fmtDate(inicio)} — ${fmtDate(fin)}</span></div><div class="sp-semana-productos">${totales.size?[...totales.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')).map(g=>`<div class="sp-semana-producto"><span>${esc(g.nombre)}</span><strong>${[...g.medidas].map(([m,n])=>esc(E.filtro==='panes'&&m==='caja'?n.toLocaleString('es-AR'):n.toLocaleString('es-AR')+' '+(MEDIDA_NOMBRE[m]?.[n===1?0:1]||m))).join(' <em>+</em> ')}</strong></div>`).join(''):'<span>Sin compromisos esta semana</span>'}</div>`;
+  const encontrada=previa?E.paginas.findIndex(p=>p.clave===previa.clave&&p.inicio<=previa.inicio&&p.fin>previa.inicio):-1;
+  E.pagina=encontrada>=0?encontrada:0;
+  mostrarPagina(false);
+ }
+ function mostrarPagina(animar){
+  const p=E.paginas[E.pagina],filas=$('sm-filas');
+  $('sm-mandos').hidden=E.paginas.length<2;
+  if(!p){$('sm-producto').textContent='Sin stock comprometido';$('sm-variante').textContent='';$('sm-cantidad').textContent='';filas.replaceChildren();return;}
+  encabezadoMonitor(p.g);
+  filas.innerHTML=p.g.filas.slice(p.inicio,p.fin).map((f,i)=>filaMonitor(f,i?p.g.filas[p.inicio+i-1].fecha:null)).join('');
+  filas.scrollTop=0;
+  for(const boton of $('sm-indice').children){
+   const activo=Number(boton.dataset.producto)===p.indice;boton.setAttribute('aria-pressed',String(activo));
+   if(activo){const lista=$('sm-indice');if(boton.offsetTop<lista.scrollTop||boton.offsetTop+boton.offsetHeight>lista.scrollTop+lista.clientHeight)lista.scrollTop=boton.offsetTop;}
+  }
+  $('sm-pagina').textContent=(E.pagina+1)+' / '+E.paginas.length;
+  $('sm-mandos').querySelector('[data-sp="pausa"]').textContent=E.pausa?'Reanudar':'Pausar';
+  E.proxima=Date.now()+INTERVALO;
+  if(animar&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   $('sm-ficha').animate([{opacity:.65,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:480,easing:'cubic-bezier(.2,.75,.2,1)'});
+  }
  }
  function render(){
   if(!E.abierto)return;
   if(!state.pin||state.who!==E.owner){cerrar();return;}
-  const d=datos();resumenSemana(d.pedidos);
-  const firma=JSON.stringify([d.tarjetas,innerWidth,innerHeight,E.filtro,state.today]);
-  if(firma!==E.firma){E.firma=firma;$('sp-grid').innerHTML=d.tarjetas.map(tarjeta).join('')||'<div class="sp-vacio">No hay productos comprometidos en este sector</div>';ajustar(d.tarjetas);}
-  $('sp-cifras').textContent=`${d.productos.length} producto${d.productos.length===1?'':'s'} · ${d.pedidos.length} pedido${d.pedidos.length===1?'':'s'}`;
-  $('sp-hoy').textContent=new Intl.DateTimeFormat('es-AR',{weekday:'long',day:'numeric',month:'long'}).format(new Date(state.today+'T12:00:00'));
+  if(E.kiosk)renderMonitor(datos().productos);else renderConsulta(datos(null).productos);
   estado();
  }
- function ajustar(tarjetas){
-  const grid=$('sp-grid');grid.classList.remove('sp-exceso');E.paginas=[];let cabe=false;
-  if(!E.kiosk){grid.style.gridTemplateColumns='';grid.style.setProperty('--sp-texto','20px');$('sp-capacidad').hidden=true;return;}
-  const max=Math.max(1,Math.min(4,Math.floor(grid.clientWidth/360)));
-  for(let tam=24;tam>=18&&!cabe;tam-=2){
-   for(let cols=1;cols<=max;cols++){
-    grid.style.gridTemplateColumns=`repeat(${cols},minmax(0,1fr))`;grid.style.setProperty('--sp-texto',tam+'px');
-    cabe=grid.scrollWidth<=grid.clientWidth+2&&grid.scrollHeight<=grid.clientHeight+2;
-    if(cabe)break;
-   }
+ function tick(){
+  if(document.hidden)return;render();
+  if(E.kiosk&&!E.pausa&&E.paginas.length>1&&Date.now()>=E.proxima){
+   E.pagina=(E.pagina+1)%E.paginas.length;mostrarPagina(true);
   }
-  $('sp-capacidad').hidden=cabe;
-  if(!cabe){paginar(tarjetas,max);}
-  else {grid.classList.remove('sp-exceso');E.pagina=0;}
-  indicador();
  }
- function indicador(){const el=$('sp-paginas');if(!el)return;el.hidden=!E.kiosk||E.paginas.length<2;$('sp-pagina').textContent=(E.pagina+1)+'/'+E.paginas.length+(Date.now()<E.pausa?' · En pausa':'');}
- function mostrarPagina(animar=false){const grid=$('sp-grid');grid.innerHTML=E.paginas[E.pagina].join('');grid.scrollTop=0;if(animar&&!matchMedia('(prefers-reduced-motion: reduce)').matches)grid.animate([{opacity:.25,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:350,easing:'ease-out'});indicador();}
- function paginar(tarjetas,cols){
-  const grid=$('sp-grid');grid.style.gridTemplateColumns=`repeat(${cols},minmax(0,1fr))`;grid.style.setProperty('--sp-texto','24px');grid.innerHTML='';
-  const alto=grid.clientHeight,partes=[];
-  for(const t of tarjetas){
-   grid.innerHTML=tarjeta(t);
-   if(grid.firstElementChild.getBoundingClientRect().height<=alto){partes.push(t);continue;}
-   const trozos=[];let filas=[];
-   for(const f of t.filas){filas.push(f);grid.innerHTML=tarjeta({...t,filas,parte:1,partes:999});
-    if(grid.firstElementChild.getBoundingClientRect().height>alto&&filas.length>1){const ultima=filas.pop();trozos.push(filas);filas=[ultima];}
-   }
-   if(filas.length)trozos.push(filas);
-   trozos.forEach((filas,i)=>partes.push({...t,filas,parte:i+1,partes:trozos.length}));
-  }
-  let pagina=[];
-  for(const t of partes){const html=tarjeta(t);grid.innerHTML=pagina.concat(html).join('');
-   if(grid.scrollHeight>alto+2&&pagina.length){E.paginas.push(pagina);pagina=[html];}else pagina.push(html);
-  }
-  if(pagina.length)E.paginas.push(pagina);
-  E.pagina=Math.min(E.pagina,E.paginas.length-1);E.proxima=Date.now()+12000;$('sp-capacidad').hidden=true;mostrarPagina();
- }
- function pausar(){if(!E.kiosk||E.paginas.length<2)return;E.pausa=Date.now()+30000;E.proxima=E.pausa;indicador();}
- function tick(){if(document.hidden)return;render();if(E.kiosk&&E.paginas.length>1&&Date.now()>=E.proxima&&Date.now()>=E.pausa){E.pagina=(E.pagina+1)%E.paginas.length;E.proxima=Date.now()+12000;mostrarPagina(true);}indicador();}
- async function completa(){if(!E.kiosk){cerrar();abrir(true);}try{if(!document.fullscreenElement)await $('stock-pantalla').requestFullscreen();else await document.exitFullscreen();}catch(e){toast('Podés usar F11 para ver la pantalla completa.');}}
+ async function completa(){if(!E.kiosk){E.filtro=consulta.sector==='todos'?E.filtro:consulta.sector;cerrar();abrir(true);}try{if(!document.fullscreenElement)await $('stock-pantalla').requestFullscreen();else await document.exitFullscreen();}catch(e){toast('Podés usar F11 para ver la pantalla completa.');}}
  function abrir(kiosk=true){
   if(!state.pin||state.who==='Mateo')return;
   if(E.abierto)return;
   if(kiosk)goTab('pedidos');E.abierto=true;E.kiosk=kiosk;E.owner=state.who;E.firma='';E.pagina=0;E.pausa=0;E.paginas=[];
-  const u=new URL(location.href);if(kiosk)u.searchParams.set('pantalla','comprometido');history.replaceState(null,'',u);
+  const u=new URL(location.href);if(kiosk)u.searchParams.set('pantalla','comprometido');if(location.protocol!=='file:')history.replaceState(null,'',u);
   const panel=document.createElement('section');panel.id='stock-pantalla';panel.setAttribute('aria-label','Monitor de stock comprometido');
-  panel.innerHTML=`<div class="sp-cab"><div class="sp-titulo"><img src="marca/logo/logo-blanco.svg" alt="Marcial"><div><h1>Stock comprometido</h1><p id="sp-hoy"></p></div></div><div class="sp-controles"><select id="sp-filtro" aria-label="Sector"><option value="panes">Panes</option><option value="deposito">Depósito</option><option value="camara">Cámara</option><option value="freezer">Freezer</option></select><button data-sp="actualizar" aria-label="Actualizar" title="Actualizar">↻</button><button data-sp="completa" aria-label="Pantalla completa" title="Pantalla completa">⛶</button><button data-sp="cerrar" aria-label="Salir del monitor" title="Salir del monitor">×</button></div></div><section id="sp-semana" hidden></section><div class="sp-resumen"><b id="sp-cifras"></b><span id="sp-estado" role="status"></span></div><main id="sp-grid"></main><footer class="sp-pie"><div id="sp-paginas" hidden><button data-sp="anterior" aria-label="Página anterior">‹</button><span id="sp-pagina"></span><button data-sp="siguiente" aria-label="Página siguiente">›</button></div><span>Compromisos pendientes · todas las fechas</span><span id="sp-capacidad" hidden>El detalle supera esta pantalla. Usá pantalla completa o un monitor más grande; se conserva el tamaño legible.</span></footer>`;
   panel.classList.toggle('sp-normal',!kiosk);(kiosk?document.body:$('st-raiz')).appendChild(panel);
-  panel.querySelector('[data-sp="completa"]').textContent=kiosk?'⛶':'⛶ Pantalla completa · Kiosk';
-  panel.querySelector('[data-sp="cerrar"]').hidden=!kiosk;
-  if(kiosk){document.body.classList.add('stock-monitor');$('appShell').inert=true;}
-  $('sp-filtro').value=E.filtro;$('sp-filtro').onchange=e=>{E.filtro=e.target.value;E.pagina=0;render();};
-  panel.onclick=e=>{const b=e.target.closest('[data-sp]');if(!b)return;const a=b.dataset.sp;if(a==='cerrar'){cerrar();goTab('stock');}else if(a==='completa')completa();else if(a==='actualizar')reload(true);else if(E.paginas.length>1&&(a==='anterior'||a==='siguiente')){pausar();E.pagina=(E.pagina+(a==='anterior'?-1:1)+E.paginas.length)%E.paginas.length;mostrarPagina(true);}};
-  ['pointerdown','pointermove','wheel','keydown'].forEach(tipo=>panel.addEventListener(tipo,pausar,{passive:true}));
+  if(kiosk){
+   document.body.classList.add('stock-monitor');$('appShell').inert=true;iniciarMonitor(panel);
+  }else iniciarConsulta(panel);
+  panel.onclick=e=>{
+   const boton=e.target.closest('[data-sp]');if(!boton)return;
+   switch(boton.dataset.sp){
+    case 'cerrar': cerrar();goTab('stock');break;
+    case 'completa': completa();break;
+    case 'actualizar': reload(true);break;
+    case 'pausa': E.pausa=!E.pausa;mostrarPagina(false);break;
+    case 'anterior':
+    case 'siguiente':
+     if(!E.paginas.length)return;
+     E.pagina=(E.pagina+(boton.dataset.sp==='anterior'?-1:1)+E.paginas.length)%E.paginas.length;
+     mostrarPagina(true);break;
+   }
+  };
   E.timer=setInterval(tick,1000);
-  render();$('sp-filtro').focus();refrescarSiCorresponde(30000);
+  render();if(kiosk)$('sp-filtro').focus();refrescarSiCorresponde(30000);
  }
  function cerrar(){
   if(!E.abierto)return;clearInterval(E.timer);E.abierto=false;
   if(document.fullscreenElement===$('stock-pantalla'))document.exitFullscreen().catch(()=>{});
   $('stock-pantalla')?.remove();document.body.classList.remove('stock-monitor');$('appShell').inert=false;
-  const u=new URL(location.href);u.searchParams.delete('pantalla');history.replaceState(null,'',u);
+  const u=new URL(location.href);u.searchParams.delete('pantalla');if(location.protocol!=='file:')history.replaceState(null,'',u);
   $('comp-monitor')?.focus();
  }
- document.addEventListener('keydown',e=>{if(!E.abierto||e.target.matches('select,input,textarea'))return;if(e.key==='Escape'&&!document.fullscreenElement)cerrar();});
+ document.addEventListener('keydown',e=>{if(!E.abierto||e.target.matches('select,input,textarea'))return;if(E.kiosk&&e.key==='Escape'&&!document.fullscreenElement){cerrar();goTab('stock');}});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)E.proxima=Date.now()+12000;});
  window.addEventListener('resize',render);window.addEventListener('online',estado);window.addEventListener('offline',estado);
  window.StockPantalla={abrir,cerrar,render,mostrar(){abrir(false);},iniciar(){if(new URL(location.href).searchParams.get('pantalla')==='comprometido')abrir();},_datos:datos,_sector:sector};
