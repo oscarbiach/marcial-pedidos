@@ -777,10 +777,30 @@ test('foto grande queda sobre el encabezado y cierra solo su visor',async({brows
 });
 
 
+test('Reposición muestra fecha de origen solo en el detalle, también para pedidos históricos',async({browser})=>{
+ const s=await setup(browser);
+ s.db.pedidos[0].notas='🔁 REPOSICIÓN — Pendiente del pedido p5: 4 Tybo';
+ s.db.pedidos.find(p=>p.id==='p5').fecha='2026-10-20';
+ const p=await s.open('Oscar');
+ await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
+ await expect(p.locator('#pedidosList .repo-aviso')).toHaveCount(0);
+ expect(await p.evaluate(()=>pedidoBloqueHtml(state.pedidos.find(p=>p.id==='p1')).includes('repo-aviso'))).toBe(false);
+ await p.evaluate(()=>openPedidoDetail('p1'));
+ await expect(p.locator('#detailBody .repo-aviso')).toContainText('20/10/2026');
+ await expect(p.locator('#detailBody .repo-aviso')).not.toContainText('p5');
+ await p.evaluate(()=>{state.pedidos=state.pedidos.filter(p=>p.id!=='p5');openPedidoDetail('p1');});
+ await expect(p.locator('#detailBody .repo-aviso')).toContainText('20/10/2026');
+ expect(s.errors).toEqual([]);await s.close();
+});
+
 test('remito anticipado solo para Oscar y Joaquin; Mateo lo ve al pasar a Listos',async({browser})=>{
  const s=await setup(browser);enCola(s,'preparando');
  const oscar=await s.open('Oscar'),joaquin=await s.open('Joaquin'),mateo=await s.open('Mateo'),thiago=await s.open('Thiago');
  for(const p of [mateo,thiago])await expect(p.locator('[data-rv="marcar-remito"]')).toHaveCount(0);
+ const posicion=await oscar.locator('.rv-card[data-id="p1"]').evaluate(card=>{
+  const editar=card.querySelector('[data-rv="editar"]').getBoundingClientRect(),remito=card.querySelector('[data-rv="marcar-remito"]').getBoundingClientRect();
+  return {centrado:Math.abs(editar.x+editar.width/2-remito.x-remito.width/2)<1,debajo:remito.top>=editar.bottom};
+ });expect(posicion).toEqual({centrado:true,debajo:true});
  await oscar.locator('[data-rv="marcar-remito"]').click();
  await expect(oscar.locator('[data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
  await expect(oscar.locator('#prep-raiz')).toHaveCount(0);
@@ -793,6 +813,14 @@ test('remito anticipado solo para Oscar y Joaquin; Mateo lo ve al pasar a Listos
  await expect(joaquin.locator('[data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
  await mateo.locator('.rv-preparando [data-rv="mover"]').click();
  await expect(mateo.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
+ await expect(oscar.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
+ await oscar.locator('.rv-listo [data-rv="marcar-remito"]').click();
+ await expect(oscar.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
+ await joaquin.locator('.rv-listo [data-rv="marcar-remito"]').click();
+ await expect(joaquin.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
+ await expect(joaquin.locator('#rc-raiz')).toHaveCount(0);
+ await expect(mateo.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
+ for(const p of [mateo,thiago])await expect(p.locator('[data-rv="marcar-remito"]')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 
