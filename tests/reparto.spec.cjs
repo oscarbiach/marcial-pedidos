@@ -1360,7 +1360,7 @@ test('bitácora: marcación personal, resumen de Joaquín y corrección con moti
     return {data:{ok:true}};
    }
    if(n==='bitacora_calculos_leer')return {data:btPagos};
-   if(n==='bitacora_calculos_guardar'){btPagos=[{usuario:a.p_usuario,valor_hora:a.p_valor_hora,bonos:a.p_bonos,version:1}];return {data:{ok:true}};}
+   if(n==='bitacora_calculos_guardar'){btPagos=[{usuario:a.p_usuario,valor_hora:a.p_tarifa,bonos:a.p_bonos,version:1}];return {data:{ok:true}};}
    if(n==='bitacora_agregar_trabajador'){btEquipo.push(a.p_nombre);return {data:{nombre:a.p_nombre,user_id:a.p_nombre}};}
    if(n==='bitacora_corregir'){btCorrecciones.push(a);let j=btRows.find(x=>x.id===a.p_id);if(!j){j={id:'b'+(btRows.length+1),user_id:a.p_usuario,version:0};btRows.push(j);}j.entrada=a.p_entrada;j.salida=a.p_salida;j.version++;return {data:{ok:true}};}
    return rpc(n,a);
@@ -1484,6 +1484,44 @@ test('bitácora: reloj personal, asistencia por fecha y CSV cruzando de semana',
  await modal.getByRole('button',{name:'Cerrar'}).click();
  await p.getByRole('button',{name:'Horas y pagos'}).click();
  await expect(p.locator('.bt-personas article')).toHaveCount(2);
+ expect(s.errors).toEqual([]);await s.close();
+});
+
+test('bitácora: Joaquín calcula, paga y consulta el jornal de una persona',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Joaquin',{width:390,height:844});
+ await p.evaluate(()=>{
+  const original=sb.rpc;
+  let config={usuario:'ana',modalidad:'hora',valor_hora:1000,valor_dia:0,jornadas:2,bonos:[],version:0};
+  sb.rpc=async(n,a)=>{
+   if(n==='bitacora_leer')return {data:{ahora:'2026-11-20T15:00:00Z',semana:'2026-11-16',yo:{rol:'supervisor'},personas:[{user_id:'ana',nombre:'Ana',segundos:36000,segundos_cerrados:36000}],jornadas:[],cambios:[]}};
+   if(n==='bitacora_calculos_leer')return {data:[config]};
+   if(n==='bitacora_calculos_guardar'){
+    config={...config,modalidad:a.p_modalidad,valor_hora:0,valor_dia:a.p_tarifa,bonos:a.p_bonos,version:1};
+    return {data:{ok:true}};
+   }
+   if(n==='bitacora_pago_marcar'){
+    if(a.p_jornadas!==2)return {error:{message:'Cantidad incorrecta'}};
+    config.pago={...config,id:a.p_op,segundos:a.p_segundos,semana:a.p_semana,total:36500,pagado_en:'2026-11-20T15:00:00Z'};
+    return {data:{ok:true}};
+   }
+   if(n==='bitacora_pagos_historial')return {data:[{...config.pago,nombre:'Ana'}]};
+   return original(n,a);
+  };goTab('bitacora');
+ });
+ await p.locator('[data-bt=calcular]').click();const modal=p.getByRole('dialog');
+ await expect(modal.getByLabel('Valor por hora ($)',{exact:true})).toHaveValue('1000');
+ await modal.getByLabel('Forma de pago').selectOption('dia');
+ await expect(modal.locator('#bt-cantidad')).toHaveText('2 jornadas');
+ await expect(modal.getByLabel('Valor por jornada ($)',{exact:true})).toHaveValue('');
+ await modal.getByLabel('Valor por jornada ($)',{exact:true}).fill('18000');
+ await modal.locator('[data-pago=sumar]').click();await modal.locator('[data-bono=importe]').fill('500');
+ await expect(modal.locator('#bt-total')).toContainText('36.500');
+ await modal.getByRole('button',{name:'Guardar cálculo'}).click();
+ await expect(p.locator('.bt-pago')).toContainText('2 jornadas');
+ await p.getByRole('button',{name:'Marcar semana pagada'}).click();
+ await expect(p.locator('.bt-pagado')).toContainText('36.500');
+ await p.getByRole('button',{name:'Historial de pagos'}).click();
+ await expect(p.locator('.bt-historial-pago')).toContainText('2 jornadas');await expect(p.locator('.bt-historial-pago')).toContainText('18.000');
  expect(s.errors).toEqual([]);await s.close();
 });
 

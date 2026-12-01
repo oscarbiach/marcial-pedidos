@@ -9,6 +9,7 @@ const O='dbcd0e59-fc02-4c23-b1d6-aba342da21e8',J='e3e52cc0-d8e3-41e0-a641-26e33f
  await db.exec(fs.readFileSync('supabase/migrations/20261201_bitacora_eliminar.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261201_bitacora_trabajadores.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261201_bitacora_trabajadores_eliminacion.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261201_bitacora_pago_jornada.sql','utf8'));
  const as=uid=>db.query("select set_config('test.uid',$1,false)",[uid||'']);
  const call=async(n,a=[])=>{const r=await db.query(`select ${n}(${a.map((_,i)=>'$'+(i+1)).join(',')}) as r`,a);return r.rows[0].r;};
  await as(X);await assert.rejects(call('bitacora_leer'),/Sin acceso/);await assert.rejects(call('bitacora_marcar',[randomUUID(),'entrada']),/Sin permiso/);
@@ -98,6 +99,28 @@ const O='dbcd0e59-fc02-4c23-b1d6-aba342da21e8',J='e3e52cc0-d8e3-41e0-a641-26e33f
  await call('bitacora_corregir',[randomUUID(),abierta.jornada.id,ana.user_id,1,desde,hasta,'']);
  assert.equal((await call('bitacora_leer',[semana])).personas.find(p=>p.user_id===ana.user_id).segundos_cerrados,14400);
  assert.ok((await call('bitacora_calculos_leer',[semana])).some(p=>p.usuario===ana.user_id));
+ // La tarifa diaria se hereda. La cantidad se recalcula cada semana a partir de los tramos vigentes.
+ const jornal=ana.user_id,bono=JSON.stringify([{detalle:'Extra',importe:500}]);
+ await call('bitacora_corregir',[randomUUID(),null,jornal,null,semana+'T14:00:00-03:00',semana+'T16:00:00-03:00','']);
+ await call('bitacora_corregir',[randomUUID(),null,jornal,null,martes+'T22:00:00-03:00',siguiente+'T00:00:00-03:00','']);
+ const altaDia=await call('bitacora_calculos_guardar',[jornal,semana,18500,bono,0,'dia']);
+ assert.equal(altaDia.calculo.valor_hora,0);assert.equal(altaDia.calculo.valor_dia,18500);
+ const configDia=async(fecha)=>(await call('bitacora_calculos_leer',[fecha])).find(p=>p.usuario===jornal);
+ const esta=await configDia(semana),proxima=await configDia(siguiente);
+ assert.equal(esta.jornadas,2);assert.equal(proxima.jornadas,0);assert.equal(proxima.valor_dia,18500);
+ assert.equal(proxima.modalidad,'dia');assert.equal(proxima.version,0);assert.deepEqual(proxima.bonos,[]);
+ await assert.rejects(call('bitacora_calculos_guardar',[jornal,semana,10,'[]',1]),/Actualizá/);
+ const segDia=(await call('bitacora_leer',[semana])).personas.find(p=>p.user_id===jornal).segundos_cerrados;
+ await assert.rejects(call('bitacora_pago_marcar',[randomUUID(),jornal,semana,1,segDia,1]),/jornadas cambiaron/);
+ const opDia=randomUUID(),argsDia=[opDia,jornal,semana,1,segDia,2];
+ const guardado=await call('bitacora_pago_marcar',argsDia);
+ assert.equal(guardado.pago.total,37500);assert.equal(guardado.pago.jornadas,2);assert.equal(guardado.pago.modalidad,'dia');
+ assert.deepEqual(await call('bitacora_pago_marcar',argsDia),guardado);
+ await assert.rejects(call('bitacora_calculos_guardar',[jornal,semana,20000,'[]',1,'dia']),/está pagada/);
+ await call('bitacora_calculos_guardar',[jornal,siguiente,2500,'[]',0,'hora']);
+ assert.equal((await call('bitacora_pagos_historial')).find(p=>p.id===opDia).valor_dia,18500);
+ await as(M);await assert.rejects(call('bitacora_calculos_guardar',[jornal,siguiente,20000,'[]',1,'dia']),/Solo Joaquín/);
+ await assert.rejects(call('bitacora_pago_marcar',argsDia),/Solo Joaquín/);
  await as(ana.user_id);await assert.rejects(call('bitacora_leer'),/Sin acceso/);
  await assert.rejects(call('bitacora_marcar',[randomUUID(),'entrada']),/Sin permiso/);
  assert.equal((await db.query("select has_function_privilege('anon','bitacora_agregar_trabajador(uuid,text)','EXECUTE') as ok")).rows[0].ok,false);

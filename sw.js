@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v179';
+const CACHE = 'dm-pedidos-v180';
 
 const SHELL = [
   './',
@@ -46,7 +46,7 @@ const SHELL = [
   './stock.js',
   './stock.css',
   './bitacora-asistencia.js?v=179',
-  './bitacora.js?v=179',
+  './bitacora.js?v=180',
   './proveedores-calendario.js?v=1',
   './proveedores-calendario.css?v=1',
   './proveedores-pagos.js?v=162',
