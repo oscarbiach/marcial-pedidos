@@ -171,16 +171,17 @@
     const e = etapa(p.id), busy = S.busy.has(p.id), next = siguiente[e];
     const fecha = etiquetaFecha(p.fechaEntrega);
     const abre=['preparando','listo'].includes(e);
+    const remitoEditable=abre&&['Oscar','Joaquin'].includes(state.who);
     return `<article class="rv-card${!navigator.onLine||S.error||busy?' rv-no-drag':''}" tabindex="0" data-id="${esc(p.id)}" data-etapa="${e}" aria-label="${esc(p.cliente)} · ${etapas[e]}${abre?' · Tocar para ver el pedido':''}" aria-keyshortcuts="ArrowLeft ArrowRight${abre?' Enter Space':''}" aria-busy="${busy}">
       ${envia()?`<button type="button" class="rv-quitar" data-rv="quitar" data-id="${esc(p.id)}" title="Sacar del reparto" aria-label="Sacar del reparto a ${esc(p.cliente)}" ${busy||!S.ready||S.error?'disabled':''}>${icono('x')}</button>`:''}
       ${!mateo()?`<div class="rv-card-top"><span>${esc(fecha)}</span><span>${esc(p.quien || '')}</span></div>`:''}
-      <h3>${esc(p.cliente)}</h3>${e==='listo'&&p.remitoHecho?'<div class="rv-remito-done">✓ Remito hecho</div>':''}
+      <h3>${esc(p.cliente)}</h3>${e==='listo'&&p.remitoHecho&&!remitoEditable?'<div class="rv-remito-done">✓ Remito hecho</div>':''}
       ${mateo()?`<span class="turno-chip">${Turnos.nombre(p.turno)}</span>`:Turnos.selector(p,busy||!S.ready||!!S.error)}
       <p class="rv-dir">${esc(p.direccion || 'Sin dirección')}</p>
       <ul>${p.items.map(it=>productoTarjeta(it,e)).join('')}</ul>
       ${p.notas ? `<p class="rv-note ${esReposicion(p)?'nota-reposicion':''}">${esc(p.notas)}</p>` : ''}
       ${envia()&&e!=='pendiente'?`<button data-rv="editar" data-id="${esc(p.id)}">Editar pedido</button>`:''}
-      ${e==='preparando'&&['Oscar','Joaquin'].includes(state.who)?`<button data-rv="marcar-remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" class="${p.remitoHecho?'rv-remito-done':''}" ${busy||!S.ready||S.error?'disabled':''}>${p.remitoHecho?'✓ Remito hecho':'Marcar remito hecho'}</button>`:''}
+      ${remitoEditable?`<button data-rv="marcar-remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" class="rv-remito-toggle${p.remitoHecho?' rv-remito-done':''}" ${busy||!S.ready||S.error?'disabled':''}>${p.remitoHecho?'✓ Remito hecho':'Marcar remito hecho'}</button>`:''}
       ${(e==='preparando'||(envia()&&e==='por_preparar')) && permiso(e,next) ? `<div class="rv-actions"><button class="rv-primary" data-rv="mover" data-id="${esc(p.id)}" data-to="${next}" ${busy || !S.ready || S.error ? 'disabled' : ''}>${busy ? 'Guardando…' : accion[e] + ' →'}</button></div>` : ''}
     </article>`;
   }
@@ -310,7 +311,7 @@
     finally { if (generation === S.generation) { S.busy.delete(id); actualizarAccionesPedidos();pintar(); cargar(); } }
   }
   async function marcarRemito(id) {
-    if (!['Oscar','Joaquin'].includes(state.who)||etapa(id)!=='preparando'||S.busy.has(id)||!S.ready||S.error) return;
+    if (!['Oscar','Joaquin'].includes(state.who)||!['preparando','listo'].includes(etapa(id))||S.busy.has(id)||!S.ready||S.error) return;
     if (!navigator.onLine) { toast('Sin conexión. El remito no se cambió.'); return; }
     const p=S.pedidos.find(p=>p.id===id), generation=S.generation;
     if(!p)return;
