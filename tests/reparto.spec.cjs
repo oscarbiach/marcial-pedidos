@@ -1587,3 +1587,32 @@ test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus s
  }
  expect(s.errors).toEqual([]);await s.close();
 });
+
+test('Pedidos por día centra el panel y cada fila, incluso con un único pedido',async({browser})=>{
+ const s=await setup(browser);
+ try{
+  s.db.pedidos=Array.from({length:6},(_,i)=>pedido('p'+(i+10),'Prueba '+(i+1),{turno:i<5?'manana':'tarde'}));
+  const p=await s.open('Oscar',{width:1360,height:768});await irAPedidos(p,s);
+  const panel=p.locator('#tab-pedidos'),anchoSemana=(await panel.boundingBox()).width;
+  await p.getByRole('button',{name:'Día',exact:true}).click();
+  const caja=await panel.boundingBox(),anchoUtil=await p.evaluate(()=>document.documentElement.clientWidth);
+  expect(caja.width).toBeLessThan(anchoSemana);expect(Math.abs(caja.x+caja.width/2-anchoUtil/2)).toBeLessThan(2);
+  for(const turno of ['manana','tarde']){
+   const tarjetas=p.locator('.cal-dia.seleccionado .cal-turno[data-turno="'+turno+'"] > .cal-pedido');
+   const filas=await tarjetas.evaluateAll(els=>{
+    const grupos=new Map();
+    for(const el of els){
+     const r=el.getBoundingClientRect(),y=Math.round(r.top);
+     if(!grupos.has(y))grupos.set(y,[]);
+     grupos.get(y).push({left:r.left,right:r.right});
+    }
+    return [...grupos.values()];
+   });
+   expect(filas.map(f=>f.length)).toEqual(turno==='manana'?[3,2]:[1]);
+   for(const fila of filas)expect(Math.abs((fila[0].left+fila.at(-1).right)/2-anchoUtil/2)).toBeLessThan(2);
+  }
+  await p.screenshot({path:'test-results/pedidos-dia-centrado.png'});
+  await p.getByRole('button',{name:'Semana',exact:true}).click();
+  expect((await panel.boundingBox()).width).toBe(anchoSemana);
+ }finally{await s.close();}
+});

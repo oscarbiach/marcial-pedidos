@@ -57,11 +57,16 @@
   .cal-por-dia .cal-tira button{display:flex;align-items:center;justify-content:center;gap:6px}
   .cal-por-dia .cal-tira small{padding:2px 6px;border-radius:10px;background:var(--m-superficie-3);color:var(--m-tinta-2)}
   .cal-por-dia .cal-tira [aria-pressed=true]{background:var(--m-marino-800);color:white}
+  #tab-pedidos:has(.cal-por-dia){max-inline-size:66rem;margin-inline:auto}
+  .cal-por-dia .cal-dia-cab{justify-content:center}
+  .cal-por-dia .cal-dia-cab small{margin-left:0}
+  .cal-por-dia .cal-vacio{text-align:center}
   .cal-por-dia .cal-grilla{display:block}
   .cal-por-dia .cal-dia{display:none}
   .cal-por-dia .cal-dia.seleccionado{display:block;padding:12px}
-  .cal-por-dia .cal-turno:not(.cal-destino){display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));align-items:start;gap:8px}
-  .cal-por-dia .cal-turno h4{grid-column:1/-1}
+  .cal-por-dia .cal-turno:not(.cal-destino){display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:8px}
+  .cal-por-dia .cal-turno h4{flex:0 0 100%}
+  .cal-por-dia .cal-turno>.cal-pedido{flex:0 1 20rem}
   .cal-por-dia .cal-pedido .oc-pie{justify-content:flex-end}
 }
 @media(min-width:1100px) and (max-width:1439.98px) and (max-height:850px){
