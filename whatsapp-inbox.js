@@ -755,6 +755,7 @@ async function refresh(){
   if(E.selected===selected && selected){await loadMessages();updateComposer();drawFichaDatos();}
 }
 async function open(client=null){
+  if(typeof state!=='undefined' && state.who==='Thiago')return;
   shell();$('wa-layout').hidden=false;$('wa-review-panel').hidden=true;E.client=client;E.query='';E.selected=null;E.selectedContact=null;E.contacts=[];E.messages=[];E.notes=[];E.generation++;
   $('wa-thread').innerHTML=vacioThread();drawFicha();mostrar('lista');
   renderContacts();$('wa-search').value='';

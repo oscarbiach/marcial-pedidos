@@ -1173,6 +1173,18 @@ test('Auditoría: administradores, filtros, detalle seguro y paginación',async(
  expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Thiago no ve WhatsApp y el cambio de usuario restaura la pestaña',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Thiago');
+ await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeHidden();
+ await expect(p.locator('#bottomNav [data-tab="whatsapp"]')).toBeHidden();
+ await p.evaluate(async()=>{goTab('whatsapp');await WhatsAppUI.open();});
+ await expect(p.locator('#tab-pedidos')).toHaveClass(/active/);
+ await expect(p.locator('#wa-layout')).toHaveCount(0);
+ await p.evaluate(()=>{state.who='Oscar';mostrarApp();SegUI.aplicarAcceso();});
+ await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeVisible();
+ expect(s.errors).toEqual([]);await s.close();
+});
+
 test('Juan Marcos consulta stock comprometido sin obtener administración',async({browser})=>{
  const s=await setup(browser),p=await s.open('Juan Marcos');
  await p.evaluate(async()=>{await StockUI.aplicarAcceso();state.pedidos=[{id:'pan',cliente:'Hifry',estado:'Pendiente',fechaEntrega:'2026-11-16',items:[{prod:'Pan clásico',qty:2}]}];});
