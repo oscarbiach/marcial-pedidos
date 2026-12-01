@@ -1323,6 +1323,29 @@ test('monitor conserva medidas distintas, no cuenta cola local y abre desde enla
  expect(s.errors).toEqual([]);await s.close();
 });
 
+test('bitácora: eliminar requiere supervisor, confirma la fila y permite reintentar errores',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Joaquin');
+ await p.evaluate(()=>{
+  window.btEliminada=false;window.btFalla=true;const original=sb.rpc;
+  sb.rpc=async(n,a)=>{
+   if(n==='bitacora_calculos_leer')return {data:[]};
+   if(n==='bitacora_leer')return {data:{ahora:'2026-11-16T15:00:00Z',semana:'2026-11-16',yo:{rol:state.who==='Joaquin'?'supervisor':'trabajador'},personas:[{user_id:'Oscar',nombre:'Oscar',segundos:btEliminada?0:3600,segundos_cerrados:btEliminada?0:3600}],jornadas:btEliminada?[]:[{id:'b1',user_id:'Oscar',nombre:'Oscar',entrada:'2026-11-16T11:00:00Z',salida:'2026-11-16T12:00:00Z',version:1,segundos_semana:3600}],cambios:btEliminada?[{autor:'Joaquin',en:'2026-11-16T15:00:00Z',accion:'eliminar',antes:{entrada:'2026-11-16T11:00:00Z',salida:'2026-11-16T12:00:00Z'},despues:{eliminado_en:'2026-11-16T15:00:00Z'}}]:[]}};
+   if(n==='bitacora_eliminar'){if(btFalla)return {error:{message:'Sin conexión'}};window.btArgs=a;btEliminada=true;return {data:{ok:true}};}
+   return original(n,a);
+  };goTab('bitacora');
+ });
+ await p.locator('[data-bt="eliminar"]').click();await expect(p.locator('#bt-modal')).toContainText('Oscar');
+ await p.locator('#bt-modal [data-cancelar]').click();await expect(p.locator('.bt-tabla tbody tr')).toHaveCount(1);
+ await p.locator('[data-bt="eliminar"]').click();await p.locator('#bt-modal [type="submit"]').click();
+ await expect(p.locator('#bt-form-error')).toContainText('Sin conexión');await expect(p.locator('.bt-tabla tbody tr')).toHaveCount(1);
+ await p.evaluate(()=>btFalla=false);await p.locator('#bt-modal [type="submit"]').click();
+ await expect(p.locator('#bt-modal')).toHaveCount(0);await expect(p.locator('.bt-registros')).toContainText('No hay marcaciones');
+ await expect(p.locator('.bt-personas strong').first()).toHaveText('0 h 00 min');await p.locator('.bt-auditoria summary').click();await expect(p.locator('.bt-auditoria')).toContainText('Registro eliminado');
+ expect(await p.evaluate(()=>btArgs)).toEqual({p_id:'b1',p_version:1});
+ await p.evaluate(()=>{btEliminada=false;state.who='Oscar';mostrarApp();goTab('bitacora');});await expect(p.locator('[data-bt="eliminar"]')).toHaveCount(0);
+ expect(s.errors).toEqual([]);await s.close();
+});
+
 test('bitácora: marcación personal, resumen de Joaquín y corrección con motivo',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar');
  await p.evaluate(()=>{
