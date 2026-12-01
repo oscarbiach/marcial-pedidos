@@ -816,11 +816,14 @@ test('remito anticipado solo para Oscar y Joaquin; Mateo lo ve al pasar a Listos
  await expect(oscar.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
  await oscar.locator('.rv-listo [data-rv="marcar-remito"]').click();
  await expect(oscar.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
+ await s.emit('pedidos');
+ await expect(joaquin.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
  await joaquin.locator('.rv-listo [data-rv="marcar-remito"]').click();
  await expect(joaquin.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
  await expect(joaquin.locator('.rv-listo .rv-card')).toHaveCSS('background-color','rgb(238, 248, 242)');
  await expect(joaquin.locator('.rv-listo .rv-card')).toHaveClass(/rv-remito-confirmado/);
  await expect(joaquin.locator('#rc-raiz')).toHaveCount(0);
+ await s.emit('pedidos');
  await expect(mateo.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
  for(const p of [mateo,thiago])await expect(p.locator('[data-rv="marcar-remito"]')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();

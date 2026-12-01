@@ -194,6 +194,8 @@ body.reparto-vivo #repBar { display:none !important; }
  .rv-card.rv-remito-confirmado {isolation:isolate;overflow:hidden}
  .rv-remito-confirmado::before {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(110deg,transparent 10%,#b8dfc9 49%,transparent 88%);animation:pasadaRemito 1.05s cubic-bezier(.22,.69,.22,1) both}
  .rv-remito-confirmado .rv-remito-toggle svg {animation:firmaRemito .6s .14s cubic-bezier(.17,.8,.24,1) both}
+ .rv-remito-confirmado::before {animation-delay:var(--demora-remito,0ms)}
+ .rv-remito-confirmado .rv-remito-toggle svg {animation-delay:calc(.14s + var(--demora-remito,0ms))}
  @keyframes pasadaRemito {from{transform:translateX(-100%)}to{transform:translateX(100%)}}
  @keyframes firmaRemito {from{opacity:0;transform:translateY(4px) scale(.75)}to{opacity:1;transform:none}}
 }

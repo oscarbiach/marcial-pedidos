@@ -251,11 +251,19 @@
         return `<section class="rv-column rv-${e}" data-stage="${e}" aria-label="${etapas[e]}"><h3><span class="rv-dot"></span>${etapas[e]}<b>${pedidos.length}</b></h3>${e==='pendiente'?`<input class="rv-search" data-rv="buscar" type="text" inputmode="search" aria-label="Buscar en Sin enviar" placeholder="Buscar pedido…" autocomplete="off" value="${esc(S.busqueda)}">`:''}<div class="rv-list" data-col="${e}">${contenido || `<div class="rv-empty"><b>${!S.ready ? 'Cargando pedidos…' : e==='pendiente'&&S.busqueda.trim()?'Sin coincidencias':e==='por_preparar'?'Todo al día':'Sin pedidos'}</b>${!mateo()&&!(e==='pendiente'&&S.busqueda.trim())?`<p>${e === 'por_preparar' ? 'Cuando el equipo envíe un pedido, aparece acá.' : e === 'listo' ? 'Los pedidos preparados se reúnen acá.' : 'Arrastrá un pedido hasta acá.'}</p>`:''}</div>`}</div></section>`;
       }).join('')}</div>`;
     if (r._html === html) return;
-    const porConfirmar=new Set([...r.querySelectorAll('.rv-listo [data-rv="marcar-remito"][aria-pressed="false"]')].map(b=>b.dataset.id));
+    const remitosPrevios=new Map([...r.querySelectorAll('.rv-listo [data-rv="marcar-remito"]')].map(b=>[
+      b.dataset.id,{pendiente:b.getAttribute('aria-pressed')==='false',inicio:Number(b.closest('.rv-card').dataset.inicioRemito)}
+    ]));
     r._html = html;
     r.innerHTML = html;
     if(!reduced())for(const b of r.querySelectorAll('.rv-listo [data-rv="marcar-remito"][aria-pressed="true"]')){
-      if(porConfirmar.has(b.dataset.id))b.closest('.rv-card').classList.add('rv-remito-confirmado');
+      const previo=remitosPrevios.get(b.dataset.id),ahora=performance.now();
+      const inicio=previo?.pendiente?ahora:previo?.inicio;
+      if(!Number.isFinite(inicio)||ahora-inicio>=1050)continue;
+      const card=b.closest('.rv-card');
+      card.dataset.inicioRemito=String(inicio);
+      card.style.setProperty('--demora-remito',(inicio-ahora)+'ms');
+      card.classList.add('rv-remito-confirmado');
     }
     scrolls.forEach(([col,top]) => { const el = r.querySelector(`[data-col="${col}"]`); if (el) el.scrollTop = top; });
     if (focusKey) [...r.querySelectorAll('[data-rv]')].find(el => el.dataset.id === focusKey.id && el.dataset.rv === focusKey.action && el.dataset.to === focusKey.to && el.dataset.day === focusKey.day)?.focus({preventScroll:true});
