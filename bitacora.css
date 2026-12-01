@@ -35,5 +35,5 @@ body:not(.bitacora-visible) [data-tab="bitacora"]{display:none!important}
 .bt-fila summary::after{content:'⌄';text-align:center}.bt-fila[open] summary::after{content:'⌃'}
 .bt-fila summary>b{overflow-wrap:anywhere}.bt-duracion{font-variant-numeric:tabular-nums;text-align:right}
 .bt-tramos{list-style:none;padding:0;margin:0}.bt-tramos li{background:#f1f5f8;border-radius:9px;margin:6px 0;padding:12px;display:flex;flex-wrap:wrap;gap:10px 24px}
-.bt-tramos span{display:grid;font-size:13px;color:#52677c}.bt-tramos b{color:#17334e}
+.bt-dia-marcar{margin:6px 0 12px}.bt-tramos li>button{margin-left:auto}.bt-tramos span{display:grid;font-size:13px;color:#52677c}.bt-tramos b{color:#17334e}
 @media(max-width:600px){.bt-diario,.bt-hoy{padding:14px}.bt-dia-filtros{align-items:stretch;flex-direction:column}.bt-fila summary{grid-template-columns:1fr auto 1em;gap:6px}.bt-fila summary>b{grid-column:1}.bt-fila .bt-estado{grid-row:2;justify-self:start}.bt-duracion{grid-column:2;grid-row:1 / span 2}.bt-fila summary::after{grid-column:3;grid-row:1 / span 2}.bt-dia-cab{flex-wrap:wrap}.bt-vistas button{flex:1}}

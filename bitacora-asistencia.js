@@ -17,19 +17,29 @@ window.BitacoraAsistencia = (() => {
       if (entrada > fin || entrada >= inicio + 86400000 || salida <= inicio) continue;
       tramos.push({j, ms: Math.max(0, Math.min(fin, salida) - Math.max(inicio, entrada))});
     }
-    return tramos.sort((a, b) => Date.parse(a.j.entrada) - Date.parse(b.j.entrada));
+    // Distribuir fracciones de segundo dentro del día mantiene la suma de los
+    // renglones igual al total visible, incluso con varias pausas.
+    tramos.sort((a, b) => Date.parse(a.j.entrada) - Date.parse(b.j.entrada));
+    const acumulado = new Map();
+    for (const t of tramos) {
+      const previo = acumulado.get(t.j.user_id) || 0, siguiente = previo + t.ms;
+      acumulado.set(t.j.user_id, siguiente);
+      t.ms = (Math.floor(siguiente / 1000) - Math.floor(previo / 1000)) * 1000;
+    }
+    return tramos;
   }
 
   const total = tramos => tramos.reduce((s, t) => s + t.ms, 0);
   const normalizar = texto => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const atributo = valor => escAttr(esc(valor));
 
-  function detalle(tramos) {
+  function detalle(tramos, permitirCorreccion=false) {
     if (!tramos.length) return '<p>No hay horarios registrados para este día.</p>';
     return '<ul class="bt-tramos">' + tramos.map(({j, ms}) => `<li>
       <span>Entrada <b>${marca(j.entrada)}</b></span>
       <span>${j.fin_pausa ? 'Pausa' : 'Salida'} <b>${marca(j.salida) || 'Pendiente'}</b></span>
-      <span>Tiempo en el día <b>${duracion(ms)}</b></span></li>`).join('') + '</ul>';
+      <span>Tiempo en el día <b>${duracion(ms)}</b></span>
+      ${permitirCorreccion ? `<button data-bt="editar" data-id="${atributo(j.id)}">Corregir horario</button>` : ''}</li>`).join('') + '</ul>';
   }
 
   function personal(d, corte) {
@@ -63,7 +73,8 @@ window.BitacoraAsistencia = (() => {
       return `<details class="bt-fila" data-persona="${atributo(p.user_id)}" data-nombre="${atributo(nombre)}"
         ${abiertos.has(p.user_id) ? 'open' : ''} ${nombre.includes(normalizar(busqueda)) ? '' : 'hidden'}>
         <summary><b>${esc(p.nombre)}</b><span class="bt-estado ${enPausa ? 'paused' : trabajando ? 'on' : ''}">${estado}</span>
-        <span class="bt-duracion">${duracion(total(tramos))}</span></summary>${detalle(tramos)}</details>`;
+        <span class="bt-duracion" title="Tiempo trabajado en el día">${duracion(total(tramos))}</span></summary>
+        ${detalle(tramos,true)}${dia===hoy?`<button class="bt-dia-marcar" data-bt="fichar" data-id="${atributo(p.user_id)}">${trabajando?'Anotar salida':enPausa?'Agregar horario':'Anotar entrada'}</button>`:''}</details>`;
     });
     return `<section class="bt-diario"><div class="bt-dia-cab"><h3>Asistencia diaria</h3><button data-bt="exportar">Descargar horas</button></div>
       <div class="bt-dia-filtros"><label>Fecha<input type="date" id="bt-dia" value="${dia}" max="${hoy}"></label>

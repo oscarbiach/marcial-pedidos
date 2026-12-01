@@ -1378,6 +1378,7 @@ test('bitácora: marcación personal, resumen de Joaquín y corrección con moti
  await expect(p.getByRole('button',{name:'Marcar entrada',exact:true})).toBeVisible();
  await p.getByRole('button',{name:'Marcar entrada',exact:true}).click();await expect(p.getByRole('button',{name:'Marcar salida',exact:true})).toBeVisible();
  await expect(p.locator('.bt-marca')).toContainText('Estás en jornada');
+ await expect(p.getByRole('status').filter({hasText:'Entrada registrada'})).toBeVisible();
  await p.evaluate(()=>{state.who='Joaquin';mostrarApp();goTab('bitacora');});
  await expect(p.locator('.bt-personas article')).toHaveCount(2);await expect(p.locator('.bt-estado.on')).toHaveCount(1);
  await expect(p.locator('[data-bt="marcar"]')).toHaveCount(0);
@@ -1418,6 +1419,71 @@ test('bitácora: marcación personal, resumen de Joaquín y corrección con moti
  await p.evaluate(()=>{state.who='Juan Marcos';mostrarApp();goTab('bitacora');});await expect(p.locator('.bt-personas article')).toHaveCount(1);await expect(p.locator('.bt-personas')).toContainText('Juan Marcos');
  await p.setViewportSize({width:390,height:844});await p.screenshot({path:'test-results/bitacora-juan-marcos.png'});
  await p.evaluate(()=>{state.who='Thiago';mostrarApp();goTab('bitacora');});await expect(p.locator('#tab-bitacora')).not.toHaveClass(/active/);await expect(p.locator('#pcNav [data-tab="bitacora"]')).toBeHidden();
+ expect(s.errors).toEqual([]);await s.close();
+});
+
+test('bitácora: reloj personal, asistencia por fecha y CSV cruzando de semana',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Oscar',{width:1360,height:768});
+ await p.evaluate(()=>{
+  const anterior=sb.rpc;
+  const jornadas=[
+   {id:'nocturna',user_id:'a',entrada:'2026-11-30T01:00:00Z',salida:'2026-11-30T05:00:00Z',fin_pausa:true},
+   {id:'activa',user_id:'a',entrada:'2026-11-30T14:00:00Z',salida:null}
+  ];
+  sb.rpc=async(n,a)=>{
+   if(n==='bitacora_calculos_leer')return {data:[]};
+   if(n!=='bitacora_leer')return anterior(n,a);
+   const supervisor=state.who==='Joaquin',semana=a.p_semana&&a.p_semana<'2026-11-30'?'2026-11-23':'2026-11-30';
+   const personas=[{nombre:'Ángel',user_id:'a',activa:jornadas[1]}];
+   if(supervisor)personas.push({nombre:'Ana',user_id:'b'});
+   return {data:{ahora:'2026-11-30T15:00:00Z',semana,yo:{rol:supervisor?'supervisor':'trabajador'},
+    personas,jornadas:semana==='2026-11-23'?jornadas.slice(0,1):jornadas,cambios:[]}};
+  };
+  goTab('bitacora');
+ });
+ await expect(p.locator('#bt-reloj')).toHaveText(/03:00:0/);
+ await expect(p.locator('[data-bt=diaria]')).toHaveCount(0);
+ await p.getByText('Mis fichajes de hoy',{exact:true}).click();
+ await expect(p.locator('#bt-marcas-hoy')).toContainText('29/11/2026 22:00');
+ await p.evaluate(()=>{state.who='Joaquin';mostrarApp();goTab('bitacora');});
+ await p.getByRole('button',{name:'Asistencia diaria'}).click();
+ const angel=p.locator('.bt-fila').filter({hasText:'Ángel'});
+ await expect(angel).toContainText('En jornada');
+ await expect(angel.locator('.bt-duracion')).toHaveText('03:00:00');
+ await expect(p.locator('.bt-conteo')).toHaveText(/Con actividad 1 · Sin fichajes 1/);
+ await p.getByLabel('Buscar trabajador').fill('ang');
+ await expect(p.locator('.bt-fila:visible')).toHaveCount(1);
+ await angel.locator('summary').click();await expect(angel.locator('li')).toHaveCount(2);
+ await p.screenshot({path:'test-results/asistencia-escritorio.png'});
+ await p.setViewportSize({width:390,height:844});
+ await p.locator('.bt-diario').getByLabel('Fecha',{exact:true}).fill('2026-11-29');
+ await expect(angel.locator('.bt-duracion')).toHaveText('02:00:00');
+ await expect(angel.locator('summary')).toContainText('Con actividad');
+ await expect(p.locator('#bt-buscar')).toHaveValue('ang');
+ expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await p.screenshot({path:'test-results/asistencia-movil.png'});
+ await p.getByRole('button',{name:'Descargar horas'}).click();
+ const modal=p.getByRole('dialog');
+ await modal.getByLabel('Hasta').fill('2026-11-30');
+ await modal.getByLabel('Trabajador').selectOption('b');
+ await modal.getByRole('button',{name:'Descargar CSV'}).click();
+ await expect(modal.getByRole('status')).toContainText('No hay fichajes');
+ await modal.getByLabel('Trabajador').selectOption('a');
+ async function descargar(){
+  const listo=p.waitForEvent('download');await modal.getByRole('button',{name:'Descargar CSV'}).click();
+  const descarga=await listo,partes=[];
+  for await(const parte of await descarga.createReadStream())partes.push(parte);
+  return Buffer.concat(partes).toString('utf8');
+ }
+ const resumen=await descargar();
+ expect(resumen).toContain('"2026-11-29";"Ángel";"02:00:00";"00:00:00";"02:00:00"');
+ expect(resumen).toContain('"2026-11-30";"Ángel";"02:00:00";"01:00:00";"03:00:00"');
+ await modal.getByLabel('Informe').selectOption('detalle');
+ const detalle=await descargar();expect(detalle.split('\r\n')).toHaveLength(4);
+ expect(detalle).toContain('"Abierto";"01:00:00"');
+ await modal.getByRole('button',{name:'Cerrar'}).click();
+ await p.getByRole('button',{name:'Horas y pagos'}).click();
+ await expect(p.locator('.bt-personas article')).toHaveCount(2);
  expect(s.errors).toEqual([]);await s.close();
 });
 

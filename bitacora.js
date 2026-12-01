@@ -18,12 +18,21 @@
   limpiarDiario();clearInterval(E.timer);clearInterval(E.reloj);$('bt-modal')?.remove();$('bt-raiz').innerHTML='';
   try{E.pending=JSON.parse(sessionStorage.getItem(clave())||'null');}catch(e){}
  }
- async function cargar(){
-  if(!permitido()||E.loading||E.busy)return;const ep=E.epoch;E.loading=true;
+ let lectura=0;
+ async function cargar(reemplazar=false){
+  if(!permitido()||E.busy||(E.loading&&!reemplazar))return;
+  const ep=E.epoch,id=++lectura,vigente=()=>ep===E.epoch&&id===lectura;
+  E.loading=true;
   if(!E.data)render();
-  try{const d=await rpc('bitacora_leer',{p_semana:E.diaria?E.dia:E.actual?null:E.semana});if(ep!==E.epoch)return;const calculos=!E.diaria&&d.yo.rol==='supervisor'?await rpc('bitacora_calculos_leer',{p_semana:d.semana}):[];if(ep!==E.epoch)return;E.calculos=calculos||[];E.data=d;E.leidoEn=Date.now();E.semana=d.semana;E.error='';}
-  catch(e){if(ep===E.epoch)E.error=e.message||'No se pudo actualizar.';}
-  finally{if(ep===E.epoch){E.loading=false;render();}}
+  try{
+   const d=await rpc('bitacora_leer',{p_semana:E.diaria?E.dia:E.actual?null:E.semana});
+   if(!vigente())return;
+   const leidoEn=Date.now();
+   const calculos=!E.diaria&&d.yo.rol==='supervisor'?await rpc('bitacora_calculos_leer',{p_semana:d.semana}):[];
+   if(!vigente())return;
+   E.calculos=calculos||[];E.data=d;E.leidoEn=leidoEn;E.semana=d.semana;E.error='';
+  }catch(err){if(vigente())E.error=err.message||'No se pudo actualizar.';}
+  finally{if(vigente()){E.loading=false;render();}}
  }
  const dinero=n=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2}).format(n);
  const configPago=id=>E.calculos.find(c=>c.usuario===id)||{valor_hora:0,bonos:[],version:0};
@@ -72,7 +81,7 @@
   const d=E.data,supervisor=d.yo.rol==='supervisor',persona=d.personas[0],activa=persona?.activa,pausa=persona?.pausa_desde;
   const abiertos=new Set([...r.querySelectorAll('.bt-fila[open]')].map(f=>f.dataset.persona));
   const hoyAbierto=Boolean($('bt-marcas-hoy')?.open);
-  const cabecera=`<div class="bt-cab"><div><span class="bt-eyebrow">MARCIAL · EQUIPO</span><h2>${supervisor?'Equipo · entradas y salidas':'Mi bitácora'}</h2><p>${supervisor?'Estado actual y horas de cada semana':'Marcá al empezar y al terminar tu jornada'}</p></div><button data-bt="actualizar" aria-label="Actualizar bitácora" ${E.loading?'disabled':''}>↻</button></div>
+  const cabecera=`<div class="bt-cab"><div><span class="bt-eyebrow">MARCIAL · EQUIPO</span><h2>${supervisor?'Equipo · entradas y salidas':'Mi bitácora'}</h2><p>${supervisor?(E.diaria?'Fichajes y horas trabajadas por día':'Estado actual y horas de cada semana'):'Marcá al empezar y al terminar tu jornada'}</p></div><button data-bt="actualizar" aria-label="Actualizar bitácora" ${E.loading?'disabled':''}>↻</button></div>
   ${E.error?`<div class="bt-error" role="alert">${esc(E.error)} <button data-bt="actualizar">Actualizar</button></div>`:''}
   ${supervisor?`<nav class="bt-vistas" aria-label="Vistas de Bitácora"><button data-bt="semanal" aria-pressed="${!E.diaria}" ${E.loading?'disabled':''}>Horas y pagos</button><button data-bt="diaria" aria-pressed="${!!E.diaria}" ${E.loading?'disabled':''}>Asistencia diaria</button></nav>`:''}`;
   if(supervisor&&E.diaria){
@@ -201,7 +210,7 @@
  document.addEventListener('change',e=>{
   if(e.target.id!=='bt-dia'||!E.diaria||!E.data)return;
   if(!e.target.value||!e.target.validity.valid){e.target.reportValidity();return;}
-  E.dia=e.target.value;E.data=null;cargar();
+  E.dia=e.target.value;E.data=null;cargar(true);
  });
  document.addEventListener('click',e=>{const b=e.target.closest('#bt-raiz [data-bt]');if(!b||b.disabled)return;const a=b.dataset.bt;if(a==='diaria'||a==='semanal')cambiarVista(a==='diaria');else if(a==='exportar')asistencia.exportar(E.data,E.dia||asistencia.diaArg(Date.parse(E.data.ahora)),dia=>rpc('bitacora_leer',{p_semana:dia}));else if(a==='marcar')marcar();else if(a==='pausa'||a==='reanudar')marcar(a);else if(a==='pagar'||a==='pago-pendiente')pagoCambiar(b.dataset.id,a==='pago-pendiente');else if(a==='historial-pagos')historialPagos();else if(a==='actualizar')cargar();else if(a==='calcular')calcular(b.dataset.id);else if(a==='eliminar')eliminar(b.dataset.id);else if(a==='trabajador')agregarTrabajador();else if(a==='fichar')editar(null,b.dataset.id);else if(a==='agregar'||a==='editar')editar(b.dataset.id);else if(a==='registro'){E.registro=!E.registro;E.actual=true;E.semana=null;E.data=null;cargar();}else if(E.registro&&['hoy','anterior','siguiente'].includes(a)){E.actual=a==='hoy';E.semana=a==='hoy'?null:sumarDias(E.semana,a==='anterior'?-7:7);cargar();}});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('bt-modal')&&!document.querySelector('#bt-modal button[type="submit"]')?.disabled)$('bt-modal').remove();});
@@ -211,7 +220,7 @@
  }
  document.addEventListener('visibilitychange',refrescarVisible);
  window.Bitacora={iniciar,permitido,abrir(){
-  iniciar();limpiarDiario();E.registro=false;E.actual=true;E.semana=null;E.data=null;cargar();
+  iniciar();limpiarDiario();E.registro=false;E.actual=true;E.semana=null;E.data=null;cargar(true);
   clearInterval(E.timer);E.timer=setInterval(refrescarVisible,30000);
   clearInterval(E.reloj);E.reloj=setInterval(()=>{
    if(activeTab==='bitacora'&&!document.hidden&&E.data&&$('bt-reloj'))asistencia.actualizarReloj(E.data,ahoraServidor());
