@@ -10,6 +10,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{randomUUID}=re
  await db.exec(fs.readFileSync('supabase/migrations/20261127_pagos_proveedores.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261127_pagos_proveedores_auditoria.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261127_pagos_proveedores_marcado.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261201_pagos_thiago.sql','utf8'));
  const quien=n=>db.query("select set_config('test.uid',$1,false)",[ids[n]||'']);
  const leer=async()=>(await db.query('select proveedores_pagos_leer() as r')).rows[0].r;
  const guardar=async(id,version,accion,datos={},op=randomUUID())=>(await db.query('select proveedores_pagos_guardar($1,$2,$3,$4,$5) as r',[op,id,version,accion,JSON.stringify(datos)])).rows[0].r;
@@ -34,5 +35,14 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{randomUUID}=re
  assert.equal((await db.query("select has_table_privilege('authenticated','proveedores_pagos','update') as b")).rows[0].b,false);
  await guardar(id,6,'restaurar');assert.equal((await leer()).pagos[0].eliminado_en,null);
  assert.equal((await db.query("select despues->>'importe' as monto from app_auditoria where accion='Editó' and despues->>'importe'='90.50'")).rows.length,1);
- await db.close();console.log('OK pagos proveedores: acceso, importes, concurrencia, reintentos, transferencia, reapertura y auditoría.');
+ for(const n of ['Joaquin','Thiago']){
+  await quien(n);const permisos=await leer();assert.equal(permisos.puede_cargar,true);assert.equal(permisos.puede_transferir,true);
+  const nuevo=randomUUID();let prueba=await guardar(nuevo,0,'guardar',d);assert.equal(prueba.pago.creado_por,ids[n]);
+  prueba=await guardar(nuevo,1,'guardar',{...d,importe:'25'});assert.equal(prueba.pago.importe,25);
+  prueba=await guardar(nuevo,2,'transferir');assert.equal(prueba.pago.estado,'transferido');
+  prueba=await guardar(nuevo,3,'reabrir');assert.equal(prueba.pago.estado,'pendiente');
+  prueba=await guardar(nuevo,4,'eliminar');assert.ok(prueba.pago.eliminado_en);
+  prueba=await guardar(nuevo,5,'restaurar');assert.equal(prueba.pago.eliminado_en,null);
+ }
+ await db.close();console.log('OK pagos proveedores: acceso, importes, concurrencia, reintentos, transferencia, reapertura y auditoría; paridad Joaquín/Thiago.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
