@@ -420,7 +420,9 @@ test('Sin clientes asignados: mensaje amable; sin la migración la pestaña se v
 test('Celular 390 px: Thiago ve Hoy, la tabla se vuelve tarjetas y no hay desborde horizontal',async({browser})=>{
  const s=setup();
  const page=await entrar(browser,s,'Thiago',{viewport:{width:390,height:844},contexto:{hasTouch:true,isMobile:true}});
+ await page.locator('#bottomNav .nav-mas').click();
  await expect(page.locator('#bottomNav [data-tab="clientes"]')).toBeVisible();
+ await page.keyboard.press('Escape');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  await expect(page.locator('#sc-raiz .sv-kpis')).toBeVisible();
  await expect(fila(page,'kiosco sur').locator('[data-sc="escribi"]')).toBeVisible();

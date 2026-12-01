@@ -3,6 +3,8 @@ const CalendarioPedidos=(()=>{
  let semana, seleccionado, ultimoHoy, ultimaBusqueda='', ultimoFiltro='',ultimoDia='';
  const $=id=>document.getElementById(id);
  const movil=matchMedia('(max-width:1099px)');
+ const intermedio=matchMedia('(min-width:1100px) and (max-width:1439.98px)');
+ let porDia=false;
  const reducir=matchMedia('(prefers-reduced-motion: reduce)');
  function lunes(d){return sumarDias(d,-((new Date(d+'T12:00:00Z').getUTCDay()+6)%7));}
  function formato(d,op){return new Intl.DateTimeFormat('es-AR',{...op,timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));}
@@ -14,7 +16,7 @@ const CalendarioPedidos=(()=>{
   if(busqueda && busqueda!==ultimaBusqueda && pedidos.length && pedidos.every(p=>p.fechaEntrega)){
     const enSemana=pedidos.some(p=>lunes(p.fechaEntrega)===semana);
     if(!enSemana){const primero=[...pedidos].sort((a,b)=>a.fechaEntrega.localeCompare(b.fechaEntrega))[0];seleccionado=primero.fechaEntrega;semana=lunes(seleccionado);}
-    else if(movil.matches && !pedidos.some(p=>p.fechaEntrega===seleccionado)){seleccionado=pedidos.find(p=>lunes(p.fechaEntrega)===semana).fechaEntrega;}
+    else if((movil.matches || (intermedio.matches && porDia)) && !pedidos.some(p=>p.fechaEntrega===seleccionado)){seleccionado=pedidos.find(p=>lunes(p.fechaEntrega)===semana).fechaEntrega;}
   }
   ultimaBusqueda=busqueda;
   const domingo=sumarDias(semana,6),actual=semana===lunes(hoy),fechas=dias.map((_,i)=>sumarDias(semana,i));
@@ -26,7 +28,8 @@ const CalendarioPedidos=(()=>{
   }
   const rango=formato(semana,{day:'numeric',...(semana.slice(0,7)!==domingo.slice(0,7)?{month:'short'}:{})})+' – '+formato(domingo,{day:'numeric',month:movil.matches?'short':'long',year:'numeric'});
   const volver=actual?'':'<button type="button" id="calHoy">Esta semana</button>';
-  const cab='<div class="cal-cab"><h2>'+rango+'</h2><div class="cal-nav-semana">'+volver+'<div class="cal-flechas"><button type="button" data-paso="-1" aria-label="Semana anterior">'+mIco('chevron-left')+'</button><button type="button" data-paso="1" aria-label="Semana siguiente">'+mIco('chevron-right')+'</button></div></div></div>';
+  const vistas='<div class="cal-vistas" role="group" aria-label="Vista de pedidos"><button type="button" data-vista="semana" aria-pressed="'+!porDia+'">Semana</button><button type="button" data-vista="dia" aria-pressed="'+porDia+'">Día</button></div>';
+  const cab='<div class="cal-cab"><h2>'+rango+'</h2><div class="cal-nav-semana">'+vistas+volver+'<div class="cal-flechas"><button type="button" data-paso="-1" aria-label="Semana anterior">'+mIco('chevron-left')+'</button><button type="button" data-paso="1" aria-label="Semana siguiente">'+mIco('chevron-right')+'</button></div></div></div>';
   const tira='<div class="cal-tira" role="group" aria-label="Días de la semana">'+fechas.map((f,i)=>'<button type="button" data-dia="'+f+'" data-cal-drop="'+f+'" aria-pressed="'+(seleccionado===f)+'" '+(f===hoy?'aria-current="date"':'')+'>'+dias[i]+'<strong>'+Number(f.slice(-2))+'</strong><small>'+grupos[i].length+'</small></button>').join('')+'</div>';
   const grilla='<div class="cal-grilla">'+fechas.map((f,i)=>{
    const grupo=grupos[i],bloques=[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno'],['retiro','Retiros']].map(([t,n])=>{
@@ -38,7 +41,7 @@ const CalendarioPedidos=(()=>{
    return '<section class="cal-dia '+(f===hoy?'es-hoy ':'')+(f===seleccionado?'seleccionado':'')+'" aria-label="'+formato(f,{weekday:'long',day:'numeric',month:'long'})+'" data-cal-drop="'+f+'"><div class="cal-dia-cab"><span>'+dias[i]+'</span><strong>'+Number(f.slice(-2))+'</strong>'+(f===hoy?'<small>Hoy</small>':'')+'</div>'+(bloques||'<p class="cal-vacio">Sin pedidos</p>')+destinos+'</section>';
   }).join('')+'</div>';
   const pendientes='<section class="cal-sinfecha" data-cal-drop="sinfecha"><div class="cal-sin-cab"><h3>Sin fecha <b>'+sin.length+'</b></h3></div><div class="cal-bandeja">'+sin.map(sinFechaHtml).join('')+'</div>'+(!sin.length?'<p class="cal-vacio">Todos los pedidos tienen fecha.</p>':'')+'</section>';
-  return '<div class="calendario">'+pendientes+cab+tira+grilla+'</div>';
+  return '<div class="calendario'+(porDia?' cal-por-dia':'')+'">'+pendientes+cab+tira+grilla+'</div>';
  }
  function sinFechaHtml(p){
   const items=p.items.map(it=>'<span><b>'+esc(itemLabelCorto(it))+'</b> '+esc(it.prod)+'</span>').join('');
@@ -108,9 +111,11 @@ const CalendarioPedidos=(()=>{
   const b=e.target.closest('.calendario button');if(!b)return;
   if(b.dataset.paso){const n=Number(b.dataset.paso)*7;semana=sumarDias(semana,n);seleccionado=sumarDias(seleccionado,n);}
   else if(b.id==='calHoy'){seleccionado=state.today;semana=lunes(seleccionado);}
+  else if(b.dataset.vista){porDia=b.dataset.vista==='dia';if(porDia)ultimaBusqueda='';}
   else if(b.dataset.dia){seleccionado=b.dataset.dia;}
   else return;
   renderPedidos();
+  if(b.dataset.vista||b.dataset.dia){const atributo=b.dataset.vista?'data-vista':'data-dia';document.querySelector('.calendario ['+atributo+'="'+b.getAttribute(atributo)+'"]')?.focus({preventScroll:true});}
  });
  document.addEventListener('pointerdown',e=>{if(!e.target.closest('#fijos,#calPin'))fijos(false);});
  // El mouse usa el arrastre de Pedidos. En pantallas táctiles el destino son los días de la semana.

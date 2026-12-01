@@ -1050,7 +1050,7 @@ test('Notas compartidas: campana por fecha, resolver, archivar y reabrir sin ped
 });
 
 test('acceso a gestión por perfil y Notas en móvil sin desbordamiento',async({browser})=>{
- const s=await setup(browser),t=await s.open('Thiago',{width:390,height:844},{hasTouch:true}),m=await s.open('Mateo');await expect(t.locator('#bottomNav [data-tab="productos"]')).toBeHidden();await expect(t.locator('#bottomNav [data-tab="notas"]')).toBeVisible();await t.evaluate(()=>goTab('productos'));await expect(t.locator('#tab-pedidos')).toHaveClass(/active/);
+ const s=await setup(browser),t=await s.open('Thiago',{width:390,height:844},{hasTouch:true}),m=await s.open('Mateo');await t.locator('#bottomNav .nav-mas').click();await expect(t.locator('#bottomNav [data-tab="productos"]')).toBeHidden();await expect(t.locator('#bottomNav [data-tab="notas"]')).toBeVisible();await t.evaluate(()=>goTab('productos'));await expect(t.locator('#tab-pedidos')).toHaveClass(/active/);
  await m.evaluate(()=>goTab('notas'));await expect(m.locator('#tab-notas')).not.toHaveClass(/active/);await expect(m.locator('#notas-bell')).toBeHidden();
  await t.locator('#notas-bell').click();await t.getByRole('button',{name:'+ Nueva nota',exact:true}).click();await t.locator('#gestion-modal [name="texto"]').fill('Visitar y revisar próxima entrega');s.failItem(true);await t.locator('#gestion-modal [type="submit"]').click();await expect(t.locator('#gestion-modal .g-error')).toContainText('Sin conexión');await expect(t.locator('#gestion-modal textarea')).toHaveValue('Visitar y revisar próxima entrega');
  expect(await t.evaluate(()=>document.querySelector('.g-panel').scrollWidth<=document.querySelector('.g-panel').clientWidth)).toBe(true);await t.screenshot({path:'test-results/notas-movil.png',animations:'disabled'});s.failItem(false);await t.locator('#gestion-modal [type="submit"]').click();await expect(t.locator('#gestion-modal')).toHaveCount(0);expect(s.db.app_notas).toHaveLength(1);expect(s.errors).toEqual([]);await s.close();
@@ -1092,11 +1092,13 @@ test('Juan Marcos tiene las interfaces habilitadas y Bitácora en PC y móvil',a
  for(const mobile of [false,true]){
   const p=await s.open('Juan Marcos',mobile?{width:390,height:844}:undefined,mobile?{hasTouch:true}:{});
   const nav=mobile?'#bottomNav':'#pcNav';
+  if(mobile)await p.locator(nav+' .nav-mas').click();
   await expect(p.locator('#notas-bell')).toBeHidden();
   for(const tab of ['cargar','pedidos','whatsapp','clientes','bitacora'])await expect(p.locator(`${nav} [data-tab="${tab}"]`)).toBeVisible();
   for(const tab of ['reparto','notas','productos','stock']){
    await expect(p.locator(`${nav} [data-tab="${tab}"]`)).toBeHidden();
    await p.evaluate(t=>goTab(t),tab);await expect(p.locator('#tab-pedidos')).toHaveClass(/active/);
+   if(mobile)await p.locator(nav+' .nav-mas').click();
   }
   await p.locator(`${nav} [data-tab="whatsapp"]`).click();await expect(p.locator('#tab-whatsapp')).toHaveClass(/active/);
   expect(await p.evaluate(()=>GestionUI.oficina())).toBe(false);
@@ -1452,7 +1454,7 @@ test('Llegadas de proveedores: semana laborable para Oscar, Joaquín y Thiago',a
      await expect(p.locator('.cp-card')).toContainText('Proveedor de ejemplo');
      await p.getByRole('button',{name:'Semana siguiente'}).click();await expect(p.locator('.cp-empty')).toHaveCount(5);
      await p.getByRole('button',{name:'Esta semana'}).click();await expect(p.locator('.cp-card')).toHaveCount(1);
-     await p.setViewportSize({width:390,height:844});await expect(p.locator('#bottomNav [data-tab="llegadas"]')).toBeVisible();
+     await p.setViewportSize({width:390,height:844});await p.locator('#bottomNav .nav-mas').click();await expect(p.locator('#bottomNav [data-tab="llegadas"]')).toBeVisible();
      expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
    }else{
      await expect(boton).toBeHidden();await p.evaluate(()=>goTab('llegadas'));await expect(p.locator('#tab-llegadas')).toBeHidden();
@@ -1521,4 +1523,34 @@ test('calendario: sin fecha se arrastra, el atraso se reprograma y el filtro act
   await expect(cal.locator('.cal-dia.es-hoy')).toHaveAttribute('data-cal-drop','2026-11-16');
   expect(s.errors).toEqual([]);
  }finally{await s.close();}
+});
+
+test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus secciones',async({browser})=>{
+ const s=await setup(browser);enCola(s,'por_preparar');
+ const p=await s.open('Oscar',{width:1360,height:768}),nav=p.locator('#pcNav'),mas=nav.getByRole('button',{name:'Más',exact:true});
+ await expect(nav.locator('button:visible')).toHaveCount(4);
+ const altos=await nav.locator('button:visible').evaluateAll(bs=>bs.map(b=>Math.round(b.getBoundingClientRect().top)));
+ expect(new Set(altos).size).toBe(1);
+ await expect(p.locator('.rv-oficina [data-stage="por_preparar"]')).toBeVisible();
+ await mas.click();await expect(mas).toHaveAttribute('aria-expanded','true');await p.keyboard.press('Escape');await expect(mas).toBeFocused();
+ await mas.click();await p.locator('#appTitle').click();await expect(mas).toHaveAttribute('aria-expanded','false');
+ await mas.click();await nav.locator('[data-tab="llegadas"]').click();await expect(p.locator('#tab-llegadas')).toHaveClass(/active/);
+ await expect(mas).toHaveAttribute('aria-expanded','false');
+ await irAPedidos(p,s);
+ await p.getByRole('button',{name:'Día',exact:true}).click();await expect(p.locator('.cal-dia:visible')).toHaveCount(1);
+ await expect(p.locator('.cal-tira button:visible')).toHaveCount(7);
+ await p.locator('.cal-tira button').nth(1).click();await expect(p.locator('.cal-tira button').nth(1)).toHaveAttribute('aria-pressed','true');
+ await p.getByRole('button',{name:'Semana',exact:true}).click();await expect(p.locator('.cal-dia:visible')).toHaveCount(7);
+ await mas.click();await p.screenshot({path:'test-results/escritorio-1360.png'});
+ for(const width of [800,390,1920]){
+  await p.setViewportSize({width,height:768});
+  expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  const menu=p.locator(width<768?'#bottomNav':'#pcNav');
+  if(width<1440){
+    const trigger=menu.locator('.nav-mas');if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
+  }
+  const llegada=menu.locator('[data-tab="llegadas"]');await expect(llegada).toBeInViewport();
+  await llegada.click();await expect(p.locator('#tab-llegadas')).toHaveClass(/active/);
+ }
+ expect(s.errors).toEqual([]);await s.close();
 });
