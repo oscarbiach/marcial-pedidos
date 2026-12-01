@@ -63,8 +63,10 @@
   }
   function pintarAcceso(ok) {
     E.ok = ok;
-    document.body.classList.toggle('stock-visible', !!ok);
-    if (!ok && typeof activeTab !== 'undefined' && activeTab === 'stock' && typeof setTab === 'function') setTab('pedidos');
+    // El monitor solo consulta pedidos existentes; no concede administración de stock.
+    const monitor = !!ok || (st()?.who === 'Juan Marcos' && !!st()?.pin);
+    document.body.classList.toggle('stock-visible', monitor);
+    if (!monitor && typeof activeTab !== 'undefined' && activeTab === 'stock' && typeof setTab === 'function') setTab('pedidos');
   }
 
   // ── Datos ──────────────────────────────────────────────────────────
