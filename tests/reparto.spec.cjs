@@ -1876,3 +1876,43 @@ test('Pedidos por día centra el panel y cada fila, incluso con un único pedido
   expect((await panel.boundingBox()).width).toBe(anchoSemana);
  }finally{await s.close();}
 });
+
+test('búsqueda de pedidos: historial paginado, sugerencias exactas y escritura sin repintar otras vistas',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Oscar',{width:1360,height:768});
+ await p.evaluate(()=>{
+  goTab('pedidos');historialCargado=true;
+  state.clientes=[{n:"Mercado D'Elía"}];state.products=[{n:'Arroz',u:'kg'}];
+  state.pedidos=Array.from({length:95},(_,i)=>({
+   id:'busca-'+i,cliente:i===94?'Otro cliente':"Mercado D'Elía",fecha:'2026-09-01',fechaEntrega:'2026-09-01',
+   fechaDespacho:'2026-09-01',estado:i<63?'Despachado':'Cancelado',turno:'',retiro:false,
+   quien:'Oscar',items:[{prod:i===94?"Mercado D'Elía":i===93?'Arroz integral':'Arroz',qty:1}]
+  }));
+  renderPedidos();window.repintados={resultados:0,stock:0,reparto:0};
+  const lista=renderListaPedidos,stock=renderComprometido,reparto=renderReparto;
+  renderListaPedidos=()=>{repintados.resultados++;lista();};
+  renderComprometido=()=>{repintados.stock++;stock();};renderReparto=()=>{repintados.reparto++;reparto();};
+  const input=document.querySelector('.pc-only.pedido-search input');
+  input.focus();for(const c of 'mercado'){input.value+=c;input.dispatchEvent(new Event('input',{bubbles:true}));}
+ });
+ const raiz=p.locator('#pedidosList'),campo=p.locator('.pedido-search input:visible');
+ await expect(raiz.locator('[data-pid]')).toHaveCount(40);
+ expect(await p.evaluate(()=>repintados)).toEqual({resultados:1,stock:0,reparto:0});
+ await expect(raiz.locator('.prog-notice .pn-n')).toHaveText('63');
+ await expect(raiz.locator('.archived-notice')).toContainText('32 cancelados');
+ const desp=raiz.getByRole('group',{name:'Páginas de despachados'});
+ for(let i=0;i<3;i++)await desp.getByRole('button',{name:'Página siguiente de despachados'}).click();
+ await expect(raiz.locator('[data-pid="busca-62"]')).toHaveCount(1);
+ await expect(desp).toContainText('61–63 de 63');await expect(desp.getByRole('button',{name:/siguiente/})).toBeDisabled();
+ await campo.fill('Mercado D');
+ await p.locator('.pedido-search:visible .ac-item').filter({hasText:'Cliente'}).click();
+ await expect(raiz.locator('.filtro-tag')).toContainText("Solo cliente: Mercado D'Elía");
+ await expect(raiz.locator('.archived-notice')).toContainText('31 cancelados');await expect(desp).toContainText('1–20 de 63');
+ await p.setViewportSize({width:390,height:844});
+ await expect(campo).toHaveValue("Mercado D'Elía");
+ await campo.fill('arr');await p.locator('.pedido-search:visible .ac-item').filter({hasText:'Producto'}).click();
+ await expect(raiz.locator('.filtro-tag')).toContainText('Solo producto: Arroz');
+ await expect(raiz.locator('.archived-notice')).toContainText('30 cancelados');
+ await campo.fill('pendiente de borrar');await p.locator('.pedido-search:visible .search-clear').click();
+ await p.clock.runFor(200);await expect(raiz.locator('.filtro-tag,.prog-notice,.archived-notice')).toHaveCount(0);
+ expect(s.errors).toEqual([]);await s.close();
+});

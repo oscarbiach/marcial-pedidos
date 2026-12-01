@@ -329,6 +329,10 @@ body.arrastrando-pedido .dz-vacia.dz-over { border-color:var(--blue); color:var(
 .prog-notice:hover { background:#ECEFF1; }
 .prog-notice .pn-n { color:var(--navy); }
 .prog-list { margin-top:8px; }
+.paginas-pedidos { display:flex; gap:12px; align-items:center; justify-content:center; margin:12px 0; }
+.paginas-pedidos span { font-variant-numeric:tabular-nums; }
+.paginas-pedidos button { background:white; color:var(--navy); border:1px solid var(--border); border-radius:9px; min-height:44px; padding:8px 14px; cursor:pointer; }
+.paginas-pedidos button:disabled { opacity:.45; cursor:default; }
 .prog-dia {
   grid-column:1/-1; display:flex; align-items:center; gap:9px;
   font-size:12.5px; font-weight:800; color:var(--navy); margin-top:6px;
@@ -1620,7 +1624,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
      (que es justo cuando se carga un pedido en el campo). Version fija. -->
 <script src="./vendor/supabase-2.45.4.min.js"></script>
 <link rel="stylesheet" href="calendario.css?v=176">
-<script src="calendario.js?v=186"></script>
+<script src="calendario.js?v=187"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=175">
 <link rel="stylesheet" href="hoy.css?v=186">
 </head>
@@ -2416,7 +2420,7 @@ async function sbGetHistorialAntiguo() {
   // paginación no queda garantizada entre una página y la siguiente.
   const PAGINA = 1000;
   let desde = 0;
-  let todos = [];
+  const todos = [];
   while (true) {
     const { data, error } = await selPedidos_(cols => sb.from('pedidos')
       .select(cols)
@@ -2427,11 +2431,11 @@ async function sbGetHistorialAntiguo() {
       .order('id', { ascending: true })
       .range(desde, desde + PAGINA - 1));
     if (error) throw sbError_(error);
-    todos = todos.concat(data || []);
+    for (const fila of data || []) todos.push(mapPedido_(fila));
     if (!data || data.length < PAGINA) break;
     desde += PAGINA;
   }
-  return todos.map(mapPedido_);
+  return todos;
 }
 
 // Guardar una hoja de reparto: la hoja y sus pedidos, todo junto o nada
@@ -2749,6 +2753,10 @@ let showProgramados = false;
 let showDespachados = false;
 let showCancelados = false;
 let searchQuery = '';
+let esperaBusquedaPedidos;
+const HISTORICOS_POR_PAGINA = 20;
+const paginaBusqueda = {desp:0, canc:0};
+let ultimoFiltroHistorial = '';
 // «Solo retiros» (barra de Pedidos): filtro de presentación, en memoria. Se combina con el buscador.
 let soloRetiros = false;
 let tipoEntregaPedidos='todos';
@@ -4601,23 +4609,47 @@ function pedidoSectionHtml(titulo, list, zona) {
   </div>`;
 }
 
-// Sección plegable genérica (Más adelante / Despachados / Cancelados).
-// Con el buscador activo se fuerza abierta: un resultado que coincide
-// nunca debe quedar escondido detrás de un plegado. comoColumna=true es
-// para "Más adelante": va adentro de .pend-grid como una columna más,
-// junto a los otros grupos de pendientes (Despachados/Cancelados, en
-// cambio, van sueltos, a todo el ancho, debajo de todo el bloque).
-function pedidoPliegueHtml(list, { claseAviso, texto, abierto, onclick, entregaGrouping }, comoColumna) {
+// Al buscar, los dos grupos históricos se abren en su primera página.
+function pedidoPliegueHtml(list, { claseAviso, texto, abierto, onclick, grupoBusqueda }) {
   if (!list.length) return '';
   let html = `<div class="${claseAviso}" onclick="${onclick}()">
     <span>${texto}</span>
     <span>${mIco(abierto ? 'chevron-up' : 'chevron-down')}</span>
   </div>`;
   if (abierto) {
-    const inner = entregaGrouping ? listaPorEntrega(list) : list.map(pedidoCardHtml).join('');
-    html += `<div class="order-list prog-list">${inner}</div>`;
+    let visibles = list;
+    let controles = '';
+    if (grupoBusqueda) {
+      const ultima = Math.ceil(list.length / HISTORICOS_POR_PAGINA) - 1;
+      const pagina = Math.max(0, Math.min(paginaBusqueda[grupoBusqueda], ultima));
+      paginaBusqueda[grupoBusqueda] = pagina;
+      const inicio = pagina * HISTORICOS_POR_PAGINA;
+      visibles = list.slice(inicio, inicio + HISTORICOS_POR_PAGINA);
+      if (ultima > 0) {
+        const nombre = grupoBusqueda === 'desp' ? 'despachados' : 'cancelados';
+        controles = `<div class="paginas-pedidos" role="group" aria-label="Páginas de ${nombre}">
+          <button type="button" onclick="moverPaginaBusqueda('${grupoBusqueda}',-1)" aria-label="Página anterior de ${nombre}" ${pagina===0?'disabled':''}>Anterior</button>
+          <span>${inicio+1}–${inicio+visibles.length} de ${list.length}</span>
+          <button type="button" onclick="moverPaginaBusqueda('${grupoBusqueda}',1)" aria-label="Página siguiente de ${nombre}" ${pagina===ultima?'disabled':''}>Siguiente</button>
+        </div>`;
+      }
+    }
+    html += `<div class="order-list prog-list">${visibles.map(pedidoCardHtml).join('')}</div>` + controles;
   }
-  return comoColumna ? `<div class="pend-group">${html}</div>` : html;
+  return html;
+}
+
+function moverPaginaBusqueda(grupo, paso) {
+  paginaBusqueda[grupo] += paso;
+  renderListaPedidos();
+  const nombre = grupo === 'desp' ? 'despachados' : 'cancelados';
+  const siguiente = document.querySelector(`[aria-label="Páginas de ${nombre}"]`);
+  if (siguiente) {
+    const accion = paso > 0 ? 'siguiente' : 'anterior';
+    const boton = siguiente.querySelector(`[aria-label="Página ${accion} de ${nombre}"]:not(:disabled)`) || siguiente.querySelector('button:not(:disabled)');
+    boton?.focus({preventScroll:true});
+    siguiente.previousElementSibling?.scrollIntoView({block:'start'});
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -4991,72 +5023,61 @@ function resumenDelDiaHtml() {
 }
 
 function renderPedidos() {
-  const pedidos = pedidosFiltrados();
+  renderListaPedidos();
+  updatePapeleraFab();
+  renderComprometido();
+  renderReparto();
+  actualizarHistCliente();
+}
+
+function renderListaPedidos() {
+  clearTimeout(esperaBusquedaPedidos);
+  const coincidencias = pedidosPorBusqueda();
+  const tipo = filtroEntregaActual();
+  const pedidos = tipo === 'todos' ? coincidencias : coincidencias.filter(p => !!p.retiro === (tipo === 'retiro'));
   const q = searchQuery.trim().toLowerCase();
+  const filtro = JSON.stringify([state.who, q, searchTipo, tipo]);
+  if (filtro !== ultimoFiltroHistorial) {
+    paginaBusqueda.desp = paginaBusqueda.canc = 0;
+    ultimoFiltroHistorial = filtro;
+  }
 
-  // Pendientes agrupados por fecha de ENTREGA (no de carga), en este
-  // orden: atrasados, hoy, mañana, sin fecha, más adelante. "Sin fecha"
-  // es un grupo propio — nunca se asume "para hoy". Despachado/Cancelado
-  // van aparte, plegados, para no competir con lo que hay que resolver.
-  const atrasados = [], hoyG = [], mananaG = [], sinFecha = [], masAdelante = [], desp = [], canc = [];
-  // Despachado/Cancelado: en la vista habitual (sin buscar) solo entran
-  // los de los últimos 7 días (fecha_despacho real, contra state.today —
-  // nunca la fecha de carga ni un período móvil de horas). Un registro
-  // sin fecha de despacho confiable no se asume reciente: solo aparece
-  // buscándolo (ver esReciente). Buscando, entra cualquiera que matchee,
-  // sin importar la antigüedad — pedidosFiltrados() ya hizo ese filtro.
+  const pendientes = [], desp = [], canc = [];
   const corte = cortePedidosRecientes();
-  const esReciente = p => !!p.fechaDespacho && p.fechaDespacho >= corte;
-  pedidos.forEach(p => {
-    if (p.estado === 'Pendiente') {
-      const ent = entregaInfo(p);
-      if (ent.d === null) sinFecha.push(p);
-      else if (ent.d < 0) atrasados.push(p);
-      else if (ent.d === 0) hoyG.push(p);
-      else if (ent.d === 1) mananaG.push(p);
-      else masAdelante.push(p);
+  for (const p of pedidos) {
+    if (p.estado === 'Pendiente') pendientes.push(p);
+    else if (q || (p.fechaDespacho && p.fechaDespacho >= corte)) {
+      if (p.estado === 'Despachado') desp.push(p);
+      else if (p.estado === 'Cancelado') canc.push(p);
     }
-    else if (p.estado === 'Cancelado') { if (q || esReciente(p)) canc.push(p); }
-    else if (p.estado === 'Despachado') { if (q || esReciente(p)) desp.push(p); }
-  });
+  }
 
-  let cuerpo = resumenDelDiaHtml();
-  cuerpo += CalendarioPedidos.html(pedidos.filter(p=>p.estado==='Pendiente'));
+  let cuerpo = resumenDelDiaHtml() + CalendarioPedidos.html(pendientes);
 
   // Despachados y Cancelados van DEBAJO de todo el bloque de pendientes,
   // a todo el ancho (no como una columna más).
   cuerpo += pedidoPliegueHtml(desp, {
-    claseAviso: 'prog-notice', onclick: 'toggleDespachados', entregaGrouping: false,
+    claseAviso: 'prog-notice', onclick: 'toggleDespachados', grupoBusqueda: q && 'desp',
     abierto: q ? true : showDespachados,
     texto: `${mIco('circle-check', 'ico-sm')} <span class="pn-n">${desp.length}</span> despachado${desp.length !== 1 ? 's' : ''}${!q ? ' (últimos 7 días)' : ''}`,
   });
   cuerpo += pedidoPliegueHtml(canc, {
-    claseAviso: 'archived-notice', onclick: 'toggleCancelados', entregaGrouping: false,
+    claseAviso: 'archived-notice', onclick: 'toggleCancelados', grupoBusqueda: q && 'canc',
     abierto: q ? true : showCancelados,
     texto: `${mIco('circle-x', 'ico-sm')} ${canc.length} cancelado${canc.length !== 1 ? 's' : ''}${!q ? ' (últimos 7 días)' : ''}`,
   });
 
-  const hayVisibles = atrasados.length + hoyG.length + mananaG.length + sinFecha.length + masAdelante.length + desp.length + canc.length > 0;
+  const hayVisibles = pendientes.length + desp.length + canc.length > 0;
   if (filtroEntregaActual()!=='todos' && !hayVisibles) {
     cuerpo += `<p class="retiro-vacio">${mIco(filtroEntregaActual()==='retiro'?'store':'truck', 'ico-sm')} No hay pedidos para ${filtroEntregaActual()==='retiro'?'retirar':'repartir'} con los filtros actuales.</p>`;
-  } else if (!cuerpo) {
-    cuerpo = q
-      ? `<p style="text-align:center;color:var(--gray);padding:40px">No hay pedidos que coincidan con "${esc(searchQuery.trim())}"</p>`
-      : '<p style="text-align:center;color:var(--gray);padding:40px">Sin pedidos todavía.<br>Cargá el primero desde <b>Cargar</b>.</p>';
+  } else if (!hayVisibles && q) {
+    cuerpo += '<p class="retiro-vacio">Sin coincidencias para “'+esc(searchQuery.trim())+'”.</p>';
+
   }
   document.getElementById('pedidosList').innerHTML = filtroTagHtml() + cuerpo;
-  actualizarRetiroToggle();
-  CalendarioPedidos.pintado();
-  updatePapeleraFab();
-  renderComprometido();
+  actualizarRetiroToggle(coincidencias);
+  CalendarioPedidos.pintado(pendientes);
   actualizarBarraDesp();
-  // La hoja de reparto sale de los mismos pedidos: si la lista cambió,
-  // tiene que cambiar con ella (un pedido que despachó otro se cae solo
-  // de la selección, y el total a cargar se recalcula).
-  renderReparto();
-  // Los datos del historial salen de state.pedidos: si la lista cambio,
-  // el panel del costado tiene que cambiar con ella.
-  actualizarHistCliente();
   aplicarFlipPendiente();
 }
 
@@ -5555,11 +5576,6 @@ function toggleCancelados() {
 //    pedidos de cualquier otro cliente que hubiera pedido "jamón cocido
 //    wEBER", porque "eber" está adentro de "weber". Buscar un cliente y
 //    que aparezcan pedidos ajenos no es un detalle: es leer mal el pedido.
-function pedidosFiltrados() {
-  const base = pedidosPorBusqueda();
-  const tipo=filtroEntregaActual();
-  return tipo==='todos'?base:base.filter(p=>!!p.retiro===(tipo==='retiro'));
-}
 function pedidosPorBusqueda() {
   const q = searchQuery.trim().toLowerCase();
   if (!q) return state.pedidos;
@@ -5579,12 +5595,12 @@ function toggleSoloRetiros() {
   renderPedidos();
 }
 // El botón muestra cuántos retiros PENDIENTES hay con la búsqueda actual (lo que hay que preparar o entregar).
-function actualizarRetiroToggle() {
+function actualizarRetiroToggle(coincidencias) {
   const b = document.getElementById('retiroToggle'); if (!b) return;
   const oficina=!!window.RepartoVivo?.envia(),grupo=document.getElementById('entregaSwitch');
   b.hidden=oficina;grupo.hidden=!oficina;
   if(oficina){
-    const pendientes=pedidosPorBusqueda().filter(p=>p.estado==='Pendiente'),retiros=pendientes.filter(p=>p.retiro).length;
+    const pendientes=coincidencias.filter(p=>p.estado==='Pendiente'),retiros=pendientes.filter(p=>p.retiro).length;
     const opciones=[['retiro','Retiro','store',retiros],['reparto','Reparto','truck',pendientes.length-retiros],['todos','Todos','layout-dashboard',pendientes.length]];
     if(!grupo.childElementCount){
       grupo.innerHTML=opciones.map(([k,n,i])=>`<button type="button" data-tipo="${k}">${mIco(i,'ico-sm')}${n} <span></span></button>`).join('');
@@ -5595,7 +5611,7 @@ function actualizarRetiroToggle() {
   }
   b.classList.toggle('activo', soloRetiros);
   b.setAttribute('aria-pressed', soloRetiros ? 'true' : 'false');
-  const n = pedidosPorBusqueda().filter(p => p.retiro && p.estado === 'Pendiente').length;
+  const n = coincidencias.filter(p => p.retiro && p.estado === 'Pendiente').length;
   const c = document.getElementById('retiroToggleN');
   c.textContent = n ? String(n) : ''; c.hidden = !n;
 }
@@ -5720,16 +5736,18 @@ function asegurarHistorialCompleto() {
       }
       historialCargado = true;
       const yaEstaban = new Set(state.pedidos.map(p => p.id));
-      (extra || []).forEach(p => { if (!yaEstaban.has(p.id)) state.pedidos.push(p); });
+      const nuevos = (extra || []).filter(p => !yaEstaban.has(p.id));
+      if (!nuevos.length) return;
+      for (const p of nuevos) state.pedidos.push(p);
       // Se agregó al final, no en su lugar: hay que reordenar por fecha de
       // carga (más nuevo primero), el mismo orden que ya trae sbGetAppData
       // y del que dependen actualizarHistCliente/pedidosDelCliente
       // ("últimos pedidos" y "suele llevar" asumen esa lista ordenada).
       state.pedidos.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
-      // Si para cuando esto llegó ya no hay búsqueda (se borró mientras
-      // tanto), no pasa nada: renderPedidos() vuelve a mostrar solo lo
-      // reciente, que es lo que corresponde sin buscador activo.
-      renderPedidos();
+      // Solo llegaron despachados y cancelados históricos; pueden cambiar
+      // los resultados visibles y el historial del cliente, no el stock ni el reparto.
+      if (searchQuery.trim()) renderListaPedidos();
+      actualizarHistCliente();
     })
     .withFailureHandler(() => {
       if (idPedido !== historialPedidoId) return; // llegó tarde, después de vencer
@@ -5749,6 +5767,15 @@ function asegurarHistorialCompleto() {
     .historialAntiguo();
 }
 
+function primerasSugerencias(opciones, q) {
+  const resultados = [];
+  for (const item of opciones || []) {
+    if (item.n.toLowerCase().includes(q)) resultados.push(item);
+    if (resultados.length === 15) break;
+  }
+  return resultados;
+}
+
 function onSearchInput(input) {
   searchQuery = input.value;
   // Escribir a mano vuelve al modo parcial: el filtro exacto solo lo fija
@@ -5759,21 +5786,25 @@ function onSearchInput(input) {
   // celular, el que aparece ya arranca con lo mismo escrito.
   searchInputs().forEach(i => { if (i !== input) i.value = input.value; });
   searchClears().forEach(b => b.style.display = input.value ? 'flex' : 'none');
-  if (input.value.trim()) asegurarHistorialCompleto();
-  renderPedidos();
+  clearTimeout(esperaBusquedaPedidos);
+  esperaBusquedaPedidos = setTimeout(() => {
+    if (searchQuery.trim()) asegurarHistorialCompleto();
+    renderListaPedidos();
+  }, 120);
   const q = input.value.trim().toLowerCase();
   const list = input.closest('.pedido-search').querySelector('.ac-list');
   if (!q) { list.classList.remove('open'); list.innerHTML = ''; return; }
-  const cli = (state.clientes || []).filter(c => c.n.toLowerCase().includes(q)).slice(0, 15);
+  const cli = primerasSugerencias(state.clientes, q);
   // Acá SÍ entran los productos dados de baja, a propósito: esto busca
   // dentro de los pedidos que ya existen, y buscar "papas butler" para ver
   // quién las pedía es justamente para lo que sirve.
-  const prods = (state.products || []).filter(p => p.n.toLowerCase().includes(q)).slice(0, 15);
+  const prods = primerasSugerencias(state.products, q);
   if (!cli.length && !prods.length) { list.classList.remove('open'); list.innerHTML = ''; return; }
-  const hl = s => esc(s).replace(new RegExp(`(${escReg(q)})`, 'gi'), '<strong>$1</strong>');
+  const coincidencia = new RegExp(`(${escReg(q)})`, 'gi');
+  const hl = s => esc(s).replace(coincidencia, '<strong>$1</strong>');
   list.innerHTML =
-    cli.map(c => `<div class="ac-item" onmousedown="selectSearch(event,'${escAttr(c.n)}','cliente')">${hl(c.n)}<div class="ac-cat">${mIco('user', 'ico-sm')} Cliente</div></div>`).join('') +
-    prods.map(p => `<div class="ac-item" onmousedown="selectSearch(event,'${escAttr(p.n)}','producto')">${hl(p.n)}<div class="ac-cat">${mIco('package', 'ico-sm')} Producto</div></div>`).join('');
+    cli.map(c => `<div class="ac-item" data-nombre="${escAttr(esc(c.n))}" onmousedown="selectSearch(event,this.dataset.nombre,'cliente')">${hl(c.n)}<div class="ac-cat">${mIco('user', 'ico-sm')} Cliente</div></div>`).join('') +
+    prods.map(p => `<div class="ac-item" data-nombre="${escAttr(esc(p.n))}" onmousedown="selectSearch(event,this.dataset.nombre,'producto')">${hl(p.n)}<div class="ac-cat">${mIco('package', 'ico-sm')} Producto</div></div>`).join('');
   list.classList.add('open');
 }
 
@@ -5785,7 +5816,7 @@ function selectSearch(e, name, tipo) {
   searchAcLists().forEach(l => l.classList.remove('open'));
   searchClears().forEach(b => b.style.display = 'flex');
   asegurarHistorialCompleto();
-  renderPedidos();
+  renderListaPedidos();
 }
 
 function clearSearch() {
@@ -5794,7 +5825,7 @@ function clearSearch() {
   searchTipo = '';
   searchAcLists().forEach(l => l.classList.remove('open'));
   searchClears().forEach(b => b.style.display = 'none');
-  renderPedidos();
+  renderListaPedidos();
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -6412,9 +6443,24 @@ function fmtDate(d) {
 }
 
 // Info de catálogo de un producto (hoja "Productos"), por nombre.
+const claveProductoSimple = n => String(n || '').toLowerCase();
+let catalogoIndexado, normalizarCatalogo, productosPorClave;
 function prodInfo(name) {
-  const k = String(window.GestionUI?GestionUI.alias(name):name || '').trim().toLowerCase();
-  return (state.products || []).find(x => window.GestionUI ? GestionUI.key(x.n)===GestionUI.key(k) : x.n.toLowerCase()===k);
+  const gestion = window.GestionUI;
+  const clave = gestion ? gestion.key : claveProductoSimple;
+  // Las cargas de catálogo reemplazan el array. Conservar la primera
+  // coincidencia mantiene el criterio anterior si dos nombres son equivalentes.
+  if (catalogoIndexado !== state.products || normalizarCatalogo !== clave) {
+    productosPorClave = new Map();
+    for (const producto of state.products || []) {
+      const k = clave(producto.n);
+      if (!productosPorClave.has(k)) productosPorClave.set(k, producto);
+    }
+    catalogoIndexado = state.products;
+    normalizarCatalogo = clave;
+  }
+  const nombre = String((gestion ? gestion.alias(name) : name) || '').trim();
+  return productosPorClave.get(clave(nombre));
 }
 function round2(n) { return Math.round(n * 100) / 100; }
 
