@@ -36,15 +36,30 @@
  }
  const dinero=n=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2}).format(n);
  const configPago=id=>E.calculos.find(c=>c.usuario===id)||{valor_hora:0,bonos:[],version:0};
- const totalPago=(p,c)=>Math.round((Number(p.segundos_cerrados||0)/3600*Number(c.valor_hora||0)+(c.bonos||[]).reduce((s,b)=>s+Number(b.importe||0),0))*100)/100;
- function resumenPago(p){const c=configPago(p.user_id),pagado=c.pago,distinto=pagado&&Number(pagado.segundos)!==Number(p.segundos_cerrados);return `<div class="bt-pago ${pagado?'bt-pagado':''}"><span class="bt-pago-estado">${pagado?'✓ Semana pagada':'Pendiente de pago'}</span><b>${pagado?dinero(pagado.total):Number(c.valor_hora)>0?dinero(totalPago(p,c)):'Definir valor por hora'}</b>${pagado?`<small>Registrado ${fecha(pagado.pagado_en)}</small>${distinto?'<small class="bt-pago-alerta">Las horas cambiaron después del pago. Revisá la diferencia.</small>':''}`:p.segundos>p.segundos_cerrados?'<small>Jornada abierta pendiente de sumar</small>':''}<div class="bt-pago-acciones">${pagado?`<button data-bt="pago-pendiente" data-id="${esc(p.user_id)}" ${E.busy||E.loading?'disabled':''}>Volver a pendiente</button>`:`<button data-bt="calcular" data-id="${esc(p.user_id)}">${Number(c.valor_hora)>0?'Ver cálculo':'Calcular sueldo'}</button><button data-bt="pagar" data-id="${esc(p.user_id)}" ${E.busy||E.loading||!c.version||!(Number(c.valor_hora)>0)||p.segundos>p.segundos_cerrados?'disabled':''}>Marcar semana pagada</button>`}</div></div>`;}
+ const porDia=c=>c.modalidad==='dia';
+ const tarifa=c=>Number((porDia(c)?c.valor_dia:c.valor_hora)||0);
+ const cantidadDias=n=>Number(n||0).toLocaleString('es-AR')+(Number(n)===1?' jornada':' jornadas');
+ const basePago=(p,c)=>porDia(c)?Number(c.jornadas||0):Number(p.segundos_cerrados||0)/3600;
+ const totalPago=(p,c)=>Math.round((basePago(p,c)*tarifa(c)+(c.bonos||[]).reduce((s,b)=>s+Number(b.importe||0),0))*100)/100;
+ function resumenPago(p){
+  const c=configPago(p.user_id),pagado=c.pago,base=pagado||c;
+  const distinto=pagado&&(porDia(pagado)?Number(pagado.jornadas)!==Number(c.jornadas):Number(pagado.segundos)!==Number(p.segundos_cerrados));
+  const abierta=p.segundos>p.segundos_cerrados;
+  return `<div class="bt-pago ${pagado?'bt-pagado':''}">
+   <span class="bt-pago-estado">${pagado?'✓ Semana pagada':'Pendiente de pago'}</span>
+   <b>${pagado?dinero(pagado.total):tarifa(c)>0?dinero(totalPago(p,c)):'Definir tarifa'}</b>
+   ${tarifa(base)>0?`<small>${porDia(base)?cantidadDias(base.jornadas)+' × '+dinero(tarifa(base))+'/día':'Por hora · '+dinero(tarifa(base))+'/h'}</small>`:''}
+   ${pagado?`<small>Registrado ${fecha(pagado.pagado_en)}</small>${distinto?'<small class="bt-pago-alerta">La base de cálculo cambió después del pago. Revisá la diferencia.</small>':''}`:abierta?'<small>Jornada abierta pendiente de cierre</small>':''}
+   <div class="bt-pago-acciones">${pagado?`<button data-bt="pago-pendiente" data-id="${esc(p.user_id)}" ${E.busy||E.loading?'disabled':''}>Volver a pendiente</button>`:
+    `<button data-bt="calcular" data-id="${esc(p.user_id)}">${tarifa(c)>0?'Ver cálculo':'Calcular sueldo'}</button><button data-bt="pagar" data-id="${esc(p.user_id)}" ${E.busy||E.loading||!c.version||!(tarifa(c)>0)||abierta?'disabled':''}>Marcar semana pagada</button>`}</div></div>`;
+ }
  async function pagoCambiar(id,anular){
   if(E.data?.yo.rol!=='supervisor'||E.busy||E.loading)return;
   const p=E.data.personas.find(p=>p.user_id===id),c=configPago(id);if(!p)return;
   const ep=E.epoch,k=id+':'+E.data.semana;
   if(!E.pagoOps.has(k))E.pagoOps.set(k,crypto.randomUUID());
   E.busy=true;E.error='';render();
-  try{if(anular)await rpc('bitacora_pago_anular',{p_id:c.pago.id});else await rpc('bitacora_pago_marcar',{p_op:E.pagoOps.get(k),p_usuario:id,p_semana:E.data.semana,p_version:c.version,p_segundos:p.segundos_cerrados});E.pagoOps.delete(k);}
+  try{if(anular)await rpc('bitacora_pago_anular',{p_id:c.pago.id});else await rpc('bitacora_pago_marcar',{p_op:E.pagoOps.get(k),p_usuario:id,p_semana:E.data.semana,p_version:c.version,p_segundos:p.segundos_cerrados,...(porDia(c)?{p_jornadas:c.jornadas}:{})});E.pagoOps.delete(k);}
   catch(e){if(ep===E.epoch){E.error=e.message||'No se pudo confirmar el pago.';if(e.confirmado)E.pagoOps.delete(k);}}
   finally{if(ep===E.epoch){E.busy=false;if(!E.error)await cargar();else render();}}
  }
@@ -52,7 +67,7 @@
   if(E.data?.yo.rol!=='supervisor')return;const ep=E.epoch;
   const m=document.createElement('div');m.id='bt-modal';m.className='bt-overlay';m.innerHTML='<section class="bt-dialog bt-historial" role="dialog" aria-modal="true" aria-labelledby="bt-titulo"><div class="bt-bonos-head"><h3 id="bt-titulo">Historial de pagos</h3><button type="button" aria-label="Cerrar historial">×</button></div><div class="bt-historial-lista">Cargando…</div></section>';
   $('bt-modal')?.remove();document.body.appendChild(m);m.onclick=e=>{if(e.target===m||e.target.closest('button'))m.remove();};
-  try{const rows=await rpc('bitacora_pagos_historial',{});if(ep!==E.epoch||!m.isConnected)return;m.querySelector('.bt-historial-lista').innerHTML=rows.length?rows.map(p=>`<article class="bt-historial-pago ${p.anulado_en?'bt-anulado':''}"><header><b>${esc(p.nombre)}</b><span>${p.anulado_en?'Volvió a pendiente':'✓ Pagada'}</span></header><p>${fmtDate(p.semana)} — ${fmtDate(sumarDias(p.semana,6))}</p><strong>${dinero(p.total)}</strong><p>${horas(p.segundos)} × ${dinero(p.valor_hora)}/h</p>${(p.bonos||[]).map(b=>`<p>+ ${dinero(b.importe)} · ${esc(b.detalle||'Bonificación')}</p>`).join('')}<small>Registrado ${fecha(p.pagado_en)}${p.anulado_en?' · Revertido '+fecha(p.anulado_en):''}</small></article>`).join(''):'Todavía no hay semanas marcadas como pagadas.';}
+  try{const rows=await rpc('bitacora_pagos_historial',{});if(ep!==E.epoch||!m.isConnected)return;m.querySelector('.bt-historial-lista').innerHTML=rows.length?rows.map(p=>`<article class="bt-historial-pago ${p.anulado_en?'bt-anulado':''}"><header><b>${esc(p.nombre)}</b><span>${p.anulado_en?'Volvió a pendiente':'✓ Pagada'}</span></header><p>${fmtDate(p.semana)} — ${fmtDate(sumarDias(p.semana,6))}</p><strong>${dinero(p.total)}</strong><p>${porDia(p)?cantidadDias(p.jornadas):horas(p.segundos)} × ${dinero(tarifa(p))}/${porDia(p)?'día':'h'}</p>${(p.bonos||[]).map(b=>`<p>+ ${dinero(b.importe)} · ${esc(b.detalle||'Bonificación')}</p>`).join('')}<small>Registrado ${fecha(p.pagado_en)}${p.anulado_en?' · Revertido '+fecha(p.anulado_en):''}</small></article>`).join(''):'Todavía no hay semanas marcadas como pagadas.';}
   catch(e){if(ep===E.epoch&&m.isConnected)m.querySelector('.bt-historial-lista').textContent=e.message||'No se pudo cargar el historial.';}
  }
  function calcular(id){
@@ -60,20 +75,29 @@
   const p=E.data.personas.find(p=>p.user_id===id);if(!p)return;
   const c=configPago(id);if(c.pago)return;const semana=E.data.semana,ep=E.epoch;let bonos=(c.bonos||[]).map(b=>({...b})),guardando=false;
   const m=document.createElement('div');m.id='bt-modal';m.className='bt-overlay';
-  m.innerHTML=`<form class="bt-dialog bt-calculo" role="dialog" aria-modal="true" aria-labelledby="bt-titulo"><span class="bt-eyebrow">CÁLCULO SEMANAL</span><h3 id="bt-titulo">${esc(p.nombre)}</h3><p>${fmtDate(semana)} — ${fmtDate(sumarDias(semana,6))}</p><div class="bt-horas-base"><b>${horas(p.segundos_cerrados)}</b><span>Horas cerradas</span></div>${p.segundos>p.segundos_cerrados?'<p class="bt-aviso">La jornada abierta se sumará cuando registre la salida.</p>':''}<label>Valor por hora ($)<input name="tarifa" inputmode="decimal" autocomplete="off" required value="${Number(c.valor_hora)||''}" placeholder="0"></label><div class="bt-bonos-head"><h4>Bonificaciones</h4><button type="button" data-pago="sumar">+ Agregar</button></div><div id="bt-bonos"></div><div class="bt-total"><span>Total de la semana</span><output id="bt-total"></output></div><div id="bt-form-error" role="alert"></div><div class="bt-form-acciones"><button type="button" data-pago="cancelar">Cerrar</button><button type="submit">Guardar cálculo</button></div></form>`;
+  m.innerHTML=`<form class="bt-dialog bt-calculo" role="dialog" aria-modal="true" aria-labelledby="bt-titulo"><span class="bt-eyebrow">CÁLCULO SEMANAL</span><h3 id="bt-titulo">${esc(p.nombre)}</h3><p>${fmtDate(semana)} — ${fmtDate(sumarDias(semana,6))}</p><label>Forma de pago<select name="modalidad"><option value="hora" ${!porDia(c)?'selected':''}>Por hora</option><option value="dia" ${porDia(c)?'selected':''}>Por jornada (día)</option></select></label><div class="bt-horas-base"><b id="bt-cantidad"></b><span id="bt-unidad"></span></div><p id="bt-regla-dia" hidden>Se paga una jornada por fecha de entrada con horario cerrado. Varios tramos del mismo día cuentan una vez.</p>${p.segundos>p.segundos_cerrados?'<p class="bt-aviso">Hay una jornada abierta en esta semana.</p>':''}<label><span id="bt-etiqueta-tarifa"></span><input name="tarifa" inputmode="decimal" autocomplete="off" required value="${tarifa(c)||''}" placeholder="0"></label><div class="bt-bonos-head"><h4>Bonificaciones</h4><button type="button" data-pago="sumar">+ Agregar</button></div><div id="bt-bonos"></div><div class="bt-total"><span>Total de la semana</span><output id="bt-total"></output></div><div id="bt-form-error" role="alert"></div><div class="bt-form-acciones"><button type="button" data-pago="cancelar">Cerrar</button><button type="submit">Guardar cálculo</button></div></form>`;
   $('bt-modal')?.remove();document.body.appendChild(m);const f=m.querySelector('form');
   const numero=v=>{const t=String(v).trim().replace(',','.');return /^\d+(?:\.\d{1,2})?$/.test(t)?Number(t):NaN;};
-  const valores=()=>({valor_hora:numero(f.elements.tarifa.value),bonos:bonos.map(b=>({detalle:b.detalle||'',importe:numero(b.importe)}))});
+  const tarifas={hora:String(c.valor_hora||''),dia:String(c.valor_dia||'')};
+  const valores=()=>({modalidad:f.elements.modalidad.value,valor_dia:numero(f.elements.tarifa.value),valor_hora:numero(f.elements.tarifa.value),jornadas:c.jornadas||0,bonos:bonos.map(b=>({detalle:b.detalle||'',importe:numero(b.importe)}))});
+  function modalidad(){
+   const dia=f.elements.modalidad.value==='dia';
+   $('bt-cantidad').textContent=dia?cantidadDias(c.jornadas):horas(p.segundos_cerrados);
+   $('bt-unidad').textContent=dia?'Jornadas a pagar':'Horas cerradas';
+   $('bt-regla-dia').hidden=!dia;
+   $('bt-etiqueta-tarifa').textContent=dia?'Valor por jornada ($)':'Valor por hora ($)';
+  }
   function total(){const v=valores();$('bt-total').textContent=Number.isFinite(v.valor_hora)&&v.bonos.every(b=>Number.isFinite(b.importe))?dinero(totalPago(p,v)):'—';}
+  f.elements.modalidad.onchange=()=>{f.elements.tarifa.value=tarifas[f.elements.modalidad.value];modalidad();total();};
   function pintarBonos(){$('bt-bonos').innerHTML=bonos.map((b,i)=>`<div class="bt-bono"><input data-bono="detalle" data-i="${i}" aria-label="Concepto de bonificación ${i+1}" maxlength="200" placeholder="Concepto (opcional)" value="${esc(b.detalle||'')}"><input data-bono="importe" data-i="${i}" aria-label="Importe de bonificación ${i+1}" inputmode="decimal" placeholder="$ 0" value="${esc(String(b.importe))}"><button type="button" data-pago="quitar" data-i="${i}" aria-label="Quitar bonificación ${i+1}">×</button></div>`).join('');total();}
-  m.oninput=e=>{if(e.target.dataset.bono)bonos[Number(e.target.dataset.i)][e.target.dataset.bono]=e.target.value;total();};
+  m.oninput=e=>{if(e.target===f.elements.tarifa)tarifas[f.elements.modalidad.value]=e.target.value;if(e.target.dataset.bono)bonos[Number(e.target.dataset.i)][e.target.dataset.bono]=e.target.value;total();};
   m.onclick=e=>{if(guardando)return;const b=e.target.closest('[data-pago]');if(e.target===m||b?.dataset.pago==='cancelar'){m.remove();return;}if(b?.dataset.pago==='sumar'&&bonos.length<30){bonos.push({detalle:'',importe:''});pintarBonos();}if(b?.dataset.pago==='quitar'){bonos.splice(Number(b.dataset.i),1);pintarBonos();}};
   f.onsubmit=async e=>{e.preventDefault();if(guardando)return;const v=valores();if(!Number.isFinite(v.valor_hora)||v.bonos.some(b=>!Number.isFinite(b.importe))){$('bt-form-error').textContent='Revisá los importes: usá números positivos, con hasta dos decimales.';return;}
    guardando=true;[...f.elements].forEach(x=>x.disabled=true);$('bt-form-error').textContent='';
-   try{await rpc('bitacora_calculos_guardar',{p_usuario:id,p_semana:semana,p_valor_hora:v.valor_hora,p_bonos:v.bonos,p_version:c.version});if(ep===E.epoch){m.remove();await cargar();}}
+   try{await rpc('bitacora_calculos_guardar',{p_usuario:id,p_semana:semana,p_modalidad:v.modalidad,p_tarifa:tarifa(v),p_bonos:v.bonos,p_version:c.version});if(ep===E.epoch){m.remove();await cargar();}}
    catch(err){if(ep===E.epoch)$('bt-form-error').textContent=err.message||'No se pudo guardar.';}
    finally{guardando=false;[...f.elements].forEach(x=>x.disabled=false);}
-  };pintarBonos();f.elements.tarifa.focus();
+  };modalidad();pintarBonos();f.elements.tarifa.focus();
  }
  function render(){
   const r=$('bt-raiz');if(!r)return;
