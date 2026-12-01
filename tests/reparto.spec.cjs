@@ -1536,12 +1536,23 @@ test('calendario: sin fecha se arrastra, el atraso se reprograma y el filtro act
  const s=await setup(browser);
  try{
   s.db.pedidos[0].fecha_entrega=null;s.db.pedidos[1].fecha_entrega='2026-11-14';
+  s.db.pedidos[0].fecha='2026-11-15';
+  s.db.pedidos.push(pedido('p6','Cliente de prueba',{fecha:'2026-11-13',fecha_entrega:null}));
   const p=await s.open('Oscar');await irAPedidos(p,s);
   const cal=p.locator('.calendario');await expect(cal.locator('.cal-dia')).toHaveCount(7);
   const libre=cal.locator('.cal-pendiente[data-pid=p1]');
+  const aviso=cal.locator('#sinFechaTitulo');
+  await expect(aviso).toHaveText('2 pedidos sin fecha');
+  const primero=cal.locator('.cal-pendiente').first();
+  await expect(primero).toContainText('Hace 3 días');
+  await primero.dragTo(cal.locator('.cal-dia.es-hoy .cal-dia-cab'));
+  await expect(aviso).toHaveText('1 pedido sin fecha');
+  await expect(libre).toContainText('Desde ayer');
   await expect(libre).toContainText('Mozzarella');
   await libre.dragTo(cal.locator('.cal-dia[data-cal-drop="2026-11-17"] .cal-dia-cab'));
   await expect.poll(()=>s.db.pedidos[0].fecha_entrega).toBe('2026-11-17');
+  await expect(aviso).toHaveCount(0);
+  await expect(cal.locator('.cal-sinfecha')).toBeHidden();
   const dia=cal.locator('.cal-dia[data-cal-drop="2026-11-17"]');
   const origen=await dia.locator('[data-pid=p1] .oc-main').boundingBox();
   await p.mouse.move(origen.x+5,origen.y+5);await p.mouse.down();await p.mouse.move(origen.x+18,origen.y+5,{steps:4});

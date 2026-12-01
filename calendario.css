@@ -120,3 +120,19 @@ body.arrastrando-pedido [data-cal-drop].dz-over{outline:3px solid #409178;outlin
 .cal-turno h4{font-size:12px;min-height:32px;letter-spacing:.03em;line-height:1.15;padding:6px;margin:0 0 6px}
 .cal-turno h4 b{padding:2px 6px}.cal-turno .cal-pedido:last-child [data-pid]{margin-bottom:0}
 @media(max-width:767px){.cal-bandeja{grid-template-columns:repeat(2,minmax(0,1fr))}.cal-sin-cab{padding-top:0}.cal-turno h4{font-size:13px}}
+.cal-sinfecha.por-programar {
+ display:block;padding:12px 14px;background:#fff8eb;border:1px solid #e1c79b;
+ border-left:4px solid #b87316;border-radius:12px;color:#513a1b;
+}
+.por-programar .cal-sin-cab {justify-content:flex-start;gap:10px;padding:0;margin:0 0 10px}
+.por-programar .cal-sin-cab>.ico {box-sizing:content-box;width:18px;height:18px;padding:8px;background:#fae7c5;border-radius:9px;color:#87500b}
+.por-programar h3 {font-size:16px;line-height:1.25;margin:0}
+.por-programar .cal-sin-cab p {margin:2px 0 0;font-size:13px;color:#695438}
+.por-programar .cal-bandeja {gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+.por-programar .cal-pendiente {padding:9px 10px;border-color:#dfd5c5}
+.por-programar .cal-pendiente:is(:hover,:focus-visible) {border-color:#ab742e;box-shadow:0 2px 7px #6944121c}
+.cal-pendiente-cab {display:flex;align-items:baseline;justify-content:space-between;gap:3px 8px;flex-wrap:wrap;margin-bottom:3px}
+.cal-espera {font-size:11px;font-weight:650;color:#805117}
+.cal-sinfecha.cal-sinfecha-libre {display:none}
+body.arrastrando-pedido .cal-sinfecha-libre {display:block;padding:10px;border:1px dashed #9dabb9}
+@media(max-width:600px){.por-programar .cal-bandeja{grid-template-columns:1fr}.cal-sinfecha.por-programar{padding:10px}}
