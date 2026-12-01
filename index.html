@@ -4336,16 +4336,30 @@ const REPO_MARCA = '🔁 REPOSICIÓN';
 function esReposicion(p) { return !!(p.notas && p.notas.indexOf(REPO_MARCA) === 0); }
 
 // El texto sin la marca, para mostrarlo más prolijo en el aviso.
-function repoDetalle(p) {
-  return (p.notas || '').slice(REPO_MARCA.length).replace(/^\s*[—-]\s*/, '').trim();
+function repoOrigenId(p) {
+  const m=(p.notas||'').match(/Pendiente del pedido ([^\s:]+)/);
+  return m && !/^\d{1,4}[/-]\d{1,2}[/-]\d{1,4}$/.test(m[1]) ? m[1] : null;
+}
+function repoDetalle(p, fechaOrigen) {
+  const texto=(p.notas || '').slice(REPO_MARCA.length).replace(/^\s*[—-]\s*/, '').trim(), id=repoOrigenId(p);
+  if(!id)return texto;
+  const fecha=fechaOrigen||state.pedidos.find(x=>x.id===id)?.fecha;
+  return texto.replace('Pendiente del pedido '+id,fecha?'Pendiente del pedido del '+fmtDate(fecha):'Pendiente del pedido original');
 }
 
-// Aviso destacado, igual en la tarjeta/bloque de la lista y en el
-// detalle: lo primero que hay que notar es que este pedido no lo pidió
-// el cliente de nuevo, es lo que quedó pendiente de otro.
-function pedidoRepoHtml(p) {
+// El detalle de reposición se muestra únicamente al abrir el pedido.
+function pedidoRepoHtml(p, fechaOrigen) {
   if (!esReposicion(p)) return '';
-  return `<div class="repo-aviso">${mIco('rotate-ccw', 'ico-sm')} <b>Repone faltante</b> — ${esc(repoDetalle(p))}</div>`;
+  return `<div class="repo-aviso" data-repo-pedido="${esc(p.id)}">${mIco('rotate-ccw', 'ico-sm')} <b>Repone faltante</b> — ${esc(repoDetalle(p,fechaOrigen))}</div>`;
+}
+async function completarFechaReposicion(p) {
+  const id=repoOrigenId(p);
+  if(!id||state.pedidos.some(x=>x.id===id))return;
+  try {
+    const {data,error}=await sb.from('pedidos').select('fecha').eq('id',id).limit(1);
+    const aviso=document.querySelector('#detailBody [data-repo-pedido]');
+    if(!error&&data?.[0]?.fecha&&aviso?.dataset.repoPedido===p.id)aviso.outerHTML=pedidoRepoHtml(p,data[0].fecha);
+  } catch(e) { /* Sin conexión se conserva la referencia sin exponer el ID. */ }
 }
 
 // ── Observación visible en la tarjeta/bloque, sin abrir el detalle ──
@@ -4374,8 +4388,7 @@ function notaPreview(texto) {
 }
 
 // No se muestra nada si no hay observación (nada de espacio vacío), ni
-// para una reposición: esa ya tiene su propio aviso violeta con el mismo
-// texto (pedidoRepoHtml), mostrarla dos veces sería ruido.
+// para una reposición: su explicación queda dentro del detalle del pedido.
 function pedidoNotasHtml(p) {
   if (!p.notas || esReposicion(p)) return '';
   const texto = String(p.notas).replace(/\r\n?/g, '\n');
@@ -4471,7 +4484,6 @@ function pedidoBloqueHtml(p) {
       </div>
       <div class="blk-cliente">${esc(p.cliente)}</div>
       ${p.direccion ? `<div class="blk-dir">${dirLinkHtml(p.direccion, 'dir-link')}</div>` : ''}
-      ${pedidoRepoHtml(p)}
       ${pedidoNotasHtml(p)}
       <div class="blk-prods">
         ${muestra.map(it => `
@@ -4537,7 +4549,6 @@ function pedidoCardHtml(p) {
           ${p.retiro?'':`<span class="turno-chip">${Turnos.nombre(p.turno)}</span>`}
         </div>
       </div>
-      ${pedidoRepoHtml(p)}
       ${pedidoNotasHtml(p)}
       <div class="oc-items">
         ${p.items.slice(0, 3).map(it => `
@@ -5900,6 +5911,7 @@ function openPedidoDetail(id) {
     ${acciones}
   `;
   document.getElementById('detailModal').classList.add('open');
+  if(esReposicion(p))completarFechaReposicion(p);
 }
 
 function changePedidoStatus(id, estado) {

@@ -777,6 +777,22 @@ test('foto grande queda sobre el encabezado y cierra solo su visor',async({brows
 });
 
 
+test('Reposición muestra fecha de origen solo en el detalle, también para pedidos históricos',async({browser})=>{
+ const s=await setup(browser);
+ s.db.pedidos[0].notas='🔁 REPOSICIÓN — Pendiente del pedido p5: 4 Tybo';
+ s.db.pedidos.find(p=>p.id==='p5').fecha='2026-10-20';
+ const p=await s.open('Oscar');
+ await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
+ await expect(p.locator('#pedidosList .repo-aviso')).toHaveCount(0);
+ expect(await p.evaluate(()=>pedidoBloqueHtml(state.pedidos.find(p=>p.id==='p1')).includes('repo-aviso'))).toBe(false);
+ await p.evaluate(()=>openPedidoDetail('p1'));
+ await expect(p.locator('#detailBody .repo-aviso')).toContainText('20/10/2026');
+ await expect(p.locator('#detailBody .repo-aviso')).not.toContainText('p5');
+ await p.evaluate(()=>{state.pedidos=state.pedidos.filter(p=>p.id!=='p5');openPedidoDetail('p1');});
+ await expect(p.locator('#detailBody .repo-aviso')).toContainText('20/10/2026');
+ expect(s.errors).toEqual([]);await s.close();
+});
+
 test('remito anticipado solo para Oscar y Joaquin; Mateo lo ve al pasar a Listos',async({browser})=>{
  const s=await setup(browser);enCola(s,'preparando');
  const oscar=await s.open('Oscar'),joaquin=await s.open('Joaquin'),mateo=await s.open('Mateo'),thiago=await s.open('Thiago');
