@@ -1626,6 +1626,32 @@ test('Pagos proveedores: carga, errores, permisos y transferencia sin salir de l
  await t.locator('[data-pgv="config"]').click();await expect(t.locator('[data-pgv="editar"]')).toBeVisible();await t.locator('[data-pgv="editar"]').click();await expect(t.locator('#pgv-modal input')).toHaveCount(3);await t.locator('#pgv-modal [name="importe"]').fill('200');await t.locator('#pgv-modal [type="submit"]').click();await expect(t.locator('.pgv-pago')).toContainText('200,00');await t.locator('[data-pgv="eliminar"]').click();await t.locator('#pgv-modal [type="submit"]').click();await t.locator('[data-modo="eliminados"]').click();await expect(t.locator('[data-pgv="restaurar"]')).toBeVisible();await t.locator('[data-pgv="restaurar"]').click();await expect(t.locator('.pgv-pago')).toHaveCount(0);expect(s.db.proveedores_pagos[0].importe).toBe('200');expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Hoy se distingue del día elegido en pedidos, carga y llegadas',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Oscar');
+ await p.evaluate(()=>{goTab('cargar');document.getElementById('n_fecha').value='2026-11-17';});
+ await p.locator('#fechaPC').click();
+ const actual=p.locator('#dias [aria-current=date]');
+ await expect(actual).toHaveAttribute('data-fecha','2026-11-16');
+ await expect(actual).toContainText('HOY');
+ await expect(p.locator('#dias [aria-pressed=true]')).toHaveAttribute('data-fecha','2026-11-17');
+ await p.screenshot({path:'test-results/hoy-carga.png',animations:'disabled'});
+ await actual.click();await expect(p.locator('#n_fecha')).toHaveValue('2026-11-16');
+ await p.locator('#fechaPC').click();await p.locator('#mesSig').click();await expect(p.locator('#dias [aria-current=date]')).toHaveCount(0);await p.keyboard.press('Escape');
+ await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos()},s.db.pedidos);
+ await expect(p.locator('.cal-dia.es-hoy')).toHaveCount(1);
+ await p.screenshot({path:'test-results/hoy-pedidos.png',animations:'disabled'});
+ await p.setViewportSize({width:390,height:844});
+ await p.locator('.cal-tira [data-dia="2026-11-17"]').click();
+ await expect(p.locator('.cal-tira [aria-current=date]')).toContainText('HOY');
+ await expect(p.locator('.cal-tira [aria-current=date]')).toHaveAttribute('aria-pressed','false');
+ expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await p.screenshot({path:'test-results/hoy-pedidos-movil.png'});
+ await p.setViewportSize({width:1440,height:1000});await p.evaluate(()=>goTab('llegadas'));
+ await expect(p.locator('.cp-today')).toHaveCount(1);await p.screenshot({path:'test-results/hoy-llegadas.png'});
+ await p.getByRole('button',{name:'Semana siguiente',exact:true}).click();await expect(p.locator('.cp-today')).toHaveCount(0);
+ expect(s.errors).toEqual([]);await s.close();
+});
+
 test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde PC y móvil',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar');
  await p.evaluate(()=>{
