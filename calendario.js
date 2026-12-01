@@ -20,7 +20,8 @@ const CalendarioPedidos=(()=>{
   }
   ultimaBusqueda=busqueda;
   const domingo=sumarDias(semana,6),actual=semana===lunes(hoy),fechas=dias.map((_,i)=>sumarDias(semana,i));
-  const sin=pedidos.filter(p=>!p.fechaEntrega);
+  const sin=pedidos.filter(p=>!p.fechaEntrega)
+   .sort((a,b)=>(a.fecha||'9999').localeCompare(b.fecha||'9999'));
   const grupos=fechas.map(fecha=>pedidos.filter(p=>p.fechaEntrega===fecha || (actual&&fecha===hoy&&p.fechaEntrega&&p.fechaEntrega<semana)));
   function tarjeta(p){
    const t=p.retiro?'retiro':p.turno||'sin';
@@ -40,12 +41,17 @@ const CalendarioPedidos=(()=>{
     .map(([t,n])=>'<div class="cal-turno cal-destino" data-turno="'+t+'" data-color="'+(t||'sin')+'">'+n+'</div>').join('');
    return '<section class="cal-dia '+(f===hoy?'es-hoy ':'')+(f===seleccionado?'seleccionado':'')+'" aria-label="'+formato(f,{weekday:'long',day:'numeric',month:'long'})+'" data-cal-drop="'+f+'"><div class="cal-dia-cab"><span>'+dias[i]+'</span><strong>'+Number(f.slice(-2))+'</strong>'+(f===hoy?'<small>Hoy</small>':'')+'</div>'+(bloques||'<p class="cal-vacio">Sin pedidos</p>')+destinos+'</section>';
   }).join('')+'</div>';
-  const pendientes='<section class="cal-sinfecha" data-cal-drop="sinfecha"><div class="cal-sin-cab"><h3>Sin fecha <b>'+sin.length+'</b></h3></div><div class="cal-bandeja">'+sin.map(sinFechaHtml).join('')+'</div>'+(!sin.length?'<p class="cal-vacio">Todos los pedidos tienen fecha.</p>':'')+'</section>';
+  const titulo=sin.length===1?'1 pedido sin fecha':sin.length+' pedidos sin fecha';
+  const pendientes=sin.length
+   ? '<section class="cal-sinfecha por-programar" data-cal-drop="sinfecha" aria-labelledby="sinFechaTitulo"><div class="cal-sin-cab">'+mIco('calendar')+'<div><h3 id="sinFechaTitulo">'+titulo+'</h3><p>Arrastrá cada tarjeta al día de entrega.</p></div></div><div class="cal-bandeja">'+sin.map(sinFechaHtml).join('')+'</div></section>'
+   : '<section class="cal-sinfecha cal-sinfecha-libre" data-cal-drop="sinfecha">Dejar sin fecha</section>';
   return '<div class="calendario'+(porDia?' cal-por-dia':'')+'">'+pendientes+cab+tira+grilla+'</div>';
  }
  function sinFechaHtml(p){
   const items=p.items.map(it=>'<span><b>'+esc(itemLabelCorto(it))+'</b> '+esc(it.prod)+'</span>').join('');
   const reposicion=esReposicion(p), pendiente=p.enCola||p.errorCola;
+  const espera=(Date.parse(state.today)-Date.parse(p.fecha))/86400000;
+  const antiguedad=espera>=1?'<span class="cal-espera">'+(espera===1?'Desde ayer':'Hace '+espera+' días')+'</span>':'';
   const etiquetas=[
    reposicion?'<span class="repo-tag">'+mIco('rotate-ccw','ico-sm')+' Reposición</span>':'',
    p.retiro?'<span class="retiro-tag">'+mIco('store','ico-sm')+' Retiro</span>':'',
@@ -53,7 +59,7 @@ const CalendarioPedidos=(()=>{
    pendiente?'<span class="cola-tag">'+(p.errorCola?'Sin enviar':'Enviando…')+'</span>':''
   ].join('');
   const arrastre=pendiente?'':' onmousedown="pedidoPointerDown(event,this.dataset.pid)"';
-  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" tabindex="0" role="button" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><strong>'+esc(p.cliente)+'</strong>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>';
+  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" tabindex="0" role="button" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>';
  }
  function pintado(){
   const raiz=$('pedidosList');if(!raiz)return;
