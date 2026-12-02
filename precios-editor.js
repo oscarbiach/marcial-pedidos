@@ -6,9 +6,14 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const norm = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const money = value => value === null ? '—' : value.toLocaleString('es-AR', {style:'currency', currency:'ARS', maximumFractionDigits:2});
-  const identity = item => JSON.stringify(item.identidad);
-  const state = {items:[], query:'', category:'', filter:'todos', selected:null, draft:null, operation:null,
-    busy:false, loading:false, error:'', saved:'', status:'', timer:null, open:false, generation:0, uncertain:false};
+  const PAGE_SIZE = 50;
+  const fields = ['kilo','unidad','caja'];
+  const labels = {kilo:'Precio por kilo',unidad:'Precio por unidad',caja:'Precio por caja'};
+  const inputValue = value => value === null ? '' : String(value).replace('.', ',');
+  const draftOf = p => ({kilo:inputValue(p.precios.kilo),unidad:inputValue(p.precios.unidad),caja:inputValue(p.precios.caja),publicar:p.precios.publicar});
+  const state = {items:[], pending:new Map(), statuses:new Map(), publication:new Map(), rows:new Map(),
+    query:'', category:'', filter:'todos', page:0, busy:false, loading:false, error:'', saved:'',
+    open:false, owner:null, generation:0, visit:0, loaded:0, searchTimer:null, timer:null, checking:false};
 
   async function api(action, data = {}) {
     const session = await sb.auth.getSession();
@@ -36,202 +41,271 @@
   function mount() {
     const root = $('adm-precios');
     if (root.firstChild) return;
-    root.innerHTML = `<div class="pe-tools">
-      <input id="pe-search" type="search" placeholder="Buscar producto o código Dubix…" aria-label="Buscar precio">
-      <select id="pe-category" aria-label="Rubro"><option value="">Todos los rubros</option></select>
-      <select id="pe-filter" aria-label="Publicación"><option value="todos">Todos</option><option value="publicos">Publicados</option><option value="internos">Internos</option><option value="revisar">Para revisar</option></select>
-      <button type="button" class="adm-btn" data-pe="refresh">Actualizar</button>
-      <button type="button" class="adm-btn" data-pe="history">Historial</button>
-      <a href="${SHEET}" target="_blank" rel="noopener">Abrir Sheets</a>
-    </div><div id="pe-message" role="status" aria-live="polite"></div>
-    <div class="pe-layout"><div class="pe-list" id="pe-list"></div><div class="pe-detail" id="pe-detail"></div></div>`;
+    root.innerHTML = '<div class="pe-tools">' +
+      '<input id="pe-search" type="search" placeholder="Buscar producto o código Dubix…" aria-label="Buscar precio">' +
+      '<select id="pe-category" aria-label="Rubro"></select>' +
+      '<select id="pe-filter" aria-label="Publicación"><option value="todos">Todos</option><option value="publicos">Publicados</option><option value="internos">Internos</option><option value="revisar">Para revisar</option></select>' +
+      '<button type="button" class="adm-btn" data-pe="refresh">Actualizar</button><button type="button" class="adm-btn" data-pe="history">Historial</button>' +
+      '<a href="' + SHEET + '" target="_blank" rel="noopener">Abrir Sheets</a></div>' +
+      '<div id="pe-message" class="pe-message" role="status" aria-live="polite"></div>' +
+      '<div class="pe-list" id="pe-list"><table><thead><tr><th scope="col">Producto</th><th scope="col">Kilo</th><th scope="col">Unidad</th><th scope="col">Caja / pack</th><th scope="col">Publicar</th><th scope="col">Estado</th></tr></thead><tbody id="pe-body"></tbody></table></div>' +
+      '<div id="pe-history" class="pe-history-panel" hidden></div>' +
+      '<div class="pe-pager" id="pe-pager"><span id="pe-range"></span><button type="button" class="adm-btn chico" data-pe="prev">Anterior</button><button type="button" class="adm-btn chico" data-pe="next">Siguiente</button></div>' +
+      '<div class="pe-footer"><span id="pe-pending" role="status"></span><button type="button" class="adm-btn" data-pe="cancel">Descartar cambios</button><button type="button" class="adm-btn primario" data-pe="save">Guardar cambios</button></div>' +
+      '<p class="pe-help">Precios de venta. Dejá vacía una modalidad que no usás. Los cambios se guardan en la lista original.</p>';
     $('pe-search').value = state.query;
     $('pe-filter').value = state.filter;
-    root.addEventListener('input', event => {
-      if (event.target.id === 'pe-search') {state.query = event.target.value; renderList();}
-      const field = event.target.dataset.peField;
-      if (field && state.draft && !state.busy && !state.uncertain) {
-        state.draft[field] = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
-        state.error = ''; renderMessages();
+    categories();
+    // Asignar los eventos una sola vez evita acumularlos al reabrir Administración.
+    root.oninput = event => {
+      if (event.target.id === 'pe-search') {
+        state.query = event.target.value; clearTimeout(state.searchTimer);
+        state.searchTimer = setTimeout(() => {state.page = 0; renderPage();}, 100);
+        return;
       }
-    });
-    root.addEventListener('change', event => {
+      edit(event);
+    };
+    root.onchange = event => {
       if (event.target.id === 'pe-category') state.category = event.target.value;
-      if (event.target.id === 'pe-filter') state.filter = event.target.value;
-      renderList();
-    });
-    root.addEventListener('click', event => {
-      const button = event.target.closest('[data-pe]');
-      if (!button) return;
-      const action = button.dataset.pe;
-      if (action === 'select') select(state.items[Number(button.dataset.index)]);
+      else if (event.target.id === 'pe-filter') state.filter = event.target.value;
+      else return;
+      state.page = 0; renderPage();
+    };
+    root.onclick = event => {
+      const action = event.target.closest('[data-pe]')?.dataset.pe;
       if (action === 'refresh') load();
       if (action === 'save') save();
       if (action === 'cancel') cancel();
       if (action === 'history') history();
-      if (action === 'back') {
-        if (hasChanges()) {state.error = 'Guardá o descartá el cambio antes de volver.'; renderMessages(); return;}
-        state.selected = null; state.draft = null; renderDetail(); renderList();
+      if (action === 'back') showGrid();
+      if (action === 'prev' || action === 'next') {state.page += action === 'next' ? 1 : -1; renderPage(); $('pe-list').scrollTop = 0;}
+    };
+    renderPage(); feedback();
+  }
+  function categories() {
+    const select = $('pe-category'); if (!select) return;
+    const values = [...new Set(state.items.map(p => p.identidad.rubro))];
+    if (!values.includes(state.category)) state.category = '';
+    select.innerHTML = '<option value="">Todos los rubros</option>' + values.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('');
+    select.value = state.category;
+  }
+  function feedback() {
+    if (!state.open || !$('pe-message')) return;
+    $('pe-message').className = 'pe-message' + (state.error ? ' pe-error' : '');
+    $('pe-message').textContent = state.error || (state.loading ? 'Leyendo la lista original…' : state.saved || state.items.length + ' productos en la lista original');
+    const n = state.pending.size, uncertain = [...state.pending.values()].some(d => d.uncertain);
+    $('pe-pending').textContent = n ? n + (n === 1 ? ' fila sin guardar' : ' filas sin guardar') : '';
+    const root = $('adm-precios'), saveButton = root.querySelector('[data-pe="save"]');
+    saveButton.textContent = state.busy ? 'Guardando…' : uncertain ? 'Reintentar guardado' : 'Guardar cambios';
+    saveButton.disabled = state.busy || state.loading || !n;
+    root.querySelector('[data-pe="cancel"]').disabled = state.busy || state.loading || !n || uncertain;
+    root.querySelector('[data-pe="refresh"]').disabled = state.busy || state.loading;
+  }
+  function renderPage() {
+    const body = $('pe-body'); if (!body || !state.open) return;
+    const query = norm(state.query);
+    const matches = [];
+    state.items.forEach((p,i) => {
+      if (query && !p.search.includes(query) || state.category && p.identidad.rubro !== state.category) return;
+      if (state.filter === 'publicos' && !p.precios.publicar || state.filter === 'internos' && p.precios.publicar ||
+          state.filter === 'revisar' && !p.motivo) return;
+      matches.push(i);
+    });
+    state.page = Math.max(0, Math.min(state.page, Math.max(0, Math.ceil(matches.length / PAGE_SIZE) - 1)));
+    const offset = state.page * PAGE_SIZE;
+    body.innerHTML = matches.slice(offset, offset + PAGE_SIZE).map(index => {
+      const p = state.items[index], d = state.pending.get(index), values = d?.values || draftOf(p);
+      const name = p.identidad.nombre;
+      const cells = fields.map(key => {
+        const label = (key === 'caja' && p.tipoCaja === 'PACK' ? 'Precio por pack' : labels[key]) + ' · ' + name;
+        return '<td><div class="pe-number"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-pe-field="' + key + '" aria-label="' + esc(label) + '" value="' + esc(values[key]) + '"></div>' +
+          (p.bloqueados[key] ? '<small>Fórmula de Sheets</small>' : '') + '</td>';
+      }).join('');
+      return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + '</small></th>' + cells +
+        '<td class="pe-publish"><input type="checkbox" data-pe-field="publicar" aria-label="Publicar · ' + esc(name) + '" ' + (values.publicar ? 'checked' : '') + '></td><td class="pe-row-status"></td></tr>';
+    }).join('') || '<tr><td colspan="6" class="pe-empty">No hay productos para esta búsqueda.</td></tr>';
+    state.rows = new Map([...body.querySelectorAll('tr[data-index]')].map(row => [Number(row.dataset.index),row]));
+    for (const index of state.rows.keys()) updateRow(index);
+    $('pe-range').textContent = matches.length ? (offset + 1) + '–' + Math.min(offset + PAGE_SIZE, matches.length) + ' de ' + matches.length : '0 productos';
+    $('adm-precios').querySelector('[data-pe="prev"]').disabled = !state.page;
+    $('adm-precios').querySelector('[data-pe="next"]').disabled = offset + PAGE_SIZE >= matches.length;
+  }
+  function updateRow(index, resetValues = false) {
+    const row = state.rows.get(index), p = state.items[index];
+    if (!row || !p || !state.open) return;
+    const d = state.pending.get(index);
+    row.classList.toggle('pe-modified', Boolean(d));
+    row.classList.toggle('pe-invalid', Boolean(d?.error));
+    row.querySelectorAll('[data-pe-field]').forEach(input => {
+      const field = input.dataset.peField;
+      input.disabled = Boolean(state.loading || state.busy || p.motivo || p.bloqueados[field] || d?.uncertain || d?.conflict);
+      if (resetValues) {
+        const value = (d?.values || draftOf(p))[field];
+        if (field === 'publicar') input.checked = value; else input.value = value;
       }
     });
+    const text = d?.error || p.motivo || (d ? 'Sin guardar' : state.statuses.get(index) || '');
+    row.querySelector('.pe-row-status').textContent = text;
   }
-  function renderMessages() {
-    const message = $('pe-message');
-    if (!message) return;
-    message.className = state.error ? 'pe-message pe-error' : 'pe-message';
-    message.textContent = state.error || (state.loading ? 'Leyendo la lista original…' : state.saved || `${state.items.length} productos en la lista original`);
-  }
-  function renderList() {
-    const list = $('pe-list');
-    if (!list) return;
-    const query = norm(state.query);
-    const rows = state.items.map((item, index) => ({item, index})).filter(({item}) => {
-      const matches = norm(item.identidad.nombre + ' ' + item.identidad.codigo).includes(query);
-      const category = !state.category || item.identidad.rubro === state.category;
-      const filter = state.filter === 'todos' || state.filter === 'revisar' && item.motivo ||
-        state.filter === 'publicos' && item.precios.publicar || state.filter === 'internos' && !item.precios.publicar;
-      return matches && category && filter;
-    });
-    list.innerHTML = `<table><thead><tr><th>Producto</th><th>Kilo</th><th>Unidad</th><th>Caja / pack</th><th>Publicar</th></tr></thead><tbody>${rows.map(({item:p,index}) =>
-      `<tr class="${state.selected && identity(state.selected) === identity(p) ? 'pe-selected' : ''}"><td><button type="button" data-pe="select" data-index="${index}" ${state.busy || state.uncertain || state.loading ? 'disabled' : ''}>${esc(p.identidad.nombre)}</button><small>${esc(p.identidad.codigo || 'Sin código')} · ${esc(p.identidad.rubro)}${p.motivo ? ' · Revisar' : ''}</small></td><td>${money(p.precios.kilo)}</td><td>${money(p.precios.unidad)}</td><td>${money(p.precios.caja)}</td><td>${p.precios.publicar ? 'Sí' : 'No'}</td></tr>`
-    ).join('')}</tbody></table>${!rows.length ? '<p class="pe-empty">No hay productos para esta búsqueda.</p>' : ''}`;
-    $('adm-precios').classList.toggle('pe-editing', Boolean(state.selected));
-  }
-  function select(item) {
-    if (state.busy || state.uncertain || state.loading) return;
-    if (state.selected && hasChanges()) {state.error = 'Guardá o descartá el cambio abierto antes de elegir otro producto.'; renderMessages(); return;}
-    state.selected = item;
-    state.draft = {kilo:inputValue(item.precios.kilo), unidad:inputValue(item.precios.unidad), caja:inputValue(item.precios.caja), publicar:item.precios.publicar};
-    state.operation = null; state.error = ''; state.saved = ''; state.status = '';
-    renderDetail(); renderList(); renderMessages();
-  }
-  const inputValue = value => value === null ? '' : String(value).replace('.', ',');
-  function hasChanges() {
-    if (!state.selected || !state.draft) return false;
-    return ['kilo','unidad','caja'].some(k => state.draft[k] !== inputValue(state.selected.precios[k])) || state.draft.publicar !== state.selected.precios.publicar;
-  }
-  function renderDetail() {
-    const detail = $('pe-detail'), p = state.selected;
-    if (!detail) return;
-    if (!p) {detail.innerHTML = '<p class="pe-empty">Elegí un producto para editar su precio o publicación.</p>'; return;}
-    const disabled = state.busy || state.uncertain || state.loading;
-    detail.innerHTML = `<button type="button" class="adm-btn pe-back" data-pe="back" ${disabled ? 'disabled' : ''}>Volver a la lista</button>
-      <h3>${esc(p.identidad.nombre)}</h3><p class="pe-subtitle">${esc(p.identidad.rubro)} · Código Dubix ${esc(p.identidad.codigo || 'pendiente')}</p>
-      ${p.motivo ? `<p class="pe-warning">${esc(p.motivo)}</p>` : ''}
-      ${['kilo','unidad','caja'].map((key,index) => `<label class="pe-field">${['Precio por kilo','Precio por unidad',p.tipoCaja === 'PACK' ? 'Precio por pack' : 'Precio por caja'][index]}
-        <input data-pe-field="${key}" type="text" inputmode="decimal" autocomplete="off" value="${esc(state.draft[key])}" ${disabled || p.motivo || p.bloqueados[key] ? 'disabled' : ''}>
-        ${p.bloqueados[key] ? '<small>Calculado por fórmula en Sheets.</small>' : ''}</label>`).join('')}
-      <p class="pe-help">Dejá vacío el precio de una modalidad que no usás. Los importes son precios de venta.</p>
-      <label class="pe-publish"><input type="checkbox" data-pe-field="publicar" ${state.draft.publicar ? 'checked' : ''} ${disabled || p.motivo || p.bloqueados.publicar ? 'disabled' : ''}> Publicar en la lista para clientes</label>
-      <div class="pe-actions"><button type="button" class="adm-btn primario" data-pe="save" ${state.busy || state.loading || p.motivo ? 'disabled' : ''}>${state.busy ? 'Guardando…' : state.uncertain ? 'Reintentar guardado' : 'Guardar cambios'}</button><button type="button" class="adm-btn" data-pe="cancel" ${disabled ? 'disabled' : ''}>Descartar</button></div>
-      <p id="pe-status" class="pe-status" role="status">${esc(state.status)}</p>`;
-  }
-  async function load() {
-    if (state.loading || state.busy || state.uncertain) return;
-    if (hasChanges()) {state.error = 'Guardá o descartá el cambio abierto antes de actualizar.'; renderMessages(); return;}
-    const generation = ++state.generation;
-    state.loading = true; state.error = ''; renderMessages(); renderList(); renderDetail();
-    try {
-      const data = await api('listar');
-      if (!state.open || generation !== state.generation) return;
-      const previous = state.selected;
-      state.items = data.productos;
-      state.loading = false;
-      const categories = [...new Set(state.items.map(p => p.identidad.rubro))];
-      $('pe-category').innerHTML = '<option value="">Todos los rubros</option>' + categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-      $('pe-category').value = state.category;
-      state.selected = null; state.draft = null;
-      if (previous) {const next = state.items.find(p => identity(p) === identity(previous)); if (next) select(next);}
-      renderList(); renderDetail();
-    } catch (error) {if (state.open && generation === state.generation) state.error = error.message;}
-    finally {if (generation === state.generation) {state.loading = false; renderMessages(); renderList(); renderDetail();}}
-  }
-  function changes() {
+  function changes(p, values) {
     const patch = {};
-    for (const key of ['kilo','unidad','caja']) {
-      const value = state.draft[key].trim();
-      if (value === inputValue(state.selected.precios[key])) continue;
+    for (const key of fields) {
+      const value = values[key].trim();
+      if (value === inputValue(p.precios[key])) continue;
       if (value && !/^\d+(?:[.,]\d+)?$/.test(value)) throw new Error('Ingresá el importe sin separadores de miles. Podés usar coma para los decimales.');
       const parsed = value ? Number(value.replace(',', '.')) : null;
-      if (parsed !== null && (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1000000000)) throw new Error('El precio debe ser mayor a cero. Para quitarlo, dejá el campo vacío.');
-      if (parsed !== state.selected.precios[key]) patch[key] = parsed;
+      if (parsed !== null && (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1000000000)) throw new Error('El precio debe ser mayor a cero. Para quitarlo, dejá la celda vacía.');
+      if (parsed !== p.precios[key]) patch[key] = parsed;
     }
-    if (state.draft.publicar !== state.selected.precios.publicar) patch.publicar = state.draft.publicar;
+    if (values.publicar !== p.precios.publicar) patch.publicar = values.publicar;
     return patch;
   }
-  async function save() {
-    if (state.busy || state.loading || !state.selected || state.selected.motivo) return;
-    try {
-      if (!state.operation) {
-        const patch = changes();
-        if (!Object.keys(patch).length) {cancel(); state.saved = 'No hay cambios para guardar.'; renderMessages(); return;}
-        state.operation = {operacion:crypto.randomUUID(), identidad:state.selected.identidad, version:state.selected.version, cambios:patch};
-      }
-    } catch (error) {state.error = error.message; renderMessages(); return;}
-    state.busy = true; state.error = ''; renderMessages(); renderDetail(); renderList();
-    const operation = state.operation;
-    try {
-      const result = await api('guardar', operation);
-      if (!state.open || operation !== state.operation) return;
-      const index = state.items.findIndex(p => identity(p) === identity(result.producto));
-      if (index >= 0) state.items[index] = result.producto;
-      state.uncertain = false; state.busy = false; state.operation = null;
-      state.selected = null; state.draft = null; select(result.producto);
-      state.saved = 'Guardado en Sheets.';
-      state.status = 'Comprobando la lista pública…';
-      checkPublication(identity(result.producto));
-    } catch (error) {
-      if (!state.open || operation !== state.operation) return;
-      state.error = error.message;
-      state.uncertain = !['CONFLICTO','IDENTIDAD','FORMULA','VALOR','SOLICITUD','PERMISO','SESION','CONFIGURACION','COMPROBAR'].includes(error.code);
-      if (!state.uncertain) state.operation = null;
-    } finally {if (state.open) {state.busy = false; renderMessages(); renderDetail(); renderList();}}
+  function edit(event) {
+    const field = event.target.dataset.peField, row = event.target.closest('tr[data-index]');
+    if (!field || !row || state.busy || state.loading || event.target.disabled) return;
+    const index = Number(row.dataset.index), p = state.items[index];
+    const d = state.pending.get(index) || {values:draftOf(p), operation:null, uncertain:false, conflict:false, error:''};
+    if (d.uncertain || d.conflict || p.motivo || p.bloqueados[field]) return;
+    d.values[field] = field === 'publicar' ? event.target.checked : event.target.value;
+    d.operation = null; d.error = ''; state.error = ''; state.saved = '';
+    let dirty = true;
+    try {dirty = Object.keys(changes(p,d.values)).length > 0;} catch (_) { /* validar al guardar */ }
+    if (dirty) state.pending.set(index,d); else state.pending.delete(index);
+    // No reemplazar la tabla al escribir ni al salir de una celda: conserva foco y selección.
+    updateRow(index); feedback();
   }
-  async function checkPublication(selectedKey) {
-    clearTimeout(state.timer);
-    if (!state.open || !state.selected || identity(state.selected) !== selectedKey) return;
+  function showGrid() {
+    if (!$('pe-history')) return;
+    $('pe-history').hidden = true; $('pe-list').hidden = false; $('pe-pager').hidden = false;
+  }
+  async function load() {
+    if (state.loading || state.busy) return;
+    if (state.pending.size) {state.error = 'Guardá o descartá las filas pendientes antes de actualizar.'; feedback(); return;}
+    const generation = ++state.generation;
+    clearTimeout(state.timer); state.publication.clear();
+    state.loading = true; state.error = ''; state.saved = ''; feedback();
+    for (const index of state.rows.keys()) updateRow(index);
     try {
-      const result = await api('estado', {identidad:state.selected.identidad});
-      if (!state.open || !state.selected || identity(state.selected) !== selectedKey) return;
-      if (result.version !== state.selected.version) {
-        state.status = 'Hubo otro cambio en Sheets después de este guardado. Actualizá para verlo.';
-        if ($('pe-status')) $('pe-status').textContent = state.status;
-        return;
-      }
-      state.status = result.coincide ? (result.publicar ? 'La lista pública ya muestra estos valores.' : 'El producto ya está fuera de la lista pública.') : 'Guardado. La lista pública todavía se está actualizando.';
-      if (!result.coincide) state.timer = setTimeout(() => checkPublication(selectedKey), 20000);
-    } catch (_) {
-      if (state.open && state.selected && identity(state.selected) === selectedKey) state.status = 'Guardado en Sheets. No se pudo comprobar todavía la lista pública.';
+      const data = await api('listar');
+      if (generation !== state.generation) return;
+      state.items = data.productos.map(p => ({...p, search:norm(p.identidad.nombre + ' ' + p.identidad.codigo)}));
+      state.statuses.clear(); state.loaded = Date.now();
+      if (state.open) {categories(); showGrid();}
+    } catch (error) {if (generation === state.generation) state.error = error.message;}
+    finally {
+      if (generation === state.generation) {state.loading = false; renderPage(); feedback();}
     }
-    if ($('pe-status')) $('pe-status').textContent = state.status;
+  }
+  async function save() {
+    if (state.busy || state.loading || !state.pending.size) return;
+    const queue = [...state.pending], owner = state.owner;
+    for (const [index,d] of queue) {
+      try {
+        if (d.conflict) throw new Error('Descartá los cambios y actualizá la lista para revisar la versión nueva.');
+        if (!d.operation) d.operation = {operacion:crypto.randomUUID(),identidad:state.items[index].identidad,version:state.items[index].version,cambios:changes(state.items[index],d.values)};
+      } catch (error) {d.error = error.message; state.error = state.items[index].identidad.nombre + ': ' + error.message; updateRow(index); feedback(); return;}
+    }
+    state.busy = true; state.error = ''; state.saved = 'Guardando 1 de ' + queue.length + ' filas…';
+    for (const index of state.rows.keys()) updateRow(index);
+    feedback(); let saved = 0;
+    try {
+      for (const [index,d] of queue) {
+        if (state.owner !== owner || !state.open) break;
+        state.saved = 'Guardando ' + (saved + 1) + ' de ' + queue.length + ' filas…'; feedback();
+        try {
+          const result = await api('guardar',d.operation);
+          if (state.owner !== owner) return;
+          const p = result.producto;
+          state.items[index] = {...p,search:norm(p.identidad.nombre + ' ' + p.identidad.codigo)};
+          state.pending.delete(index); saved++;
+          state.statuses.set(index,'Guardado en Sheets. Comprobando publicación…');
+          state.publication.set(index,{version:p.version,identidad:p.identidad,attempts:0,next:0});
+          updateRow(index,true);
+        } catch (error) {
+          if (state.owner !== owner) return;
+          d.uncertain = !['CONFLICTO','IDENTIDAD','FORMULA','VALOR','SOLICITUD','PERMISO','SESION','CONFIGURACION','COMPROBAR'].includes(error.code);
+          d.conflict = ['CONFLICTO','IDENTIDAD','FORMULA','COMPROBAR'].includes(error.code);
+          if (!d.uncertain) d.operation = null;
+          d.error = error.message;
+          state.error = (saved ? saved + (saved === 1 ? ' fila guardada. ' : ' filas guardadas. ') : '') + state.items[index].identidad.nombre + ': ' + error.message + ' Las filas pendientes se conservan.';
+          updateRow(index); break;
+        }
+      }
+      if (!state.pending.size) state.saved = saved + (saved === 1 ? ' fila guardada en Sheets.' : ' filas guardadas en Sheets.');
+      else if (!state.error) state.saved = 'El guardado se pausó al cerrar. Las filas pendientes se conservan.';
+    } finally {
+      if (state.owner === owner) {
+        state.busy = false;
+        for (const index of state.rows.keys()) updateRow(index);
+        feedback(); checkPublication();
+      }
+    }
+  }
+  async function checkPublication() {
+    clearTimeout(state.timer);
+    if (!state.open || state.checking || state.busy || !state.publication.size) return;
+    const entry = [...state.publication].find(([,q]) => q.next <= Date.now());
+    if (!entry) {state.timer = setTimeout(checkPublication,20000); return;}
+    const [index,q] = entry, owner = state.owner;
+    state.checking = true;
+    try {
+      const result = await api('estado',{identidad:q.identidad});
+      if (state.owner !== owner || state.publication.get(index) !== q) return;
+      let status;
+      if (result.version !== q.version) status = 'Hubo otro cambio en Sheets. Actualizá para verlo.';
+      else if (result.coincide) status = result.publicar ? 'Guardado · lista pública actualizada.' : 'Guardado · fuera de la lista pública.';
+      else status = 'Guardado · lista pública pendiente.';
+      state.statuses.set(index,status);
+      if (result.coincide || result.version !== q.version || ++q.attempts >= 3) state.publication.delete(index);
+      else q.next = Date.now() + 20000;
+      updateRow(index);
+    } catch (_) {
+      if (state.owner === owner && state.publication.get(index) === q) {
+        state.publication.delete(index); state.statuses.set(index,'Guardado en Sheets. Publicación sin comprobar.'); updateRow(index);
+      }
+    } finally {state.checking = false; if (state.open) state.timer = setTimeout(checkPublication,0);}
   }
   function cancel() {
-    if (state.busy || state.uncertain) return;
-    const selected = state.selected;
-    state.selected = null; state.draft = null; state.operation = null; state.error = '';
-    if (selected) select(selected);
+    if (state.busy || state.loading || [...state.pending.values()].some(d => d.uncertain)) return;
+    state.pending.clear(); state.error = ''; state.saved = '';
+    for (const index of state.rows.keys()) updateRow(index,true);
+    feedback();
   }
   async function history() {
-    if (state.busy || state.uncertain || hasChanges()) {state.error = 'Guardá o descartá el cambio abierto antes de ver el historial.'; renderMessages(); return;}
-    state.selected = null; state.draft = null; renderList();
-    $('pe-detail').innerHTML = '<p class="pe-empty">Cargando historial…</p>';
+    if (!$('pe-history').hidden) {showGrid(); return;}
+    $('pe-list').hidden = true; $('pe-pager').hidden = true; $('pe-history').hidden = false;
+    $('pe-history').innerHTML = '<button type="button" class="adm-btn" data-pe="back">Volver a la lista</button><h3>Últimos cambios</h3><p>Cargando historial…</p>';
+    const generation = state.generation;
     try {
       const entries = await api('historial');
-      if (!state.open || state.selected) return;
-      $('pe-detail').innerHTML = '<button type="button" class="adm-btn pe-back" data-pe="back">Volver a la lista</button><h3>Últimos cambios</h3>' + (entries.map(e => `<article class="pe-history"><b>${esc(e.nombre)}</b><small>${esc(new Date(e.en).toLocaleString('es-AR'))} · ${esc(e.autor)}</small>${e.campos.map(c => `<div>${esc({kilo:'Kilo',unidad:'Unidad',caja:'Caja / pack',publicar:'Publicar'}[c])} · ${c === 'publicar' ? (e.antes[c] ? 'Sí' : 'No') : money(e.antes[c])} → ${c === 'publicar' ? (e.despues[c] ? 'Sí' : 'No') : money(e.despues[c])}</div>`).join('')}</article>`).join('') || '<p>No hay cambios registrados desde la app.</p>');
-      $('adm-precios').classList.add('pe-editing');
-    } catch (error) {state.error = error.message; renderMessages();}
+      if (!state.open || generation !== state.generation || $('pe-history').hidden) return;
+      $('pe-history').innerHTML = '<button type="button" class="adm-btn" data-pe="back">Volver a la lista</button><h3>Últimos cambios</h3>' +
+        (entries.map(e => '<article class="pe-history"><b>' + esc(e.nombre) + '</b><small>' + esc(new Date(e.en).toLocaleString('es-AR')) + ' · ' + esc(e.autor) + '</small>' +
+          e.campos.map(c => '<div>' + esc({kilo:'Kilo',unidad:'Unidad',caja:'Caja / pack',publicar:'Publicar'}[c]) + ' · ' + (c === 'publicar' ? (e.antes[c] ? 'Sí' : 'No') : money(e.antes[c])) + ' → ' + (c === 'publicar' ? (e.despues[c] ? 'Sí' : 'No') : money(e.despues[c])) + '</div>').join('') + '</article>').join('') || '<p>No hay cambios registrados desde la app.</p>');
+    } catch (error) {if (state.open && generation === state.generation) {state.error = error.message; feedback();}}
   }
   function close() {
-    state.open = false; state.generation++; state.loading = false; clearTimeout(state.timer);
-    state.items = []; state.selected = null; state.draft = null; state.operation = null; state.uncertain = false; state.busy = false;
+    state.open = false; state.visit++; clearTimeout(state.timer); clearTimeout(state.searchTimer);
+    state.rows.clear();
     const root = $('adm-precios'); if (root) root.replaceChildren();
   }
+  async function open() {
+    if (!window.GestionUI?.admin()) return;
+    const visit = ++state.visit;
+    const session = await sb.auth.getSession();
+    if (visit !== state.visit || !window.GestionUI?.admin()) return;
+    const owner = session.data?.session?.user?.id;
+    if (!owner) return;
+    if (owner !== state.owner) {
+      state.generation++; state.owner = owner; state.items = []; state.pending.clear(); state.statuses.clear(); state.publication.clear();
+      state.loaded = 0; state.busy = false; state.loading = false; state.error = ''; state.saved = '';
+    }
+    state.open = true; mount();
+    if (!state.loaded || Date.now() - state.loaded > 60000 && !state.pending.size && !state.busy) load();
+    else {renderPage(); feedback(); checkPublication();}
+  }
   window.addEventListener('beforeunload', event => {
-    if (hasChanges() || state.busy || state.uncertain) {event.preventDefault(); event.returnValue = '';}
+    if (state.pending.size || state.busy) {event.preventDefault(); event.returnValue = '';}
   });
-  window.PreciosEditor = {
-    abrir() {if (!window.GestionUI?.admin()) return; state.open = true; mount(); if (!state.items.length) load();},
-    cerrar:close
-  };
+  window.PreciosEditor = {abrir:open,cerrar:close};
 })();
