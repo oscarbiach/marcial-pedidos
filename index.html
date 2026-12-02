@@ -1613,7 +1613,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="turnos.css?v=157">
 <link rel="stylesheet" href="armado-pedido.css?v=165">
 <link rel="stylesheet" href="reparto-fotos.css?v=165">
-<link rel="stylesheet" href="retiros-express.css?v=192">
+<link rel="stylesheet" href="retiros-express.css?v=193">
 <link rel="stylesheet" href="gestion.css?v=172">
 <link rel="stylesheet" href="admin.css?v=190">
 <link rel="stylesheet" href="auditoria.css?v=149">
@@ -1625,7 +1625,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
      (que es justo cuando se carga un pedido en el campo). Version fija. -->
 <script src="./vendor/supabase-2.45.4.min.js"></script>
 <link rel="stylesheet" href="calendario.css?v=176">
-<script src="calendario.js?v=190"></script>
+<script src="calendario.js?v=193"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=175">
 <link rel="stylesheet" href="hoy.css?v=186">
 </head>
@@ -4495,7 +4495,7 @@ function pedidoBloqueHtml(p) {
         ${fecha ? `<span class="blk-fecha${fechaCls}">${fecha}</span>` : ''}
         ${p.retiro?'':`<span class="turno-chip">${Turnos.nombre(p.turno)}</span>`}
       </div>
-      <div class="blk-cliente">${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</div>
+      <div class="blk-cliente">${esc(p.cliente)}</div>
       ${p.direccion ? `<div class="blk-dir">${dirLinkHtml(p.direccion, 'dir-link')}</div>` : ''}
       ${pedidoNotasHtml(p)}
       <div class="blk-prods">
@@ -4508,7 +4508,7 @@ function pedidoBloqueHtml(p) {
         <span>${cargaLabel(p.fecha)}</span>
         <span>${p.items.length} producto${p.items.length !== 1 ? 's' : ''}</span>
       </div>
-      ${(() => { const b = (window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p)+(window.RetiroExpress?.boton(p)||''); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
+      ${(() => { const b = (window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -4548,7 +4548,7 @@ function pedidoCardHtml(p) {
       <div class="oc-top">
         ${d.check}
         <div style="min-width:0">
-          <div class="oc-main">${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</div>
+          <div class="oc-main">${esc(p.cliente)}</div>
           <div class="oc-sub">${meta.join(' · ')}</div>
         </div>
         <div class="oc-pills">
@@ -4568,7 +4568,7 @@ function pedidoCardHtml(p) {
           <span class="oc-q">${itemDespachoLabelCorto(p, it)}</span><span class="oc-p">${esc(it.prod)}${itemTags(it)}${itemPartialTagHtml(p, it)}</span>`).join('')}
         ${p.items.length > 3 ? `<div class="oc-mas">+ ${p.items.length - 3} más…</div>` : ''}
       </div>
-      ${(() => { const b = (window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p)+(window.RetiroExpress?.boton(p)||''); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
+      ${(() => { const b = (window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -5479,7 +5479,7 @@ function papeleraCardHtml(p) {
       <div class="oc-edge"></div>
       <div class="oc-top">
         <div style="min-width:0">
-          <div class="oc-main">${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</div>
+          <div class="oc-main">${esc(p.cliente)}</div>
           <div class="oc-sub">${sub.join(' · ')}</div>
         </div>
         <div class="oc-pills">
@@ -5943,7 +5943,8 @@ function openPedidoDetail(id) {
       <h4>Productos</h4>
       ${p.items.map(it => `<div class="detail-item qty-left"><b>${itemDespachoLabel(p, it)}</b><span>${esc(it.prod)}${itemTags(it)}</span></div>${itemNovedadHtml(p, it)}`).join('')}
     </div>
-    ${!sinConfirmar && p.estado==='Despachado' && !esReposicion(p) ? `<button class="btn btn-outline" onclick="closeModal('detailModal');RepartoControl.remito('${p.id}')">${mIco('image')}Resumen y fotos de preparación</button>` : ''}
+    ${window.RetiroExpress?.boton(p)||''}
+    ${!p.retiro && !sinConfirmar && p.estado==='Despachado' && !esReposicion(p) ? `<button class="btn btn-outline" onclick="closeModal('detailModal');RepartoControl.remito('${p.id}')">${mIco('image')}Resumen y fotos de preparación</button>` : ''}
     ${acciones}
   `;
   document.getElementById('detailModal').classList.add('open');
@@ -6765,7 +6766,7 @@ function abrirInstalar() {
 <script src="bonificaciones-cliente.js?v=190"></script>
 <script src="admin.js?v=190"></script>
 <script src="reparto-fotos.js?v=165"></script>
-<script src="retiros-express.js?v=192"></script>
+<script src="retiros-express.js?v=193"></script>
 <script src="armado-pedido.js?v=165"></script>
 <script src="reparto-control.js?v=190"></script>
 <script src="reparto-vivo.js?v=192"></script>
