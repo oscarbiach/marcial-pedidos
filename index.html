@@ -1628,6 +1628,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <script src="calendario.js?v=193"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=175">
 <link rel="stylesheet" href="hoy.css?v=186">
+<link rel="stylesheet" href="administracion-vista.css?v=194">
 </head>
 <body>
 
@@ -1877,15 +1878,18 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
   <div class="modal" id="admin-modal" role="dialog" aria-modal="true" aria-labelledby="adm-t" tabindex="-1">
     <div class="modal-handle"></div>
     <div class="modal-header">
-      <h2 id="adm-t">Administración</h2>
+      <div class="adm-titular"><span>Administración</span><h2 id="adm-t">Productos</h2></div>
       <button type="button" class="close-btn" data-adm="cerrar" aria-label="Cerrar">✕</button>
     </div>
-    <div class="adm-tabs" role="tablist" aria-label="Secciones de administración">
-      <button type="button" role="tab" id="adm-tab-productos" data-adm="pestana" data-s="productos" aria-controls="adm-productos">Productos</button>
-      <button type="button" role="tab" id="adm-tab-clientes" data-adm="pestana" data-s="clientes" aria-controls="adm-clientes">Clientes</button>
-      <button type="button" role="tab" id="adm-tab-auditoria" data-adm="pestana" data-s="auditoria" aria-controls="adm-auditoria">Auditoría</button>
-      <button type="button" role="tab" id="adm-tab-historial" data-adm="pestana" data-s="historial" aria-controls="adm-historial">Historial de pedidos</button>
-    </div>
+    <aside class="adm-rail">
+      <div class="adm-ident"><img src="marca/logo/logo-blanco.svg" alt="Marcial Distribuidora"></div>
+      <nav class="adm-tabs" role="tablist" aria-label="Secciones de administración">
+        <button type="button" role="tab" id="adm-tab-productos" data-adm="pestana" data-s="productos" aria-controls="adm-productos"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-package"/></svg><span>Productos</span></button>
+        <button type="button" role="tab" id="adm-tab-clientes" data-adm="pestana" data-s="clientes" aria-controls="adm-clientes"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-users"/></svg><span>Clientes</span></button>
+        <button type="button" role="tab" id="adm-tab-historial" data-adm="pestana" data-s="historial" aria-controls="adm-historial"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-calendar"/></svg><span>Historial de pedidos</span></button>
+        <button type="button" role="tab" id="adm-tab-auditoria" data-adm="pestana" data-s="auditoria" aria-controls="adm-auditoria"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-file-text"/></svg><span>Auditoría</span></button>
+      </nav>
+    </aside>
     <div class="adm-cuerpo">
       <section id="adm-productos" role="tabpanel" aria-labelledby="adm-tab-productos"><div id="gestion-productos" class="gestion"></div></section>
       <section id="adm-clientes" role="tabpanel" aria-labelledby="adm-tab-clientes" hidden></section>
@@ -6761,10 +6765,10 @@ function abrirInstalar() {
 <script src="balanza.js?v=117"></script>
 <script src="reparto-red.js?v=117"></script>
 <script src="turnos.js?v=170"></script>
-<script src="gestion.js?v=159"></script>
-<script src="auditoria.js?v=162"></script>
-<script src="bonificaciones-cliente.js?v=190"></script>
-<script src="admin.js?v=190"></script>
+<script src="gestion.js?v=194"></script>
+<script src="auditoria.js?v=194"></script>
+<script src="bonificaciones-cliente.js?v=194"></script>
+<script src="admin.js?v=194"></script>
 <script src="reparto-fotos.js?v=165"></script>
 <script src="retiros-express.js?v=193"></script>
 <script src="armado-pedido.js?v=165"></script>

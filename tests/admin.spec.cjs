@@ -27,7 +27,7 @@ function setup(opts={}){
  async function request(q){
   if(q.name==='admin_bonif_ficha_sheet'){
    if(!['Oscar','Joaquin'].includes(q.who))return {error:{code:'42501',message:'Sin permiso'}};
-   return {data:{edicion:'prueba',nombre:'Almacén del Centro',titular:'Almacén del Centro',reglas:[],acuerdos:db.acuerdos||[],
+   return {data:{edicion:'prueba',nombre:'Almacén del Centro',titular:'Almacén del Centro',reglas:[],acuerdos:(db.acuerdos||[]).filter(r=>r.cliente===q.args.p_cliente),
     lineas:[{producto:'Carne',tipo:'historial',porcentaje:5,lista:11050,cobrado:10497.5,fecha:'2026-11-20',documento:'Factura A 00001-00000123',fila:1},
     {producto:'Sin respaldo',tipo:'pendiente',nota:'Sin referencia verificada',fila:2}]}};
   }
@@ -35,8 +35,10 @@ function setup(opts={}){
   if(q.table==='prep_cola'&&opts.reparto)return {data:[{pedido_id:'p1',etapa:'preparando',version:1}]};
   if(q.name==='admin_bonif_guardar'){
    const a=q.args;
-   db.acuerdos=[{clave:'carne',producto:a.p_producto,modo:a.p_modo,iva:a.p_iva,lista:a.p_lista*(a.p_lista_neta?1+a.p_iva/100:1),
-    objetivo:a.p_valor,porcentaje:10,version:a.p_version}];
+   const otras=(db.acuerdos||[]).filter(r=>r.cliente!==a.p_cliente||r.producto!==a.p_producto);
+   const lista=a.p_lista,porcentaje=a.p_modo==='precio'?100*(1-a.p_valor/lista):a.p_valor;
+   db.acuerdos=[...otras,{cliente:a.p_cliente,clave:norm(a.p_producto),producto:a.p_producto,modo:a.p_modo,iva:a.p_iva,lista,
+    objetivo:a.p_modo==='precio'?a.p_valor:Math.round(lista*(1-porcentaje/100)*100)/100,porcentaje,version:a.p_version}];
    return {data:null};
   }
   if(q.name==='catalogo_aliases')return {data:{}};
@@ -139,7 +141,7 @@ test('botón solo para Oscar y Joaquín; Productos sale de la navegación y vive
   await page.evaluate(()=>goTab('productos'));
   await expect(panel(page)).toBeVisible();await expect(page.locator('#adm-tab-productos')).toHaveAttribute('aria-selected','true');
   await expect(page.locator('#adminPanel #gestion-productos')).toBeVisible();
-  const caja=await panel(page).boundingBox();expect(caja.width).toBeGreaterThan(1000);expect(caja.width).toBeLessThanOrEqual(1100);
+  const caja=await panel(page).boundingBox();expect(caja.width).toBeGreaterThan(1000);expect(caja.width).toBeLessThanOrEqual(1440);
   // Funciones del módulo existente dentro del panel
   await page.locator('#adm-productos [data-g="detectar"]').click();
   await expect(page.locator('#adm-productos .g-row')).not.toHaveCount(0);
@@ -157,8 +159,12 @@ test('botón solo para Oscar y Joaquín; Productos sale de la navegación y vive
 test('bonificaciones solo en ficha administrativa, importes con IVA y rechazo sin rol',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Joaquin');
  await page.locator('#adminBtn').click();await page.locator('#adm-tab-clientes').click();await page.locator('#adm-cli-lista .adm-fila').first().click();
- const box=page.locator('#adm-cli-bonificaciones');await expect(box).toContainText('5 %');await expect(box).toContainText('10.497,50');await expect(box).toContainText('11.050,00');
- await expect(box).toContainText('20/11/2026');await expect(box).toContainText('Factura A 00001-00000123');await expect(box).toContainText('Sin referencia verificada');
+ await page.locator('[data-vista-ficha=acuerdos]').click();
+ const box=page.locator('#adm-cli-bonificaciones'),row=box.locator('tr').filter({hasText:'Carne'});
+ await expect(row.locator('[data-col=bonif]')).toHaveValue('5');
+ await expect(row.locator('[data-col=precio]')).toHaveValue('10.497,50');
+ await expect(row.locator('[data-col=lista]')).toHaveValue('11.050,00');
+ await expect(box.locator('thead th').filter({hasText:'Respaldo'})).toHaveCount(0);
  await box.scrollIntoViewIfNeeded();await shot(page,'bonificaciones-admin');expect(page.errors).toEqual([]);await page.close();
  const denied=await abrir(browser,s,'Juan Marcos');await expect(denied.locator('#adminBtn')).toBeHidden();
  const r=await denied.evaluate(()=>sb.rpc('admin_bonif_ficha_sheet',{p_cliente:'c1'}));expect(r.error.code).toBe('42501');await expect(denied.locator('#adm-cli-bonificaciones')).toHaveCount(0);await expect(denied.locator('[data-ficha-nombre]')).toHaveCount(0);await denied.close();
@@ -170,18 +176,25 @@ test('desde el pedido se edita el precio con IVA y se filtran clientes',async({b
  await page.locator('#detailBody [data-ficha-nombre]').click();
  await expect(page.locator('#adm-ficha-h')).toHaveText('Almacén del Centro');
  const box=page.locator('#adm-cli-bonificaciones');
- await box.locator('summary').first().click();
- const form=box.locator('form');
- await form.locator('[name=seleccion]').selectOption('carne');
- await form.locator('[name=modo]').selectOption('precio');
- await form.locator('[name=iva]').selectOption('10.5');
- await form.locator('[name=base]').selectOption('neta');
- await form.locator('[name=lista]').fill('10.000');
- await form.locator('[name=valor]').fill('9.945,00');
- await expect(form.locator('output')).toContainText('10 %');
- await form.getByRole('button',{name:'Guardar condición'}).click();
- await expect(box).toContainText('Condición guardada');
+ await page.locator('[data-vista-ficha=acuerdos]').click();
+ const row=box.locator('tr').filter({hasText:'Carne'});
+ await row.locator('[data-col=iva]').selectOption('10.5');
+ await row.locator('[data-col=bonif]').fill('15');await expect(row.locator('[data-col=precio]')).toHaveValue('9.392,50');
+ await row.locator('[data-col=precio]').fill('9.945,00');
+ await expect(row.locator('[data-col=bonif]')).toHaveValue('10');
+ await expect(row.locator('[data-col=lista]')).toHaveValue('11.050,00');
+ await box.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(box.getByRole('status')).toHaveText('Cambios guardados.');
  expect(s.db.acuerdos[0].objetivo).toBe(9945);expect(s.db.acuerdos[0].lista).toBe(11050);
+ await box.locator('.bc-alta input').fill('Queso por caja');await box.locator('.bc-alta button').click();
+ const nueva=box.locator('tr').filter({hasText:'Queso por caja'});
+ await nueva.locator('[data-col=lista]').fill('20000');await nueva.locator('[data-col=bonif]').fill('12,5');await nueva.locator('[data-col=iva]').selectOption('21');
+ await box.getByRole('button',{name:'Guardar cambios'}).click();await expect(box.getByRole('status')).toHaveText('Cambios guardados.');
+ for(const id of ['c2','c1']){
+  await page.locator('#adm-cli-lista [data-id="'+id+'"]').click();await page.locator('[data-vista-ficha=acuerdos]').click();
+  await expect(box.locator('.bc-grilla')).toBeVisible();
+  if(id==='c2')await expect(nueva).toHaveCount(0);else await expect(nueva.locator('[data-col=precio]')).toHaveValue('17.500,00');
+ }
  await page.locator('#adm-cli-con-bonif').check();
  await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);
  await expect(page.locator('#adm-cli-lista')).toContainText('Almacén del Centro');
