@@ -52,16 +52,35 @@
   color: white; background: var(--ps-tono); text-align: center;
   padding: 14px 7px; font-size: clamp(20px, 3.05vw, 42px); line-height: 1.12;
 }
-.ps-numeros {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(6px, 1vw, 14px);
+.ps-tarjetas {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(6px, 1vw, 14px);
   align-content: start; list-style: none; margin: 0; padding: clamp(8px, 1.15vw, 16px);
 }
-.ps-numero {
-  display: grid; place-items: center; min-height: clamp(56px, 13vh, 110px); padding: 2px;
-  border-radius: 12px; background: var(--m-superficie); color: var(--ps-tono);
-  font: 800 clamp(29px, 5.5vw, 80px)/1.02 var(--m-fuente); font-variant-numeric: tabular-nums;
+.ps-tarjeta {
+  padding: clamp(8px, 1.05vw, 14px); border-radius: 12px;
+  border: 1px solid var(--m-linea-2); background: var(--m-superficie);
 }
-.ps-numero.ps-numero-largo { font-size: clamp(19px, 3.3vw, 48px); overflow-wrap: anywhere; }
+.ps-tarjeta-encabezado {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 2px 14px; padding-bottom: 6px;
+}
+.ps-tarjeta-encabezado h3 {
+  margin: 0; color: var(--ps-tono); font-size: clamp(17px, 2.2vw, 30px);
+  line-height: 1.15; overflow-wrap: anywhere;
+}
+.ps-tarjeta-encabezado p, .ps-tarjeta .ps-continuacion {
+  color: var(--m-tinta-2); font-size: clamp(12px, 1.18vw, 16px); font-weight: 650;
+}
+.ps-productos-retiro { list-style: none; padding: 0; margin: 0; }
+.ps-productos-retiro li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline;
+  padding: 5px 0; border-top: 1px solid var(--m-linea);
+  font-size: clamp(14px, 1.48vw, 20px); line-height: 1.2;
+}
+.ps-productos-retiro li span { overflow-wrap: anywhere; }
+.ps-productos-retiro li strong { text-align: right; white-space: nowrap; }
+.ps-tarjeta .ps-continuacion { margin-top: 6px; }
+.ps-tarjeta-vacia { color: var(--m-tinta-2); }
 .ps-vacio { grid-column: 1 / -1; text-align: center; padding: 20px 5px; font-size: clamp(16px, 1.8vw, 24px); }
 .ps-paginacion { margin-top: auto !important; padding: 10px; color: var(--m-tinta-2); text-align: center; }
 .ps-consulta { padding: 20px clamp(12px, 2.5vw, 34px); }
@@ -81,8 +100,13 @@
 .ps-consulta td:last-child, .ps-consulta th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .ps-sin-filas { padding: 12px 0; color: var(--m-tinta-2); }
 
+@media (min-width: 651px) and (max-height: 800px) {
+  .ps-tablero { padding-block: 16px; }
+  :fullscreen .ps-tablero { padding-bottom: 20px; }
+}
+
 @media (max-width: 650px) {
-  .ps-numeros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ps-tablero { grid-template-columns: minmax(0, 1fr); }
   .ps-cabecera { flex-wrap: wrap; }
   .ps-conexion { max-width: none; width: 100%; text-align: left; }
   .ps-pagina button { min-height: 38px; }

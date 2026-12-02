@@ -396,10 +396,10 @@ test('el personal activa el puesto y anuncia un retiro desde el detalle',async({
   await expect(p.getByLabel('Enlace para la PC')).toHaveCount(0);
   await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
   await p.locator('#pedidosList [data-pid="p3"]').click();
-  await p.getByRole('button',{name:'Asignar número de retiro'}).click();
-  await expect(p.locator('#ps-turno')).toContainText('N.º 024 · En preparación');
+  await p.getByRole('button',{name:'Mostrar en tablero'}).click();
+  await expect(p.locator('#ps-turno')).toContainText('En preparación');
   await p.getByRole('button',{name:'Marcar listo para retirar'}).click();
-  await expect(p.locator('#ps-turno')).toContainText('N.º 024 · Listo para retirar');
+  await expect(p.locator('#ps-turno')).toContainText('Listo para retirar');
   expect(s.db.pedidos[2].estado).toBe('Pendiente');
  }finally{await s.close();}
 });

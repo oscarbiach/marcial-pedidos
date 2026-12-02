@@ -7,10 +7,10 @@
   <meta name="robots" content="noindex">
   <title>Puesto Pasillo · Marcial Pedidos</title>
   <link rel="stylesheet" href="marca/tokens.css">
-  <link rel="stylesheet" href="puesto-pasillo.css">
+  <link rel="stylesheet" href="puesto-pasillo.css?v=202">
   <script defer src="backend-publico.js"></script>
   <script defer src="stock-sectores.js"></script>
-  <script defer src="puesto-pasillo.js"></script>
+  <script defer src="puesto-pasillo.js?v=202"></script>
 </head>
 <body class="ps-pagina">
   <header class="ps-cabecera">
@@ -31,15 +31,15 @@
       <p>Abrí en esta PC el enlace generado desde Administración → Puesto Pasillo.</p>
       <a href="./">Volver a Marcial Pedidos</a>
     </section>
-    <section id="ps-retiros" class="ps-tablero" aria-label="Turnos de retiro" hidden>
+    <section id="ps-retiros" class="ps-tablero" aria-label="Pedidos para retirar" hidden>
       <section class="ps-columna ps-preparando" aria-labelledby="ps-tit-prep">
         <h2 id="ps-tit-prep">En preparación</h2>
-        <ul id="ps-preparando" class="ps-numeros"></ul>
+        <ul id="ps-preparando" class="ps-tarjetas"></ul>
         <p id="ps-pagina-prep" class="ps-paginacion"></p>
       </section>
       <section class="ps-columna ps-listos" aria-labelledby="ps-tit-listos">
         <h2 id="ps-tit-listos">Listos para retirar</h2>
-        <ul id="ps-listos" class="ps-numeros"></ul>
+        <ul id="ps-listos" class="ps-tarjetas"></ul>
         <p id="ps-pagina-listos" class="ps-paginacion"></p>
       </section>
     </section>

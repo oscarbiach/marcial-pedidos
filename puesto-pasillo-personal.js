@@ -13,15 +13,15 @@
     const usuario = state.who;
     let turno;
     let ocupado = false;
-    panel.innerHTML = '<h4>Turno de retiro</h4><p role="status"></p><button type="button" class="btn btn-outline"></button>';
+    panel.innerHTML = '<h4>Tablero de retiros</h4><p role="status"></p><button type="button" class="btn btn-outline"></button>';
     const mensaje = panel.querySelector('p');
     const boton = panel.querySelector('button');
 
     function mostrar() {
       mensaje.textContent = turno?.numero
-        ? 'N.º ' + String(turno.numero).padStart(3, '0') + ' · ' + (turno.listo ? 'Listo para retirar' : 'En preparación')
+        ? (turno.listo ? 'Listo para retirar' : 'En preparación')
         : 'El pedido todavía no aparece en la pantalla de retiros.';
-      boton.textContent = !turno?.numero ? 'Asignar número de retiro'
+      boton.textContent = !turno?.numero ? 'Mostrar en tablero'
         : turno.listo ? 'Volver a preparación' : 'Marcar listo para retirar';
     }
 
@@ -35,7 +35,7 @@
         boton.onclick = () => actualizar(!turno.numero ? 'registrar' : turno.listo ? 'preparando' : 'listo');
         mostrar();
       } catch {
-        mensaje.textContent = 'No se pudo actualizar el turno.';
+        mensaje.textContent = 'No se pudo actualizar el tablero.';
         boton.textContent = 'Reintentar';
         boton.onclick = () => actualizar(accion);
       } finally {
@@ -44,8 +44,8 @@
       }
     }
 
-    mensaje.textContent = 'Consultando turno…';
-    boton.textContent = 'Asignar número de retiro';
+    mensaje.textContent = 'Consultando tablero…';
+    boton.textContent = 'Mostrar en tablero';
     actualizar('ver');
   }
 
