@@ -756,6 +756,7 @@ async function refresh(){
 }
 async function open(client=null){
   if(typeof state!=='undefined' && state.who==='Thiago')return;
+  if($('wa-precios')?.hasAttribute('data-solo-precios'))return window.WhatsAppPrecios?.mostrar();
   shell();$('wa-layout').hidden=false;$('wa-review-panel').hidden=true;E.client=client;E.query='';E.selected=null;E.selectedContact=null;E.contacts=[];E.messages=[];E.notes=[];E.generation++;
   $('wa-thread').innerHTML=vacioThread();drawFicha();mostrar('lista');
   renderContacts();$('wa-search').value='';
@@ -865,7 +866,7 @@ document.addEventListener('click',event=>{
   if(b){E.pendingClient=b.dataset.waClient;setTab('whatsapp');}
   const m=$('wa-mas');if(m && m.open && !event.target.closest('#wa-mas'))m.open=false;
 });
-setInterval(()=>{if(typeof activeTab!=='undefined' && activeTab==='whatsapp' && !document.hidden &&
+setInterval(()=>{if($('wa-layout') && typeof activeTab!=='undefined' && activeTab==='whatsapp' && !document.hidden &&
   !E.sendBusy && !E.loading && typeof state!=='undefined' && state.pin && $('appShell')?.style.display!=='none'){E.loading=true;refresh().catch(handleError).finally(()=>{E.loading=false;});}},10000);
 if(!window.WhatsAppPrueba)sb.auth.onAuthStateChange(event=>{
   if(event==='SIGNED_OUT'){

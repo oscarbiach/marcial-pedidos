@@ -56,7 +56,7 @@ async function main(){
       if(caseName==='rejected')return new Response(JSON.stringify({error:{message:'fixture rejection',code:131047}}),{status:400});
       return new Response(JSON.stringify({messages:[{id:'sent-message'}]}),{status:200});
     }});
-  const source=fs.readFileSync(path.join(base,'supabase/functions/kapso-api/index.ts'),'utf8').replace(/^import .*;\n/gm,'');
+  const source=fs.readFileSync(path.join(base,'supabase/functions/kapso-api/index.ts'),'utf8').replace(/^import .*;\r?\n/gm,'');
   new vm.Script(source).runInContext(apiContext);
   const payload={action:'send',contact_key:inbound.contact_key,content:'Hola!',request_id:'12345678-1234-1234-1234-123456789abc'};
   const req=()=>new Request('https://fixture/api',{method:'POST',headers:{authorization:'Bearer user-token','content-type':'application/json'},body:JSON.stringify(payload)});
@@ -72,7 +72,7 @@ async function main(){
  }
  // Parse every changed JS/Edge file and the app inline script, without executing app/network calls.
  for(const f of ['whatsapp-inbox.js','seguimiento-clientes-ui.js','sw.js','supabase/functions/kapso-webhook/index.ts','supabase/functions/kapso-api/index.ts']){
-  new vm.Script(fs.readFileSync(path.join(base,f),'utf8').replace(/^import .*;\n/gm,''));
+  new vm.Script(fs.readFileSync(path.join(base,f),'utf8').replace(/^import .*;\r?\n/gm,''));
  }
  const html=fs.readFileSync(path.join(base,'index.html'),'utf8');
  for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(script[1]);

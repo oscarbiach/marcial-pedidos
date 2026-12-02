@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v194';
+const CACHE = 'dm-pedidos-v195';
 
 const SHELL = [
   './',
@@ -35,17 +35,17 @@ const SHELL = [
   './seguimiento-datos.js',
   './seguimiento-contexto.js?v=155',
   './guia-seguimiento.html',
-  './seguimiento-clientes-ui.js?v=164',
+  './seguimiento-clientes-ui.js?v=195',
   './seguimiento-clientes.css?v=155',
-  './whatsapp-inbox.js',
+  './whatsapp-inbox.js?v=195',
   './whatsapp-client-review.js',
   './whatsapp-agenda.js',
-  './whatsapp-inbox.css',
+  './whatsapp-inbox.css?v=195',
   './whatsapp-temas.js',
   './whatsapp-carga.js',
   './whatsapp-fotos.js',
   './whatsapp-oportunidades.js',
-  './whatsapp-precios.js',
+  './whatsapp-precios.js?v=195',
   './stock.js',
   './stock.css',
   './bitacora-asistencia.js?v=190',
