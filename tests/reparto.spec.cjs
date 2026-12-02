@@ -1253,6 +1253,26 @@ test('Auditoría: administradores, filtros, detalle seguro y paginación',async(
  expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Precios funciona sin conversaciones: buscar, rubros, copiar y actualizar',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Oscar');
+ await p.evaluate(()=>{
+  window.__priceLoads=0;window.__waCalls=[];const db=window.__db;
+  window.__db=q=>{if(q.name?.startsWith('wa_')||q.table?.startsWith('whatsapp_'))window.__waCalls.push(q);return db(q);};
+  window.WhatsAppPrueba={preciosCsv:async()=>{window.__priceLoads++;return 'PANES,UNIDAD,CAJA\nPan clásico,500,24000\nPANES ESPECIALES,UNIDAD,CAJA\nPan sésamo,700,33600';}};
+  navigator.clipboard.writeText=async t=>{window.__copiado=t;};
+ });
+ await p.locator('#pcNav [data-tab="whatsapp"]').click();await expect(p.locator('#appTitle')).toHaveText('Precios');
+ await expect(p.locator('#wa-contacts,#wa-layout,[data-wa="chat"]')).toHaveCount(0);
+ await p.locator('[data-pr-cat="PANES"]').click();await expect(p.locator('.pr-item')).toHaveCount(1);
+ await p.locator('#pr-q').fill('sesamo');await expect(p.locator('.pr-item')).toContainText('Pan sésamo');await expect(p.locator('.pr-vals')).toContainText('$33.600');
+ await p.locator('[data-pr-pasar]').click();expect(await p.evaluate(()=>window.__copiado)).toBe('Pan sésamo: $700 la unidad / $33.600 la caja');
+ await p.locator('#pr-actualizar').click();await expect.poll(()=>p.evaluate(()=>window.__priceLoads)).toBe(2);
+ await p.clock.runFor(11000);expect(await p.evaluate(()=>window.__waCalls)).toEqual([]);
+ await p.screenshot({path:'test-results/precios-solo.png'});
+ await p.evaluate(()=>{state.who='Juan Marcos';mostrarApp();SegUI.aplicarAcceso();});await p.setViewportSize({width:390,height:844});
+ await p.evaluate(()=>goTab('whatsapp'));await expect(p.locator('#pr-q')).toBeVisible();expect(await p.locator('#wa-precios').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+ expect(s.errors).toEqual([]);await s.close();
+});
 test('Thiago no ve WhatsApp y el cambio de usuario restaura la pestaña',async({browser})=>{
  const s=await setup(browser),p=await s.open('Thiago');
  await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeHidden();

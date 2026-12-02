@@ -1602,7 +1602,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="marca/marcial.css">
 <link rel="stylesheet" href="marca/pedidos.css">
 <link rel="stylesheet" href="seguimiento-clientes.css?v=155">
-<link rel="stylesheet" href="whatsapp-inbox.css">
+<link rel="stylesheet" href="whatsapp-inbox.css?v=195">
 <link rel="stylesheet" href="stock.css">
 <link rel="stylesheet" href="bitacora.css?v=190">
 <link rel="stylesheet" href="proveedores-calendario.css?v=3">
@@ -1688,7 +1688,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
       <button data-tab="pedidos" onclick="goTab('pedidos')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-shopping-cart"/></svg>Pedidos</button>
       <button data-tab="reparto" onclick="goTab('reparto')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-truck"/></svg>Reparto</button>
       <button data-tab="clientes" onclick="goTab('clientes')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-users"/></svg>Clientes</button>
-      <button data-tab="whatsapp" onclick="goTab('whatsapp')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-message-circle"/></svg>WhatsApp</button>
+      <button data-tab="whatsapp" onclick="goTab('whatsapp')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-tag"/></svg>Precios</button>
       <button data-tab="stock" onclick="goTab('stock')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-boxes"/></svg>Stock</button>
       <button data-tab="bitacora" onclick="goTab('bitacora')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-clock"/></svg>Bitácora</button>
       <button data-tab="llegadas" onclick="goTab('llegadas')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-calendar-days"/></svg>Llegadas</button>
@@ -1841,7 +1841,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
     <div id="tab-clientes" class="tab-panel">
       <div id="sc-raiz" class="sc"></div>
     </div>
-    <div id="tab-whatsapp" class="tab-panel"><div id="wa-raiz" class="wa"></div></div>
+    <div id="tab-whatsapp" class="tab-panel"><div id="wa-raiz" class="wa pr-pagina"><section id="wa-precios" class="wa-precios pr-independiente" data-solo-precios aria-label="Consulta de precios"></section></div></div>
 
     <!-- STOCK: recuento, stock actual y movimientos. Solo Oscar y Joaquín (stock.js) -->
     <div id="tab-stock" class="tab-panel"><div id="st-raiz"></div></div>
@@ -1858,7 +1858,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
     <button data-tab="pedidos" class="bn-item" onclick="goTab('pedidos')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-shopping-cart"/></svg></span>Pedidos</button>
     <button data-tab="reparto" class="bn-item" onclick="goTab('reparto')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-truck"/></svg></span>Reparto</button>
     <button data-tab="clientes" class="bn-item" onclick="goTab('clientes')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-users"/></svg></span>Clientes</button>
-    <button data-tab="whatsapp" class="bn-item" onclick="goTab('whatsapp')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-message-circle"/></svg></span>WhatsApp</button>
+    <button data-tab="whatsapp" class="bn-item" onclick="goTab('whatsapp')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-tag"/></svg></span>Precios</button>
     <button data-tab="stock" class="bn-item" onclick="goTab('stock')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-boxes"/></svg></span>Stock</button>
     <button data-tab="bitacora" class="bn-item" onclick="goTab('bitacora')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-clock"/></svg></span>Bitácora</button>
     <button data-tab="llegadas" class="bn-item" onclick="goTab('llegadas')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-calendar-days"/></svg></span>Llegadas</button>
@@ -2149,7 +2149,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <script src="seguimiento-clientes.js?v=163"></script>
 <script src="seguimiento-datos.js"></script>
 <script src="seguimiento-contexto.js?v=155"></script>
-<script src="seguimiento-clientes-ui.js?v=164"></script>
+<script src="seguimiento-clientes-ui.js?v=195"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════
 //  API — habla con Supabase
@@ -3223,7 +3223,7 @@ window.addEventListener('online', () => refrescarSiCorresponde(20000));
 // ═══════════════════════════════════════════════════════════════
 //  TABS
 // ═══════════════════════════════════════════════════════════════
-const TAB_TITLES = { cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', clientes:'Clientes', whatsapp:'WhatsApp', stock:'Stock', notas:'Notas', bitacora:'Bitácora', pagos:'Pagos a proveedores', llegadas:'Llegadas de proveedores' };
+const TAB_TITLES = { cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', pagos:'Pagos a proveedores', llegadas:'Llegadas de proveedores' };
 
 function setTab(tab) {
   window.cerrarMenuSecciones?.();
@@ -3275,7 +3275,7 @@ function setTab(tab) {
   // Clientes (seguimiento): pide el historial completo la primera vez (o si es viejo) y dibuja.
   if (tab === 'clientes' && window.SegUI) SegUI.abrir();
   document.body.classList.toggle('wa-ancho', tab === 'whatsapp');
-  if (tab === 'whatsapp' && window.WhatsAppUI) WhatsAppUI.open();
+  if (tab === 'whatsapp') window.WhatsAppPrecios?.mostrar();
   // Cargar: trae al día los «Pedidos para cargar» (pedidos-a-cargar.js).
   if (window.PedidosACargar) { if (tab === 'cargar') PedidosACargar.alMostrar(); else PedidosACargar.alSalir(); }
   if (window.PedidosFijos && tab === 'pedidos') PedidosFijos.refrescar();
@@ -6744,12 +6744,12 @@ function abrirInstalar() {
 </script>
 <script src="whatsapp-temas.js"></script>
 <script src="whatsapp-agenda.js"></script>
-<script src="whatsapp-inbox.js?v=172"></script>
+<script src="whatsapp-inbox.js?v=195"></script>
 <script src="whatsapp-client-review.js"></script>
 <script src="whatsapp-carga.js"></script>
 <script src="whatsapp-fotos.js"></script>
 <script src="whatsapp-oportunidades.js"></script>
-<script src="whatsapp-precios.js"></script>
+<script src="whatsapp-precios.js?v=195"></script>
 <script src="stock.js?v=171"></script>
 <script src="bitacora-asistencia.js?v=190"></script>
 <script src="bitacora.js?v=190"></script>

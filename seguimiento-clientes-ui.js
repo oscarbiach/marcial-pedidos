@@ -757,7 +757,7 @@
       ${metaFicha(c)}
       ${dejoSec(c)}
       ${panelSeguimiento(c)}
-      <button type="button" class="sc-wa-link" data-wa-client="${esc(c.nombre)}">WhatsApp e historial de contacto</button>
+      ${document.querySelector('[data-solo-precios]')?'':`<button type="button" class="sc-wa-link" data-wa-client="${esc(c.nombre)}">WhatsApp e historial de contacto</button>`}
       <section class="sc-f-sec sc-f-sec--1"><h4>¿Cuánto pasó respecto de su ritmo?</h4>${comparacion(c)}</section>
       <section class="sc-f-sec"><h4>¿Qué días suele pedir?</h4>${diasChart(c)}</section>
       ${plazoSec(c)}

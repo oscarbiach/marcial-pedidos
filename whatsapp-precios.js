@@ -15,6 +15,7 @@
   const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const S = { lista: null, cuando: 0, cargando: null, error: '', q: '', cat: '', listo: false };
   const prueba = () => !!(window.WhatsAppPrueba && window.WhatsAppPrueba.preciosCsv);
+  const independiente = () => !!$('wa-precios')?.hasAttribute('data-solo-precios');
   const ETQ = { KILO: ['kg', 'el kg'], UNIDAD: ['unidad', 'la unidad'], CAJA: ['caja', 'la caja'], PACK: ['pack', 'el pack'] };
 
   // ── CSV → [{cat, nombre, precios:[{col, valor}]}] ──
@@ -79,7 +80,7 @@
   function armar() {
     const box = $('wa-precios'); if (!box || S.listo) return;
     S.listo = true;
-    box.innerHTML = `<button type="button" class="wa-volver-chat wa-sin-ficha" data-wa="chat">${ico('arrow-left')}Volver al chat</button>
+    box.innerHTML = `${independiente()?'':`<button type="button" class="wa-volver-chat wa-sin-ficha" data-wa="chat">${ico('arrow-left')}Volver al chat</button>`}
       <div class="pr-buscar"><label class="wa-buscar">${ico('search')}<input id="pr-q" type="search" autocomplete="off" placeholder="Buscar producto o marca" aria-label="Buscar producto o marca en la lista de precios"></label>
         <div class="pr-meta"><span id="pr-cuando" role="status" aria-live="polite"></span><button type="button" id="pr-actualizar">${ico('refresh-cw')}Actualizar</button></div></div>
       <div id="pr-lista"></div>`;
@@ -118,7 +119,7 @@
       const cab = p.cat !== cat ? `<p class="pr-cat">${esc(p.cat)}</p>` : ''; cat = p.cat;
       return cab + `<div class="pr-item"><span class="pr-n">${esc(p.nombre)}</span>
         <span class="pr-vals">${p.precios.map(x => `<span><b>${pesos(x.valor)}</b> ${esc(ETQ[x.col][0])}</span>`).join('')}</span>
-        <button type="button" class="wa-btn pr-pasar" data-pr-pasar="${i}" title="Escribir este precio en la respuesta">${ico('message-circle')}Pasar al chat</button></div>`;
+        <button type="button" class="wa-btn pr-pasar" data-pr-pasar="${i}" title="${independiente()?'Copiar producto y precios':'Escribir este precio en la respuesta'}">${ico(independiente()?'copy':'message-circle')}${independiente()?'Copiar':'Pasar al chat'}</button></div>`;
     }).join('');
     box.innerHTML = aviso + (S.cat ? `<div class="pr-cats"><button type="button" class="wa-chip" data-pr-cat="${esc(S.cat)}" aria-pressed="true">${esc(S.cat)} ×</button></div>` : '') + html +
       (res.length > TOPE ? `<p class="pr-mas">Hay ${res.length - TOPE} productos más: escribí algo más específico.</p>` : '');
@@ -127,7 +128,7 @@
   async function pasar(i, boton) {
     const p = S.lista && S.lista[i]; if (!p) return;
     const t = texto(p), d = $('wa-draft');
-    if (d && !d.disabled) {
+    if (!independiente() && d && !d.disabled) {
       d.value = d.value.trim() ? d.value.replace(/\s+$/, '') + '\n' + t : t;
       d.dispatchEvent(new Event('input', { bubbles: true }));
       if (window.matchMedia('(max-width:1279.98px)').matches) document.querySelector('#wa-lado .wa-volver-chat:not([hidden])')?.click();
