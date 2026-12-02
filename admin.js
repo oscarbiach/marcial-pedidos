@@ -49,7 +49,7 @@
   function alCerrar() {
     if (!E.abierto) return;
     $('adminPanel').classList.remove('desde-pedido');
-    E.abierto = false; window.BonificacionesCliente?.cerrar(); window.Auditoria?.cerrar(); window.PreciosEditor?.cerrar(); limpiarBorr(); cancelarConfirmacion(); if (E.fu) cerrarFusion();
+    E.abierto = false; window.BonificacionesCliente?.cerrar(); window.Auditoria?.cerrar(); window.PreciosEditor?.cerrar(); window.PuestoPasilloPersonal?.cerrar(); limpiarBorr(); cancelarConfirmacion(); if (E.fu) cerrarFusion();
     SEG.estado = 'nuevo'; SEG.guardando = false; SEG.error = '';   // el seguimiento se vuelve a leer la próxima vez que se abra el panel
     ['cli', 'his'].forEach(k => { E[k].F = null; E[k].tok++; E[k].cargada = false; E[k].cargando = false; clearTimeout(E[k].timer); const s = $(k === 'cli' ? 'adm-clientes' : 'adm-historial'); if (s) { s.innerHTML = ''; } E[k].montado = false; });
     const o = E.origen; E.origen = null;
@@ -64,15 +64,17 @@
 
   function irA(sec, foco) {
     if(E.sec==='auditoria'&&sec!=='auditoria')window.Auditoria?.cerrar();
+    if (E.sec === 'pasillo' && sec !== 'pasillo') window.PuestoPasilloPersonal?.cerrar();
     E.sec = sec;
     $('adm-t').textContent = $('adm-tab-' + sec).textContent.trim();
     $('admin-modal').dataset.seccion = sec;
-    ['productos', 'clientes', 'historial', 'auditoria', 'precios'].forEach(s => {
+    ['productos', 'clientes', 'historial', 'auditoria', 'precios', 'pasillo'].forEach(s => {
       const t = $('adm-tab-' + s), p = $('adm-' + s), on = s === sec;
       t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; p.hidden = !on;
     });
     if (sec === 'auditoria') window.Auditoria?.abrir();
     if (sec === 'precios') window.PreciosEditor?.abrir();
+    if (sec === 'pasillo') window.PuestoPasilloPersonal?.administrar();
     if (sec === 'productos' && window.GestionUI) GestionUI.abrir('productos');
     if (sec === 'clientes') { montarClientes(); if (!E.cli.cargada) cargarClientes(); }
     if (sec === 'historial') { montarHistorial(); if (!E.his.cargada) buscarHistorial(false); }

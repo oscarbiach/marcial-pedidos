@@ -18,6 +18,14 @@ async function setup(browser,{turnosPlegados=false}={}){
  const itemRows=id=>db.prep_items.filter(x=>db.pedidos.find(p=>p.id===id)?.pedido_items.some(i=>i.id===x.item_id));
  async function emit(table){await Promise.all(pages.filter(p=>!p.isClosed()).map(p=>p.evaluate(t=>(window.__listeners||[]).filter(([name])=>name===t).forEach(([,cb])=>cb({})),table)));}
  async function request(q){
+  if(q.name==='puesto_pasillo_activar')return {data:'a'.repeat(64)};
+  if(q.name==='puesto_pasillo_retiro'){
+   db.turnoRetiro||={numero:null,listo:null};
+   if(q.args.p_accion==='registrar')db.turnoRetiro={numero:24,listo:false};
+   if(q.args.p_accion==='listo')db.turnoRetiro.listo=true;
+   if(q.args.p_accion==='preparando')db.turnoRetiro.listo=false;
+   return {data:structuredClone(db.turnoRetiro)};
+  }
   if(q.name==='retiro_evidencia_guardar'){
    if(failItem)return {error:{message:'Sin conexión'}};
    const a=q.args;writes.push(q);let x=db.prep_items.find(x=>x.item_id===a.p_item);if(!x){x={item_id:a.p_item};db.prep_items.push(x);}
@@ -376,6 +384,25 @@ function enCola(s,etapa='preparando') {
  s.db.prep_cola=[{pedido_id:'p1',etapa,version:1,actualizado_por:'Oscar'}];
 }
 const fotoPrueba={name:'balanza.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=','base64')};
+test('el personal activa el puesto y anuncia un retiro desde el detalle',async({browser})=>{
+ const s=await setup(browser);
+ try{
+  const p=await s.open('Oscar');
+  await p.locator('#adminBtn').click();
+  await p.getByRole('tab',{name:'Puesto Pasillo'}).click();
+  await p.getByRole('button',{name:'Generar enlace de acceso'}).click();
+  await expect(p.getByLabel('Enlace para la PC')).toHaveValue(/puesto-pasillo\.html#activar=a{64}$/);
+  await p.locator('#adminPanel [data-adm="cerrar"]').click();
+  await expect(p.getByLabel('Enlace para la PC')).toHaveCount(0);
+  await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
+  await p.locator('#pedidosList [data-pid="p3"]').click();
+  await p.getByRole('button',{name:'Asignar número de retiro'}).click();
+  await expect(p.locator('#ps-turno')).toContainText('N.º 024 · En preparación');
+  await p.getByRole('button',{name:'Marcar listo para retirar'}).click();
+  await expect(p.locator('#ps-turno')).toContainText('N.º 024 · Listo para retirar');
+  expect(s.db.pedidos[2].estado).toBe('Pendiente');
+ }finally{await s.close();}
+});
 test('retiros express: peso automático, varias fotos, galería y remito conservado',async({browser})=>{
  const s=await setup(browser);s.db.pedidos[2].remito_hecho=true;
  const p=await s.open('Oscar');await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);

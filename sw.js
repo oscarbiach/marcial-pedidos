@@ -8,13 +8,19 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v200';
+const CACHE = 'dm-pedidos-v201';
 
 const SHELL = [
   './precios-mensaje.js?v=197',
   './precios-mensaje.css?v=197',
   './',
   './index.html',
+  './puesto-pasillo.html',
+  './puesto-pasillo.css',
+  './puesto-pasillo.js',
+  './puesto-pasillo-personal.js',
+  './backend-publico.js',
+  './stock-sectores.js',
   './retiros-express.js?v=193',
   './retiros-express.css?v=193',
   './hoy.css?v=186',
@@ -57,7 +63,7 @@ const SHELL = [
   './proveedores-pagos.js?v=162',
   './proveedores-pagos.css?v=162',
   './bitacora.css?v=190',
-  './stock-pantalla.js?v=186',
+  './stock-pantalla.js?v=201',
   './stock-pantalla.css?v=185',
   './preparacion.js?v=117',
   './preparacion.css',
@@ -69,7 +75,7 @@ const SHELL = [
   './gestion.js?v=194',
   './gestion.css?v=159',
   './bonificaciones-cliente.js?v=194',
-  './admin.js?v=195',
+  './admin.js?v=201',
   './precios-editor.js?v=3',
   './precios-editor.css?v=2',
   './auditoria.js?v=194',
@@ -120,14 +126,17 @@ self.addEventListener('fetch', e => {
   // El HTML se pide primero a la red, para que una versión nueva llegue
   // sola apenas hay señal; si no hay, sale del cache.
   if (req.mode === 'navigate') {
+    const pagina = new URL(req.url).pathname.endsWith('/puesto-pasillo.html') ? './puesto-pasillo.html' : './index.html';
     e.respondWith(
       fetch(req)
         .then(res => {
-          const copy = res.clone();
-          caches.open(CACHE).then(c => c.put('./index.html', copy));
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then(c => c.put(pagina, copy));
+          }
           return res;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match(pagina))
     );
     return;
   }
