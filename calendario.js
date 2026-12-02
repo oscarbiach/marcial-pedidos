@@ -59,7 +59,7 @@ const CalendarioPedidos=(()=>{
    pendiente?'<span class="cola-tag">'+(p.errorCola?'Sin enviar':'Enviando…')+'</span>':''
   ].join('');
   const arrastre=pendiente?'':' onmousedown="pedidoPointerDown(event,this.dataset.pid)"';
-  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" tabindex="0" role="button" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+(window.AdminUI?.enlaceFicha(p.cliente)||'')+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>';
+  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" tabindex="0" role="button" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>';
  }
  function pintado(pendientes){
   const raiz=$('pedidosList');if(!raiz)return;

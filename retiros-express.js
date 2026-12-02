@@ -7,7 +7,7 @@
  const cache=new Map();let vista=null,timer,leyendo=false;
  function boton(p){
   if(!p.retiro||p.enCola||p.errorCola||!state.pin||!['Pendiente','Despachado'].includes(p.estado))return '';
-  return `<button type="button" class="rx-camera${cache.get(p.id)?' rx-con-datos':''}" data-retiro-fotos="${esc(p.id)}" aria-label="Fotos y pesos de ${esc(p.cliente)}" title="Fotos y pesos">${camara()}</button>`;
+  return `<button type="button" class="btn btn-outline rx-camera${cache.get(p.id)?' rx-con-datos':''}" data-retiro-fotos="${esc(p.id)}" aria-label="Fotos y pesos de ${esc(p.cliente)}">${camara()} Fotos y pesos</button>`;
  }
  function marcar(){document.querySelectorAll('[data-retiro-fotos]').forEach(b=>b.classList.toggle('rx-con-datos',!!cache.get(b.dataset.retiroFotos)));}
  async function refrescar(){
@@ -121,7 +121,7 @@
  document.addEventListener('click',e=>{const b=e.target.closest('[data-retiro-fotos]');if(b){e.preventDefault();e.stopPropagation();abrir(b.dataset.retiroFotos);}},true);
  document.addEventListener('pointerdown',e=>{if(e.target.closest('[data-retiro-fotos]'))e.stopPropagation();},true);
  document.addEventListener('mousedown',e=>{if(e.target.closest('[data-retiro-fotos]'))e.stopPropagation();},true);
- const root=document.getElementById('pedidosList');if(root)new MutationObserver(programar).observe(root,{childList:true,subtree:true});
+ const root=document.getElementById('detailBody');if(root)new MutationObserver(programar).observe(root,{childList:true,subtree:true});
  setInterval(()=>{if(vista&&vista.usuario!==state.who)vista.doc.close();if(activeTab==='pedidos')programar();},15000);
  window.RetiroExpress={boton,abrir,refrescar:programar,iniciar(){if(vista&&vista.usuario!==state.who)vista.doc.close();cache.clear();programar();}};
 })();

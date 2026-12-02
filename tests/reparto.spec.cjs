@@ -379,6 +379,8 @@ const fotoPrueba={name:'balanza.png',mimeType:'image/png',buffer:Buffer.from('iV
 test('retiros express: peso automático, varias fotos, galería y remito conservado',async({browser})=>{
  const s=await setup(browser);s.db.pedidos[2].remito_hecho=true;
  const p=await s.open('Oscar');await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
+ await expect(p.locator('#pedidosList [data-retiro-fotos],#pedidosList [data-ficha-nombre]')).toHaveCount(0);
+ await p.locator('#pedidosList [data-pid="p3"]').click();await expect(p.locator('#detailBody [data-ficha-nombre]')).toBeVisible();
  await p.locator('[data-retiro-fotos="p3"]').click();
  const d=p.locator('.rx-dialog');await expect(d.locator('[data-rx-peso="3"]')).toBeVisible();
  await d.locator('[data-rx-peso="3"]').fill('5,45');await d.locator('h2').click();
@@ -397,7 +399,7 @@ test('retiros express: peso automático, varias fotos, galería y remito conserv
 });
 test('retiros express: error recuperable, iPad y retiro despachado solo consulta',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar');await p.setViewportSize({width:820,height:1180});
- await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);await p.locator('[data-retiro-fotos="p3"]').click();
+ await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);await p.locator('#pedidosList [data-pid="p3"]').click();await p.locator('[data-retiro-fotos="p3"]').click();
  const d=p.locator('.rx-dialog'),input=d.locator('[data-rx-peso="3"]');await expect(input).toHaveAttribute('inputmode','decimal');
  s.failItem(true);await input.fill('7.2');await d.locator('h2').click();await expect(d.locator('[data-rx-retry="3"]')).toBeVisible();
  await d.locator('[data-rx-close]').click();await expect(d).toBeVisible();

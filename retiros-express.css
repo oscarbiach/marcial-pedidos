@@ -1,4 +1,4 @@
-.rx-camera{display:inline-grid;place-items:center;width:36px;height:36px;border:1px solid #b6c7d5;border-radius:50%;background:white;color:#526b83;cursor:pointer;flex:none}
+.rx-camera{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-bottom:12px}
 .rx-camera.rx-con-datos{background:#d8f1e5;color:#116546;border-color:#53a880;box-shadow:0 0 0 2px #d8f1e5}
 .rx-dialog{margin:auto;width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 32px);padding:0;border:0;border-radius:18px;background:#fff;color:#17324e;overflow:auto;box-shadow:0 20px 70px #10284255}
 .rx-dialog::backdrop{background:#10284288}.rx-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px;border-bottom:1px solid #dce6ee;position:sticky;top:0;background:white;z-index:1}
