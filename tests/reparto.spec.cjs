@@ -1265,12 +1265,36 @@ test('Precios funciona sin conversaciones: buscar, rubros, copiar y actualizar',
  await expect(p.locator('#wa-contacts,#wa-layout,[data-wa="chat"]')).toHaveCount(0);
  await p.locator('[data-pr-cat="PANES"]').click();await expect(p.locator('.pr-item')).toHaveCount(1);
  await p.locator('#pr-q').fill('sesamo');await expect(p.locator('.pr-item')).toContainText('Pan sésamo');await expect(p.locator('.pr-vals')).toContainText('$33.600');
- await p.locator('[data-pr-pasar]').click();expect(await p.evaluate(()=>window.__copiado)).toBe('Pan sésamo: $700 la unidad / $33.600 la caja');
+ await p.locator('#pr-lista [data-pm-add]').click();await p.locator('#pm-copiar').click();expect(await p.evaluate(()=>window.__copiado)).toContain('Pan sésamo: $700 la unidad / $33.600 la caja');
  await p.locator('#pr-actualizar').click();await expect.poll(()=>p.evaluate(()=>window.__priceLoads)).toBe(2);
  await p.clock.runFor(11000);expect(await p.evaluate(()=>window.__waCalls)).toEqual([]);
  await p.screenshot({path:'test-results/precios-solo.png'});
  await p.evaluate(()=>{state.who='Juan Marcos';mostrarApp();SegUI.aplicarAcceso();});await p.setViewportSize({width:390,height:844});
  await p.evaluate(()=>goTab('whatsapp'));await expect(p.locator('#pr-q')).toBeVisible();expect(await p.locator('#wa-precios').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+ expect(s.errors).toEqual([]);await s.close();
+});
+test('Mensaje de precios: detección local, variantes, borrador y cambios de lista',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Oscar');
+ await p.evaluate(()=>{
+  window.__csv='DEPOSITO,UNIDAD,CAJA\nHarina 0000 25kg,15000,\nTomate perita 8kg,6000,\nTomate triturado 8kg,6500,\nTONADITA,UNIDAD,CAJA\nCheddar 140 fetas,22000,132000';
+  window.WhatsAppPrueba={preciosCsv:async()=>window.__csv};navigator.clipboard.writeText=async t=>window.__copiado=t;goTab('whatsapp');
+ });
+ await expect(p.locator('#pm-frase')).toBeVisible();await p.locator('#pm-frase').fill('Pasame harina tomate y cheddar por favor');await p.locator('#pm-form button').click();
+ await expect(p.locator('#pm-elegidos li')).toHaveCount(2);await expect(p.locator('#pm-detectado')).toContainText('Elegí la marca o presentación');
+ await p.locator('.pm-opciones>div').filter({hasText:'Tomate perita'}).locator('button').click();await expect(p.locator('#pm-elegidos li')).toHaveCount(3);
+ await p.locator('#pm-form button').click();await expect(p.locator('#pm-elegidos li')).toHaveCount(3);
+ await p.locator('#pm-intro').fill('Buen día, estos son los precios:');await p.locator('#pm-copiar').click();
+ const mensaje=await p.evaluate(()=>window.__copiado);expect(mensaje).toContain('Buen día');expect(mensaje).toContain('*TONADITA*');expect(mensaje).toContain('$22.000');expect(mensaje).not.toContain('triturado');
+ await p.locator('#pm-frase').fill('cheddr');await p.locator('#pm-form button').click();await expect(p.locator('#pm-detectado')).toContainText('¿Te referís a');await expect(p.locator('#pm-elegidos li')).toHaveCount(3);
+ await p.locator('#pm-frase').fill('producto inexistente');await p.locator('#pm-form button').click();await expect(p.locator('#pm-detectado')).toContainText('No encontré');
+ await p.evaluate(()=>{window.__csv=window.__csv.replace('22000','24000');});await p.locator('#pr-actualizar').click();await expect(p.locator('#pm-texto')).toHaveValue(/\$24\.000/);
+ await p.screenshot({path:'test-results/precios-mensaje-pc.png'});
+ await p.evaluate(()=>{state.who='Juan Marcos';mostrarApp();goTab('whatsapp');});await expect(p.locator('#pm-elegidos li')).toHaveCount(0);
+ await p.evaluate(()=>{state.who='Oscar';mostrarApp();goTab('whatsapp');});await expect(p.locator('#pm-elegidos li')).toHaveCount(3);await expect(p.locator('#pm-intro')).toHaveValue('Buen día, estos son los precios:');
+ await p.setViewportSize({width:390,height:844});await expect(p.locator('#pm-ver')).toContainText('3');expect(await p.locator('#wa-precios').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+ await p.evaluate(()=>{window.__csv=window.__csv.replace('Cheddar 140 fetas,24000,132000','');});await p.locator('#pr-actualizar').click();await expect(p.locator('#pm-copiar')).toBeDisabled();
+ await p.locator('.pm-no-disponible button').click();await expect(p.locator('#pm-copiar')).toBeEnabled();
+ await p.locator('#pm-vaciar').click();await expect(p.locator('#pm-elegidos li')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 test('Thiago no ve WhatsApp y el cambio de usuario restaura la pestaña',async({browser})=>{
