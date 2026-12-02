@@ -5,9 +5,10 @@
   const menu = document.querySelector('.ps-menu');
   const vistas = { retiros: 'Retiros de pedidos', pedidos: 'Pedidos pendientes', stock: 'Stock comprometido' };
   const credencial = 'marcial.puesto-pasillo';
-  const { sector, normalizar } = window.MarcialSectoresStock;
+  const { normalizar } = window.MarcialSectoresStock;
   const { url, anon } = window.MarcialBackend;
   const reloj = new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
+  const calendario = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
   const cantidadFmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 });
   const claveValida = valor => /^[a-f0-9]{64}$/.test(valor || '');
   const buscado = new URL(location.href);
@@ -18,6 +19,9 @@
   let firma;
   let pagina = 0;
   let peticion;
+  let compromisos = [];
+  let ultimoStock = 0;
+  let falloStock = false;
 
   if (buscado.hash) {
     buscado.hash = '';
@@ -45,8 +49,10 @@
   function estadoPantalla(activo) {
     $('ps-acceso').hidden = activo;
     menu.hidden = !activo;
-    $('ps-titulo').textContent = activo ? vistas[vista] : 'Puesto Pasillo';
-    $('ps-pantalla').hidden = vista === 'pedidos';
+    const mostrarIdentidad = activo && vista !== 'stock';
+    $('ps-titulo').textContent = mostrarIdentidad ? vistas[vista] : 'Puesto Pasillo';
+    $('ps-identidad').hidden = !mostrarIdentidad;
+    $('ps-pantalla').hidden = vista !== 'retiros';
     for (const boton of menu.querySelectorAll('[data-vista]')) {
       const seleccionada = boton.dataset.vista === vista;
       boton.toggleAttribute('aria-current', seleccionada);
@@ -141,19 +147,55 @@
     if (!filtrados.length) lista.append(elemento('p', 'No hay pedidos para esta búsqueda.', 'ps-sin-filas'));
   }
 
-  function stock() {
-    const filtro = $('ps-sector').value;
-    const buscador = normalizar($('ps-producto').value.trim());
-    const filtrados = datos.filter(fila => (!filtro || sector(fila.producto) === filtro) && normalizar(fila.producto).includes(buscador));
-    $('ps-stock-tabla').replaceChildren(...filtrados.map(fila => {
-      const tr = elemento('tr', '');
-      tr.append(elemento('td', producto(fila)), elemento('td', fecha(fila.fecha)), elemento('td', cantidad(fila)));
-      return tr;
+  function prepararCompromisos(filas) {
+    return filas.map(fila => ({
+      cliente: fila.cliente || '',
+      fechaEntrega: fila.fecha || '',
+      estado: 'Pendiente',
+      retiro: fila.retiro,
+      items: fila.items.map(item => ({
+        prod: item.producto,
+        qty: Number(item.cantidad) || 0,
+        unidades: item.medida || false,
+        fetear: !!item.fetear,
+        sinCuero: !!item.sinCuero
+      }))
     }));
-    $('ps-stock-vacio').textContent = filtrados.length ? '' : 'No hay productos comprometidos para esta búsqueda.';
   }
 
-  const pintores = { retiros, pedidos, stock };
+  function sumarCompromisos(pedidosPendientes) {
+    const grupos = new Map();
+    for (const pedido of pedidosPendientes) {
+      for (const it of pedido.items) {
+        const id = JSON.stringify([it.prod.toLowerCase(), it.unidades, it.fetear, it.sinCuero]);
+        if (!grupos.has(id)) grupos.set(id, { ...it, qty: 0 });
+        grupos.get(id).qty += it.qty;
+      }
+    }
+    return [...grupos.values()];
+  }
+
+  StockPantalla.conectarPuesto({
+    usuario: () => claveValida(clave) && vista === 'stock' ? 'Puesto Pasillo' : null,
+    pedidos: () => compromisos,
+    hoy: () => calendario.format(new Date()),
+    totales: sumarCompromisos,
+    etiqueta: item => {
+      const qty = Math.round(item.qty * 100) / 100;
+      return item.unidades ? cantidad({ cantidad: qty, medida: item.unidades }) : '× ' + qty;
+    },
+    conexion: () => ({ ultimo: ultimoStock, fallos: Number(falloStock) }),
+    shell: () => $('ps-shell'),
+    entrarMonitor() {},
+    salirMonitor: () => StockPantalla.mostrar(),
+    actualizar,
+    alAbrir() {},
+    enfocar: () => menu.querySelector('[data-vista="stock"]').focus(),
+    aviso: texto => { $('ps-conexion').textContent = texto; }
+  });
+
+  const pintores = { retiros, pedidos, stock: StockPantalla.render };
+  const consultas = { retiros: 'retiros_tarjetas', pedidos: 'pedidos', stock: 'pedidos' };
 
   async function actualizar() {
     if (peticion || !claveValida(clave) || document.hidden) return;
@@ -166,7 +208,7 @@
         method: 'POST',
         cache: 'no-store',
         headers: { apikey: anon, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ p_clave: clave, p_vista: pendiente === 'retiros' ? 'retiros_tarjetas' : pendiente }),
+        body: JSON.stringify({ p_clave: clave, p_vista: consultas[pendiente] }),
         signal: actual.signal
       });
       const cuerpo = await respuesta.json();
@@ -178,17 +220,25 @@
       if (!respuesta.ok || !Array.isArray(cuerpo.filas)) throw Error('Consulta incompleta');
       guardarClave(clave);
       datos = cuerpo.filas;
+      if (pendiente === 'stock') {
+        ultimoStock = Date.now();
+        falloStock = false;
+      }
       const nueva = JSON.stringify(datos);
       if (nueva !== firma) {
         if (pendiente === 'retiros') pagina = 0;
+        if (pendiente === 'stock') compromisos = prepararCompromisos(datos);
         pintores[pendiente]();
         firma = nueva;
       }
       $('ps-conexion').textContent = 'Actualizado ' + reloj.format(new Date(cuerpo.actualizado));
     } catch {
       if (peticion !== actual) return;
-      datos = [];
-      firma = undefined;
+      if (pendiente === 'stock') falloStock = true;
+      else {
+        datos = [];
+        firma = undefined;
+      }
       pintores[pendiente]();
       $('ps-conexion').textContent = 'Sin datos actualizados · Reintentando';
     } finally {
@@ -203,21 +253,30 @@
     datos = [];
     firma = undefined;
     pagina = 0;
+    compromisos = [];
+    ultimoStock = 0;
+    falloStock = false;
   }
 
   function irA(siguiente) {
+    const destino = new URL(location.href);
+    const monitor = siguiente === 'stock' && destino.searchParams.get('pantalla') === 'comprometido';
+    StockPantalla.cerrar();
     detener();
     vista = siguiente;
     const direccion = new URL(location.href);
     direccion.searchParams.set('vista', vista);
+    if (!monitor) direccion.searchParams.delete('pantalla');
     history.replaceState(null, '', direccion);
     $('ps-conexion').textContent = 'Actualizando…';
     estadoPantalla(true);
-    pintores[vista]();
+    if (vista === 'stock') StockPantalla.abrir(monitor);
+    else pintores[vista]();
     actualizar();
   }
 
   function cerrar(mensaje = '') {
+    StockPantalla.cerrar();
     detener();
     clave = null;
     guardarClave(null);
@@ -237,8 +296,6 @@
   $('ps-salir').onclick = () => cerrar();
   $('ps-buscar').oninput = pedidos;
   $('ps-solo-retiros').onchange = pedidos;
-  $('ps-producto').oninput = stock;
-  $('ps-sector').onchange = stock;
   window.addEventListener('hashchange', () => {
     const destino = new URL(location.href);
     const nuevaClave = new URLSearchParams(destino.hash.slice(1)).get('activar');

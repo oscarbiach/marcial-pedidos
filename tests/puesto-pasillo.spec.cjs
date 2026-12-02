@@ -15,8 +15,7 @@ test('Puesto Pasillo activa el navegador y solo consulta la vista seleccionada',
         items: [item, ...Array.from({ length: 6 }, (_, i) => ({ ...item, producto: 'Producto extra ' + (i + 1) }))] }
     ],
     pedidos: [{ cliente: 'Cliente de prueba', fecha: '2026-12-02', retiro: true, numero: 24, listo: true,
-      items: [item] }],
-    stock: [{ producto: 'Pan para hamburguesa', fecha: '2026-12-02', cantidad: 5, medida: 'caja' }]
+      items: [item, { ...item, cantidad: 2 }] }]
   };
   await page.route('**/rest/v1/rpc/puesto_pasillo_tablero', async route => {
     const consulta = route.request().postDataJSON();
@@ -51,10 +50,26 @@ test('Puesto Pasillo activa el navegador y solo consulta la vista seleccionada',
   await page.locator('#ps-lista-pedidos').getByText('Cliente de prueba').click();
   await expect(page.getByText('3 cajas · Pan para hamburguesa')).toBeVisible();
   await page.getByRole('button', { name: 'Stock comprometido' }).click();
+  const stock = page.locator('#stock-pantalla');
+  await expect(stock.getByRole('heading', { name: 'Pedidos de clientes' })).toBeVisible();
+  await expect(stock.locator('.sc-cliente')).toContainText('Cliente de prueba');
+  await expect(stock.locator('.sc-cliente')).toContainText('5 cajas');
   await page.getByRole('combobox', { name: 'Sector' }).selectOption('panes');
-  await expect(page.getByText('5 cajas')).toBeVisible();
+  await expect(stock.locator('#sc-lista button')).toContainText('5 cajas');
   await page.getByRole('combobox', { name: 'Sector' }).selectOption('freezer');
-  await expect(page.getByText('5 cajas')).toHaveCount(0);
+  await expect(stock.getByText('5 cajas')).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Sector' }).selectOption('panes');
+  await stock.getByRole('button', { name: 'Ver en monitor' }).click();
+  await expect(stock.locator('.sm-marca h1')).toHaveText('Stock comprometido');
+  await expect(stock.locator('#sm-sector')).toHaveText('Panes');
+  await expect(stock.locator('#sm-filas')).toContainText('Cliente de prueba');
+  await expect(stock.locator('#sm-cantidad')).toHaveText('5 cajas');
+  await stock.getByRole('button', { name: 'Salir', exact: true }).click();
+  await expect(stock.locator('#sc-lista button')).toContainText('5 cajas');
+
+  await page.goto(url + '?vista=stock&pantalla=comprometido');
+  await expect(stock.locator('#sm-cantidad')).toHaveText('5 cajas');
+  await stock.getByRole('button', { name: 'Salir', exact: true }).click();
 
   revocado = true;
   await page.getByRole('button', { name: 'Retiros', exact: true }).click();
