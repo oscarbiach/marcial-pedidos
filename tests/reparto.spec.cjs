@@ -1297,6 +1297,18 @@ test('Mensaje de precios: detección local, variantes, borrador y cambios de lis
  await p.locator('#pm-vaciar').click();await expect(p.locator('#pm-elegidos li')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
+test('Precios interpreta mensaje de WhatsApp y categorías para hamburguesas',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Oscar');
+ await p.evaluate(()=>{window.WhatsAppPrueba={preciosCsv:async()=> 'Kalis - Pan,UNIDAD,CAJA\nLiso Golden 10cm,734,35220\nPan de lomo,1250,\nMAYONESAS Y ADEREZOS,UNIDAD,CAJA\nMAYONESA DANICA 4X2900CC,11746,\nKETCHUP 4X3000G,11726,\nMOSTAZA 192X8G,10546,\nMayonesa 250gr x 12u,8000,\nPapas congeladas,UNIDAD,CAJA\nPapas 2.5kg,11499,68995\nSnacks,UNIDAD,CAJA\nPapas chips,3000,\nTonadita,UNIDAD,CAJA\nCheddar 140 fetas,24053,144316\nBosio,KILO,UNIDAD\nPanceta ahumada,23415,\nLa Morena,KILO,UNIDAD\nBLEND PARA HAMBURGUESA,18125,\nGRASA PARA HAMBURGUESA,8125,'};goTab('whatsapp');});
+ const texto='[17:56, 1/12/2026] Brian: Pásame todo lo que tengas para hamburguesas\n[17:56, 1/12/2026] Brian: Aderezo grandes\nPapas fritas\nCheddar\n[17:56, 1/12/2026] Brian: Panceta';
+ await p.locator('#pm-frase').fill(texto);await p.locator('#pm-form button').click();
+ await expect(p.locator('.pm-grupo')).toHaveCount(6);await expect(p.locator('#pm-detectado')).not.toContainText('No encontré');await expect(p.locator('#pm-detectado')).not.toContainText('Brian');
+ const aderezos=p.locator('.pm-grupo').filter({has:p.locator('h4',{hasText:'aderezo grandes'})});await expect(aderezos.locator('.pm-opciones>div')).toHaveCount(2);await expect(aderezos).not.toContainText('192X8');await expect(aderezos).not.toContainText('250gr');
+ await expect(p.locator('#pm-detectado')).not.toContainText('Pan de lomo');await expect(p.locator('#pm-detectado')).not.toContainText('Papas chips');await expect(p.locator('#pm-detectado')).not.toContainText('GRASA PARA');
+ await p.locator('#pm-vaciar').click();await p.locator('#pm-frase').fill('no quiero panceta');await p.locator('#pm-form button').click();await expect(p.locator('#pm-elegidos li')).toHaveCount(0);
+ await p.locator('#pm-frase').fill('Papas fritas');await p.locator('#pm-form button').click();await expect(p.locator('.pm-grupo')).toHaveCount(1);await expect(p.locator('#pm-elegidos')).toContainText('Papas 2.5kg');
+ expect(s.errors).toEqual([]);await s.close();
+});
 test('Thiago no ve WhatsApp y el cambio de usuario restaura la pestaña',async({browser})=>{
  const s=await setup(browser),p=await s.open('Thiago');
  await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeHidden();
