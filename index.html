@@ -1614,7 +1614,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="armado-pedido.css?v=165">
 <link rel="stylesheet" href="reparto-fotos.css?v=165">
 <link rel="stylesheet" href="gestion.css?v=172">
-<link rel="stylesheet" href="admin.css?v=164">
+<link rel="stylesheet" href="admin.css?v=190">
 <link rel="stylesheet" href="auditoria.css?v=149">
 <link rel="stylesheet" href="reparto-control.css?v=165">
 <link rel="stylesheet" href="cargar-pedido.css?v=174">
@@ -1624,7 +1624,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
      (que es justo cuando se carga un pedido en el campo). Version fija. -->
 <script src="./vendor/supabase-2.45.4.min.js"></script>
 <link rel="stylesheet" href="calendario.css?v=176">
-<script src="calendario.js?v=187"></script>
+<script src="calendario.js?v=190"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=175">
 <link rel="stylesheet" href="hoy.css?v=186">
 </head>
@@ -3943,7 +3943,7 @@ function repItemHtml(p) {
       <span class="rep-check">${n === -1 ? '' : n + 1}</span>
       <div class="rep-cuerpo">
         <div class="rep-top">
-          <span class="rep-cli">${esc(p.cliente)}</span>
+          <span class="rep-cli">${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</span>
           ${p.quien ? `<span class="rep-quien">${mIco('user', 'ico-sm')} ${esc(p.quien)}</span>` : ''}
         </div>
         ${dir
@@ -4493,7 +4493,7 @@ function pedidoBloqueHtml(p) {
         ${fecha ? `<span class="blk-fecha${fechaCls}">${fecha}</span>` : ''}
         ${p.retiro?'':`<span class="turno-chip">${Turnos.nombre(p.turno)}</span>`}
       </div>
-      <div class="blk-cliente">${esc(p.cliente)}</div>
+      <div class="blk-cliente">${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</div>
       ${p.direccion ? `<div class="blk-dir">${dirLinkHtml(p.direccion, 'dir-link')}</div>` : ''}
       ${pedidoNotasHtml(p)}
       <div class="blk-prods">
@@ -4546,7 +4546,7 @@ function pedidoCardHtml(p) {
       <div class="oc-top">
         ${d.check}
         <div style="min-width:0">
-          <div class="oc-main">${esc(p.cliente)}</div>
+          <div class="oc-main">${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</div>
           <div class="oc-sub">${meta.join(' · ')}</div>
         </div>
         <div class="oc-pills">
@@ -5477,7 +5477,7 @@ function papeleraCardHtml(p) {
       <div class="oc-edge"></div>
       <div class="oc-top">
         <div style="min-width:0">
-          <div class="oc-main">${esc(p.cliente)}</div>
+          <div class="oc-main">${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</div>
           <div class="oc-sub">${sub.join(' · ')}</div>
         </div>
         <div class="oc-pills">
@@ -5927,7 +5927,7 @@ function openPedidoDetail(id) {
     <div class="detail-section">
       <h4>Info</h4>
       ${p.retiro?'':p.estado==='Pendiente'&&!sinConfirmar&&state.who!=='Mateo'?Turnos.selector(p):`<div class="detail-item"><span>Turno</span><b>${Turnos.nombre(p.turno)}</b></div>`}
-      <div class="detail-item"><span>Cliente</span><b>${esc(p.cliente)}</b></div>
+      <div class="detail-item"><span>Cliente</span><b>${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</b></div>
       ${p.direccion ? `<div class="detail-item"><span>Dirección</span>${dirLinkHtml(p.direccion, 'dir-link fuerte')}</div>` : ''}
       <div class="detail-item"><span>Fecha de carga</span><b>${fmtDate(p.fecha)}</b></div>
       ${p.fechaEntrega ? `<div class="detail-item"><span>Entrega estipulada</span><b>${fmtDate(p.fechaEntrega)}</b></div>` : ''}
@@ -6760,12 +6760,12 @@ function abrirInstalar() {
 <script src="turnos.js?v=170"></script>
 <script src="gestion.js?v=159"></script>
 <script src="auditoria.js?v=162"></script>
-<script src="bonificaciones-cliente.js?v=189"></script>
-<script src="admin.js?v=188"></script>
+<script src="bonificaciones-cliente.js?v=190"></script>
+<script src="admin.js?v=190"></script>
 <script src="reparto-fotos.js?v=165"></script>
 <script src="armado-pedido.js?v=165"></script>
-<script src="reparto-control.js?v=184"></script>
-<script src="reparto-vivo.js?v=184"></script>
+<script src="reparto-control.js?v=190"></script>
+<script src="reparto-vivo.js?v=190"></script>
 <script src="navegacion.js?v=173"></script>
 </body>
 </html>

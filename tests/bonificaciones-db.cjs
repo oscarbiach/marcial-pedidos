@@ -45,5 +45,41 @@ const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
  assert.equal(stockRef.stock_producto_id,id(31));assert.equal(stockRef.porcentaje,5);
  assert.equal((await db.query('select stock_producto_id from bonif_ventas where clave=$1',[stockRows[1].clave])).rows[0].stock_producto_id,null);
  for(const n of [3,4,null]){await as(n);await db.exec('set role authenticated');await assert.rejects(imp(),e=>e.code==='42501');await assert.rejects(call('admin_bonificaciones_cliente',[id(10)]),e=>e.code==='42501');await assert.rejects(call('admin_bonificaciones_resumen',[]),e=>e.code==='42501');await assert.rejects(db.query('select * from bonif_ventas'),e=>e.code==='42501');await db.exec('reset role');}
- console.log('OK: bonificaciones privadas, cálculo con IVA, antecedente válido e importación idempotente.');await db.close();
+ for(const f of ['20261202_bonificaciones_fichas_sheet.sql','20261202_fichas_acuerdos.sql']){
+   await db.exec(fs.readFileSync('supabase/migrations/'+f,'utf8'));
+ }
+ await db.exec(`insert into bonif_fichas_ediciones(edicion,reglas) values ('original','[]');
+ insert into bonif_fichas_actual values(true,'original');
+ insert into bonif_fichas_sheet values ('original',1,'Cliente','Cliente','${id(10)}',
+ '[{"producto":"Carne","tipo":"historial","porcentaje":12,"fecha":"2026-12-01","fila":10}]'),
+ ('original',2,'Sin vincular','Sin vincular',null,'[]');`);
+ const guardar=(p={})=>call('admin_bonif_guardar',Object.values({
+   cliente:id(10),gid:null,edicion:'original',producto:'Carne',modo:'precio',iva:10.5,lista:10000,neta:true,
+   valor:9945,previa:null,version:id(51),...p
+ }));
+ const ficha=(cliente,gid=null)=>call('admin_bonif_ficha_sheet',[cliente,gid]);
+ const filtrados=()=>call('admin_clientes_con_bonif',[]);
+ await as(1);await db.exec('set role authenticated');
+ assert.deepEqual(await filtrados(),[id(10)]);
+ await guardar();await guardar();
+ let acuerdo=(await ficha(null,1)).acuerdos[0];
+ assert.equal(acuerdo.porcentaje,10);assert.equal(acuerdo.lista,11050);assert.equal(acuerdo.objetivo,9945);
+ await assert.rejects(guardar({version:id(52)}),/Otra persona/);
+ await guardar({modo:'porcentaje',iva:21,neta:false,lista:12100,valor:0,previa:id(51),version:id(52)});
+ assert.deepEqual(await filtrados(),[]);
+ assert.equal((await ficha(id(10))).acuerdos[0].objetivo,12100);
+ await guardar({cliente:id(11),producto:'Pote',iva:21,lista:73015.40,neta:false,valor:60000,version:id(53)});
+ acuerdo=(await ficha(id(11))).acuerdos[0];
+ assert.equal(acuerdo.porcentaje.toFixed(6),'17.825555');
+ assert.deepEqual(await filtrados(),[id(11)]);
+ await guardar({cliente:null,gid:2,producto:'Pan',modo:'porcentaje',iva:null,lista:null,neta:false,valor:5,version:id(54)});
+ assert.equal((await ficha(null,2)).acuerdos[0].porcentaje,5);
+ for(const cambios of [{iva:0},{valor:0},{lista:null},{iva:null},{valor:-2},{edicion:'anterior'}]){
+   await assert.rejects(guardar({...cambios,previa:id(52),version:id(55)}));
+ }
+ await assert.rejects(db.query('select * from bonif_acuerdos'),e=>e.code==='42501');
+ await as(3);
+ for(const op of [guardar,filtrados,()=>ficha(id(10))])await assert.rejects(op(),e=>e.code==='42501');
+ await db.exec('reset role');
+ console.log('OK: descuentos privados, IVA, precios acordados, filtro y conflictos de edición.');await db.close();
 })().catch(e=>{console.error(e);process.exit(1)});
