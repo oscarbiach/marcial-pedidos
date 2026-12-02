@@ -30,7 +30,9 @@
    const leidoEn=Date.now();
    const calculos=!E.diaria&&d.yo.rol==='supervisor'?await rpc('bitacora_calculos_leer',{p_semana:d.semana}):[];
    if(!vigente())return;
-   E.calculos=calculos||[];E.data=d;E.leidoEn=leidoEn;E.semana=d.semana;E.error='';
+   E.calculos=calculos||[];
+   for(const p of d.personas)p.modalidad=p.modalidad||configPago(p.user_id).modalidad||'hora';
+   E.data=d;E.leidoEn=leidoEn;E.semana=d.semana;E.error='';
   }catch(err){if(vigente())E.error=err.message||'No se pudo actualizar.';}
   finally{if(vigente()){E.loading=false;render();}}
  }
@@ -44,7 +46,7 @@
  function resumenPago(p){
   const c=configPago(p.user_id),pagado=c.pago,base=pagado||c;
   const distinto=pagado&&(porDia(pagado)?Number(pagado.jornadas)!==Number(c.jornadas):Number(pagado.segundos)!==Number(p.segundos_cerrados));
-  const abierta=p.segundos>p.segundos_cerrados;
+  const abierta=!porDia(c)&&p.segundos>p.segundos_cerrados;
   return `<div class="bt-pago ${pagado?'bt-pagado':''}">
    <span class="bt-pago-estado">${pagado?'✓ Semana pagada':'Pendiente de pago'}</span>
    <b>${pagado?dinero(pagado.total):tarifa(c)>0?dinero(totalPago(p,c)):'Definir tarifa'}</b>
@@ -75,7 +77,7 @@
   const p=E.data.personas.find(p=>p.user_id===id);if(!p)return;
   const c=configPago(id);if(c.pago)return;const semana=E.data.semana,ep=E.epoch;let bonos=(c.bonos||[]).map(b=>({...b})),guardando=false;
   const m=document.createElement('div');m.id='bt-modal';m.className='bt-overlay';
-  m.innerHTML=`<form class="bt-dialog bt-calculo" role="dialog" aria-modal="true" aria-labelledby="bt-titulo"><span class="bt-eyebrow">CÁLCULO SEMANAL</span><h3 id="bt-titulo">${esc(p.nombre)}</h3><p>${fmtDate(semana)} — ${fmtDate(sumarDias(semana,6))}</p><label>Forma de pago<select name="modalidad"><option value="hora" ${!porDia(c)?'selected':''}>Por hora</option><option value="dia" ${porDia(c)?'selected':''}>Por día</option></select></label><div class="bt-horas-base"><b id="bt-cantidad"></b><span id="bt-unidad"></span></div><p id="bt-regla-dia" hidden>Cada día trabajado se paga una sola vez, aunque haya pausas.</p>${p.segundos>p.segundos_cerrados?'<p class="bt-aviso">Hay una jornada abierta en esta semana.</p>':''}<label><span id="bt-etiqueta-tarifa"></span><input name="tarifa" inputmode="decimal" autocomplete="off" required value="${tarifa(c)||''}" placeholder="0"></label><div class="bt-bonos-head"><h4>Bonificaciones</h4><button type="button" data-pago="sumar">+ Agregar</button></div><div id="bt-bonos"></div><div class="bt-total"><span>Total de la semana</span><output id="bt-total"></output></div><div id="bt-form-error" role="alert"></div><div class="bt-form-acciones"><button type="button" data-pago="cancelar">Cerrar</button><button type="submit">Guardar cálculo</button></div></form>`;
+  m.innerHTML=`<form class="bt-dialog bt-calculo" role="dialog" aria-modal="true" aria-labelledby="bt-titulo"><span class="bt-eyebrow">CÁLCULO SEMANAL</span><h3 id="bt-titulo">${esc(p.nombre)}</h3><p>${fmtDate(semana)} — ${fmtDate(sumarDias(semana,6))}</p><label>Forma de pago<select name="modalidad"><option value="hora" ${!porDia(c)?'selected':''}>Por hora</option><option value="dia" ${porDia(c)?'selected':''}>Por día</option></select></label><div class="bt-horas-base"><b id="bt-cantidad"></b><span id="bt-unidad"></span></div><p id="bt-regla-dia" hidden>Se paga una vez por cada fecha registrada.</p>${!porDia(c)&&p.segundos>p.segundos_cerrados?'<p class="bt-aviso">Hay una jornada abierta en esta semana.</p>':''}<label><span id="bt-etiqueta-tarifa"></span><input name="tarifa" inputmode="decimal" autocomplete="off" required value="${tarifa(c)||''}" placeholder="0"></label><div class="bt-bonos-head"><h4>Bonificaciones</h4><button type="button" data-pago="sumar">+ Agregar</button></div><div id="bt-bonos"></div><div class="bt-total"><span>Total de la semana</span><output id="bt-total"></output></div><div id="bt-form-error" role="alert"></div><div class="bt-form-acciones"><button type="button" data-pago="cancelar">Cerrar</button><button type="submit">Guardar cálculo</button></div></form>`;
   $('bt-modal')?.remove();document.body.appendChild(m);const f=m.querySelector('form');
   const numero=v=>{const t=String(v).trim().replace(',','.');return /^\d+(?:\.\d{1,2})?$/.test(t)?Number(t):NaN;};
   const tarifas={hora:String(c.valor_hora||''),dia:String(c.valor_dia||'')};
@@ -99,25 +101,41 @@
    finally{guardando=false;[...f.elements].forEach(x=>x.disabled=false);}
   };modalidad();pintarBonos();f.elements.tarifa.focus();
  }
+ function tarjetaPersona(p,supervisor){
+  const id=esc(p.user_id),diario=porDia(p),dias=p.dias||[],hoy=asistencia.diaArg(Date.parse(E.data.ahora));
+  const hoyMarcado=dias.some(d=>d.fecha===hoy),config=configPago(p.user_id);
+  const botonDia=supervisor||(!E.registro&&!hoyMarcado);
+  if(diario)return `<article><header><h3>${esc(p.nombre)}</h3><span class="bt-estado">Por día</span></header>
+   <strong>${cantidadDias(supervisor?config.jornadas:dias.length)}</strong>
+   <p>${hoyMarcado?'Hoy figura como trabajado':'Días trabajados en la semana'}</p>
+   ${botonDia?`<div class="bt-fichar"><button data-bt="dia" data-id="${id}" ${E.loading||!navigator.onLine?'disabled':''}>${supervisor?'Registrar día trabajado':'Marcar hoy como trabajado'}</button></div>`:''}
+   ${listaDias(dias,id,supervisor)}${supervisor?resumenPago(p):''}</article>`;
+  return `<article class="${p.pausa_desde?'bt-en-pausa':p.activa?'bt-en-jornada':''}"><header><h3>${esc(p.nombre)}</h3><span class="bt-estado ${p.pausa_desde?'paused':p.activa?'on':''}">${p.pausa_desde?'Ⅱ En pausa':p.activa?'● En jornada':'Fuera de jornada'}</span></header><strong>${horas(p.segundos)}</strong><p>${p.pausa_desde?'Pausa desde '+fecha(p.pausa_desde):p.activa?'Entrada: '+fecha(p.activa.entrada):'Sin jornada abierta'}</p><small>Cerradas: ${horas(p.segundos_cerrados)}${p.segundos>p.segundos_cerrados?' · total incluye tiempo en curso':''}</small>${listaDias(dias.filter(d=>d.marca),id,supervisor)}${supervisor?`<div class="bt-fichar"><button data-bt="fichar" data-id="${id}">${p.activa?'Anotar salida':p.pausa_desde?'Agregar horario':'Anotar entrada'}</button></div>${resumenPago(p)}`:''}</article>`;
+ }
+ function listaDias(dias,id,supervisor){
+  if(!dias.length)return '';
+  return `<ul class="bt-dias-trabajados">${dias.map(d=>`<li>${fmtDate(d.fecha)}${supervisor&&d.marca?` <button data-bt="quitar-dia" data-id="${id}" data-fecha="${d.fecha}" data-marca="${esc(d.marca)}" aria-label="Quitar día ${fmtDate(d.fecha)}">Quitar</button>`:''}</li>`).join('')}</ul>`;
+ }
  function render(){
   const r=$('bt-raiz');if(!r)return;
   if(!E.data){r.innerHTML=`<div class="bt-vacio">${E.error?esc(E.error):'Cargando bitácora…'}${E.error?'<button data-bt="actualizar">Reintentar</button>':''}</div>`;return;}
   const d=E.data,supervisor=d.yo.rol==='supervisor',persona=d.personas[0],activa=persona?.activa,pausa=persona?.pausa_desde;
   const abiertos=new Set([...r.querySelectorAll('.bt-fila[open]')].map(f=>f.dataset.persona));
   const hoyAbierto=Boolean($('bt-marcas-hoy')?.open);
-  const cabecera=`<div class="bt-cab"><div><span class="bt-eyebrow">MARCIAL · EQUIPO</span><h2>${supervisor?'Equipo · entradas y salidas':'Mi bitácora'}</h2><p>${supervisor?(E.diaria?'Fichajes y horas trabajadas por día':'Estado actual y horas de cada semana'):'Marcá al empezar y al terminar tu jornada'}</p></div><button data-bt="actualizar" aria-label="Actualizar bitácora" ${E.loading?'disabled':''}>↻</button></div>
+  const cabecera=`<div class="bt-cab"><div><span class="bt-eyebrow">MARCIAL · EQUIPO</span><h2>${supervisor?'Asistencia del equipo':'Mi bitácora'}</h2><p>${supervisor?(E.diaria?'Asistencia por fecha':'Asistencia y pagos de la semana'):porDia(persona||{})?'Registrá cada día trabajado':'Marcá al empezar y al terminar tu jornada'}</p></div><button data-bt="actualizar" aria-label="Actualizar bitácora" ${E.loading?'disabled':''}>↻</button></div>
   ${E.error?`<div class="bt-error" role="alert">${esc(E.error)} <button data-bt="actualizar">Actualizar</button></div>`:''}
+  ${E.aviso&&(supervisor||!E.registro)?`<p role="status" class="bt-confirmado">✓ ${esc(E.aviso)}</p>`:''}
   ${supervisor?`<nav class="bt-vistas" aria-label="Vistas de Bitácora"><button data-bt="semanal" aria-pressed="${!E.diaria}" ${E.loading?'disabled':''}>Horas y pagos</button><button data-bt="diaria" aria-pressed="${!!E.diaria}" ${E.loading?'disabled':''}>Asistencia diaria</button></nav>`:''}`;
   if(supervisor&&E.diaria){
    r.innerHTML=cabecera+asistencia.tablero(d,E.dia||asistencia.diaArg(Date.parse(d.ahora)),E.busqueda,abiertos);
    return;
   }
-  r.innerHTML=cabecera+`${!supervisor&&!E.registro&&E.aviso?`<p role="status" class="bt-confirmado">✓ ${esc(E.aviso)}</p>`:''}
-  ${!supervisor&&!E.registro?`<section class="bt-marca ${pausa?'pausada':activa?'activa':''}"><div><b>${pausa?'En pausa':activa?'Estás en jornada':'Fuera de jornada'}</b><p>${pausa?'Desde '+fecha(pausa)+' · este tiempo no suma horas':activa?'Entrada: '+fecha(activa.entrada):'Tu próxima entrada queda registrada con la hora del sistema'}</p></div><div class="bt-marcacion-acciones">${(activa||pausa)&&!E.pending?`<button data-bt="${pausa?'reanudar':'pausa'}" ${E.busy||E.loading||!navigator.onLine?'disabled':''}>${pausa?'▶ Reanudar':'Ⅱ Pausar'}</button>`:''}<button data-bt="marcar" ${E.busy||E.loading||!navigator.onLine?'disabled':''}>${E.busy?'Guardando…':E.pending?'Reintentar '+E.pending.accion:pausa?'Terminar jornada':activa?'Marcar salida':'Marcar entrada'}</button></div></section>`:''}
-  ${!supervisor&&!E.registro?asistencia.personal(d,ahoraServidor()):''}
-  <div class="bt-semana">${E.registro?`<button data-bt="anterior" aria-label="Semana anterior" ${E.loading||E.busy?'disabled':''}>←</button>`:''}<b>${fmtDate(d.semana)} — ${fmtDate(sumarDias(d.semana,6))}</b>${E.registro?`<button data-bt="siguiente" aria-label="Semana siguiente" ${E.loading||E.busy?'disabled':''}>→</button><button data-bt="hoy" ${E.loading||E.busy?'disabled':''}>Esta semana</button>`:''}<button data-bt="registro" ${E.loading||E.busy?'disabled':''}>${E.registro?'Volver a esta semana':'Consultar registro'}</button>${supervisor?'<button data-bt="agregar">Agregar horario</button><button data-bt="trabajador">＋ Agregar trabajador</button><button data-bt="historial-pagos">Historial de pagos</button>':''}</div>
-  <div class="bt-personas">${d.personas.map(p=>`<article class="${p.pausa_desde?'bt-en-pausa':p.activa?'bt-en-jornada':''}"><header><h3>${esc(p.nombre)}</h3><span class="bt-estado ${p.pausa_desde?'paused':p.activa?'on':''}">${p.pausa_desde?'Ⅱ En pausa':p.activa?'● En jornada':'Fuera de jornada'}</span></header><strong>${supervisor&&porDia(configPago(p.user_id))?cantidadDias(configPago(p.user_id).jornadas):horas(p.segundos)}</strong><p>${p.pausa_desde?'Pausa desde '+fecha(p.pausa_desde):p.activa?'Entrada: '+fecha(p.activa.entrada):'Sin jornada abierta'}</p><small>Cerradas: ${horas(p.segundos_cerrados)}${p.segundos>p.segundos_cerrados?' · total incluye tiempo en curso':''}</small>${supervisor?`<div class="bt-fichar"><button data-bt="fichar" data-id="${esc(p.user_id)}">${p.activa?'Anotar salida':p.pausa_desde?'Agregar horario':'Anotar entrada'}</button></div>${resumenPago(p)}`:''}</article>`).join('')}</div>
-  <section class="bt-registros"><h3>Registros de la semana</h3>${d.jornadas.length?`<div class="bt-tabla"><table><thead><tr>${supervisor?'<th>Persona</th>':''}<th>Entrada</th><th>Salida</th><th>Horas en esta semana</th>${supervisor?'<th></th>':''}</tr></thead><tbody>${d.jornadas.map(j=>`<tr>${supervisor?`<td><b>${esc(j.nombre)}</b></td>`:''}<td>${fecha(j.entrada)}</td><td>${fecha(j.salida)}${j.fin_pausa?'<span class="bt-corte">Pausa</span>':''}</td><td><b>${horas(j.segundos_semana)}</b></td>${supervisor?`<td><div class="bt-fila-acciones"><button data-bt="editar" data-id="${esc(j.id)}">Corregir</button><button class="bt-eliminar" data-bt="eliminar" data-id="${esc(j.id)}" ${!j.salida?'disabled title="Registrá la salida primero"':''}>Eliminar</button></div></td>`:''}</tr>`).join('')}</tbody></table></div>`:'<p>No hay marcaciones en esta semana.</p>'}</section>
+  r.innerHTML=cabecera+`
+  ${!supervisor&&!porDia(persona||{})&&!E.registro?`<section class="bt-marca ${pausa?'pausada':activa?'activa':''}"><div><b>${pausa?'En pausa':activa?'Estás en jornada':'Fuera de jornada'}</b><p>${pausa?'Desde '+fecha(pausa)+' · este tiempo no suma horas':activa?'Entrada: '+fecha(activa.entrada):'Tu próxima entrada queda registrada con la hora del sistema'}</p></div><div class="bt-marcacion-acciones">${(activa||pausa)&&!E.pending?`<button data-bt="${pausa?'reanudar':'pausa'}" ${E.busy||E.loading||!navigator.onLine?'disabled':''}>${pausa?'▶ Reanudar':'Ⅱ Pausar'}</button>`:''}<button data-bt="marcar" ${E.busy||E.loading||!navigator.onLine?'disabled':''}>${E.busy?'Guardando…':E.pending?'Reintentar '+E.pending.accion:pausa?'Terminar jornada':activa?'Marcar salida':'Marcar entrada'}</button></div></section>`:''}
+  ${!supervisor&&!porDia(persona||{})&&!E.registro?asistencia.personal(d,ahoraServidor()):''}
+  <div class="bt-semana">${E.registro?`<button data-bt="anterior" aria-label="Semana anterior" ${E.loading||E.busy?'disabled':''}>←</button>`:''}<b>${fmtDate(d.semana)} — ${fmtDate(sumarDias(d.semana,6))}</b>${E.registro?`<button data-bt="siguiente" aria-label="Semana siguiente" ${E.loading||E.busy?'disabled':''}>→</button><button data-bt="hoy" ${E.loading||E.busy?'disabled':''}>Esta semana</button>`:''}<button data-bt="registro" ${E.loading||E.busy?'disabled':''}>${E.registro?'Volver a esta semana':'Consultar registro'}</button>${supervisor?'<button data-bt="agregar">Agregar registro</button><button data-bt="trabajador">＋ Agregar trabajador</button><button data-bt="historial-pagos">Historial de pagos</button>':''}</div>
+  <div class="bt-personas">${d.personas.map(p=>tarjetaPersona(p,supervisor)).join('')}</div>
+  ${d.jornadas.length||d.personas.some(p=>!porDia(p))?`<section class="bt-registros"><h3>Registros de la semana</h3>${d.jornadas.length?`<div class="bt-tabla"><table><thead><tr>${supervisor?'<th>Persona</th>':''}<th>Entrada</th><th>Salida</th><th>Horas en esta semana</th>${supervisor?'<th></th>':''}</tr></thead><tbody>${d.jornadas.map(j=>`<tr>${supervisor?`<td><b>${esc(j.nombre)}</b></td>`:''}<td>${fecha(j.entrada)}</td><td>${fecha(j.salida)}${j.fin_pausa?'<span class="bt-corte">Pausa</span>':''}</td><td><b>${horas(j.segundos_semana)}</b></td>${supervisor?`<td><div class="bt-fila-acciones"><button data-bt="editar" data-id="${esc(j.id)}">Corregir</button><button class="bt-eliminar" data-bt="eliminar" data-id="${esc(j.id)}" ${!j.salida?'disabled title="Registrá la salida primero"':''}>Eliminar</button></div></td>`:''}</tr>`).join('')}</tbody></table></div>`:'<p>No hay marcaciones en esta semana.</p>'}</section>`:''}
   ${supervisor&&d.cambios.length?`<details class="bt-auditoria"><summary>Correcciones registradas (${d.cambios.length})</summary>${d.cambios.map(c=>`<article><b>${esc(c.autor)} · ${fecha(c.en)}</b>${c.motivo?`<p>${esc(c.motivo)}</p>`:''}<p>${c.antes?fecha(c.antes.entrada)+' → '+fecha(c.antes.salida):'Sin registro previo'}<br><strong>${c.accion==='eliminar'?'Registro eliminado':fecha(c.despues.entrada)+' → '+fecha(c.despues.salida)}</strong></p></article>`).join('')}</details>`:''}
   <p class="bt-actualizado">Actualizado ${fecha(d.ahora)} · horario de Argentina${!navigator.onLine?' · Sin conexión':''}</p>`;
   if(hoyAbierto&&$('bt-marcas-hoy'))$('bt-marcas-hoy').open=true;
@@ -171,7 +189,10 @@
     if(pedido!==ultimoPedido){operacion=crypto.randomUUID();ultimoPedido=pedido;}
     guardando=true;habilitados.forEach(el=>el.disabled=true);
     await rpc(metodo,{...datos,p_op:operacion});
-    if(ep===E.epoch){m.remove();await cargar();}
+    if(ep===E.epoch){
+     if(metodo==='bitacora_registrar_dia')E.aviso=(datos.p_quitar?'Día quitado':'Día trabajado registrado')+' · '+fmtDate(datos.p_fecha);
+     m.remove();await cargar();
+    }
    }catch(err){if(ep===E.epoch)error.textContent=err.message||'No se pudo guardar. Reintentá.';}
    finally{guardando=false;habilitados.forEach(el=>el.disabled=false);}
   };
@@ -184,6 +205,18 @@
    'Agregar trabajador',form=>({metodo:'bitacora_agregar_trabajador',datos:{p_nombre:form.elements.nombre.value.trim()}}));
   f.elements.nombre.focus();
  }
+ function registrarDia(id,fechaInicial,marca){
+  const p=E.data.personas.find(p=>p.user_id===id);
+  if(!p)return;
+  const supervisor=E.data.yo.rol==='supervisor',hoy=asistencia.diaArg(ahoraServidor());
+  const fecha=fechaInicial||(hoy>=E.semana&&hoy<=sumarDias(E.semana,6)?hoy:E.semana);
+  const titulo=marca?'Quitar día trabajado':'Registrar día trabajado';
+  const campo=supervisor&&!marca?`<label>Fecha trabajada<input type="date" name="fecha" required value="${fecha}" max="${hoy}"></label>`:`<p>${fmtDate(fecha)}</p>`;
+  const f=formularioEquipo(titulo,`<p><b>${esc(p.nombre)}</b></p>${campo}`,marca?'Quitar día':'Guardar día',form=>({
+   metodo:'bitacora_registrar_dia',datos:{p_usuario:id,p_fecha:form.elements.fecha?.value||fecha,p_quitar:marca||null}
+  }));
+  (f.elements.fecha||f.querySelector('button[type="submit"]')).focus();
+ }
  function editar(id,personaId){
   if(E.data?.yo.rol!=='supervisor')return;
   const persona=E.data.personas.find(p=>p.user_id===personaId);
@@ -194,18 +227,19 @@
   const diaInicial=(!persona&&E.registro&&(hoy<semana||hoy>sumarDias(semana,6)))?semana:hoy;
   const entrada=local(j?.entrada),salida=local(j?.salida||(cerrar?ahora:null));
   const dia=entrada.slice(0,10)||diaInicial, diaSalida=salida.slice(0,10)||dia;
-  const titulo=cerrar?'Anotar salida':j?'Corregir horario':persona?'Anotar entrada':'Agregar horario';
+  const titulo=cerrar?'Anotar salida':j?'Corregir horario':persona?'Anotar entrada':'Agregar registro';
   const usuario=j?.user_id||personaId;
   const campos=`<label>Trabajador<select name="usuario" ${usuario?'disabled':''}>${E.data.personas.map(p=>`<option value="${esc(p.user_id)}" ${p.user_id===usuario?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select></label>
    <label>Fecha<input name="fecha" type="date" required max="${hoy}" value="${dia}"></label>
-   <div class="bt-horas"><label>Entrada<input name="entrada" type="time" required value="${entrada.slice(11)||(persona?local(ahora).slice(11):'')}"></label>
+   <div data-campos-horarios><div class="bt-horas"><label>Entrada<input name="entrada" type="time" required value="${entrada.slice(11)||(persona?local(ahora).slice(11):'')}"></label>
    <label>Salida<input name="salida" type="time" ${cerrar?'required':''} value="${salida.slice(11)}"></label></div>
    ${cerrar?'':'<p>Si todavía está trabajando, dejá la salida vacía.</p>'}
    <label class="bt-otro-dia"><input type="checkbox" name="otroDia" ${diaSalida!==dia?'checked':''}> La salida es otro día</label>
    <div data-fecha-salida ${diaSalida===dia?'hidden':''}><label>Fecha de salida<input type="date" name="fechaSalida" max="${hoy}" value="${diaSalida}"></label></div>
-   <details class="bt-nota"><summary>Motivo (opcional)</summary><label>Motivo<input name="motivo" maxlength="500"></label></details>`;
-  const f=formularioEquipo(titulo,campos,j&&!cerrar?'Guardar corrección':titulo==='Agregar horario'?'Guardar horario':titulo,form=>{
+   <details class="bt-nota"><summary>Motivo (opcional)</summary><label>Motivo<input name="motivo" maxlength="500"></label></details></div>`;
+  const f=formularioEquipo(titulo,campos,j&&!cerrar?'Guardar corrección':titulo==='Agregar registro'?'Guardar horario':titulo,form=>{
    const {usuario,fecha,entrada,salida,otroDia,fechaSalida,motivo}=form.elements;
+   if(esDia())return {metodo:'bitacora_registrar_dia',datos:{p_usuario:usuario.value,p_fecha:fecha.value,p_quitar:null}};
    const inicio=fecha.value+'T'+entrada.value;
    const fin=salida.value?(otroDia.checked?fechaSalida.value:fecha.value)+'T'+salida.value:null;
    const conservar=(valor,original)=>valor&&valor===local(original)?original:iso(valor);
@@ -215,14 +249,21 @@
    return {metodo:'bitacora_corregir',datos:{p_id:j?.id||null,p_usuario:usuario.value,p_version:j?.version||null,p_entrada:desde,p_salida:hasta,p_motivo:motivo.value.trim()}};
   });
   const {otroDia,fecha,fechaSalida}=f.elements;
+  function esDia(){return !j&&porDia(E.data.personas.find(p=>p.user_id===f.elements.usuario.value)||{});}
+  function mostrarModalidad(){
+   const diario=esDia(),bloque=f.querySelector('[data-campos-horarios]');
+   bloque.hidden=diario;bloque.querySelectorAll('input').forEach(el=>el.disabled=diario);
+   f.querySelector('h3').textContent=diario?'Registrar día trabajado':titulo;
+   f.querySelector('button[type="submit"]').textContent=diario?'Guardar día':j&&!cerrar?'Guardar corrección':titulo==='Agregar registro'?'Guardar horario':titulo;
+  }
   function mostrarFechaSalida(){
    f.querySelector('[data-fecha-salida]').hidden=!otroDia.checked;
    fechaSalida.required=otroDia.checked;f.elements.salida.required=cerrar||otroDia.checked;
    fechaSalida.min=fecha.value;
   }
   otroDia.onchange=()=>{if(otroDia.checked&&fechaSalida.value<=fecha.value)fechaSalida.value=sumarDias(fecha.value,1);mostrarFechaSalida();};
-  fecha.oninput=mostrarFechaSalida;mostrarFechaSalida();
-  (cerrar?f.elements.salida:f.elements.entrada).focus();
+  fecha.oninput=mostrarFechaSalida;mostrarFechaSalida();f.elements.usuario.onchange=mostrarModalidad;mostrarModalidad();
+  (esDia()?fecha:cerrar?f.elements.salida:f.elements.entrada).focus();
  }
  function cambiarVista(diaria){
   if(E.loading||E.data?.yo.rol!=='supervisor'||E.diaria===diaria)return;
@@ -236,7 +277,7 @@
   if(!e.target.value||!e.target.validity.valid){e.target.reportValidity();return;}
   E.dia=e.target.value;E.data=null;cargar(true);
  });
- document.addEventListener('click',e=>{const b=e.target.closest('#bt-raiz [data-bt]');if(!b||b.disabled)return;const a=b.dataset.bt;if(a==='diaria'||a==='semanal')cambiarVista(a==='diaria');else if(a==='exportar')asistencia.exportar(E.data,E.dia||asistencia.diaArg(Date.parse(E.data.ahora)),dia=>rpc('bitacora_leer',{p_semana:dia}));else if(a==='marcar')marcar();else if(a==='pausa'||a==='reanudar')marcar(a);else if(a==='pagar'||a==='pago-pendiente')pagoCambiar(b.dataset.id,a==='pago-pendiente');else if(a==='historial-pagos')historialPagos();else if(a==='actualizar')cargar();else if(a==='calcular')calcular(b.dataset.id);else if(a==='eliminar')eliminar(b.dataset.id);else if(a==='trabajador')agregarTrabajador();else if(a==='fichar')editar(null,b.dataset.id);else if(a==='agregar'||a==='editar')editar(b.dataset.id);else if(a==='registro'){E.registro=!E.registro;E.actual=true;E.semana=null;E.data=null;cargar();}else if(E.registro&&['hoy','anterior','siguiente'].includes(a)){E.actual=a==='hoy';E.semana=a==='hoy'?null:sumarDias(E.semana,a==='anterior'?-7:7);cargar();}});
+ document.addEventListener('click',e=>{const b=e.target.closest('#bt-raiz [data-bt]');if(!b||b.disabled)return;const a=b.dataset.bt;if(a==='diaria'||a==='semanal')cambiarVista(a==='diaria');else if(a==='exportar')asistencia.exportar(E.data,E.dia||asistencia.diaArg(Date.parse(E.data.ahora)),dia=>rpc('bitacora_leer',{p_semana:dia}));else if(a==='marcar')marcar();else if(a==='pausa'||a==='reanudar')marcar(a);else if(a==='pagar'||a==='pago-pendiente')pagoCambiar(b.dataset.id,a==='pago-pendiente');else if(a==='historial-pagos')historialPagos();else if(a==='actualizar')cargar();else if(a==='calcular')calcular(b.dataset.id);else if(a==='eliminar')eliminar(b.dataset.id);else if(a==='trabajador')agregarTrabajador();else if(a==='dia'||a==='quitar-dia')registrarDia(b.dataset.id,b.dataset.fecha,b.dataset.marca);else if(a==='fichar')editar(null,b.dataset.id);else if(a==='agregar'||a==='editar')editar(b.dataset.id);else if(a==='registro'){E.registro=!E.registro;E.actual=true;E.semana=null;E.data=null;cargar();}else if(E.registro&&['hoy','anterior','siguiente'].includes(a)){E.actual=a==='hoy';E.semana=a==='hoy'?null:sumarDias(E.semana,a==='anterior'?-7:7);cargar();}});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('bt-modal')&&!document.querySelector('#bt-modal button[type="submit"]')?.disabled)$('bt-modal').remove();});
  window.addEventListener('online',()=>{if(activeTab==='bitacora')cargar();});window.addEventListener('offline',()=>{if(activeTab==='bitacora')render();});
  function refrescarVisible(){
