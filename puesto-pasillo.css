@@ -1,8 +1,7 @@
-.ps-enlace-ingreso { text-decoration: none; }
 .ps-admin { max-width: 42rem; padding: 1.25rem; }
 .ps-admin p { margin: 0 0 14px; }
-.ps-admin [data-ps="enlace"] { margin: 14px 0; }
-.ps-admin input { display: block; width: 100%; margin: 5px 0 10px; padding: 8px; }
+.ps-admin [role="status"] { margin-top: 10px; }
+.ps-admin input { display: block; width: 100%; max-width: 13rem; margin: 5px 0 10px; padding: 8px; }
 #ps-turno p { margin: 6px 0 10px; }
 
 .ps-pagina, .ps-pagina * { box-sizing: border-box; }
@@ -38,8 +37,6 @@
 #ps-pantalla { margin-left: auto; }
 :fullscreen .ps-menu { display: none; }
 :fullscreen .ps-tablero { padding-bottom: 30px; }
-.ps-acceso { align-self: center; margin: 36px 20px; padding: 24px; background: white; border-radius: 14px; }
-.ps-acceso p { margin: 10px 0 18px; }
 .ps-tablero {
   flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: clamp(12px, 2vw, 28px);
   padding: clamp(12px, 2vw, 28px) clamp(12px, 2.5vw, 34px);
@@ -86,17 +83,6 @@
 .ps-vacio { grid-column: 1 / -1; text-align: center; padding: 20px 5px; font-size: clamp(16px, 1.8vw, 24px); }
 .ps-paginacion { margin-top: auto !important; padding: 10px; color: var(--m-tinta-2); text-align: center; }
 .ps-consulta { padding: 20px clamp(12px, 2.5vw, 34px); }
-.ps-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 15px; }
-.ps-filtros label { font-weight: 700; }
-.ps-filtros input[type="search"], .ps-filtros select { display: block; margin-top: 3px; max-width: 100%; }
-.ps-consulta details {
-  background: white; margin-bottom: 8px; border-radius: 9px; padding: 10px 14px;
-  border: 1px solid var(--m-linea);
-}
-.ps-consulta summary { cursor: pointer; font-weight: 720; }
-.ps-consulta summary span { display: inline-block; margin-left: 8px; color: var(--m-tinta-2); font-weight: 500; }
-.ps-consulta details ul { margin-bottom: 4px; padding-left: 24px; }
-.ps-sin-filas { padding: 12px 0; color: var(--m-tinta-2); }
 
 @media (min-width: 651px) and (max-height: 800px) {
   .ps-tablero { padding-block: 16px; }

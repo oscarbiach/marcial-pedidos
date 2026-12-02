@@ -1615,7 +1615,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="armado-pedido.css?v=165">
 <link rel="stylesheet" href="reparto-fotos.css?v=165">
 <link rel="stylesheet" href="retiros-express.css?v=193">
-<link rel="stylesheet" href="puesto-pasillo.css?v=203">
+<link rel="stylesheet" href="puesto-pasillo.css?v=204">
 <link rel="stylesheet" href="gestion.css?v=172">
 <link rel="stylesheet" href="admin.css?v=190">
 <link rel="stylesheet" href="precios-editor.css?v=2">
@@ -1628,6 +1628,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
      (que es justo cuando se carga un pedido en el campo). Version fija. -->
 <script src="./vendor/supabase-2.45.4.min.js"></script>
 <script src="backend-publico.js"></script>
+<script src="puesto-pasillo-acceso.js?v=204"></script>
 <link rel="stylesheet" href="calendario.css?v=176">
 <script src="calendario.js?v=193"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=175">
@@ -1659,7 +1660,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
       <button class="menu-btn" onclick="pickWho('Thiago')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-user"/></svg>Thiago</button>
       <button class="menu-btn" onclick="pickWho('Mateo')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-user"/></svg>Mateo</button>
       <button class="menu-btn" onclick="pickWho('Juan Marcos')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-user"/></svg>Juan Marcos</button>
-      <a class="menu-btn ps-enlace-ingreso" href="puesto-pasillo.html"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-store"/></svg>Puesto Pasillo</a>
+      <button class="menu-btn" onclick="pickWho('PASILLO')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-store"/></svg>PASILLO</button>
       <!-- Siempre disponible: sirve para instalársela a un compañero
            aunque el cartel de abajo ya no esté apareciendo. -->
       <button class="link-instalar" onclick="abrirInstalar()"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-smartphone"/></svg>Cómo instalar la app</button>
@@ -1894,7 +1895,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
         <button type="button" role="tab" id="adm-tab-precios" data-adm="pestana" data-s="precios" aria-controls="adm-precios"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-file-text"/></svg><span>Lista de precios</span></button>
         <button type="button" role="tab" id="adm-tab-historial" data-adm="pestana" data-s="historial" aria-controls="adm-historial"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-calendar"/></svg><span>Historial de pedidos</span></button>
         <button type="button" role="tab" id="adm-tab-auditoria" data-adm="pestana" data-s="auditoria" aria-controls="adm-auditoria"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-file-text"/></svg><span>Auditoría</span></button>
-        <button type="button" role="tab" id="adm-tab-pasillo" data-adm="pestana" data-s="pasillo" aria-controls="adm-pasillo"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-store"/></svg><span>Puesto Pasillo</span></button>
+        <button type="button" role="tab" id="adm-tab-pasillo" data-adm="pestana" data-s="pasillo" aria-controls="adm-pasillo"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-store"/></svg><span>PASILLO</span></button>
       </nav>
     </aside>
     <div class="adm-cuerpo">
@@ -2879,6 +2880,19 @@ function marcarRefrescando(on) {
 }
 
 window.addEventListener('load', async () => {
+  const destino = new URL(location.href);
+  if (destino.searchParams.get('usuario') === 'pasillo') {
+    destino.searchParams.delete('usuario');
+    if (location.protocol !== 'file:') history.replaceState(null, '', destino);
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('whoModal').classList.add('open');
+    pickWho('PASILLO');
+    return;
+  }
+  if (window.PuestoPasilloAcceso?.leer()) {
+    PuestoPasilloAcceso.abrir();
+    return;
+  }
   await sincronizarReloj();
   // La prueba de variantes de carga terminó: quedó el selector a pantalla
   // completa en celular. Se limpia lo que hubiera quedado guardado.
@@ -2926,7 +2940,7 @@ function showWhoPick() {
   document.getElementById('whoPin').style.display = 'none';
 }
 
-function backToWhoPick() { showWhoPick(); }
+function backToWhoPick() { pendingWho = null; showWhoPick(); }
 
 // Paso 1: eligió el nombre. Siempre se pide el PIN, incluso si ya había
 // uno guardado: si está cambiando de usuario, el PIN es otro.
@@ -2935,40 +2949,67 @@ function pickWho(name) {
   document.getElementById('whoPinName').textContent = name;
   document.getElementById('whoPick').style.display = 'none';
   document.getElementById('whoPin').style.display = 'block';
-  document.getElementById('pinInput').value = '';
+  const campo = document.getElementById('pinInput');
+  campo.maxLength = name === 'PASILLO' ? 6 : 4;
+  campo.placeholder = '•'.repeat(campo.maxLength);
+  campo.value = '';
   document.getElementById('pinError').textContent = '';
   setTimeout(() => document.getElementById('pinInput').focus(), 120);
 }
 
 // Paso 2: el PIN no se valida acá — se manda al servidor y se ve si la
 // llamada pasa. Se guarda solo si funcionó (ver loadData).
-// El PIN son 4 números. Se limpia mientras se escribe en vez de avisar
+// Se limpia mientras se escribe en vez de avisar
 // después: el maxlength y el teclado numérico no alcanzan solos — se
 // puede pegar texto, y en la computadora se escribe con teclado común.
 function soloNumerosPin(inp) {
-  const limpio = inp.value.replace(/\D/g, '').slice(0, 4);
+  const limpio = inp.value.replace(/\D/g, '').slice(0, inp.maxLength);
   if (inp.value !== limpio) inp.value = limpio;
   document.getElementById('pinError').textContent = '';
 }
 
 async function submitPin() {
-  const pin = document.getElementById('pinInput').value.trim();
+  const btn = document.getElementById('pinBtn');
+  if (btn.disabled) return;
+  const elegido = pendingWho;
+  const campo = document.getElementById('pinInput');
+  const pin = campo.value.trim();
   if (!pin) { document.getElementById('pinError').textContent = 'Escribí tu PIN'; return; }
-  // Se corta acá y no en el servidor: con menos de 4 no puede ser válido,
-  // así que no tiene sentido esperar el viaje de ida y vuelta para enterarse.
-  if (pin.length !== 4) {
-    document.getElementById('pinError').textContent = 'El PIN son 4 números';
+  if (pin.length !== campo.maxLength) {
+    document.getElementById('pinError').textContent = 'El PIN son ' + campo.maxLength + ' números';
     return;
   }
-  const btn = document.getElementById('pinBtn');
   btn.disabled = true; btn.textContent = 'Verificando…';
   document.getElementById('pinError').textContent = '';
 
   // El PIN debe corresponder al usuario elegido antes de instalar la sesión.
   let r;
-  try { r = await entrarConPin(pin, pendingWho); }
+  try {
+    if (elegido === 'PASILLO') {
+      r = await PuestoPasilloAcceso.ingresar(pin);
+      if (r.ok && pendingWho === elegido) {
+        const anterior = await sb.auth.getSession();
+        if (anterior.error) throw anterior.error;
+        if (anterior.data.session) {
+          const salida = await sb.auth.signOut({ scope: 'local' });
+          if (salida.error) throw salida.error;
+        }
+        if (pendingWho === elegido) {
+          localStorage.removeItem('dm_ped_who');
+          localStorage.removeItem(CACHE_KEY);
+          PuestoPasilloAcceso.guardar(r.clave);
+          PuestoPasilloAcceso.abrir();
+          return;
+        }
+      }
+    } else r = await entrarConPin(pin, elegido);
+  }
   catch (e) { r = { ok: false, error: 'No se pudo conectar. Probá de nuevo.' }; }
 
+  if (pendingWho !== elegido) {
+    btn.disabled = false; btn.textContent = 'Entrar';
+    return;
+  }
   if (!r.ok) {
     btn.disabled = false; btn.textContent = 'Entrar';
     document.getElementById('pinError').textContent = r.error;
@@ -6780,7 +6821,7 @@ function abrirInstalar() {
 <script src="auditoria.js?v=194"></script>
 <script src="bonificaciones-cliente.js?v=194"></script>
 <script src="precios-editor.js?v=3"></script>
-<script src="puesto-pasillo-personal.js?v=202"></script>
+<script src="puesto-pasillo-personal.js?v=204"></script>
 <script src="admin.js?v=201"></script>
 <script src="reparto-fotos.js?v=165"></script>
 <script src="retiros-express.js?v=193"></script>

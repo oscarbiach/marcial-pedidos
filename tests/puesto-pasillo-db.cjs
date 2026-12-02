@@ -1,14 +1,17 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { PGlite } = require('@electric-sql/pglite');
+const { pgcrypto } = require('@electric-sql/pglite/contrib/pgcrypto');
 
 async function comprobar() {
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { pgcrypto } });
   try {
     await db.exec(`
       create role anon;
       create role authenticated;
       create schema auth;
+      create schema extensions;
+      create extension pgcrypto schema extensions;
       create function auth.uid() returns uuid language sql
         as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
       create function public.stock_es_admin() returns boolean language sql
@@ -33,55 +36,72 @@ async function comprobar() {
     }
     const preparar = (id, accion) => valor('select public.puesto_pasillo_retiro($1, $2)', [id, accion]);
     const tablero = (clave, vista) => valor('select public.puesto_pasillo_tablero($1, $2)', [clave, vista]);
-    const activar = () => valor('select public.puesto_pasillo_activar()');
+    const claveAnterior = await valor('select puesto_pasillo_privado.renovar_clave()');
+    await db.exec(fs.readFileSync('supabase/migrations/20261202_puesto_pasillo_pin.sql', 'utf8'));
+    const cambiarPin = pin => valor('select public.puesto_pasillo_pin_guardar($1)', [pin]);
+    const iniciar = pin => valor('select public.puesto_pasillo_iniciar($1)', [pin]);
+    const cerrar = clave => valor('select public.puesto_pasillo_cerrar($1)', [clave]);
+    const pin = '354729';
 
     await db.exec("set test.uid = '00000000-0000-0000-0000-000000000001'; set role authenticated");
-    await assert.rejects(activar(), /No tenés permiso/);
+    await assert.rejects(cambiarPin(pin), /No tenés permiso/);
+    await assert.rejects(valor('select public.puesto_pasillo_activar()'), /permission denied/);
     await db.exec("set test.admin = 'yes'");
-    const clave = await activar();
-    assert.match(clave, /^[a-f0-9]{64}$/);
+    await assert.rejects(cambiarPin('1234'), /6 números/);
+    await cambiarPin(pin);
     assert.deepEqual(await preparar('retiro', 'ver'), { numero: null, listo: null });
     const inicial = await preparar('retiro', 'registrar');
     assert.deepEqual(await preparar('retiro', 'registrar'), inicial);
     await assert.rejects(preparar('reparto', 'registrar'), /no está disponible/);
 
     await db.exec('reset role; set role anon; reset test.uid');
-    await assert.rejects(tablero('a'.repeat(64), 'retiros'), /Acceso del puesto/);
+    await assert.rejects(tablero(claveAnterior, 'retiros_tarjetas'), /Acceso del puesto/);
     await assert.rejects(preparar('retiro', 'listo'), /permission denied/);
-    await assert.rejects(activar(), /permission denied/);
-    assert.deepEqual((await tablero(clave, 'retiros')).filas, [inicial]);
+    await assert.rejects(cambiarPin(pin), /permission denied/);
+    for (let i = 0; i < 5; i++) {
+      assert.match((await iniciar('111111')).error, /incorrecto/);
+    }
+    assert.match((await iniciar(pin)).error, /Demasiados intentos/);
+    await db.exec("reset role; update puesto_pasillo_privado.pin set ventana = now() - interval '16 minutes'; set role anon");
+    const { clave } = await iniciar(pin);
+    assert.match(clave, /^[a-f0-9]{64}$/);
+    await assert.rejects(tablero(clave, 'pedidos'), /Vista no válida/);
     const [tarjeta] = (await tablero(clave, 'retiros_tarjetas')).filas;
     assert.deepEqual(Object.keys(tarjeta).sort(), ['cliente', 'fecha', 'items', 'listo']);
     assert.equal(tarjeta.cliente, 'Cliente privado');
     assert.equal(tarjeta.fecha, '2026-12-02');
     assert.deepEqual(tarjeta.items.map(i => [i.producto, i.cantidad, i.medida]),
       [['Pan', 2, 'caja'], ['Pan', 4, 'unidad']]);
-    const filasStock = (await tablero(clave, 'stock')).filas;
-    assert.deepEqual(filasStock.map(x => [x.medida, x.cantidad]), [['caja', 5], ['unidad', 4]]);
-    assert.ok(filasStock.every(x => !Object.hasOwn(x, 'cliente')));
-    const consulta = (await tablero(clave, 'pedidos')).filas;
-    assert.equal(consulta.find(x => x.cliente === 'Cliente privado').items.length, 2);
+    const filasStock = (await tablero(clave, 'stock_consulta')).filas;
+    assert.equal(filasStock.find(x => x.cliente === 'Cliente privado').items.length, 2);
+    assert.deepEqual(Object.keys(filasStock[0]).sort(), ['cliente', 'fecha', 'items', 'retiro']);
 
     await db.exec("reset role; set role authenticated; set test.uid = '00000000-0000-0000-0000-000000000001'");
     assert.deepEqual(await preparar('retiro', 'listo'), { ...inicial, listo: true });
     assert.deepEqual(await preparar('retiro', 'preparando'), inicial);
     await preparar('retiro', 'listo');
     await db.exec('reset role; set role anon');
-    assert.deepEqual((await tablero(clave, 'retiros')).filas, [{ ...inicial, listo: true }]);
     assert.equal((await tablero(clave, 'retiros_tarjetas')).filas[0].listo, true);
     await db.exec("reset role; update pedidos set estado = 'Despachado' where id = 'retiro'; set role anon");
-    assert.deepEqual((await tablero(clave, 'retiros')).filas, []);
     assert.deepEqual((await tablero(clave, 'retiros_tarjetas')).filas, []);
 
     await db.exec("reset role; update pedidos set estado = 'Pendiente' where id = 'retiro'; set role authenticated");
     const reapertura = await preparar('retiro', 'registrar');
     assert.equal(reapertura.listo, false);
     assert.notEqual(reapertura.numero, inicial.numero);
-    const claveNueva = await activar();
     await db.exec('reset role; set role anon');
-    await assert.rejects(tablero(clave, 'retiros'), /Acceso del puesto/);
-    assert.deepEqual((await tablero(claveNueva, 'retiros')).filas, [reapertura]);
-    console.log('Puesto Pasillo: alta, permisos, consulta y ciclo de turnos verificados.');
+    const segundaSesion = (await iniciar(pin)).clave;
+    assert.notEqual(segundaSesion, clave);
+    await cerrar(clave);
+    await assert.rejects(tablero(clave, 'retiros_tarjetas'), /Acceso del puesto/);
+    assert.equal((await tablero(segundaSesion, 'retiros_tarjetas')).filas[0].listo, false);
+    await db.exec('reset role; set role authenticated');
+    await cambiarPin('460281');
+    await db.exec('reset role; set role anon');
+    await assert.rejects(tablero(segundaSesion, 'retiros_tarjetas'), /Acceso del puesto/);
+    assert.equal((await iniciar(pin)).ok, false);
+    assert.equal((await iniciar('460281')).ok, true);
+    console.log('PASILLO: PIN, sesiones, permisos y ciclo de retiros verificados.');
   } finally {
     await db.close();
   }
