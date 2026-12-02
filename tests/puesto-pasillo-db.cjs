@@ -38,6 +38,7 @@ async function comprobar() {
     const tablero = (clave, vista) => valor('select public.puesto_pasillo_tablero($1, $2)', [clave, vista]);
     const claveAnterior = await valor('select puesto_pasillo_privado.renovar_clave()');
     await db.exec(fs.readFileSync('supabase/migrations/20261202_puesto_pasillo_pin.sql', 'utf8'));
+    await db.exec(fs.readFileSync('supabase/migrations/20261202_puesto_pasillo_pin_reinicio.sql', 'utf8'));
     const cambiarPin = pin => valor('select public.puesto_pasillo_pin_guardar($1)', [pin]);
     const iniciar = pin => valor('select public.puesto_pasillo_iniciar($1)', [pin]);
     const cerrar = clave => valor('select public.puesto_pasillo_cerrar($1)', [clave]);
@@ -95,9 +96,16 @@ async function comprobar() {
     await cerrar(clave);
     await assert.rejects(tablero(clave, 'retiros_tarjetas'), /Acceso del puesto/);
     assert.equal((await tablero(segundaSesion, 'retiros_tarjetas')).filas[0].listo, false);
-    await db.exec('reset role; set role authenticated');
+    await db.exec(`
+      reset role;
+      insert into puesto_pasillo_privado.sesiones (hash, vence)
+      values (sha256(convert_to('sesión vencida', 'UTF8')), now() - interval '1 day');
+      set role authenticated;
+    `);
     await cambiarPin('460281');
-    await db.exec('reset role; set role anon');
+    await db.exec('reset role');
+    assert.equal(await valor('select (select count(*) from puesto_pasillo_privado.sesiones)::integer'), 1);
+    await db.exec('set role anon');
     await assert.rejects(tablero(segundaSesion, 'retiros_tarjetas'), /Acceso del puesto/);
     assert.equal((await iniciar(pin)).ok, false);
     assert.equal((await iniciar('460281')).ok, true);
