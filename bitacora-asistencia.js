@@ -64,6 +64,18 @@ window.BitacoraAsistencia = (() => {
     let conActividad = 0;
     const filas = d.personas.map(p => {
       const tramos = porPersona.get(p.user_id) || [];
+      const registrado = p.dias?.find(d => d.fecha === dia);
+      if (p.modalidad === 'dia') {
+        if (registrado) conActividad++;
+        const id = atributo(p.user_id), nombre = normalizar(p.nombre);
+        const accion = registrado?.marca
+          ? `<button data-bt="quitar-dia" data-id="${id}" data-fecha="${dia}" data-marca="${atributo(registrado.marca)}">Quitar día</button>`
+          : registrado ? 'Registrado en los horarios de esa fecha.' : `<button data-bt="dia" data-id="${id}" data-fecha="${dia}">Registrar día trabajado</button>`;
+        return `<details class="bt-fila" data-persona="${id}" data-nombre="${atributo(nombre)}"
+          ${abiertos.has(p.user_id)?'open':''} ${nombre.includes(normalizar(busqueda))?'':'hidden'}>
+          <summary><b>${esc(p.nombre)}</b><span class="bt-estado ${registrado?'on':''}">${registrado?'Día trabajado':'Sin registrar'}</span>
+          <span class="bt-duracion">Por día</span></summary><div class="bt-dia-marcar">${accion}</div></details>`;
+      }
       const enPausa = dia === hoy && Boolean(p.pausa_desde);
       const trabajando = dia === hoy && Boolean(p.activa);
       const conHoras = tramos.length > 0;
@@ -76,7 +88,7 @@ window.BitacoraAsistencia = (() => {
         <span class="bt-duracion" title="Tiempo trabajado en el día">${duracion(total(tramos))}</span></summary>
         ${detalle(tramos,true)}${dia===hoy?`<button class="bt-dia-marcar" data-bt="fichar" data-id="${atributo(p.user_id)}">${trabajando?'Anotar salida':enPausa?'Agregar horario':'Anotar entrada'}</button>`:''}</details>`;
     });
-    return `<section class="bt-diario"><div class="bt-dia-cab"><h3>Asistencia diaria</h3><button data-bt="exportar">Descargar horas</button></div>
+    return `<section class="bt-diario"><div class="bt-dia-cab"><h3>Asistencia diaria</h3><button data-bt="exportar">Descargar asistencia</button></div>
       <div class="bt-dia-filtros"><label>Fecha<input type="date" id="bt-dia" value="${dia}" max="${hoy}"></label>
       <label>Buscar trabajador<input type="search" id="bt-buscar" placeholder="Nombre o apellido" value="${atributo(busqueda)}"></label></div>
       <p class="bt-conteo">Con actividad <b>${conActividad}</b> · Sin fichajes <b>${d.personas.length - conActividad}</b></p>
@@ -101,7 +113,7 @@ window.BitacoraAsistencia = (() => {
 
   async function informe(desde, hasta, persona, detallado, leer, vigente) {
     const cabecera = ['Fecha', 'Trabajador'];
-    const filas = [cabecera.concat(detallado ? ['Entrada', 'Salida', 'Estado del registro', 'Tiempo en el día'] : ['Tiempo cerrado', 'Tiempo en curso', 'Total trabajado'])];
+    const filas = [cabecera.concat(detallado ? ['Entrada', 'Salida', 'Estado del registro', 'Tiempo en el día'] : ['Tiempo cerrado', 'Tiempo en curso', 'Total trabajado']).concat('Días trabajados')];
     let dia = desde, corte;
     while (dia <= hasta && vigente()) {
       const datos = await leer(dia);
@@ -115,11 +127,18 @@ window.BitacoraAsistencia = (() => {
         const tramos = tramosDelDia(datos.jornadas, dia, corte);
         for (const p of personas) {
           const propios = tramos.filter(t => t.j.user_id === p.user_id);
+          const fechaTrabajada = p.dias?.find(d => d.fecha === dia);
+          if (p.modalidad === 'dia' || fechaTrabajada?.marca) {
+            if (fechaTrabajada) filas.push(detallado
+              ? [dia, p.nombre, '', '', 'Día trabajado', '', 1]
+              : [dia, p.nombre, '', '', '', 1]);
+            if (p.modalidad === 'dia') continue;
+          }
           if (detallado) {
-            for (const {j, ms} of propios) filas.push([dia, p.nombre, marca(j.entrada), marca(j.salida), j.fin_pausa ? 'Pausa' : j.salida ? 'Salida' : 'Abierto', duracion(ms)]);
+            for (const {j, ms} of propios) filas.push([dia, p.nombre, marca(j.entrada), marca(j.salida), j.fin_pausa ? 'Pausa' : j.salida ? 'Salida' : 'Abierto', duracion(ms), '']);
           } else if (propios.length) {
             const cerrado = total(propios.filter(t => t.j.salida)), trabajado = total(propios);
-            filas.push([dia, p.nombre, duracion(cerrado), duracion(trabajado - cerrado), duracion(trabajado)]);
+            filas.push([dia, p.nombre, duracion(cerrado), duracion(trabajado - cerrado), duracion(trabajado), '']);
           }
         }
         dia = sumarDias(dia, 1);
@@ -134,11 +153,11 @@ window.BitacoraAsistencia = (() => {
     const hoy = diaArg(Date.parse(d.ahora)), m = document.createElement('div');
     m.id = 'bt-modal'; m.className = 'bt-overlay';
     m.innerHTML = `<form class="bt-dialog" role="dialog" aria-modal="true" aria-labelledby="bt-export-titulo">
-      <h3 id="bt-export-titulo">Descargar horas</h3><div class="bt-horas">
+      <h3 id="bt-export-titulo">Descargar asistencia</h3><div class="bt-horas">
       <label>Desde<input type="date" name="desde" required value="${dia}" max="${hoy}"></label>
       <label>Hasta<input type="date" name="hasta" required value="${dia}" max="${hoy}"></label></div>
       <label>Trabajador<select name="persona"><option value="">Todo el equipo</option>${d.personas.map(p=>`<option value="${atributo(p.user_id)}">${esc(p.nombre)}</option>`).join('')}</select></label>
-      <label>Informe<select name="tipo"><option value="resumen">Resumen diario de horas</option><option value="detalle">Detalle de entradas y salidas</option></select></label>
+      <label>Informe<select name="tipo"><option value="resumen">Resumen diario</option><option value="detalle">Detalle de asistencia</option></select></label>
       <p role="status"></p><div class="bt-form-acciones"><button type="button">Cerrar</button><button type="submit">Descargar CSV</button></div></form>`;
     document.getElementById('bt-modal')?.remove(); document.body.appendChild(m);
     const f = m.querySelector('form'), {desde,hasta,persona,tipo} = f.elements;

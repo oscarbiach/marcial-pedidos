@@ -32,6 +32,7 @@ function setup(opts={}){
     {producto:'Sin respaldo',tipo:'pendiente',nota:'Sin referencia verificada',fila:2}]}};
   }
   if(q.name==='admin_clientes_con_bonif')return {data:['c1']};
+  if(q.table==='prep_cola'&&opts.reparto)return {data:[{pedido_id:'p1',etapa:'preparando',version:1}]};
   if(q.name==='admin_bonif_guardar'){
    const a=q.args;
    db.acuerdos=[{clave:'carne',producto:a.p_producto,modo:a.p_modo,iva:a.p_iva,lista:a.p_lista*(a.p_lista_neta?1+a.p_iva/100:1),
@@ -184,6 +185,18 @@ test('desde el pedido se edita el precio con IVA y se filtran clientes',async({b
  await page.locator('#adm-cli-con-bonif').check();
  await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);
  await expect(page.locator('#adm-cli-lista')).toContainText('Almacén del Centro');
+ expect(page.errors).toEqual([]);await page.close();
+});
+
+test('Reparto abre la ficha en el celular y vuelve al mismo pedido',async({browser})=>{
+ const s=setup({reparto:true}),page=await abrir(browser,s,'Oscar',{width:390,height:844});
+ await page.evaluate(()=>goTab('reparto'));
+ const atajo=page.locator('.rv-card[data-id="p1"] [data-ficha-nombre]');
+ await atajo.click();
+ await expect(page.locator('#adm-ficha-h')).toHaveText('Almacén del Centro');
+ await page.keyboard.press('Escape');
+ await expect(atajo).toBeVisible();
+ expect(await page.evaluate(()=>activeTab)).toBe('reparto');
  expect(page.errors).toEqual([]);await page.close();
 });
 
