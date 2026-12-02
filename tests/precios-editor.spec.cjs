@@ -7,16 +7,16 @@ const initial = [
   {identidad:{codigo:'P2',nombre:'Con fórmula',rubro:'Kalis'},precios:{kilo:null,unidad:800,caja:38400,publicar:true},bloqueados:{unidad:true,caja:true},tipoCaja:'CAJA',version:'v4',motivo:''}
 ];
 async function open(page, options={}) {
-  const state = {products:clone(initial), writes:[], operations:new Map(), history:[], failOnce:options.failOnce, conflict:options.conflict};
+  const state = {products:clone(options.products || initial), reads:0, writes:[], operations:new Map(), history:[], failOnce:options.failOnce, conflict:options.conflict};
   await page.route('https://script.google.com/**',async route=>{
     const body=route.request().postDataJSON();
     let data;
-    if(body.accion==='listar') {if(state.holdList) await state.holdList; data={productos:state.products};}
+    if(body.accion==='listar') {state.reads++; if(state.holdList) await state.holdList; data={productos:state.products};}
     if(body.accion==='estado') {const p=state.products.find(p=>p.identidad.codigo===body.identidad.codigo);data={coincide:true,publicar:p.precios.publicar,version:p.version};}
     if(body.accion==='historial') data=state.history;
     if(body.accion==='guardar') {
       state.writes.push(body);
-      if(state.conflict)return route.fulfill({json:{ok:false,codigo:'CONFLICTO',mensaje:'Otro cambio se guardó antes. Actualizá el producto y revisá los valores.'}});
+      if(state.conflict && (!options.conflictCode || body.identidad.codigo===options.conflictCode))return route.fulfill({json:{ok:false,codigo:'CONFLICTO',mensaje:'Otro cambio se guardó antes. Actualizá el producto y revisá los valores.'}});
       if(state.operations.has(body.operacion))data=state.operations.get(body.operacion);
       else {
         const p=state.products.find(p=>p.identidad.codigo===body.identidad.codigo),before=clone(p.precios);
@@ -24,97 +24,150 @@ async function open(page, options={}) {
         data={guardado:true,producto:clone(p)};state.operations.set(body.operacion,data);
         state.history.push({nombre:p.identidad.nombre,en:'2026-12-02T15:00:00Z',autor:'Oscar',antes:before,despues:clone(p.precios),campos:Object.keys(body.cambios)});
       }
-      if(state.failOnce){state.failOnce=false;return route.abort();}
+      if(state.failOnce && (!options.failCode || body.identidad.codigo===options.failCode)){state.failOnce=false;return route.abort();}
     }
     await route.fulfill({json:{ok:true,datos:data}});
   });
-  await page.route('**/editor-prueba',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="marca/tokens.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="precios-editor.css"></head><body style="margin:0;font-family:var(--m-fuente)"><main id="admin-modal" style="height:95vh;max-width:1400px;margin:15px auto"><h1>Lista de precios</h1><section id="adm-precios" style="height:80vh;padding:16px"></section></main><script>window.sb={auth:{getSession:async()=>({data:{session:{access_token:'test.jwt.signature'}}})}};window.GestionUI={admin:()=>true};</script><script src="precios-editor.js"></script><script>PreciosEditor.abrir();</script></body></html>`}));
+  await page.route('**/editor-prueba',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="marca/tokens.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="precios-editor.css"></head><body style="margin:0;font-family:var(--m-fuente)"><main id="admin-modal" style="height:95vh;max-width:1400px;margin:15px auto"><h1>Lista de precios</h1><section id="adm-precios" style="height:80vh;padding:16px"></section></main><script>window.sb={auth:{getSession:async()=>({data:{session:{access_token:'test.jwt.signature',user:{id:'oscar'}}}})}};window.GestionUI={admin:()=>true};</script><script src="precios-editor.js"></script><script>PreciosEditor.abrir();</script></body></html>`}));
   await page.goto('http://127.0.0.1:4173/editor-prueba');
-  await expect(page.locator('#pe-message')).toHaveText('4 productos en la lista original');
+  await expect(page.locator('#pe-message')).toHaveText(state.products.length+' productos en la lista original');
   return state;
 }
-test('guarda el precio y la publicación, comprueba el espejo y muestra el historial',async({page},testInfo)=>{
+const cell=(page,field,name)=>page.getByLabel(field+' · '+name,{exact:true});
+const save=page=>page.getByRole('button',{name:'Guardar cambios',exact:true});
+test('edita varias filas en la grilla y guarda únicamente las celdas modificadas',async({page},testInfo)=>{
   const s=await open(page);
-  await page.getByRole('button',{name:'CUADRADA',exact:true}).click();
-  await page.screenshot({path:testInfo.outputPath('editor-escritorio.png')});
-  await page.getByLabel('Precio por kilo', {exact:true}).fill('20123,45');
-  await page.getByLabel('Publicar en la lista para clientes').uncheck();
-  await page.getByRole('button',{name:'Guardar cambios'}).click();
-  await expect(page.locator('#pe-message')).toHaveText('Guardado en Sheets.');
-  await expect(page.locator('#pe-status')).toHaveText('El producto ya está fuera de la lista pública.');
-  expect(s.writes[0].cambios).toEqual({kilo:20123.45,publicar:false});
-  await page.getByRole('button',{name:'Historial',exact:true}).click();
-  await expect(page.locator('.pe-history')).toContainText('Oscar');
-  await expect(page.locator('.pe-history')).toContainText('20.123,45');
-});
-test('reintentar después de perder la respuesta conserva operación e importes decimales',async({page})=>{
-  const s=await open(page,{failOnce:true});
-  await page.getByRole('button',{name:'Crema 5 lts',exact:true}).click();
-  await page.getByLabel('Publicar en la lista para clientes').check();
-  await page.getByRole('button',{name:'Guardar cambios'}).click();
-  await expect(page.getByRole('button',{name:'Reintentar guardado'})).toBeEnabled();
-  await expect(page.getByLabel('Precio por kilo',{exact:true})).toBeDisabled();
-  await page.getByRole('button',{name:'Reintentar guardado'}).click();
-  await expect(page.locator('#pe-message')).toHaveText('Guardado en Sheets.');
-  expect(s.writes[0].operacion).toBe(s.writes[1].operacion);
-  expect(s.writes[0].cambios).toEqual({publicar:true});
+  await page.screenshot({path:testInfo.outputPath('grilla-escritorio.png')});
+  await cell(page,'Precio por kilo','CUADRADA').fill('20123,45');
+  await cell(page,'Publicar','CUADRADA').uncheck();
+  await cell(page,'Publicar','Crema 5 lts').check();
+  await expect(page.locator('#pe-pending')).toHaveText('2 filas sin guardar');
+  await save(page).click();
+  await expect(page.locator('#pe-message')).toHaveText('2 filas guardadas en Sheets.');
+  await expect(page.getByRole('row').filter({hasText:'CUADRADA'})).toContainText('fuera de la lista pública');
+  expect(s.writes.map(w=>w.cambios)).toEqual([{kilo:20123.45,publicar:false},{publicar:true}]);
   expect(s.products[1].precios.kilo).toBe(7301.538461538461);
-  expect(s.history).toHaveLength(1);
+  await page.getByRole('button',{name:'Historial',exact:true}).click();
+  await expect(page.locator('.pe-history')).toHaveCount(2);
+  await expect(page.locator('.pe-history').first()).toContainText('20.123,45');
+  await page.getByRole('button',{name:'Volver a la lista'}).click();
+  await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('20123,45');
 });
-test('conserva fórmulas y señala productos que requieren verificar su código',async({page})=>{
+test('conserva el foco al tabular y no reconstruye la tabla al editar una celda',async({page})=>{
+  await open(page);
+  await page.evaluate(()=>{
+    window.cellRemoved=false;
+    const input=document.querySelector('[data-pe-field="kilo"]');
+    new MutationObserver(()=>{if(!input.isConnected) window.cellRemoved=true;}).observe(document.querySelector('#pe-body'),{childList:true,subtree:true});
+  });
+  const price=cell(page,'Precio por kilo','CUADRADA');
+  await price.fill('23000');
+  await price.press('Tab');
+  await expect(cell(page,'Precio por unidad','CUADRADA')).toBeFocused();
+  await expect(price).toHaveValue('23000');
+  expect(await page.evaluate(()=>window.cellRemoved)).toBe(false);
+});
+test('una respuesta perdida en la segunda fila reintenta solo esa operación',async({page})=>{
+  const s=await open(page,{failOnce:true,failCode:'5'});
+  await cell(page,'Precio por kilo','CUADRADA').fill('21000');
+  await cell(page,'Publicar','Crema 5 lts').check();
+  await save(page).click();
+  await expect(page.getByRole('button',{name:'Reintentar guardado'})).toBeEnabled();
+  await expect(cell(page,'Precio por kilo','Crema 5 lts')).toBeDisabled();
+  await expect(page.locator('#pe-pending')).toHaveText('1 fila sin guardar');
+  await page.getByRole('button',{name:'Reintentar guardado'}).click();
+  await expect(page.locator('#pe-message')).toHaveText('1 fila guardada en Sheets.');
+  expect(s.writes.map(w=>w.identidad.codigo)).toEqual(['C1','5','5']);
+  expect(s.writes[1].operacion).toBe(s.writes[2].operacion);
+  expect(s.history).toHaveLength(2);
+});
+test('protege fórmulas y códigos, y valida todas las filas antes de guardar',async({page})=>{
   const s=await open(page);
-  await page.getByRole('button',{name:'Sin código',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Guardar cambios'})).toBeDisabled();
-  await expect(page.locator('.pe-warning')).toContainText('Falta el código Dubix');
-  await page.getByRole('button',{name:'Con fórmula',exact:true}).click();
-  await expect(page.getByLabel('Precio por unidad',{exact:false})).toBeDisabled();
-  await page.getByLabel('Publicar en la lista para clientes').uncheck();
-  await page.getByRole('button',{name:'Guardar cambios'}).click();
-  await expect(page.locator('#pe-message')).toHaveText('Guardado en Sheets.');
-  expect(s.writes[0].cambios).toEqual({publicar:false});
+  await expect(cell(page,'Precio por unidad','Sin código')).toBeDisabled();
+  await expect(cell(page,'Precio por unidad','Con fórmula')).toBeDisabled();
+  await cell(page,'Precio por kilo','CUADRADA').fill('21000');
+  await cell(page,'Precio por kilo','Crema 5 lts').fill('-1');
+  await save(page).click();
+  await expect(page.locator('#pe-message')).toContainText('Crema 5 lts');
+  expect(s.writes).toHaveLength(0);
+  await cell(page,'Precio por kilo','Crema 5 lts').fill('7301,538461538461');
+  await cell(page,'Publicar','Con fórmula').uncheck();
+  await save(page).click();
+  await expect(page.locator('#pe-message')).toHaveText('2 filas guardadas en Sheets.');
+  expect(s.writes[1].cambios).toEqual({publicar:false});
 });
-test('el conflicto mantiene el borrador y exige recargar antes de sobrescribir',async({page})=>{
-  const s=await open(page,{conflict:true});
-  await page.getByRole('button',{name:'CUADRADA',exact:true}).click();
-  await page.getByLabel('Precio por kilo',{exact:true}).fill('22000');
-  await page.getByRole('button',{name:'Guardar cambios'}).click();
-  await expect(page.locator('#pe-message')).toContainText('Otro cambio');
-  await expect(page.getByLabel('Precio por kilo',{exact:true})).toHaveValue('22000');
-  expect(s.history).toHaveLength(0);
+test('conserva las filas pendientes tras un conflicto y no repite las ya guardadas',async({page})=>{
+  const s=await open(page,{conflict:true,conflictCode:'5'});
+  await cell(page,'Precio por kilo','CUADRADA').fill('22000');
+  await cell(page,'Precio por kilo','Crema 5 lts').fill('7400');
+  await save(page).click();
+  await expect(page.locator('#pe-message')).toContainText('1 fila guardada.');
+  await expect(cell(page,'Precio por kilo','Crema 5 lts')).toHaveValue('7400');
+  await expect(cell(page,'Precio por kilo','Crema 5 lts')).toBeDisabled();
   await page.getByRole('button',{name:'Actualizar',exact:true}).click();
   await expect(page.locator('#pe-message')).toContainText('Guardá o descartá');
+  await save(page).click();
+  expect(s.writes).toHaveLength(2);
+  await page.getByRole('button',{name:'Descartar cambios'}).click();
+  s.conflict=false;
+  await page.getByRole('button',{name:'Actualizar',exact:true}).click();
+  await expect(cell(page,'Precio por kilo','Crema 5 lts')).toHaveValue('7301,538461538461');
 });
-test('la edición y el historial permiten volver a la lista en el teléfono',async({page},testInfo)=>{
+test('731 productos usan páginas livianas y conservan borradores al buscar y paginar',async({page},testInfo)=>{
+  const products=Array.from({length:731},(_,i)=>({...clone(initial[0]),identidad:{codigo:'D'+i,nombre:'Producto '+i,rubro:'Rubro'},version:'v'+i}));
+  const s=await open(page,{products});
+  await expect(page.locator('#pe-body tr')).toHaveCount(50);
+  await expect(page.locator('#pe-range')).toHaveText('1–50 de 731');
+  await cell(page,'Precio por kilo','Producto 0').fill('25000');
+  await page.getByRole('button',{name:'Siguiente',exact:true}).click();
+  await cell(page,'Precio por kilo','Producto 50').fill('26000');
+  await page.getByRole('searchbox',{name:'Buscar precio'}).fill('Producto 730');
+  await expect(page.locator('#pe-body tr')).toHaveCount(1);
+  await expect(cell(page,'Precio por kilo','Producto 730')).toBeVisible();
+  await expect(page.locator('#pe-pending')).toHaveText('2 filas sin guardar');
+  await page.getByRole('searchbox',{name:'Buscar precio'}).fill('');
+  await expect(cell(page,'Precio por kilo','Producto 0')).toHaveValue('25000');
+  await save(page).click();
+  await expect(page.locator('#pe-message')).toHaveText('2 filas guardadas en Sheets.');
+  expect(s.writes.map(w=>w.identidad.codigo)).toEqual(['D0','D50']);
+  await page.screenshot({path:testInfo.outputPath('grilla-731.png')});
+});
+test('en el teléfono se edita en la misma grilla con desplazamiento horizontal',async({page},testInfo)=>{
   await page.setViewportSize({width:390,height:844});
   await open(page);
-  await page.getByRole('button',{name:'CUADRADA',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Guardar cambios'})).toBeVisible();
-  await page.screenshot({path:testInfo.outputPath('editor-celular.png')});
-  await page.getByLabel('Precio por kilo',{exact:true}).fill('20100');
-  await page.getByRole('button',{name:'Guardar cambios'}).click();
-  await expect(page.locator('#pe-message')).toHaveText('Guardado en Sheets.');
-  await page.getByRole('button',{name:'Volver a la lista'}).click();
-  await expect(page.locator('#pe-list')).toBeVisible();
-  await page.getByRole('button',{name:'Historial',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Últimos cambios'})).toBeVisible();
-  await page.getByRole('button',{name:'Volver a la lista'}).click();
-  await expect(page.locator('#pe-list')).toBeVisible();
+  await cell(page,'Precio por kilo','CUADRADA').fill('20100');
+  await save(page).click();
+  await expect(page.locator('#pe-message')).toHaveText('1 fila guardada en Sheets.');
+  expect(await page.locator('#adm-precios').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+  expect(await page.locator('#pe-list').evaluate(e=>e.scrollWidth>e.clientWidth)).toBe(true);
+  await page.screenshot({path:testInfo.outputPath('grilla-celular.png')});
 });
-test('actualizar evita perder una edición durante la lectura y normaliza importes equivalentes',async({page})=>{
-  const s=await open(page);
-  await page.getByRole('button',{name:'CUADRADA',exact:true}).click();
-  let release;
+test('actualizar bloquea la edición durante la lectura y los valores equivalentes no ensucian la fila',async({page})=>{
+  const s=await open(page); let release;
   s.holdList=new Promise(resolve=>{release=resolve;});
   await page.getByRole('button',{name:'Actualizar',exact:true}).click();
-  await expect(page.getByLabel('Precio por kilo',{exact:true})).toBeDisabled();
-  await expect(page.getByRole('button',{name:'Guardar cambios'})).toBeDisabled();
+  await expect(cell(page,'Precio por kilo','CUADRADA')).toBeDisabled();
   s.products[0].precios.kilo=20100;s.products[0].version='v5';release();
-  await expect(page.getByLabel('Precio por kilo',{exact:true})).toBeEnabled();
-  await expect(page.getByLabel('Precio por kilo',{exact:true})).toHaveValue('20100');
-  await page.getByLabel('Precio por kilo',{exact:true}).fill('20100.0');
-  await page.getByRole('button',{name:'Guardar cambios'}).click();
-  await expect(page.locator('#pe-message')).toHaveText('No hay cambios para guardar.');
-  await page.getByRole('button',{name:'Crema 5 lts',exact:true}).click();
-  await expect(page.locator('#pe-detail h3')).toHaveText('Crema 5 lts');
+  await expect(cell(page,'Precio por kilo','CUADRADA')).toBeEnabled();
+  await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('20100');
+  await cell(page,'Precio por kilo','CUADRADA').fill('20100.0');
+  await expect(save(page)).toBeDisabled();
   expect(s.writes).toHaveLength(0);
+});
+test('reabrir conserva borradores y reutiliza datos sin duplicar eventos; otro usuario no los hereda',async({page})=>{
+  const s=await open(page);
+  await cell(page,'Precio por kilo','CUADRADA').fill('21500');
+  for(let i=0;i<3;i++){
+    await page.evaluate(()=>{PreciosEditor.cerrar();PreciosEditor.abrir();});
+    await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('21500');
+  }
+  expect(s.reads).toBe(1);
+  await save(page).click();
+  await expect(page.locator('#pe-message')).toHaveText('1 fila guardada en Sheets.');
+  expect(s.writes).toHaveLength(1);
+  await cell(page,'Precio por kilo','CUADRADA').fill('99999');
+  await page.evaluate(()=>{PreciosEditor.cerrar();sb.auth.getSession=async()=>({data:{session:{access_token:'another',user:{id:'joaquin'}}}});PreciosEditor.abrir();});
+  await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('21500');
+  await expect(save(page)).toBeDisabled();
+  expect(s.reads).toBe(2);
 });
