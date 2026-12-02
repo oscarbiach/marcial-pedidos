@@ -8,11 +8,13 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v191';
+const CACHE = 'dm-pedidos-v192';
 
 const SHELL = [
   './',
   './index.html',
+  './retiros-express.js?v=192',
+  './retiros-express.css?v=192',
   './hoy.css?v=186',
   './vendor/supabase-2.45.4.min.js',
   './manifest.webmanifest',
@@ -57,7 +59,7 @@ const SHELL = [
   './stock-pantalla.css?v=185',
   './preparacion.js?v=117',
   './preparacion.css',
-  './reparto-vivo.js?v=190',
+  './reparto-vivo.js?v=192',
   './turnos.js?v=170',
   './turnos.css?v=157',
   './reparto-vivo.css?v=184',

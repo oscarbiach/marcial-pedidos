@@ -18,6 +18,13 @@ async function setup(browser,{turnosPlegados=false}={}){
  const itemRows=id=>db.prep_items.filter(x=>db.pedidos.find(p=>p.id===id)?.pedido_items.some(i=>i.id===x.item_id));
  async function emit(table){await Promise.all(pages.filter(p=>!p.isClosed()).map(p=>p.evaluate(t=>(window.__listeners||[]).filter(([name])=>name===t).forEach(([,cb])=>cb({})),table)));}
  async function request(q){
+  if(q.name==='retiro_evidencia_guardar'){
+   if(failItem)return {error:{message:'Sin conexión'}};
+   const a=q.args;writes.push(q);let x=db.prep_items.find(x=>x.item_id===a.p_item);if(!x){x={item_id:a.p_item};db.prep_items.push(x);}
+   if(a.p_cambiar_peso)x.peso=a.p_peso;
+   if(a.p_ruta){let paths=[x.foto,...x.fotos_extra||[]].filter(Boolean);paths=a.p_quitar?paths.filter(p=>p!==a.p_ruta):[...new Set([...paths,a.p_ruta])];x.foto=paths[0]||null;x.fotos_extra=paths.slice(1);}
+   setTimeout(()=>emit('prep_items'),0);return {data:structuredClone(x)};
+  }
   if(q.name==='proveedores_llegadas_leer')return {data:structuredClone((db.proveedores_llegadas||[]).filter(p=>p.fecha>=q.args.p_desde&&p.fecha<=q.args.p_hasta))};
   if(q.name==='proveedores_pagos_leer')return {data:{pagos:structuredClone(db.proveedores_pagos||[]),puede_transferir:['Oscar','Joaquin','Thiago'].includes(q.who),puede_cargar:q.who==='Joaquin'}};
   if(q.name==='proveedores_pagos_guardar'){
@@ -369,6 +376,42 @@ function enCola(s,etapa='preparando') {
  s.db.prep_cola=[{pedido_id:'p1',etapa,version:1,actualizado_por:'Oscar'}];
 }
 const fotoPrueba={name:'balanza.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=','base64')};
+test('retiros express: peso automático, varias fotos, galería y remito conservado',async({browser})=>{
+ const s=await setup(browser);s.db.pedidos[2].remito_hecho=true;
+ const p=await s.open('Oscar');await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
+ await p.locator('[data-retiro-fotos="p3"]').click();
+ const d=p.locator('.rx-dialog');await expect(d.locator('[data-rx-peso="3"]')).toBeVisible();
+ await d.locator('[data-rx-peso="3"]').fill('5,45');await d.locator('h2').click();
+ await expect.poll(()=>s.db.prep_items[0]?.peso).toBe(5.45);
+ const chooser=p.waitForEvent('filechooser');await d.locator('[data-rx-add="3"]').click();await(await chooser).setFiles([fotoPrueba,{...fotoPrueba,name:'segunda.png'}]);
+ await expect(d.locator('.rx-thumb')).toHaveCount(2);
+ await d.locator('[data-rx-view]').first().click();await expect(d.locator('.rf-viewer')).toBeVisible();
+ await p.keyboard.press('Escape');await expect(d.locator('.rf-viewer')).toHaveCount(0);await expect(d).toBeVisible();
+ await d.locator('[data-rx-peso="3"]').fill('6');await d.locator('[data-rx-close]').click();await expect(d).toHaveCount(0);
+ expect(s.db.prep_items[0].peso).toBe(6);expect(s.db.prep_items[0].fotos_extra).toHaveLength(1);
+ expect(s.db.pedidos[2].remito_hecho).toBe(true);expect(s.db.prep_cola).toHaveLength(0);
+ await expect(p.locator('[data-retiro-fotos="p3"]')).toHaveClass(/rx-con-datos/);
+ await p.locator('[data-retiro-fotos="p3"]').click();await expect(d.locator('[data-rx-peso="3"]')).toHaveValue('6');
+ await d.locator('[data-rx-delete]').first().click();await expect(d.locator('.rx-thumb')).toHaveCount(1);
+ await p.screenshot({path:'test-results/retiros-express.png'});expect(s.errors).toEqual([]);await s.close();
+});
+test('retiros express: error recuperable, iPad y retiro despachado solo consulta',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Oscar');await p.setViewportSize({width:820,height:1180});
+ await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);await p.locator('[data-retiro-fotos="p3"]').click();
+ const d=p.locator('.rx-dialog'),input=d.locator('[data-rx-peso="3"]');await expect(input).toHaveAttribute('inputmode','decimal');
+ s.failItem(true);await input.fill('7.2');await d.locator('h2').click();await expect(d.locator('[data-rx-retry="3"]')).toBeVisible();
+ await d.locator('[data-rx-close]').click();await expect(d).toBeVisible();
+ s.failItem(false);await d.locator('[data-rx-retry="3"]').click();await expect.poll(()=>s.db.prep_items[0]?.peso).toBe(7.2);
+ s.failPhoto(true);const chooser=p.waitForEvent('filechooser');await d.locator('[data-rx-add="3"]').click();await(await chooser).setFiles([fotoPrueba,{...fotoPrueba,name:'segunda.png'}]);
+ await expect.poll(()=>s.uploads.length).toBe(2);await expect(d.locator('[data-rx-retry="3"]')).toBeVisible();
+ s.failPhoto(false);await d.locator('[data-rx-retry="3"]').click();await expect(d.locator('.rx-thumb')).toHaveCount(2);
+ expect(s.db.prep_items[0].fotos_extra).toHaveLength(1);expect(new Set(s.uploads.map(x=>x.upload)).size).toBe(2);
+ expect(await d.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+ await d.locator('[data-rx-close]').click();await expect(d).toHaveCount(0);
+ s.db.pedidos[2].estado='Despachado';await p.evaluate(()=>RetiroExpress.abrir('p3'));
+ await expect(input).toHaveAttribute('readonly','');await expect(d.locator('[data-rx-add]')).toHaveCount(0);
+ expect(s.errors).toEqual([]);await s.close();
+});
 async function subirFotoPrueba(page){
  const chooser=page.waitForEvent('filechooser');await page.locator('[data-ap="foto"]').click();
  await (await chooser).setFiles(fotoPrueba);
