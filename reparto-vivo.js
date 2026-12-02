@@ -73,6 +73,7 @@
         if(!envia() || activeTab==='reparto' || (activeTab==='pedidos' && ['prep_cola','pedidos'].includes(table))) programar();
         if (window.Preparacion) Preparacion.refrescar();
         if (window.RepartoControl) RepartoControl.refrescar();
+        if(table==='prep_items')window.RetiroExpress?.refrescar();
       });
     });
     S.canal.subscribe(status => {

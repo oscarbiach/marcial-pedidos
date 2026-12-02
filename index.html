@@ -1613,6 +1613,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="turnos.css?v=157">
 <link rel="stylesheet" href="armado-pedido.css?v=165">
 <link rel="stylesheet" href="reparto-fotos.css?v=165">
+<link rel="stylesheet" href="retiros-express.css?v=192">
 <link rel="stylesheet" href="gestion.css?v=172">
 <link rel="stylesheet" href="admin.css?v=190">
 <link rel="stylesheet" href="auditoria.css?v=149">
@@ -2794,6 +2795,7 @@ function leerCache() {
 }
 
 function mostrarApp() {
+  window.RetiroExpress?.iniciar();
   window.Bitacora?.iniciar();
   window.CalendarioProveedores?.iniciar();
   window.ProveedoresPagos?.iniciar();
@@ -4506,7 +4508,7 @@ function pedidoBloqueHtml(p) {
         <span>${cargaLabel(p.fecha)}</span>
         <span>${p.items.length} producto${p.items.length !== 1 ? 's' : ''}</span>
       </div>
-      ${(() => { const b = (window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
+      ${(() => { const b = (window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p)+(window.RetiroExpress?.boton(p)||''); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -4566,7 +4568,7 @@ function pedidoCardHtml(p) {
           <span class="oc-q">${itemDespachoLabelCorto(p, it)}</span><span class="oc-p">${esc(it.prod)}${itemTags(it)}${itemPartialTagHtml(p, it)}</span>`).join('')}
         ${p.items.length > 3 ? `<div class="oc-mas">+ ${p.items.length - 3} más…</div>` : ''}
       </div>
-      ${(() => { const b = (window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
+      ${(() => { const b = (window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p)+(window.RetiroExpress?.boton(p)||''); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -6763,9 +6765,10 @@ function abrirInstalar() {
 <script src="bonificaciones-cliente.js?v=190"></script>
 <script src="admin.js?v=190"></script>
 <script src="reparto-fotos.js?v=165"></script>
+<script src="retiros-express.js?v=192"></script>
 <script src="armado-pedido.js?v=165"></script>
 <script src="reparto-control.js?v=190"></script>
-<script src="reparto-vivo.js?v=190"></script>
+<script src="reparto-vivo.js?v=192"></script>
 <script src="navegacion.js?v=173"></script>
 </body>
 </html>
