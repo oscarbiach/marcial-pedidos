@@ -83,7 +83,8 @@
     box.innerHTML = `${independiente()?'':`<button type="button" class="wa-volver-chat wa-sin-ficha" data-wa="chat">${ico('arrow-left')}Volver al chat</button>`}
       <div class="pr-buscar"><label class="wa-buscar">${ico('search')}<input id="pr-q" type="search" autocomplete="off" placeholder="Buscar producto o marca" aria-label="Buscar producto o marca en la lista de precios"></label>
         <div class="pr-meta"><span id="pr-cuando" role="status" aria-live="polite"></span><button type="button" id="pr-actualizar">${ico('refresh-cw')}Actualizar</button></div></div>
-      <div id="pr-lista"></div>`;
+      ${independiente()?'<div class="pm-layout"><div><div id="pm-pedido"></div><div id="pr-lista"></div></div><aside id="pm-panel" aria-label="Mensaje para el cliente"></aside></div>':'<div id="pr-lista"></div>'}`;
+    if(independiente())window.PreciosMensaje?.montar({lista:()=>S.lista||[],texto,actualizado:()=>S.cuando});
     $('pr-q').addEventListener('input', e => { S.q = e.target.value; S.cat = ''; dibujarLista(); });
     $('pr-actualizar').onclick = () => cargar(true);
     box.addEventListener('click', e => {
@@ -96,6 +97,7 @@
     const cuando = $('pr-cuando');
     if (cuando) cuando.textContent = S.cargando ? 'Leyendo la lista…' : S.cuando ? 'Lista leída a las ' + new Date(S.cuando).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }) + (new Date(S.cuando).toDateString() === new Date().toDateString() ? '' : ' del ' + new Date(S.cuando).toLocaleDateString('es-AR')) : '';
     dibujarLista();
+    if(independiente())window.PreciosMensaje?.actualizar();
   }
   function dibujarLista() {
     const box = $('pr-lista'); if (!box) return;
@@ -119,7 +121,7 @@
       const cab = p.cat !== cat ? `<p class="pr-cat">${esc(p.cat)}</p>` : ''; cat = p.cat;
       return cab + `<div class="pr-item"><span class="pr-n">${esc(p.nombre)}</span>
         <span class="pr-vals">${p.precios.map(x => `<span><b>${pesos(x.valor)}</b> ${esc(ETQ[x.col][0])}</span>`).join('')}</span>
-        <button type="button" class="wa-btn pr-pasar" data-pr-pasar="${i}" title="${independiente()?'Copiar producto y precios':'Escribir este precio en la respuesta'}">${ico(independiente()?'copy':'message-circle')}${independiente()?'Copiar':'Pasar al chat'}</button></div>`;
+        ${independiente()&&window.PreciosMensaje?PreciosMensaje.boton(p):`<button type="button" class="wa-btn pr-pasar" data-pr-pasar="${i}" title="Escribir este precio en la respuesta">${ico('message-circle')}Pasar al chat</button>`}</div>`;
     }).join('');
     box.innerHTML = aviso + (S.cat ? `<div class="pr-cats"><button type="button" class="wa-chip" data-pr-cat="${esc(S.cat)}" aria-pressed="true">${esc(S.cat)} ×</button></div>` : '') + html +
       (res.length > TOPE ? `<p class="pr-mas">Hay ${res.length - TOPE} productos más: escribí algo más específico.</p>` : '');
@@ -144,6 +146,7 @@
   function mostrar() {
     if (!S.lista) { const g = guardada(); if (g && !prueba()) { S.lista = g.lista; S.cuando = g.cuando; } }
     armar(); dibujar(); cargar(false);
+    if(independiente())window.PreciosMensaje?.sesion();
   }
   setInterval(() => {
     if (S.listo && !document.hidden && $('wa-precios')?.getClientRects().length) cargar(false);
