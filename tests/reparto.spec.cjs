@@ -1952,6 +1952,8 @@ test('búsqueda de pedidos: historial paginado, sugerencias exactas y escritura 
  for(let i=0;i<3;i++)await desp.getByRole('button',{name:'Página siguiente de despachados'}).click();
  await expect(raiz.locator('[data-pid="busca-62"]')).toHaveCount(1);
  await expect(desp).toContainText('61–63 de 63');await expect(desp.getByRole('button',{name:/siguiente/})).toBeDisabled();
+ // Dejar terminar el cierre por blur al pasar del campo a los botones de paginación.
+ await p.clock.runFor(250);
  await campo.fill('Mercado D');
  await p.locator('.pedido-search:visible .ac-item').filter({hasText:'Cliente'}).click();
  await expect(raiz.locator('.filtro-tag')).toContainText("Solo cliente: Mercado D'Elía");
