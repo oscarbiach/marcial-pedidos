@@ -1,0 +1,235 @@
+(() => {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const menu = document.querySelector('.ps-menu');
+  const vistas = { retiros: 'Retiros de pedidos', pedidos: 'Pedidos pendientes', stock: 'Stock comprometido' };
+  const credencial = 'marcial.puesto-pasillo';
+  const { sector, normalizar } = window.MarcialSectoresStock;
+  const { url, anon } = window.MarcialBackend;
+  const reloj = new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
+  const cantidadFmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 });
+  const claveValida = valor => /^[a-f0-9]{64}$/.test(valor || '');
+  const buscado = new URL(location.href);
+  const claveEnlace = new URLSearchParams(buscado.hash.slice(1)).get('activar');
+  let vista = Object.hasOwn(vistas, buscado.searchParams.get('vista')) ? buscado.searchParams.get('vista') : 'retiros';
+  let clave = claveEnlace || guardarClave();
+  let datos = [];
+  let firma;
+  let pagina = 0;
+  let peticion;
+
+  if (buscado.hash) {
+    buscado.hash = '';
+    history.replaceState(null, '', buscado);
+  }
+
+  function guardarClave(valor) {
+    try {
+      if (valor === undefined) return localStorage.getItem(credencial);
+      if (valor === null) localStorage.removeItem(credencial);
+      else localStorage.setItem(credencial, valor);
+    } catch {
+      // Con almacenamiento deshabilitado el acceso dura hasta cerrar la pestaña.
+    }
+    return null;
+  }
+
+  function elemento(tag, texto, clase) {
+    const nodo = document.createElement(tag);
+    nodo.textContent = texto;
+    if (clase) nodo.className = clase;
+    return nodo;
+  }
+
+  function estadoPantalla(activo) {
+    $('ps-acceso').hidden = activo;
+    menu.hidden = !activo;
+    $('ps-titulo').textContent = activo ? vistas[vista] : 'Puesto Pasillo';
+    $('ps-pantalla').hidden = vista === 'pedidos';
+    for (const boton of menu.querySelectorAll('[data-vista]')) {
+      const seleccionada = boton.dataset.vista === vista;
+      boton.toggleAttribute('aria-current', seleccionada);
+      if (seleccionada) boton.setAttribute('aria-current', 'page');
+      $('ps-' + boton.dataset.vista).hidden = !activo || !seleccionada;
+    }
+  }
+
+  function filasDeTurnos(turnos, lista, pie, vacio, porPagina) {
+    const paginas = Math.max(1, Math.ceil(turnos.length / porPagina));
+    const actual = pagina % paginas;
+    const visibles = turnos.slice(actual * porPagina, (actual + 1) * porPagina);
+    lista.replaceChildren(...visibles.map(({ numero }) => {
+      const texto = String(numero).padStart(3, '0');
+      return elemento('li', texto, 'ps-numero' + (texto.length > 4 ? ' ps-numero-largo' : ''));
+    }));
+    if (!visibles.length) lista.append(elemento('li', vacio, 'ps-vacio'));
+    pie.textContent = paginas > 1 ? (actual + 1) + ' de ' + paginas : '';
+  }
+
+  function retiros() {
+    const porPagina = innerWidth <= 650 ? 6 : 9;
+    filasDeTurnos(datos.filter(turno => !turno.listo), $('ps-preparando'), $('ps-pagina-prep'), 'Sin pedidos en preparación', porPagina);
+    filasDeTurnos(datos.filter(turno => turno.listo), $('ps-listos'), $('ps-pagina-listos'), 'Sin pedidos listos por ahora', porPagina);
+  }
+
+  function cantidad(item) {
+    const q = Number(item.cantidad);
+    const nombre = { caja: q === 1 ? 'caja' : 'cajas', tira: q === 1 ? 'tira' : 'tiras', unidad: 'un.', kg: 'kg' };
+    return cantidadFmt.format(q) + (item.medida ? ' ' + (nombre[item.medida] || item.medida) : '');
+  }
+
+  function producto(item) {
+    const detalle = item.fetear
+      ? (/panceta/i.test(item.producto) ? (item.sinCuero ? ' · Fetear sin cuero' : ' · Fetear con cuero') : ' · Fetear')
+      : '';
+    return item.producto + detalle;
+  }
+
+  const fecha = valor => valor ? valor.slice(0, 10).split('-').reverse().join('/') : 'Sin fecha';
+
+  function pedidos() {
+    const lista = $('ps-lista-pedidos');
+    const buscador = normalizar($('ps-buscar').value.trim());
+    const soloRetiros = $('ps-solo-retiros').checked;
+    const abiertas = new Set([...lista.querySelectorAll('details[open]')].map(e => e.dataset.fila));
+    const filtrados = datos.flatMap((fila, indice) => {
+      const turno = fila.numero ? String(fila.numero).padStart(3, '0') : '';
+      if ((soloRetiros && !fila.retiro) || (buscador && !normalizar(fila.cliente).includes(buscador)
+        && (!turno || !turno.includes(buscador)))) return [];
+      const detalle = elemento('details', '');
+      detalle.dataset.fila = JSON.stringify([fila.cliente, fila.fecha, fila.numero, indice]);
+      detalle.open = abiertas.has(detalle.dataset.fila);
+      const resumen = elemento('summary', fila.cliente);
+      const modalidad = fila.retiro ? 'Retiro' : 'Reparto';
+      const estado = turno ? ' · N.º ' + turno + (fila.listo ? ' · Listo para retirar' : ' · En preparación') : '';
+      resumen.append(elemento('span', modalidad + ' · ' + fecha(fila.fecha) + estado));
+      const items = elemento('ul', '');
+      items.append(...fila.items.map(item => elemento('li', cantidad(item) + ' · ' + producto(item))));
+      detalle.append(resumen, items);
+      return [detalle];
+    });
+    lista.replaceChildren(...filtrados);
+    if (!filtrados.length) lista.append(elemento('p', 'No hay pedidos para esta búsqueda.', 'ps-sin-filas'));
+  }
+
+  function stock() {
+    const filtro = $('ps-sector').value;
+    const buscador = normalizar($('ps-producto').value.trim());
+    const filtrados = datos.filter(fila => (!filtro || sector(fila.producto) === filtro) && normalizar(fila.producto).includes(buscador));
+    $('ps-stock-tabla').replaceChildren(...filtrados.map(fila => {
+      const tr = elemento('tr', '');
+      tr.append(elemento('td', producto(fila)), elemento('td', fecha(fila.fecha)), elemento('td', cantidad(fila)));
+      return tr;
+    }));
+    $('ps-stock-vacio').textContent = filtrados.length ? '' : 'No hay productos comprometidos para esta búsqueda.';
+  }
+
+  const pintores = { retiros, pedidos, stock };
+
+  async function actualizar() {
+    if (peticion || !claveValida(clave) || document.hidden) return;
+    const actual = new AbortController();
+    const pendiente = vista;
+    peticion = actual;
+    const limite = setTimeout(() => actual.abort(), 8000);
+    try {
+      const respuesta = await fetch(url + '/rest/v1/rpc/puesto_pasillo_tablero', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { apikey: anon, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_clave: clave, p_vista: pendiente }),
+        signal: actual.signal
+      });
+      const cuerpo = await respuesta.json();
+      if (peticion !== actual) return;
+      if (cuerpo.code === '42501' || respuesta.status === 401 || respuesta.status === 403) {
+        cerrar('El acceso venció o fue reemplazado.');
+        return;
+      }
+      if (!respuesta.ok || !Array.isArray(cuerpo.filas)) throw Error('Consulta incompleta');
+      guardarClave(clave);
+      datos = cuerpo.filas;
+      const nueva = JSON.stringify(datos);
+      if (nueva !== firma) {
+        pintores[pendiente]();
+        firma = nueva;
+      }
+      $('ps-conexion').textContent = 'Actualizado ' + reloj.format(new Date(cuerpo.actualizado));
+    } catch {
+      if (peticion !== actual) return;
+      datos = [];
+      firma = undefined;
+      pintores[pendiente]();
+      $('ps-conexion').textContent = 'Sin datos actualizados · Reintentando';
+    } finally {
+      clearTimeout(limite);
+      if (peticion === actual) peticion = undefined;
+    }
+  }
+
+  function detener() {
+    peticion?.abort();
+    peticion = undefined;
+    datos = [];
+    firma = undefined;
+    pagina = 0;
+  }
+
+  function irA(siguiente) {
+    detener();
+    vista = siguiente;
+    const direccion = new URL(location.href);
+    direccion.searchParams.set('vista', vista);
+    history.replaceState(null, '', direccion);
+    $('ps-conexion').textContent = 'Actualizando…';
+    estadoPantalla(true);
+    pintores[vista]();
+    actualizar();
+  }
+
+  function cerrar(mensaje = '') {
+    detener();
+    clave = null;
+    guardarClave(null);
+    estadoPantalla(false);
+    Object.values(pintores).forEach(pintar => pintar());
+    $('ps-conexion').textContent = mensaje;
+    document.exitFullscreen?.().catch(() => {});
+  }
+
+  menu.addEventListener('click', e => {
+    const boton = e.target.closest('[data-vista]');
+    if (boton && boton.dataset.vista !== vista) irA(boton.dataset.vista);
+  });
+  $('ps-pantalla').onclick = () => document.documentElement.requestFullscreen?.().catch(() => {
+    $('ps-conexion').textContent = 'Usá F11 para ver en pantalla completa.';
+  });
+  $('ps-salir').onclick = () => cerrar();
+  $('ps-buscar').oninput = pedidos;
+  $('ps-solo-retiros').onchange = pedidos;
+  $('ps-producto').oninput = stock;
+  $('ps-sector').onchange = stock;
+  window.addEventListener('hashchange', () => {
+    const destino = new URL(location.href);
+    const nuevaClave = new URLSearchParams(destino.hash.slice(1)).get('activar');
+    if (!destino.hash) return;
+    destino.hash = '';
+    history.replaceState(null, '', destino);
+    if (!claveValida(nuevaClave)) return;
+    clave = nuevaClave;
+    irA(vista);
+  });
+  document.addEventListener('visibilitychange', actualizar);
+  window.addEventListener('online', actualizar);
+  window.addEventListener('resize', () => { if (vista === 'retiros') retiros(); });
+  setInterval(actualizar, 10000);
+  setInterval(() => {
+    if (vista !== 'retiros' || !clave || document.hidden) return;
+    pagina++;
+    retiros();
+  }, 12000);
+
+  if (claveValida(clave)) irA(vista);
+  else cerrar();
+})();

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Puesto Pasillo · Marcial Pedidos</title>
+  <link rel="stylesheet" href="marca/tokens.css">
+  <link rel="stylesheet" href="puesto-pasillo.css">
+  <script defer src="backend-publico.js"></script>
+  <script defer src="stock-sectores.js"></script>
+  <script defer src="puesto-pasillo.js"></script>
+</head>
+<body class="ps-pagina">
+  <header class="ps-cabecera">
+    <img src="marca/logo/logo-blanco.svg" alt="Distribuidora Marcial" width="108" height="52">
+    <div><p>Puesto Pasillo</p><h1 id="ps-titulo">Retiros de pedidos</h1></div>
+    <p id="ps-conexion" class="ps-conexion" role="status"></p>
+  </header>
+  <nav class="ps-menu" aria-label="Vistas del puesto" hidden>
+    <button type="button" data-vista="retiros">Retiros</button>
+    <button type="button" data-vista="pedidos">Pedidos</button>
+    <button type="button" data-vista="stock">Stock comprometido</button>
+    <button type="button" id="ps-pantalla">Pantalla completa</button>
+    <button type="button" id="ps-salir">Cerrar acceso</button>
+  </nav>
+  <main>
+    <section id="ps-acceso" class="ps-acceso" hidden>
+      <h2>Activá este navegador</h2>
+      <p>Abrí en esta PC el enlace generado desde Administración → Puesto Pasillo.</p>
+      <a href="./">Volver a Marcial Pedidos</a>
+    </section>
+    <section id="ps-retiros" class="ps-tablero" aria-label="Turnos de retiro" hidden>
+      <section class="ps-columna ps-preparando" aria-labelledby="ps-tit-prep">
+        <h2 id="ps-tit-prep">En preparación</h2>
+        <ul id="ps-preparando" class="ps-numeros"></ul>
+        <p id="ps-pagina-prep" class="ps-paginacion"></p>
+      </section>
+      <section class="ps-columna ps-listos" aria-labelledby="ps-tit-listos">
+        <h2 id="ps-tit-listos">Listos para retirar</h2>
+        <ul id="ps-listos" class="ps-numeros"></ul>
+        <p id="ps-pagina-listos" class="ps-paginacion"></p>
+      </section>
+    </section>
+    <section id="ps-pedidos" class="ps-consulta" aria-label="Consulta de pedidos pendientes" hidden>
+      <div class="ps-filtros">
+        <label>Buscar pedido <input type="search" id="ps-buscar" placeholder="Cliente o número de retiro"></label>
+        <label><input type="checkbox" id="ps-solo-retiros"> Solo retiros</label>
+      </div>
+      <div id="ps-lista-pedidos"></div>
+    </section>
+    <section id="ps-stock" class="ps-consulta" aria-label="Consulta de stock comprometido" hidden>
+      <div class="ps-filtros">
+        <label>Sector <select id="ps-sector"><option value="">Todos</option><option value="panes">Panes</option><option value="deposito">Depósito</option><option value="camara">Cámara</option><option value="freezer">Freezer</option></select></label>
+        <label>Buscar producto <input type="search" id="ps-producto" placeholder="Nombre del producto"></label>
+      </div>
+      <table>
+        <thead><tr><th scope="col">Producto</th><th scope="col">Fecha de entrega</th><th scope="col">Comprometido</th></tr></thead>
+        <tbody id="ps-stock-tabla"></tbody>
+      </table>
+      <p id="ps-stock-vacio" class="ps-sin-filas"></p>
+    </section>
+  </main>
+</body>
+</html>
