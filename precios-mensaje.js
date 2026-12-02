@@ -38,12 +38,40 @@
   while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue;}if(++errores>1)return false;if(a.length>=b.length)i++;if(b.length>=a.length)j++;}
   return errores+(i<a.length||j<b.length?1:0)<=1;
  }
+ function familia(termino){
+  const t=palabras(termino).join(' ');
+  if(/^(?:aderezo|salsa)(?: grande| grande gastronomico| gastronomico| para hamburguesa)?$/.test(t))return 'aderezos';
+  if(/^(?:papa frita|papa congelada|papa para freir)$/.test(t))return 'papas';
+  if(t==='pan para hamburguesa'||t==='pan hamburguesa')return 'panes';
+  if(t==='carne para hamburguesa')return 'carne';
+  if(t==='cheddar'||t==='panceta')return t;
+  return '';
+ }
+ function envaseGrande(nombre){
+  return [...String(nombre).toLowerCase().matchAll(/(\d+(?:[.,]\d+)?)\s*(kg|kilos?|grs?|gramos?|g|ml|cc|lts?|litros?|l)\b/g)].some(([,n,u])=>Number(n.replace(',','.'))>= (/^(kg|kilo|lt|litro|l$)/.test(u)?1:1000));
+ }
+ function categoria(termino){
+  const f=familia(termino);if(!f||f==='cheddar'||f==='panceta')return null;
+  return lista().filter(p=>{
+   const n=norm(p.nombre),c=norm(p.cat);
+   if(f==='aderezos')return /mayonesa|mayodan|ketchup|mostaza|barbacoa|aderezo/.test(n+' '+c)&&!n.includes('cheddar')&&(!/grande|gastronomico/.test(norm(termino))||envaseGrande(p.nombre));
+   if(f==='papas')return /\bpapas?\b/.test(n+' '+c)&&/congelad|frita|freir/.test(n+' '+c)&&!(/chips|pure|snack/.test(n));
+   if(f==='panes')return /pan|kalis/.test(n+' '+c)&&/hamburg|burger|liso|golden|brioche|sesamo/.test(n)&&!(/pancho|lomo|sandwich/.test(n));
+   return /hamburguesa|hamburgesa|smash|carne picada/.test(n)&&!(/pan |panes|grasa/.test(n));
+  });
+ }
  function buscar(termino,aproximado=false){
+  const cat=categoria(termino);if(cat!==null)return cat;
   const tokens=palabras(termino);if(!tokens.length)return [];
   return lista().filter(p=>{const ws=palabras(p.nombre+' '+p.cat);return tokens.every(t=>ws.includes(t)||(aproximado&&t.length>=5&&ws.some(w=>distanciaUno(t,w))));});
  }
  function interpretar(frase){
-  const limpia=String(frase).slice(0,600).replace(/\b(?:hola|buenas|buenos d[ií]as|por favor|gracias|pasame|pas[aá]me|mandame|mand[aá]me|necesito|quiero|precios?|cotizame|cotiz[aá]me|armame|arm[aá]me|un mensaje|para el cliente|de|del|la|el|los|las)\b/gi,' ').trim().replace(/^(?:con|para)\s+/i,'');
+  // WhatsApp exportado, incluso si el navegador pegó todas las líneas juntas.
+  let entrada=String(frase).slice(0,4000).replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/\[\d{1,2}:\d{2}(?::\d{2})?[^\]\n]*\]\s*[^:\n]{1,100}:\s*/g,'\n').replace(/^\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4},?\s+\d{1,2}:\d{2}[^\n]*?\s-\s[^:\n]+:\s*/gm,'');
+  const contexto=/\b(?:todo[^\n,;.]*|insumos?\s+|productos?\s+)(?:para\s+)?hamburguesas?\b/i;
+  const hamburguesas=contexto.test(entrada);
+  if(hamburguesas)entrada=entrada.replace(contexto,'');
+  const limpia=entrada.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\b(?:hola|buenas|buenos dias|por favor|gracias|pasame|mandame|necesito|quiero|precios?|cotizame|armame|un mensaje|para el cliente|de|del|la|el|los|las)\b/gi,' ').trim().replace(/^(?:con|para)\s+/i,'');
   if(/\b(?:no|excepto|menos)\b/i.test(limpia))return [{termino:frase,opciones:[],aviso:'Escribí solamente los productos que querés incluir.'}];
   const partes=limpia.split(/[,;\n]+|\s+(?:y|e|con|ademas|además)\s+/i).map(x=>x.trim()).filter(Boolean),terminos=[];
   for(const parte of partes){
@@ -53,7 +81,8 @@
    while(inicio<ws.length){let fin=ws.length;while(fin>inicio&&!buscar(ws.slice(inicio,fin).join(' ')).length)fin--;if(fin===inicio)break;tramos.push(ws.slice(inicio,fin).join(' '));inicio=fin;}
    terminos.push(...(inicio===ws.length?tramos:[parte]));
   }
-  return [...new Set(terminos.map(norm))].map(termino=>{const exactas=buscar(termino),opciones=exactas.length?exactas:buscar(termino,true);return {termino,opciones:opciones.map(key),aproximado:!exactas.length&&!!opciones.length};});
+  if(hamburguesas){const existentes=new Set(terminos.map(familia));for(const t of ['pan para hamburguesas','carne para hamburguesas','aderezos grandes','papas fritas','cheddar','panceta'])if(!existentes.has(familia(t)))terminos.push(t);}
+  return [...new Set(terminos.map(norm))].map(termino=>{const exactas=buscar(termino),opciones=exactas.length?exactas:buscar(termino,true);return {termino,opciones:[...new Set(opciones.map(key))],aproximado:!exactas.length&&!!opciones.length};});
  }
  function detectar(){
   if(!lista().length){$('pm-detectado').textContent='Primero necesitás cargar la lista de precios.';return;}
@@ -69,7 +98,7 @@
  function montar(api){
   S.api=api;if(!$('pm-panel')||$('pm-texto'))return;
   const ver=document.createElement('button');ver.type='button';ver.id='pm-ver';ver.className='wa-btn';ver.onclick=()=>$('pm-panel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});$('pm-pedido').before(ver);
-  $('pm-pedido').innerHTML='<form id="pm-form"><label for="pm-frase">Buscar varios productos</label><div><input id="pm-frase" maxlength="600" placeholder="Ej.: harina, tomate y cheddar" autocomplete="off"><button type="submit" class="wa-btn">Buscar productos</button></div></form><div id="pm-detectado" aria-live="polite"></div>';
+  $('pm-pedido').innerHTML='<form id="pm-form"><label for="pm-frase">Pegá el mensaje del cliente o escribí los productos</label><div><textarea id="pm-frase" rows="3" maxlength="4000" placeholder="Ej.: todo para hamburguesas, aderezos grandes, papas fritas, cheddar y panceta"></textarea><button type="submit" class="wa-btn">Buscar productos</button></div></form><div id="pm-detectado" aria-live="polite"></div>';
   $('pm-panel').innerHTML='<div class="pm-cab"><h3>Tu mensaje <span id="pm-count"></span></h3><button type="button" id="pm-vaciar">Vaciar</button></div><p id="pm-vacio">Agregá productos para armar el mensaje.</p><ul id="pm-elegidos"></ul><div id="pm-contenido" hidden><label for="pm-intro">Saludo</label><input id="pm-intro" maxlength="600"><label for="pm-texto">Mensaje para copiar</label><textarea id="pm-texto" readonly rows="9"></textarea><p id="pm-aviso" role="status"></p><button type="button" id="pm-copiar" class="wa-btn wa-btn--prim">Copiar mensaje</button><span id="pm-copiado" role="status"></span></div>';
   $('pm-form').onsubmit=e=>{e.preventDefault();detectar();};
   $('pm-intro').oninput=e=>{S.intro=e.target.value;guardar();pintar();};
