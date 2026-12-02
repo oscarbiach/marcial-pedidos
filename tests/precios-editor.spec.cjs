@@ -11,7 +11,7 @@ async function open(page, options={}) {
   await page.route('https://script.google.com/**',async route=>{
     const body=route.request().postDataJSON();
     let data;
-    if(body.accion==='listar') data={productos:state.products};
+    if(body.accion==='listar') {if(state.holdList) await state.holdList; data={productos:state.products};}
     if(body.accion==='estado') {const p=state.products.find(p=>p.identidad.codigo===body.identidad.codigo);data={coincide:true,publicar:p.precios.publicar,version:p.version};}
     if(body.accion==='historial') data=state.history;
     if(body.accion==='guardar') {
@@ -99,4 +99,22 @@ test('la edición y el historial permiten volver a la lista en el teléfono',asy
   await expect(page.getByRole('heading',{name:'Últimos cambios'})).toBeVisible();
   await page.getByRole('button',{name:'Volver a la lista'}).click();
   await expect(page.locator('#pe-list')).toBeVisible();
+});
+test('actualizar evita perder una edición durante la lectura y normaliza importes equivalentes',async({page})=>{
+  const s=await open(page);
+  await page.getByRole('button',{name:'CUADRADA',exact:true}).click();
+  let release;
+  s.holdList=new Promise(resolve=>{release=resolve;});
+  await page.getByRole('button',{name:'Actualizar',exact:true}).click();
+  await expect(page.getByLabel('Precio por kilo',{exact:true})).toBeDisabled();
+  await expect(page.getByRole('button',{name:'Guardar cambios'})).toBeDisabled();
+  s.products[0].precios.kilo=20100;s.products[0].version='v5';release();
+  await expect(page.getByLabel('Precio por kilo',{exact:true})).toBeEnabled();
+  await expect(page.getByLabel('Precio por kilo',{exact:true})).toHaveValue('20100');
+  await page.getByLabel('Precio por kilo',{exact:true}).fill('20100.0');
+  await page.getByRole('button',{name:'Guardar cambios'}).click();
+  await expect(page.locator('#pe-message')).toHaveText('No hay cambios para guardar.');
+  await page.getByRole('button',{name:'Crema 5 lts',exact:true}).click();
+  await expect(page.locator('#pe-detail h3')).toHaveText('Crema 5 lts');
+  expect(s.writes).toHaveLength(0);
 });

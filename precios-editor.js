@@ -45,6 +45,8 @@
       <a href="${SHEET}" target="_blank" rel="noopener">Abrir Sheets</a>
     </div><div id="pe-message" role="status" aria-live="polite"></div>
     <div class="pe-layout"><div class="pe-list" id="pe-list"></div><div class="pe-detail" id="pe-detail"></div></div>`;
+    $('pe-search').value = state.query;
+    $('pe-filter').value = state.filter;
     root.addEventListener('input', event => {
       if (event.target.id === 'pe-search') {state.query = event.target.value; renderList();}
       const field = event.target.dataset.peField;
@@ -91,12 +93,12 @@
       return matches && category && filter;
     });
     list.innerHTML = `<table><thead><tr><th>Producto</th><th>Kilo</th><th>Unidad</th><th>Caja / pack</th><th>Publicar</th></tr></thead><tbody>${rows.map(({item:p,index}) =>
-      `<tr class="${state.selected && identity(state.selected) === identity(p) ? 'pe-selected' : ''}"><td><button type="button" data-pe="select" data-index="${index}" ${state.busy || state.uncertain ? 'disabled' : ''}>${esc(p.identidad.nombre)}</button><small>${esc(p.identidad.codigo || 'Sin código')} · ${esc(p.identidad.rubro)}${p.motivo ? ' · Revisar' : ''}</small></td><td>${money(p.precios.kilo)}</td><td>${money(p.precios.unidad)}</td><td>${money(p.precios.caja)}</td><td>${p.precios.publicar ? 'Sí' : 'No'}</td></tr>`
+      `<tr class="${state.selected && identity(state.selected) === identity(p) ? 'pe-selected' : ''}"><td><button type="button" data-pe="select" data-index="${index}" ${state.busy || state.uncertain || state.loading ? 'disabled' : ''}>${esc(p.identidad.nombre)}</button><small>${esc(p.identidad.codigo || 'Sin código')} · ${esc(p.identidad.rubro)}${p.motivo ? ' · Revisar' : ''}</small></td><td>${money(p.precios.kilo)}</td><td>${money(p.precios.unidad)}</td><td>${money(p.precios.caja)}</td><td>${p.precios.publicar ? 'Sí' : 'No'}</td></tr>`
     ).join('')}</tbody></table>${!rows.length ? '<p class="pe-empty">No hay productos para esta búsqueda.</p>' : ''}`;
     $('adm-precios').classList.toggle('pe-editing', Boolean(state.selected));
   }
   function select(item) {
-    if (state.busy || state.uncertain) return;
+    if (state.busy || state.uncertain || state.loading) return;
     if (state.selected && hasChanges()) {state.error = 'Guardá o descartá el cambio abierto antes de elegir otro producto.'; renderMessages(); return;}
     state.selected = item;
     state.draft = {kilo:inputValue(item.precios.kilo), unidad:inputValue(item.precios.unidad), caja:inputValue(item.precios.caja), publicar:item.precios.publicar};
@@ -112,7 +114,7 @@
     const detail = $('pe-detail'), p = state.selected;
     if (!detail) return;
     if (!p) {detail.innerHTML = '<p class="pe-empty">Elegí un producto para editar su precio o publicación.</p>'; return;}
-    const disabled = state.busy || state.uncertain;
+    const disabled = state.busy || state.uncertain || state.loading;
     detail.innerHTML = `<button type="button" class="adm-btn pe-back" data-pe="back" ${disabled ? 'disabled' : ''}>Volver a la lista</button>
       <h3>${esc(p.identidad.nombre)}</h3><p class="pe-subtitle">${esc(p.identidad.rubro)} · Código Dubix ${esc(p.identidad.codigo || 'pendiente')}</p>
       ${p.motivo ? `<p class="pe-warning">${esc(p.motivo)}</p>` : ''}
@@ -121,19 +123,20 @@
         ${p.bloqueados[key] ? '<small>Calculado por fórmula en Sheets.</small>' : ''}</label>`).join('')}
       <p class="pe-help">Dejá vacío el precio de una modalidad que no usás. Los importes son precios de venta.</p>
       <label class="pe-publish"><input type="checkbox" data-pe-field="publicar" ${state.draft.publicar ? 'checked' : ''} ${disabled || p.motivo || p.bloqueados.publicar ? 'disabled' : ''}> Publicar en la lista para clientes</label>
-      <div class="pe-actions"><button type="button" class="adm-btn primario" data-pe="save" ${state.busy || p.motivo ? 'disabled' : ''}>${state.busy ? 'Guardando…' : state.uncertain ? 'Reintentar guardado' : 'Guardar cambios'}</button><button type="button" class="adm-btn" data-pe="cancel" ${disabled ? 'disabled' : ''}>Descartar</button></div>
+      <div class="pe-actions"><button type="button" class="adm-btn primario" data-pe="save" ${state.busy || state.loading || p.motivo ? 'disabled' : ''}>${state.busy ? 'Guardando…' : state.uncertain ? 'Reintentar guardado' : 'Guardar cambios'}</button><button type="button" class="adm-btn" data-pe="cancel" ${disabled ? 'disabled' : ''}>Descartar</button></div>
       <p id="pe-status" class="pe-status" role="status">${esc(state.status)}</p>`;
   }
   async function load() {
     if (state.loading || state.busy || state.uncertain) return;
     if (hasChanges()) {state.error = 'Guardá o descartá el cambio abierto antes de actualizar.'; renderMessages(); return;}
     const generation = ++state.generation;
-    state.loading = true; state.error = ''; renderMessages();
+    state.loading = true; state.error = ''; renderMessages(); renderList(); renderDetail();
     try {
       const data = await api('listar');
       if (!state.open || generation !== state.generation) return;
       const previous = state.selected;
       state.items = data.productos;
+      state.loading = false;
       const categories = [...new Set(state.items.map(p => p.identidad.rubro))];
       $('pe-category').innerHTML = '<option value="">Todos los rubros</option>' + categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
       $('pe-category').value = state.category;
@@ -141,7 +144,7 @@
       if (previous) {const next = state.items.find(p => identity(p) === identity(previous)); if (next) select(next);}
       renderList(); renderDetail();
     } catch (error) {if (state.open && generation === state.generation) state.error = error.message;}
-    finally {if (generation === state.generation) {state.loading = false; renderMessages();}}
+    finally {if (generation === state.generation) {state.loading = false; renderMessages(); renderList(); renderDetail();}}
   }
   function changes() {
     const patch = {};
@@ -157,11 +160,11 @@
     return patch;
   }
   async function save() {
-    if (state.busy || !state.selected || state.selected.motivo) return;
+    if (state.busy || state.loading || !state.selected || state.selected.motivo) return;
     try {
       if (!state.operation) {
         const patch = changes();
-        if (!Object.keys(patch).length) {state.saved = 'No hay cambios para guardar.'; renderMessages(); return;}
+        if (!Object.keys(patch).length) {cancel(); state.saved = 'No hay cambios para guardar.'; renderMessages(); return;}
         state.operation = {operacion:crypto.randomUUID(), identidad:state.selected.identidad, version:state.selected.version, cambios:patch};
       }
     } catch (error) {state.error = error.message; renderMessages(); return;}
