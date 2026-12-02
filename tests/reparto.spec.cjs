@@ -1492,7 +1492,7 @@ test('bitácora: reloj personal, asistencia por fecha y CSV cruzando de semana',
  await expect(p.locator('#bt-buscar')).toHaveValue('ang');
  expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await p.screenshot({path:'test-results/asistencia-movil.png'});
- await p.getByRole('button',{name:'Descargar horas'}).click();
+ await p.getByRole('button',{name:'Descargar asistencia'}).click();
  const modal=p.getByRole('dialog');
  await modal.getByLabel('Hasta').fill('2026-11-30');
  await modal.getByLabel('Trabajador').selectOption('b');
@@ -1553,6 +1553,55 @@ test('bitácora: Joaquín calcula, paga y consulta el jornal de una persona',asy
  await expect(p.locator('.bt-pagado')).toContainText('36.500');
  await p.getByRole('button',{name:'Historial de pagos'}).click();
  await expect(p.locator('.bt-historial-pago')).toContainText('2 días');await expect(p.locator('.bt-historial-pago')).toContainText('18.000');
+ expect(s.errors).toEqual([]);await s.close();
+});
+
+test('bitácora: registrar una fecha trabajada sin horarios desde la tarjeta y la asistencia diaria',async({browser})=>{
+ const s=await setup(browser),p=await s.open('Joaquin',{width:390,height:844});
+ await p.evaluate(()=>{
+  const original=sb.rpc,dias=[];
+  const porDia={user_id:'d',nombre:'Ana',modalidad:'dia',dias,segundos:0,segundos_cerrados:0};
+  const porHora={user_id:'h',nombre:'Sol',modalidad:'hora',dias:[],segundos:0,segundos_cerrados:0};
+  sb.rpc=async(n,a)=>{
+   const supervisor=state.who==='Joaquin';
+   if(n==='bitacora_leer')return {data:{ahora:'2026-11-20T15:00:00Z',semana:'2026-11-16',yo:{rol:supervisor?'supervisor':'trabajador'},
+    personas:supervisor?[porHora,porDia]:[porDia],jornadas:[],cambios:[]}};
+   if(n==='bitacora_calculos_leer')return {data:[{usuario:'d',modalidad:'dia',valor_dia:10000,jornadas:dias.length,version:1,bonos:[]}]};
+   if(n==='bitacora_registrar_dia'){
+    if(a.p_usuario!=='d')return {error:{message:'Trabajador incorrecto'}};
+    if(a.p_quitar)dias.splice(dias.findIndex(d=>d.marca===a.p_quitar),1);
+    else if(!dias.some(d=>d.fecha===a.p_fecha))dias.push({fecha:a.p_fecha,marca:a.p_op});
+    return {data:{ok:true}};
+   }
+   return original(n,a);
+  };goTab('bitacora');
+ });
+ const ana=p.locator('.bt-personas article').filter({has:p.getByRole('heading',{name:'Ana',exact:true})}),modal=p.getByRole('dialog');
+ await expect(ana).not.toContainText(/entrada|salida|cerradas/i);
+ await expect(p.locator('.bt-personas article').filter({hasText:'Sol'}).getByRole('button',{name:'Anotar entrada'})).toBeVisible();
+ await ana.getByRole('button',{name:'Registrar día trabajado'}).click();
+ await expect(modal.locator('input[type=time]')).toHaveCount(0);
+ await modal.getByLabel('Fecha trabajada').fill('2026-11-18');
+ await modal.getByRole('button',{name:'Guardar día'}).click();
+ await expect(ana.locator(':scope > strong')).toHaveText('1 día');
+ await expect(ana.locator('.bt-pago')).toContainText('10.000');
+ await p.getByRole('button',{name:'Agregar registro'}).click();
+ await modal.getByLabel('Trabajador').selectOption('d');
+ await expect(modal.locator('input[type=time]:visible')).toHaveCount(0);
+ await modal.getByRole('button',{name:'Guardar día'}).click();
+ await expect(ana.locator(':scope > strong')).toHaveText('2 días');
+ await p.getByRole('button',{name:'Asistencia diaria'}).click();
+ await p.locator('.bt-diario').getByLabel('Fecha',{exact:true}).fill('2026-11-18');
+ const fila=p.locator('.bt-fila').filter({hasText:'Ana'});
+ await fila.locator('summary').click();await expect(fila).toContainText('Día trabajado');
+ await fila.getByRole('button',{name:'Quitar día'}).click();
+ await modal.getByRole('button',{name:'Quitar día'}).click();
+ await expect(fila).toContainText('Sin registrar');await fila.getByRole('button',{name:'Registrar día trabajado'}).click();
+ await expect(modal.getByLabel('Fecha trabajada')).toHaveValue('2026-11-18');
+ await modal.getByRole('button',{name:'Guardar día'}).click();
+ await expect(fila).toContainText('Día trabajado');
+ await p.evaluate(()=>{state.who='Oscar';mostrarApp();goTab('bitacora');});
+ await expect(ana).toContainText('Hoy figura como trabajado');await expect(p.locator('#bt-reloj,[data-bt=marcar],[data-bt=quitar-dia]')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -1903,6 +1952,8 @@ test('búsqueda de pedidos: historial paginado, sugerencias exactas y escritura 
  for(let i=0;i<3;i++)await desp.getByRole('button',{name:'Página siguiente de despachados'}).click();
  await expect(raiz.locator('[data-pid="busca-62"]')).toHaveCount(1);
  await expect(desp).toContainText('61–63 de 63');await expect(desp.getByRole('button',{name:/siguiente/})).toBeDisabled();
+ // Dejar terminar el cierre por blur al pasar del campo a los botones de paginación.
+ await p.clock.runFor(250);
  await campo.fill('Mercado D');
  await p.locator('.pedido-search:visible .ac-item').filter({hasText:'Cliente'}).click();
  await expect(raiz.locator('.filtro-tag')).toContainText("Solo cliente: Mercado D'Elía");

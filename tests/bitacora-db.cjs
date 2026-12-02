@@ -10,6 +10,7 @@ const O='dbcd0e59-fc02-4c23-b1d6-aba342da21e8',J='e3e52cc0-d8e3-41e0-a641-26e33f
  await db.exec(fs.readFileSync('supabase/migrations/20261201_bitacora_trabajadores.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261201_bitacora_trabajadores_eliminacion.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261201_bitacora_pago_jornada.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261202_bitacora_dias_trabajados.sql','utf8'));
  const as=uid=>db.query("select set_config('test.uid',$1,false)",[uid||'']);
  const call=async(n,a=[])=>{const r=await db.query(`select ${n}(${a.map((_,i)=>'$'+(i+1)).join(',')}) as r`,a);return r.rows[0].r;};
  await as(X);await assert.rejects(call('bitacora_leer'),/Sin acceso/);await assert.rejects(call('bitacora_marcar',[randomUUID(),'entrada']),/Sin permiso/);
@@ -124,5 +125,44 @@ const O='dbcd0e59-fc02-4c23-b1d6-aba342da21e8',J='e3e52cc0-d8e3-41e0-a641-26e33f
  await as(ana.user_id);await assert.rejects(call('bitacora_leer'),/Sin acceso/);
  await assert.rejects(call('bitacora_marcar',[randomUUID(),'entrada']),/Sin permiso/);
  assert.equal((await db.query("select has_function_privilege('anon','bitacora_agregar_trabajador(uuid,text)','EXECUTE') as ok")).rows[0].ok,false);
+ // Marcar fechas usa la modalidad efectiva, admite fichas sin cuenta y conserva los pagos anteriores.
+ const marcarDia=(id,fecha,marca=null,op=randomUUID())=>call('bitacora_registrar_dia',[op,id,fecha,marca]);
+ await as(J);await assert.rejects(marcarDia(jornal,semana),/está pagada/);
+ await call('bitacora_pago_anular',[opDia]);
+ const miercoles=(await db.query('select ($1::date+2)::text d',[semana])).rows[0].d;
+ await marcarDia(jornal,martes); // Ya existe un horario cerrado de ese día.
+ const registro=randomUUID();
+ await marcarDia(jornal,miercoles,null,registro);await marcarDia(jornal,miercoles,null,registro);
+ await marcarDia(jornal,miercoles);
+ assert.equal((await configDia(semana)).jornadas,3);
+ const ficha=(await call('bitacora_leer',[semana])).personas.find(p=>p.user_id===jornal);
+ assert.deepEqual(ficha.dias.map(d=>d.fecha),[semana,martes,miercoles]);
+ assert.equal(ficha.modalidad,'dia');assert.equal(ficha.segundos_cerrados,segDia);
+ const pagadoConFecha=await call('bitacora_pago_marcar',[randomUUID(),jornal,semana,1,segDia,3]);
+ assert.equal(pagadoConFecha.pago.total,56000);
+ await assert.rejects(marcarDia(jornal,miercoles,registro),/está pagada/);
+ await call('bitacora_pago_anular',[pagadoConFecha.pago.id]);
+ await marcarDia(jornal,miercoles,registro);
+ await marcarDia(jornal,miercoles,null,registro); // Una respuesta perdida no revive el registro quitado.
+ assert.equal((await configDia(semana)).jornadas,2);
+ await assert.rejects(marcarDia(jornal,siguiente),/cobra por hora/);
+ await assert.rejects(marcarDia(jornal,'2099-01-01'),/hasta hoy/);
+ await assert.rejects(call('bitacora_corregir',[randomUUID(),null,jornal,null,semana+'T05:00:00-03:00',semana+'T06:00:00-03:00','']),/cobra por día/);
+ const hoy=(await db.query("select (now() at time zone 'America/Argentina/Buenos_Aires')::date::text d")).rows[0].d;
+ const vigente=(await call('bitacora_leer')).semana;
+ await call('bitacora_calculos_guardar',[M,vigente,15000,'[]',0,'dia']);
+ await as(M);await marcarDia(M,hoy);
+ assert.equal((await call('bitacora_leer')).personas[0].modalidad,'dia');
+ await assert.rejects(marcarDia(jornal,hoy),/Sin permiso/);
+ await assert.rejects(marcarDia(M,semana),/Sin permiso/);
+ await assert.rejects(marcarDia(M,hoy,registro),/Sin permiso/);
+ await as(J);const nuevo=(await call(alta,[randomUUID(),'Ficha diaria'])).user_id;
+ await call('bitacora_corregir',[randomUUID(),null,nuevo,null,desde,null,'']);
+ await call('bitacora_calculos_guardar',[nuevo,semana,10000,'[]',0,'dia']);
+ await marcarDia(nuevo,semana);
+ assert.equal((await call('bitacora_pago_marcar',[randomUUID(),nuevo,semana,1,0,1])).pago.total,10000);
+ await as(X);await assert.rejects(marcarDia(X,hoy),/Sin permiso/);
+ assert.equal((await db.query("select has_function_privilege('anon','bitacora_registrar_dia(uuid,uuid,date,uuid)','execute') ok")).rows[0].ok,false);
+ assert.equal((await db.query("select has_table_privilege('authenticated','bitacora_dias','INSERT') ok")).rows[0].ok,false);
  console.log('OK: bitácora, roles, hora del servidor, idempotencia, superposición, auditoría y corte semanal argentino.');
  }finally{await db.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
