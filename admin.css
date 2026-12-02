@@ -6,6 +6,13 @@ body.gestion-admin #adminBtn { display: inline-flex; }
 
 /* PC: ventana centrada y grande. Celular: pantalla completa. */
 #adminPanel { align-items: stretch; padding: 0; }
+#adminPanel.desde-pedido { z-index: 1005; }
+.adm-atajo { vertical-align: middle; min-height: 28px; margin-inline-start: 4px; padding: 2px 9px; border: 1px solid var(--m-linea-2); border-radius: 20px; background: var(--m-superficie); color: var(--m-marino-800); font: 600 12px var(--m-fuente); cursor: pointer; }
+.bc-editor { margin: 12px 0; }
+.bc-form { display: grid; gap: 10px; padding: 12px 0; }
+.bc-form [hidden] { display: none; }
+.bc-form output { font-weight: 700; }
+.bc-form [role="alert"] { color: var(--m-peligro, #9c3030); }
 #admin-modal { display: flex; flex-direction: column; overflow: hidden; width: 100%; max-width: none; height: 100dvh; max-height: none; border-radius: 0; padding: 0; animation: none; font-family: var(--m-fuente); color: var(--m-tinta); position: relative; }
 #admin-modal .modal-handle { display: none; }
 #admin-modal .modal-header { padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }

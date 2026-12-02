@@ -59,7 +59,7 @@ const CalendarioPedidos=(()=>{
    pendiente?'<span class="cola-tag">'+(p.errorCola?'Sin enviar':'Enviando…')+'</span>':''
   ].join('');
   const arrastre=pendiente?'':' onmousedown="pedidoPointerDown(event,this.dataset.pid)"';
-  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" tabindex="0" role="button" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>';
+  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" tabindex="0" role="button" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+(window.AdminUI?.enlaceFicha(p.cliente)||'')+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>';
  }
  function pintado(pendientes){
   const raiz=$('pedidosList');if(!raiz)return;
@@ -128,7 +128,7 @@ const CalendarioPedidos=(()=>{
  let tactil=null;
  document.addEventListener('pointerdown',e=>{
   const el=e.target.closest('.cal-pendiente');
-  if(!el||e.pointerType==='mouse'||!e.isPrimary||e.button!==0)return;
+  if(!el||e.target.closest('button,a')||e.pointerType==='mouse'||!e.isPrimary||e.button!==0)return;
   const p=state.pedidos.find(o=>o.id===el.dataset.pid);if(!p||p.enCola||p.errorCola)return;
   tactil={id:el.dataset.pid,puntero:e.pointerId,el,x:e.clientX,y:e.clientY,copia:null,destino:null};
   el.setPointerCapture(e.pointerId);
@@ -161,7 +161,7 @@ const CalendarioPedidos=(()=>{
  document.addEventListener('lostpointercapture',terminarTacto);
  document.addEventListener('keydown',e=>{
   const el=e.target.closest('.cal-pendiente');
-  if(el&&['Enter',' '].includes(e.key)){e.preventDefault();openPedidoDetail(el.dataset.pid);}
+  if(el===e.target&&['Enter',' '].includes(e.key)){e.preventDefault();openPedidoDetail(el.dataset.pid);}
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('fijos')&&!$('fijos').hidden){fijos(false);$('calPin').focus();}});
  movil.addEventListener('change',()=>{if(typeof state!=='undefined'&&state.today)renderPedidos()});

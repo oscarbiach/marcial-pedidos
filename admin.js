@@ -48,6 +48,7 @@
   // Cualquier cierre (X, Escape, fondo —lo hace el código general de los .overlay—, cambio de usuario) pasa por acá.
   function alCerrar() {
     if (!E.abierto) return;
+    $('adminPanel').classList.remove('desde-pedido');
     E.abierto = false; window.Auditoria?.cerrar(); limpiarBorr(); cancelarConfirmacion(); if (E.fu) cerrarFusion();
     SEG.estado = 'nuevo'; SEG.guardando = false; SEG.error = '';   // el seguimiento se vuelve a leer la próxima vez que se abra el panel
     ['cli', 'his'].forEach(k => { E[k].F = null; E[k].tok++; E[k].cargada = false; E[k].cargando = false; clearTimeout(E[k].timer); const s = $(k === 'cli' ? 'adm-clientes' : 'adm-historial'); if (s) { s.innerHTML = ''; } E[k].montado = false; });
@@ -96,6 +97,7 @@
         <div class="adm-barra">
           <div class="adm-fila-barra"><input id="adm-cli-q" type="search" placeholder="Buscar cliente…" aria-label="Buscar cliente" autocomplete="off" value="${esc(E.cli.q)}"><button type="button" class="adm-btn primario" data-adm="cli-nuevo">+ Nuevo cliente</button></div>
           <label><input type="checkbox" id="adm-cli-bajas" ${E.cli.bajas ? 'checked' : ''}> Ver dados de baja</label>
+          <label><input type="checkbox" id="adm-cli-con-bonif" ${E.cli.conBonif ? 'checked' : ''}> Con bonificación por cliente</label>
           <details id="adm-bonif-indice"><summary>Fichas de bonificaciones</summary><div class="bc-indice"></div></details>
         </div>
         <div class="adm-estado" id="adm-cli-info" role="status" aria-live="polite"></div>
@@ -108,9 +110,11 @@
   async function cargarClientes() {
     const C = E.cli, tok = ++C.tok; C.cargando = true; C.error = ''; pintarListaClientes();
     try {
-      const r = await rpc('admin_clientes_listar', { p_q: C.q, p_bajas: C.bajas });
+      const [r, ids] = await Promise.all([rpc('admin_clientes_listar', { p_q: C.q, p_bajas: C.bajas }),
+        C.conBonif ? rpc('admin_clientes_con_bonif', {}) : null]);
       if (tok !== C.tok) return;
-      C.lista = Array.isArray(r) ? r : []; C.cargada = true;
+      const incluidos = ids && new Set(ids);
+      C.lista = (r || []).filter(c => !incluidos || incluidos.has(c.id)); C.cargada = true;
     } catch (e) { if (tok === C.tok) C.error = msg(e); }
     finally { if (tok === C.tok) { C.cargando = false; pintarListaClientes(); } }
   }
@@ -124,8 +128,8 @@
       <span>${c.pedidos} ${c.pedidos === 1 ? 'pedido' : 'pedidos'}${c.ultimo_pedido ? ' · Último ' + esc(fmt(c.ultimo_pedido)) : ''}</span></button>`).join('')
       || (C.cargando ? '' : '<p class="adm-vacio">No hay clientes con ese criterio.</p>');
   }
-  function abrirCliente(id) {
-    const row = E.cli.lista.find(c => c.id === id); if (!row) return;
+  function abrirCliente(id, row = E.cli.lista.find(c => c.id === id)) {
+    if (!row) return;
     const F = { id, nuevo: false, orig: { ...row }, borr: { nombre: row.nombre, direccion: row.direccion || '', observaciones: row.observaciones || '' }, op: null, opBaja: null, guardando: false, error: '', conflicto: false, cambios: null, recuperado: false };
     aplicarBorrador('clientes', F); E.cli.F = F; pintarListaClientes(); pintarFichaCliente(true);
     cargarCambios('clientes', id).then(c => { if (E.cli.F === F) { F.cambios = c; pintarHistorialCliente(); } }).catch(() => { if (E.cli.F === F) { F.cambios = []; pintarHistorialCliente(); } });
@@ -172,9 +176,9 @@
           ? `<button type="button" class="adm-btn" data-adm="cli-restaurar" ${dis}>Restaurar cliente</button>`
           : `<button type="button" class="adm-btn peligro" data-adm="cli-baja" ${dis}>Dar de baja</button>`}
         ${F.nuevo || fus ? '' : `<button type="button" class="adm-btn" data-adm="cli-fusionar" ${dis}>Fusionar con otro cliente…</button>`}
-      </div>
+      </div></form>
       ${F.nuevo || fus ? '' : '<section class="adm-bloque" id="adm-cli-bonificaciones" aria-label="Bonificaciones por producto"></section>'}
-      ${F.nuevo ? '' : '<div class="adm-bloque"><h4>Historial de cambios</h4><ul class="adm-hist" id="adm-cli-hist"></ul></div>'}</form>`;
+      ${F.nuevo ? '' : '<div class="adm-bloque"><h4>Historial de cambios</h4><ul class="adm-hist" id="adm-cli-hist"></ul></div>'}`;
     if(!F.nuevo&&!fus)window.BonificacionesCliente?.montar($('adm-cli-bonificaciones'),F.id);
     pintarHistorialCliente(); avisoCliente(); pintarSeg(); cargarSeg();
     if (foco) { const h = $('adm-ficha-h'); if (h) h.focus({ preventScroll: true }); }
@@ -646,6 +650,7 @@
       if (t.name === 'fu-quien' && E.fu) { E.fu.quien = t.value; cargarImpacto(); }
       else if (t.id === 'adm-fu-entiendo' && E.fu) { E.fu.entiendo = t.checked; pintarFusion(); }
       else if (t.id === 'adm-cli-bajas') { E.cli.bajas = t.checked; cargarClientes(); }
+      else if (t.id === 'adm-cli-con-bonif') { E.cli.conBonif = t.checked; cargarClientes(); }
       else if (t.dataset.admSeg === 'vendedor') guardarSeg('vendedor', t.value);
       else if (t.id === 'adm-his-desde') { E.his.desde = t.value; buscarHistorial(false); }
       else if (t.id === 'adm-his-hasta') { E.his.hasta = t.value; buscarHistorial(false); }
@@ -669,5 +674,47 @@
     });
   }
 
-  window.AdminUI = { abrir, cerrar, reiniciar, abierto: sec => E.abierto && (!sec || E.sec === sec), _estado: E };
+  document.addEventListener('bonificacion-guardada', () => {
+    if (E.abierto && E.cli.conBonif) cargarClientes();
+  });
+  function enlaceFicha(nombre) {
+    if (!admin() || !nombre) return '';
+    return ` <button type="button" class="adm-atajo" data-ficha-nombre="${esc(nombre)}" aria-label="Ver ficha de ${esc(nombre)}" title="Ver ficha del cliente">Ficha ↗</button>`;
+  }
+  let solicitudFicha = 0;
+  document.addEventListener('click', async e => {
+    const boton = e.target.closest('[data-ficha-nombre]');
+    if (!boton || !admin()) return;
+    e.stopPropagation();
+    const nombre = boton.dataset.fichaNombre;
+    const turno = ++solicitudFicha;
+    abrir('clientes');
+    $('adminPanel').classList.add('desde-pedido');
+    const cont = $('adm-cli-ficha');
+    E.cli.F = null;
+    $('adm-cli-dos').classList.add('ver-ficha');
+    cont.textContent = 'Buscando la ficha…';
+    try {
+      let filas = await rpc('admin_clientes_listar', { p_q: nombre, p_bajas: true });
+      let exactas = filas.filter(c => !c.fusionado_en && key(c.nombre) === key(nombre));
+      if (!exactas.length) {
+        const aliases = await rpc('seg_clientes_aliases', {});
+        const alias = aliases.find(a => key(a.alias) === key(nombre));
+        if (alias) {
+          filas = await rpc('admin_clientes_listar', { p_q: alias.nombre, p_bajas: true });
+          exactas = filas.filter(c => c.id === alias.cliente_id);
+        }
+      }
+      if (turno !== solicitudFicha || !cont.isConnected || E.cli.F) return;
+      if (exactas.length === 1) abrirCliente(exactas[0].id, exactas[0]);
+      else {
+        pintarFichaCliente();
+        E.cli.q = nombre; $('adm-cli-q').value = nombre; cargarClientes();
+        toast('Elegí el cliente en el padrón.');
+      }
+    } catch (error) {
+      if (cont.isConnected && turno === solicitudFicha && !E.cli.F) { pintarFichaCliente(); toast(msg(error)); }
+    }
+  }, true);
+  window.AdminUI = { abrir, cerrar, reiniciar, enlaceFicha, abierto: sec => E.abierto && (!sec || E.sec === sec), _estado: E };
 })();

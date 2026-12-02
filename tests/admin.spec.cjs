@@ -25,9 +25,18 @@ function setup(opts={}){
  const cli=c=>({id:c.id,nombre:c.nombre,direccion:c.direccion,observaciones:c.observaciones||null,eliminado_en:c.eliminado_en,fusionado_en:c.fusionado_en||null,version:c.version,eliminado_por:null,creado_en:null});
  const err=m=>({error:{message:m}});
  async function request(q){
-  if(q.name==='admin_bonificaciones_cliente'){
+  if(q.name==='admin_bonif_ficha_sheet'){
    if(!['Oscar','Joaquin'].includes(q.who))return {error:{code:'42501',message:'Sin permiso'}};
-   return {data:{productos:[{producto:'Carne',unidad:'kg',estado:'Verificada',porcentaje:5,lista_con_iva:11050,cobrado_con_iva:10497.5,iva:10.5,fecha:'2026-11-20',comprobante:'Factura A 00001-00000123',renglon:'1'},{producto:'Sin respaldo',estado:'Sin referencia verificada',porcentaje:null}],pendientes_vinculacion:2}};
+   return {data:{edicion:'prueba',nombre:'Almacén del Centro',titular:'Almacén del Centro',reglas:[],acuerdos:db.acuerdos||[],
+    lineas:[{producto:'Carne',tipo:'historial',porcentaje:5,lista:11050,cobrado:10497.5,fecha:'2026-11-20',documento:'Factura A 00001-00000123',fila:1},
+    {producto:'Sin respaldo',tipo:'pendiente',nota:'Sin referencia verificada',fila:2}]}};
+  }
+  if(q.name==='admin_clientes_con_bonif')return {data:['c1']};
+  if(q.name==='admin_bonif_guardar'){
+   const a=q.args;
+   db.acuerdos=[{clave:'carne',producto:a.p_producto,modo:a.p_modo,iva:a.p_iva,lista:a.p_lista*(a.p_lista_neta?1+a.p_iva/100:1),
+    objetivo:a.p_valor,porcentaje:10,version:a.p_version}];
+   return {data:null};
   }
   if(q.name==='catalogo_aliases')return {data:{}};
   if(q.name==='notas_leer')return {data:[]};
@@ -151,7 +160,31 @@ test('bonificaciones solo en ficha administrativa, importes con IVA y rechazo si
  await expect(box).toContainText('20/11/2026');await expect(box).toContainText('Factura A 00001-00000123');await expect(box).toContainText('Sin referencia verificada');
  await box.scrollIntoViewIfNeeded();await shot(page,'bonificaciones-admin');expect(page.errors).toEqual([]);await page.close();
  const denied=await abrir(browser,s,'Juan Marcos');await expect(denied.locator('#adminBtn')).toBeHidden();
- const r=await denied.evaluate(()=>sb.rpc('admin_bonificaciones_cliente',{p_cliente:'c1'}));expect(r.error.code).toBe('42501');await expect(denied.locator('#adm-cli-bonificaciones')).toHaveCount(0);await denied.close();
+ const r=await denied.evaluate(()=>sb.rpc('admin_bonif_ficha_sheet',{p_cliente:'c1'}));expect(r.error.code).toBe('42501');await expect(denied.locator('#adm-cli-bonificaciones')).toHaveCount(0);await expect(denied.locator('[data-ficha-nombre]')).toHaveCount(0);await denied.close();
+});
+
+test('desde el pedido se edita el precio con IVA y se filtran clientes',async({browser})=>{
+ const s=setup(),page=await abrir(browser,s,'Oscar');
+ await page.evaluate(()=>{goTab('pedidos');openPedidoDetail('p1');});
+ await page.locator('#detailBody [data-ficha-nombre]').click();
+ await expect(page.locator('#adm-ficha-h')).toHaveText('Almacén del Centro');
+ const box=page.locator('#adm-cli-bonificaciones');
+ await box.locator('summary').first().click();
+ const form=box.locator('form');
+ await form.locator('[name=seleccion]').selectOption('carne');
+ await form.locator('[name=modo]').selectOption('precio');
+ await form.locator('[name=iva]').selectOption('10.5');
+ await form.locator('[name=base]').selectOption('neta');
+ await form.locator('[name=lista]').fill('10.000');
+ await form.locator('[name=valor]').fill('9.945,00');
+ await expect(form.locator('output')).toContainText('10 %');
+ await form.getByRole('button',{name:'Guardar condición'}).click();
+ await expect(box).toContainText('Condición guardada');
+ expect(s.db.acuerdos[0].objetivo).toBe(9945);expect(s.db.acuerdos[0].lista).toBe(11050);
+ await page.locator('#adm-cli-con-bonif').check();
+ await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);
+ await expect(page.locator('#adm-cli-lista')).toContainText('Almacén del Centro');
+ expect(page.errors).toEqual([]);await page.close();
 });
 
 test('Escape, fondo y foco del panel',async({browser})=>{

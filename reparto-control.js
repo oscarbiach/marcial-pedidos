@@ -86,7 +86,7 @@
   const short=p.items.filter(it=>faltante(it,(r.items||[]).find(x=>x.item_id===it.id)||{})>0).length;
   const expanded=S.expanded.has(p.id),off=S.busy||!!S.error||!available;
   const remitoOff=S.busy||!!S.error||p.estado!=='Pendiente';
-  return `<article class="rc-order ${loaded?'rc-loaded':''}" data-pedido="${esc(p.id)}"><div class="rc-order-top"><div><h3>${esc(p.cliente)}</h3>${p.direccion?`<p>${esc(p.direccion)}</p>`:''}</div><span class="rc-status">${loaded?'✓ Cargado y despachado':p.estado==='Despachado'?'Despachado':!available?'En preparación':short?'Con faltantes':'Completo'}</span></div>
+  return `<article class="rc-order ${loaded?'rc-loaded':''}" data-pedido="${esc(p.id)}"><div class="rc-order-top"><div><h3>${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</h3>${p.direccion?`<p>${esc(p.direccion)}</p>`:''}</div><span class="rc-status">${loaded?'✓ Cargado y despachado':p.estado==='Despachado'?'Despachado':!available?'En preparación':short?'Con faltantes':'Completo'}</span></div>
    ${p.notas?`<p class="rc-notes ${esReposicion(p)?'nota-reposicion':''}">${esc(p.notas)}</p>`:''}
    <button class="rc-expand" data-rc="expandir" data-id="${esc(p.id)}" aria-expanded="${expanded}">${expanded?'Ocultar productos':'Ver productos'} ${expanded?'−':'+'}</button>
    ${expanded?tabla(r)+RepartoFotos.retirados(r.retirados,S.fotos,esc):''}
@@ -160,7 +160,7 @@
   if(['cargar','remito','control'].includes(a))accion(id,a);
  }
  document.addEventListener('keydown',e=>{
-  if(!S.open)return;const r=$('rc-raiz'),v=r.querySelector('.rc-viewer')||r.querySelector('.rc-weight-dialog');
+  if(!S.open||window.AdminUI?.abierto())return;const r=$('rc-raiz'),v=r.querySelector('.rc-viewer')||r.querySelector('.rc-weight-dialog');
   if(e.key==='Escape'){e.preventDefault();if(v){v.remove();r.querySelector('[data-rc="cerrar"]')?.focus();}else cerrar();}
   if(e.key==='Tab'){
    const b=[...(v||r).querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(x=>x.getClientRects().length),first=b[0],last=b[b.length-1];

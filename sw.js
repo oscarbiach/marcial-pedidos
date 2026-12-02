@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v189';
+const CACHE = 'dm-pedidos-v190';
 
 const SHELL = [
   './',
@@ -57,30 +57,30 @@ const SHELL = [
   './stock-pantalla.css?v=185',
   './preparacion.js?v=117',
   './preparacion.css',
-  './reparto-vivo.js?v=184',
+  './reparto-vivo.js?v=190',
   './turnos.js?v=170',
   './turnos.css?v=157',
   './reparto-vivo.css?v=184',
   './reparto-red.js?v=117',
   './gestion.js?v=159',
   './gestion.css?v=159',
-  './bonificaciones-cliente.js?v=189',
-  './admin.js?v=188',
+  './bonificaciones-cliente.js?v=190',
+  './admin.js?v=190',
   './auditoria.js?v=162',
   './auditoria.css?v=149',
-  './admin.css?v=164',
+  './admin.css?v=190',
   './reparto-fotos.js?v=165',
   './reparto-fotos.css?v=165',
   './armado-pedido.js?v=165',
   './peso-fuentes.js?v=117',
   './balanza.js?v=117',
   './armado-pedido.css?v=165',
-  './reparto-control.js?v=184',
+  './reparto-control.js?v=190',
   './reparto-control.css?v=165',
   './cargar-pedido.css?v=174',
   './cargar-pedido.js?v=186',
   './calendario.css?v=176',
-  './calendario.js?v=187',
+  './calendario.js?v=190',
   './pantallas-compactas.css?v=175',
   './navegacion.js?v=173',
   './marca/iconos.svg?v=170',
