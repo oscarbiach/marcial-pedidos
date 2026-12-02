@@ -49,7 +49,7 @@
   function alCerrar() {
     if (!E.abierto) return;
     $('adminPanel').classList.remove('desde-pedido');
-    E.abierto = false; window.Auditoria?.cerrar(); limpiarBorr(); cancelarConfirmacion(); if (E.fu) cerrarFusion();
+    E.abierto = false; window.BonificacionesCliente?.cerrar(); window.Auditoria?.cerrar(); limpiarBorr(); cancelarConfirmacion(); if (E.fu) cerrarFusion();
     SEG.estado = 'nuevo'; SEG.guardando = false; SEG.error = '';   // el seguimiento se vuelve a leer la próxima vez que se abra el panel
     ['cli', 'his'].forEach(k => { E[k].F = null; E[k].tok++; E[k].cargada = false; E[k].cargando = false; clearTimeout(E[k].timer); const s = $(k === 'cli' ? 'adm-clientes' : 'adm-historial'); if (s) { s.innerHTML = ''; } E[k].montado = false; });
     const o = E.origen; E.origen = null;
@@ -65,6 +65,8 @@
   function irA(sec, foco) {
     if(E.sec==='auditoria'&&sec!=='auditoria')window.Auditoria?.cerrar();
     E.sec = sec;
+    $('adm-t').textContent = $('adm-tab-' + sec).textContent.trim();
+    $('admin-modal').dataset.seccion = sec;
     ['productos', 'clientes', 'historial', 'auditoria'].forEach(s => {
       const t = $('adm-tab-' + s), p = $('adm-' + s), on = s === sec;
       t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; p.hidden = !on;
@@ -98,13 +100,11 @@
           <div class="adm-fila-barra"><input id="adm-cli-q" type="search" placeholder="Buscar cliente…" aria-label="Buscar cliente" autocomplete="off" value="${esc(E.cli.q)}"><button type="button" class="adm-btn primario" data-adm="cli-nuevo">+ Nuevo cliente</button></div>
           <label><input type="checkbox" id="adm-cli-bajas" ${E.cli.bajas ? 'checked' : ''}> Ver dados de baja</label>
           <label><input type="checkbox" id="adm-cli-con-bonif" ${E.cli.conBonif ? 'checked' : ''}> Con bonificación por cliente</label>
-          <details id="adm-bonif-indice"><summary>Fichas de bonificaciones</summary><div class="bc-indice"></div></details>
         </div>
         <div class="adm-estado" id="adm-cli-info" role="status" aria-live="polite"></div>
         <div class="adm-lista" id="adm-cli-lista"></div>
       </div>
       <div class="adm-col adm-ficha-col" id="adm-cli-ficha"></div></div>`;
-    window.BonificacionesCliente?.indice($('adm-bonif-indice'));
     pintarListaClientes(); pintarFichaCliente();
   }
   async function cargarClientes() {
@@ -114,7 +114,9 @@
         C.conBonif ? rpc('admin_clientes_con_bonif', {}) : null]);
       if (tok !== C.tok) return;
       const incluidos = ids && new Set(ids);
-      C.lista = (r || []).filter(c => !incluidos || incluidos.has(c.id)); C.cargada = true;
+      C.lista = (r || []).filter(c => !incluidos || incluidos.has(c.id));
+      if(!C.cargada&&!C.F&&C.lista.length&&matchMedia('(min-width: 768px)').matches)abrirCliente(C.lista[0].id,C.lista[0],false);
+      C.cargada = true;
     } catch (e) { if (tok === C.tok) C.error = msg(e); }
     finally { if (tok === C.tok) { C.cargando = false; pintarListaClientes(); } }
   }
@@ -128,10 +130,10 @@
       <span>${c.pedidos} ${c.pedidos === 1 ? 'pedido' : 'pedidos'}${c.ultimo_pedido ? ' · Último ' + esc(fmt(c.ultimo_pedido)) : ''}</span></button>`).join('')
       || (C.cargando ? '' : '<p class="adm-vacio">No hay clientes con ese criterio.</p>');
   }
-  function abrirCliente(id, row = E.cli.lista.find(c => c.id === id)) {
+  function abrirCliente(id, row = E.cli.lista.find(c => c.id === id), foco=true) {
     if (!row) return;
     const F = { id, nuevo: false, orig: { ...row }, borr: { nombre: row.nombre, direccion: row.direccion || '', observaciones: row.observaciones || '' }, op: null, opBaja: null, guardando: false, error: '', conflicto: false, cambios: null, recuperado: false };
-    aplicarBorrador('clientes', F); E.cli.F = F; pintarListaClientes(); pintarFichaCliente(true);
+    aplicarBorrador('clientes', F); E.cli.F = F; pintarListaClientes(); pintarFichaCliente(foco);
     cargarCambios('clientes', id).then(c => { if (E.cli.F === F) { F.cambios = c; pintarHistorialCliente(); } }).catch(() => { if (E.cli.F === F) { F.cambios = []; pintarHistorialCliente(); } });
   }
   function nuevoCliente() {
@@ -160,6 +162,7 @@
       <h3 id="adm-ficha-h" tabindex="-1">${F.nuevo ? 'Nuevo cliente' : esc(o.nombre)}</h3>
       <div class="adm-sub">${F.nuevo ? '' : `${o.fusionado_en ? `<span class="adm-chip baja">Fusionado con ${esc(o.fusionado_con || 'otro cliente')}</span>` : o.eliminado_en ? '<span class="adm-chip baja">De baja</span>' : ''}<span>${o.pedidos ?? 0} pedidos${o.ultimo_pedido ? ' · último ' + esc(fmt(o.ultimo_pedido)) : ''}</span>`}</div>
       ${F.recuperado ? '<p class="adm-nota">Recuperamos los cambios que no se habían guardado.</p>' : ''}
+      ${F.nuevo?'':'<div class="av-ficha-nav" role="group" aria-label="Contenido de la ficha">'+[['datos','Datos'],...(fus?[]:[['seguimiento','Seguimiento'],['acuerdos','Bonificaciones']]),['cambios','Cambios']].map(([k,n])=>'<button type="button" data-vista-ficha="'+k+'" aria-pressed="'+(k===(F.vista||'datos'))+'">'+n+'</button>').join('')+'</div>'}
       <div class="adm-grid">
         <label class="adm-campo ancho">Nombre<input name="nombre" data-f="nombre" maxlength="200" autocomplete="off" value="${esc(F.borr.nombre)}" ${dis} required></label>
         <label class="adm-campo ancho">Dirección<input name="direccion" data-f="direccion" maxlength="300" autocomplete="off" value="${esc(F.borr.direccion)}" ${dis}></label>
@@ -179,7 +182,18 @@
       </div></form>
       ${F.nuevo || fus ? '' : '<section class="adm-bloque" id="adm-cli-bonificaciones" aria-label="Bonificaciones por producto"></section>'}
       ${F.nuevo ? '' : '<div class="adm-bloque"><h4>Historial de cambios</h4><ul class="adm-hist" id="adm-cli-hist"></ul></div>'}`;
-    if(!F.nuevo&&!fus)window.BonificacionesCliente?.montar($('adm-cli-bonificaciones'),F.id);
+    cont.dataset.vista=F.vista||'datos';
+    function cargarAcuerdos(){
+      const el=$('adm-cli-bonificaciones');
+      if(F.vista==='acuerdos'&&el&&!el.hasChildNodes())window.BonificacionesCliente?.montar(el,F.id);
+    }
+    cont.querySelector('.av-ficha-nav')?.addEventListener('click',e=>{
+      const b=e.target.closest('[data-vista-ficha]');if(!b)return;
+      F.vista=b.dataset.vistaFicha;cont.dataset.vista=F.vista;
+      for(const item of b.parentElement.children)item.setAttribute('aria-pressed',String(item===b));
+      cargarAcuerdos();
+    });
+    cargarAcuerdos();
     pintarHistorialCliente(); avisoCliente(); pintarSeg(); cargarSeg();
     if (foco) { const h = $('adm-ficha-h'); if (h) h.focus({ preventScroll: true }); }
   }
@@ -415,6 +429,7 @@
       <div class="adm-col adm-lista-col">
         <div class="adm-barra">
           <div class="adm-fila-barra"><input id="adm-his-q" type="search" placeholder="Buscar por cliente…" aria-label="Buscar pedidos por cliente" autocomplete="off" value="${esc(H.q)}"></div>
+          <div class="av-periodos" role="group" aria-label="Período del historial"><button type="button" data-periodo="0">Hoy</button><button type="button" data-periodo="6">Últimos 7 días</button><button type="button" data-periodo="todo">Todo</button></div>
           <div class="adm-fila-barra"><label>Desde <input id="adm-his-desde" type="date" value="${esc(H.desde)}"></label><label>Hasta <input id="adm-his-hasta" type="date" value="${esc(H.hasta)}"></label></div>
           <div class="adm-fila-barra"><label>Estado <select id="adm-his-est">${ESTADOS.map(([v, t]) => `<option value="${v}" ${H.estado === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
         </div>
@@ -422,6 +437,11 @@
         <div class="adm-lista" id="adm-his-lista"></div>
       </div>
       <div class="adm-col adm-ficha-col" id="adm-his-ficha"></div></div>`;
+    r.querySelector('.av-periodos').onclick=e=>{
+      const b=e.target.closest('[data-periodo]');if(!b)return;
+      H.hasta=b.dataset.periodo==='todo'?'':hoy();H.desde=H.hasta?sumarDias(H.hasta,-Number(b.dataset.periodo)):'';
+      $('adm-his-desde').value=H.desde;$('adm-his-hasta').value=H.hasta;buscarHistorial(false);
+    };
     pintarListaHistorial(); pintarFichaPedido();
   }
   async function buscarHistorial(mas) {
@@ -432,12 +452,18 @@
     try {
       const r = await rpc('admin_pedidos_buscar', { p_q: H.q, p_desde: H.desde || null, p_hasta: H.hasta || null, p_estado: H.estado, p_cursor: mas ? H.siguiente : null, p_limite: 30 });
       if (tok !== H.tok) return;
-      H.filas = H.filas.concat((r && r.filas) || []); H.siguiente = (r && r.siguiente) || null; H.hayMas = !!(r && r.hay_mas); H.cargada = true;
+      H.filas = H.filas.concat((r && r.filas) || []); H.siguiente = (r && r.siguiente) || null; H.hayMas = !!(r && r.hay_mas);
+      if(!H.cargada&&!H.F&&H.filas.length&&matchMedia('(min-width: 768px)').matches)abrirPedido(H.filas[0].id,false);
+      H.cargada = true;
     } catch (e) { if (tok === H.tok) H.error = msg(e); }
     finally { if (tok === H.tok) { H.cargando = false; pintarListaHistorial(); } }
   }
   function pintarListaHistorial() {
     const H = E.his, l = $('adm-his-lista'), i = $('adm-his-info'); if (!l) return;
+    for(const b of $('adm-historial').querySelectorAll('[data-periodo]')){
+      const n=b.dataset.periodo;const activo=n==='todo'?!H.hasta&&!H.desde:H.hasta===hoy()&&H.desde===sumarDias(hoy(),-Number(n));
+      b.setAttribute('aria-pressed',String(activo));
+    }
     i.classList.toggle('error', !!H.error);
     i.innerHTML = H.error ? `${esc(H.error)} <button type="button" class="adm-btn chico" data-adm="his-recargar">Reintentar</button>` : H.cargando && !H.filas.length ? 'Buscando…' : `${H.filas.length}${H.hayMas ? '+' : ''} ${H.filas.length === 1 ? 'pedido' : 'pedidos'}`;
     l.innerHTML = H.filas.map(p => {
@@ -450,15 +476,15 @@
       || (H.cargando ? '' : '<p class="adm-vacio">No hay pedidos con esos filtros.</p>');
   }
 
-  async function abrirPedido(id) {
+  async function abrirPedido(id, foco=true) {
     const H = E.his, F = { id, cargando: true, dat: null, orig: null, borr: null, op: null, guardando: false, error: '', conflicto: false, cambios: null, recuperado: false };
-    H.F = F; pintarListaHistorial(); pintarFichaPedido(true);
+    H.F = F; pintarListaHistorial(); pintarFichaPedido(foco);
     try {
       const r = await rpc('admin_pedido_leer', { p_id: id });
       if (H.F !== F) return;
       cargarDatosPedido(F, r); F.cargando = false; aplicarBorrador('pedidos', F);
     } catch (e) { if (H.F !== F) return; F.cargando = false; F.error = msg(e); F.sinDatos = true; }
-    pintarFichaPedido(true);
+    pintarFichaPedido(foco);
     if (!F.sinDatos) cargarCambios('pedidos', id).then(c => { F.cambios = c; if (H.F === F) pintarHistorialPedido(); }).catch(() => { F.cambios = []; if (H.F === F) pintarHistorialPedido(); });
   }
   function cargarDatosPedido(F, r) {
@@ -521,7 +547,7 @@
       <div class="adm-bloque"><h4>Productos (${(F.dat.items || []).length})</h4>
         <ul class="adm-items">${(F.dat.items || []).map(i => `<li><span>${esc(i.producto)}${i.fetear ? ' · feteado' : ''}${i.sin_cuero ? ' · sin cuero' : ''}</span><b>${esc(i.cantidad)}${i.medida ? ' ' + esc(i.medida) : ''}</b></li>`).join('') || '<li>Sin productos</li>'}</ul>
         <p class="adm-nota" style="margin-top:6px">Para cambiar productos usá <button type="button" class="adm-btn chico" data-adm="ir-pedidos">Pedidos</button>.</p></div>
-      <div class="adm-bloque"><h4>Historial de cambios</h4><ul class="adm-hist" id="adm-ped-hist"></ul></div></form>`;
+      <details class="adm-bloque av-cambios"><summary>Historial de cambios</summary><ul class="adm-hist" id="adm-ped-hist"></ul></details></form>`;
     pintarHistorialPedido(); avisoPedido();
     if (foco) { const h = $('adm-ficha-h'); if (h) h.focus({ preventScroll: true }); }
   }
@@ -659,14 +685,14 @@
     });
     panel.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.stopPropagation(); if (E.fu) cerrarFusion(); else if (E.confirmar) cerrarConfirmacion(false); else cerrar(); return; }
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.key)) {
         const t = e.target.closest('[role="tab"]'); if (!t) return;
-        const l = [...panel.querySelectorAll('.adm-tabs [role="tab"]')], i = l.indexOf(t), n = l[(i + (e.key === 'ArrowRight' ? 1 : l.length - 1)) % l.length];
+        const l = [...panel.querySelectorAll('.adm-tabs [role="tab"]')], i = l.indexOf(t), n = l[(i + (['ArrowRight','ArrowDown'].includes(e.key) ? 1 : l.length - 1)) % l.length];
         e.preventDefault(); irA(n.dataset.s, true); return;
       }
       if (e.key !== 'Tab') return;
       const raiz = E.fu ? $('adm-fusion') : E.confirmar ? $('adm-confirm') : $('admin-modal');
-      const els = [...raiz.querySelectorAll('button,input,select,textarea,[href],[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.offsetParent !== null && !x.closest('[hidden]'));
+      const els = [...raiz.querySelectorAll('button,input,select,textarea,summary,a[href],[tabindex]')].filter(x => !x.disabled && x.getAttribute('tabindex') !== '-1' && x.offsetParent !== null && !x.closest('[hidden]'));
       if (!els.length) return;
       const a = document.activeElement, i = els.indexOf(a);
       if (e.shiftKey && (i <= 0)) { e.preventDefault(); els[els.length - 1].focus(); }

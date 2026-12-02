@@ -452,6 +452,7 @@ test('Panel de administración: la ficha del cliente permite asignar vendedor y 
  await page.evaluate(()=>AdminUI.abrir('clientes'));
  const lista=page.locator('#adm-cli-lista');await expect(lista).toContainText('Kiosco Sur');
  await lista.locator('[data-adm="cli-abrir"]',{hasText:'Kiosco Sur'}).click();
+ await page.locator('[data-vista-ficha=seguimiento]').click();
  const seg=page.locator('#adm-cli-seg');await expect(seg.locator('#adm-seg-v')).toHaveValue('Thiago');
  await seg.locator('#adm-seg-v').selectOption('Juan Marcos');
  await expect.poll(()=>s.db.clientes.find(c=>c.id==='c2').vendedor).toBe('Juan Marcos');

@@ -1137,8 +1137,8 @@ test('acceso a gestión por perfil y Notas en móvil sin desbordamiento',async({
 
 test('eliminar producto conserva pedidos, permite reintentar y restaurar',async({browser})=>{
  const s=await setup(browser);s.db.productos.forEach((p,i)=>p.id='prod-'+i);const antes=JSON.stringify(s.db.pedidos),p=await s.open('Oscar');await p.evaluate(()=>goTab('productos'));
- const row=p.locator('#gestion-productos .g-row').filter({hasText:'Mozzarella'});await row.getByRole('button',{name:'Eliminar',exact:true}).click();await p.locator('#gestion-modal').getByRole('button',{name:'Cancelar',exact:true}).click();await expect(row).toBeVisible();
- await row.getByRole('button',{name:'Eliminar',exact:true}).click();s.failItem(true);await p.locator('#gestion-modal [type="submit"]').click();await expect(p.locator('#gestion-modal .g-error')).toContainText('Sin conexión');await expect(p.locator('#gestion-modal [type="submit"]')).toHaveText('Eliminar producto');
+ const row=p.locator('#gestion-productos .g-row').filter({hasText:'Mozzarella'});await row.getByRole('button',{name:'Eliminar Mozzarella',exact:true}).click();await p.locator('#gestion-modal').getByRole('button',{name:'Cancelar',exact:true}).click();await expect(row).toBeVisible();
+ await row.getByRole('button',{name:'Eliminar Mozzarella',exact:true}).click();s.failItem(true);await p.locator('#gestion-modal [type="submit"]').click();await expect(p.locator('#gestion-modal .g-error')).toContainText('Sin conexión');await expect(p.locator('#gestion-modal [type="submit"]')).toHaveText('Eliminar producto');
  s.failItem(false);await p.locator('#gestion-modal [type="submit"]').click();await expect(p.locator('#gestion-modal')).toHaveCount(0);await expect(row).toHaveCount(0);expect(s.db.productos[0].activo).toBe(false);expect(JSON.stringify(s.db.pedidos)).toBe(antes);
  await p.locator('[data-g="cat-modo"][data-mode="eliminados"]').click();await expect(row).toBeVisible();await row.getByRole('button',{name:'Restaurar',exact:true}).click();await expect(row).toHaveCount(0);await p.locator('[data-g="cat-modo"][data-mode="catalogo"]').click();await expect(row).toBeVisible();expect(s.db.productos[0].activo).toBe(true);expect(s.errors).toEqual([]);await s.close();
 });
@@ -1244,7 +1244,7 @@ test('Auditoría: administradores, filtros, detalle seguro y paginación',async(
  await p.locator('#adminBtn').click();await p.locator('#adm-tab-auditoria').click();
  await expect(p.locator('.au-evento')).toHaveCount(50);await expect(p.locator('#au-lista img')).toHaveCount(0);
  await p.locator('.au-evento summary').first().click();await expect(p.locator('.au-datos').first()).toContainText('peso');
- await expect(p.locator('.au-antes').first()).toHaveText('5');await expect(p.locator('.au-despues').first()).toHaveText('6');
+ await expect(p.locator('.au-antes').first()).toHaveText('Antes5');await expect(p.locator('.au-despues').first()).toHaveText('Después6');
  await p.locator('#au-mas').click();await expect(p.locator('.au-evento')).toHaveCount(52);await expect(p.locator('#au-mas')).toBeHidden();
  await p.locator('#au-usuario').selectOption('Mateo');await p.locator('#au-desde').fill('2026-11-16');await p.locator('#au-form button').click();await expect(p.locator('.au-evento')).toHaveCount(1);
  expect(await p.evaluate(()=>auCalls.at(-1).p_cursor)).toBe(null);expect(await p.evaluate(()=>auCalls.at(-1).p_usuario)).toBe('Mateo');
