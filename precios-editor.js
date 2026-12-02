@@ -9,7 +9,8 @@
   const PAGE_SIZE = 50;
   const fields = ['kilo','unidad','caja'];
   const labels = {kilo:'Precio por kilo',unidad:'Precio por unidad',caja:'Precio por caja'};
-  const inputValue = value => value === null ? '' : String(value).replace('.', ',');
+  const priceFormat = new Intl.NumberFormat('es-AR', {useGrouping:false,minimumFractionDigits:2,maximumFractionDigits:2});
+  const inputValue = value => value === null ? '' : priceFormat.format(value);
   const draftOf = p => ({kilo:inputValue(p.precios.kilo),unidad:inputValue(p.precios.unidad),caja:inputValue(p.precios.caja),publicar:p.precios.publicar});
   const state = {items:[], pending:new Map(), statuses:new Map(), publication:new Map(), rows:new Map(),
     query:'', category:'', filter:'todos', page:0, busy:false, loading:false, error:'', saved:'',
@@ -155,7 +156,10 @@
       if (value && !/^\d+(?:[.,]\d+)?$/.test(value)) throw new Error('Ingresá el importe sin separadores de miles. Podés usar coma para los decimales.');
       const parsed = value ? Number(value.replace(',', '.')) : null;
       if (parsed !== null && (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1000000000)) throw new Error('El precio debe ser mayor a cero. Para quitarlo, dejá la celda vacía.');
-      if (parsed !== p.precios[key]) patch[key] = parsed;
+      const rounded = parsed === null ? null : Number(inputValue(parsed).replace(',', '.'));
+      if (rounded !== null && rounded <= 0) throw new Error('El precio mínimo es 0,01. Para quitarlo, dejá la celda vacía.');
+      // El redondeo visible no modifica por sí solo la precisión guardada en Sheets.
+      if (inputValue(rounded) !== inputValue(p.precios[key])) patch[key] = rounded;
     }
     if (values.publicar !== p.precios.publicar) patch.publicar = values.publicar;
     return patch;

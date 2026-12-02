@@ -35,6 +35,20 @@ async function open(page, options={}) {
 }
 const cell=(page,field,name)=>page.getByLabel(field+' · '+name,{exact:true});
 const save=page=>page.getByRole('button',{name:'Guardar cambios',exact:true});
+test('muestra dos decimales, redondea ediciones y conserva la precisión de precios sin cambios',async({page})=>{
+  const s=await open(page);
+  await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('19875,00');
+  await expect(cell(page,'Precio por kilo','Crema 5 lts')).toHaveValue('7301,54');
+  await cell(page,'Precio por kilo','Crema 5 lts').fill('7301.54');
+  await expect(save(page)).toBeDisabled();
+  await cell(page,'Precio por kilo','CUADRADA').fill('20000,005');
+  await cell(page,'Publicar','Crema 5 lts').check();
+  await save(page).click();
+  await expect(page.locator('#pe-message')).toHaveText('2 filas guardadas en Sheets.');
+  await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('20000,01');
+  expect(s.writes.map(w=>w.cambios)).toEqual([{kilo:20000.01},{publicar:true}]);
+  expect(s.products[1].precios.kilo).toBe(7301.538461538461);
+});
 test('edita varias filas en la grilla y guarda únicamente las celdas modificadas',async({page},testInfo)=>{
   const s=await open(page);
   await page.screenshot({path:testInfo.outputPath('grilla-escritorio.png')});
@@ -111,7 +125,7 @@ test('conserva las filas pendientes tras un conflicto y no repite las ya guardad
   await page.getByRole('button',{name:'Descartar cambios'}).click();
   s.conflict=false;
   await page.getByRole('button',{name:'Actualizar',exact:true}).click();
-  await expect(cell(page,'Precio por kilo','Crema 5 lts')).toHaveValue('7301,538461538461');
+  await expect(cell(page,'Precio por kilo','Crema 5 lts')).toHaveValue('7301,54');
 });
 test('731 productos usan páginas livianas y conservan borradores al buscar y paginar',async({page},testInfo)=>{
   const products=Array.from({length:731},(_,i)=>({...clone(initial[0]),identidad:{codigo:'D'+i,nombre:'Producto '+i,rubro:'Rubro'},version:'v'+i}));
@@ -149,7 +163,7 @@ test('actualizar bloquea la edición durante la lectura y los valores equivalent
   await expect(cell(page,'Precio por kilo','CUADRADA')).toBeDisabled();
   s.products[0].precios.kilo=20100;s.products[0].version='v5';release();
   await expect(cell(page,'Precio por kilo','CUADRADA')).toBeEnabled();
-  await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('20100');
+  await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('20100,00');
   await cell(page,'Precio por kilo','CUADRADA').fill('20100.0');
   await expect(save(page)).toBeDisabled();
   expect(s.writes).toHaveLength(0);
@@ -167,7 +181,7 @@ test('reabrir conserva borradores y reutiliza datos sin duplicar eventos; otro u
   expect(s.writes).toHaveLength(1);
   await cell(page,'Precio por kilo','CUADRADA').fill('99999');
   await page.evaluate(()=>{PreciosEditor.cerrar();sb.auth.getSession=async()=>({data:{session:{access_token:'another',user:{id:'joaquin'}}}});PreciosEditor.abrir();});
-  await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('21500');
+  await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('21500,00');
   await expect(save(page)).toBeDisabled();
   expect(s.reads).toBe(2);
 });
