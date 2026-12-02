@@ -96,11 +96,13 @@
         <div class="adm-barra">
           <div class="adm-fila-barra"><input id="adm-cli-q" type="search" placeholder="Buscar cliente…" aria-label="Buscar cliente" autocomplete="off" value="${esc(E.cli.q)}"><button type="button" class="adm-btn primario" data-adm="cli-nuevo">+ Nuevo cliente</button></div>
           <label><input type="checkbox" id="adm-cli-bajas" ${E.cli.bajas ? 'checked' : ''}> Ver dados de baja</label>
+          <details id="adm-bonif-indice"><summary>Fichas de bonificaciones</summary><div class="bc-indice"></div></details>
         </div>
         <div class="adm-estado" id="adm-cli-info" role="status" aria-live="polite"></div>
         <div class="adm-lista" id="adm-cli-lista"></div>
       </div>
       <div class="adm-col adm-ficha-col" id="adm-cli-ficha"></div></div>`;
+    window.BonificacionesCliente?.indice($('adm-bonif-indice'));
     pintarListaClientes(); pintarFichaCliente();
   }
   async function cargarClientes() {
