@@ -25,6 +25,7 @@ async function comprobar() {
         ('retiro', 'Pan', 2, false, 0), ('reparto', 'pan', 3, false, 0), ('retiro', 'Pan', 4, true, 1);
     `);
     await db.exec(fs.readFileSync('supabase/migrations/20261202_puesto_pasillo.sql', 'utf8'));
+    await db.exec(fs.readFileSync('supabase/migrations/20261202_puesto_pasillo_tarjetas.sql', 'utf8'));
 
     async function valor(sql, args = []) {
       const { rows } = await db.query(sql + ' as resultado', args);
@@ -49,6 +50,12 @@ async function comprobar() {
     await assert.rejects(preparar('retiro', 'listo'), /permission denied/);
     await assert.rejects(activar(), /permission denied/);
     assert.deepEqual((await tablero(clave, 'retiros')).filas, [inicial]);
+    const [tarjeta] = (await tablero(clave, 'retiros_tarjetas')).filas;
+    assert.deepEqual(Object.keys(tarjeta).sort(), ['cliente', 'fecha', 'items', 'listo']);
+    assert.equal(tarjeta.cliente, 'Cliente privado');
+    assert.equal(tarjeta.fecha, '2026-12-02');
+    assert.deepEqual(tarjeta.items.map(i => [i.producto, i.cantidad, i.medida]),
+      [['Pan', 2, 'caja'], ['Pan', 4, 'unidad']]);
     const filasStock = (await tablero(clave, 'stock')).filas;
     assert.deepEqual(filasStock.map(x => [x.medida, x.cantidad]), [['caja', 5], ['unidad', 4]]);
     assert.ok(filasStock.every(x => !Object.hasOwn(x, 'cliente')));
@@ -61,8 +68,10 @@ async function comprobar() {
     await preparar('retiro', 'listo');
     await db.exec('reset role; set role anon');
     assert.deepEqual((await tablero(clave, 'retiros')).filas, [{ ...inicial, listo: true }]);
+    assert.equal((await tablero(clave, 'retiros_tarjetas')).filas[0].listo, true);
     await db.exec("reset role; update pedidos set estado = 'Despachado' where id = 'retiro'; set role anon");
     assert.deepEqual((await tablero(clave, 'retiros')).filas, []);
+    assert.deepEqual((await tablero(clave, 'retiros_tarjetas')).filas, []);
 
     await db.exec("reset role; update pedidos set estado = 'Pendiente' where id = 'retiro'; set role authenticated");
     const reapertura = await preparar('retiro', 'registrar');

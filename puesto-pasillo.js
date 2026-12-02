@@ -55,22 +55,50 @@
     }
   }
 
-  function filasDeTurnos(turnos, lista, pie, vacio, porPagina) {
-    const paginas = Math.max(1, Math.ceil(turnos.length / porPagina));
+  function tarjetaRetiro({ cliente, fecha: entrega, items }, desde, hasta) {
+    const tarjeta = elemento('li', '', 'ps-tarjeta');
+    const encabezado = elemento('div', '', 'ps-tarjeta-encabezado');
+    encabezado.append(elemento('h3', cliente || 'Pedido para retirar'), elemento('p', fecha(entrega)));
+    tarjeta.append(encabezado);
+    if (!items.length) {
+      tarjeta.append(elemento('p', 'Sin productos cargados', 'ps-tarjeta-vacia'));
+      return tarjeta;
+    }
+    const productos = elemento('ul', '', 'ps-productos-retiro');
+    for (const item of items.slice(desde, hasta)) {
+      const fila = elemento('li', '');
+      fila.append(elemento('span', producto(item)), elemento('strong', cantidad(item)));
+      productos.append(fila);
+    }
+    tarjeta.append(productos);
+    if (desde || hasta < items.length) {
+      tarjeta.append(elemento('p', 'Productos ' + (desde + 1) + '–' + Math.min(hasta, items.length)
+        + ' de ' + items.length, 'ps-continuacion'));
+    }
+    return tarjeta;
+  }
+
+  function filasDePedidos(pedidos, lista, pie, vacio) {
+    const porPagina = 2;
+    const porTarjeta = 3;
+    const tarjetas = pedidos.flatMap(pedido => {
+      const items = Array.isArray(pedido.items) ? pedido.items : [];
+      const pedidoVisible = { ...pedido, items };
+      return Array.from({ length: Math.max(1, Math.ceil(items.length / porTarjeta)) }, (_, i) =>
+        ({ pedido: pedidoVisible, desde: i * porTarjeta }));
+    });
+    const paginas = Math.max(1, Math.ceil(tarjetas.length / porPagina));
     const actual = pagina % paginas;
-    const visibles = turnos.slice(actual * porPagina, (actual + 1) * porPagina);
-    lista.replaceChildren(...visibles.map(({ numero }) => {
-      const texto = String(numero).padStart(3, '0');
-      return elemento('li', texto, 'ps-numero' + (texto.length > 4 ? ' ps-numero-largo' : ''));
-    }));
+    const visibles = tarjetas.slice(actual * porPagina, (actual + 1) * porPagina);
+    lista.replaceChildren(...visibles.map(({ pedido, desde }) => tarjetaRetiro(pedido, desde, desde + porTarjeta)));
     if (!visibles.length) lista.append(elemento('li', vacio, 'ps-vacio'));
-    pie.textContent = paginas > 1 ? (actual + 1) + ' de ' + paginas : '';
+    pie.hidden = paginas === 1;
+    pie.textContent = paginas > 1 ? 'Página ' + (actual + 1) + ' de ' + paginas : '';
   }
 
   function retiros() {
-    const porPagina = innerWidth <= 650 ? 6 : 9;
-    filasDeTurnos(datos.filter(turno => !turno.listo), $('ps-preparando'), $('ps-pagina-prep'), 'Sin pedidos en preparación', porPagina);
-    filasDeTurnos(datos.filter(turno => turno.listo), $('ps-listos'), $('ps-pagina-listos'), 'Sin pedidos listos por ahora', porPagina);
+    filasDePedidos(datos.filter(pedido => !pedido.listo), $('ps-preparando'), $('ps-pagina-prep'), 'Sin pedidos en preparación');
+    filasDePedidos(datos.filter(pedido => pedido.listo), $('ps-listos'), $('ps-pagina-listos'), 'Sin pedidos listos por ahora');
   }
 
   function cantidad(item) {
@@ -138,7 +166,7 @@
         method: 'POST',
         cache: 'no-store',
         headers: { apikey: anon, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ p_clave: clave, p_vista: pendiente }),
+        body: JSON.stringify({ p_clave: clave, p_vista: pendiente === 'retiros' ? 'retiros_tarjetas' : pendiente }),
         signal: actual.signal
       });
       const cuerpo = await respuesta.json();
@@ -152,6 +180,7 @@
       datos = cuerpo.filas;
       const nueva = JSON.stringify(datos);
       if (nueva !== firma) {
+        if (pendiente === 'retiros') pagina = 0;
         pintores[pendiente]();
         firma = nueva;
       }
@@ -222,7 +251,6 @@
   });
   document.addEventListener('visibilitychange', actualizar);
   window.addEventListener('online', actualizar);
-  window.addEventListener('resize', () => { if (vista === 'retiros') retiros(); });
   setInterval(actualizar, 10000);
   setInterval(() => {
     if (vista !== 'retiros' || !clave || document.hidden) return;
