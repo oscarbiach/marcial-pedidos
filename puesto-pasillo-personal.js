@@ -53,47 +53,32 @@
     const panel = document.getElementById('adm-pasillo');
     if (!panel || panel.firstChild) return;
     panel.innerHTML = `
-      <div class="ps-admin">
-        <p>Activá el perfil de consulta en el navegador de la PC del pasillo. Cada enlace nuevo reemplaza al anterior.</p>
-        <button type="button" class="btn btn-outline" data-ps="crear">Generar enlace de acceso</button>
-        <div data-ps="enlace" hidden>
-          <label>Enlace para la PC <input type="text" readonly spellcheck="false" autocomplete="off"></label>
-          <button type="button" class="btn btn-outline" data-ps="copiar">Copiar enlace</button>
-        </div>
+      <form class="ps-admin">
+        <p>Elegí el PIN de 6 números para el usuario PASILLO. Si cambiás el PIN, se cierran las sesiones abiertas de ese usuario.</p>
+        <label>PIN de PASILLO <input type="password" inputmode="numeric" minlength="6" maxlength="6" pattern="[0-9]{6}" autocomplete="new-password" required></label>
+        <button type="submit" class="btn btn-outline">Guardar PIN</button>
         <p role="status"></p>
-      </div>`;
-    const contenido = panel.firstElementChild;
-    const boton = panel.querySelector('[data-ps="crear"]');
-    const campo = panel.querySelector('input');
-    const mensaje = panel.querySelector('[role="status"]');
+      </form>`;
+    const formulario = panel.firstElementChild;
+    const boton = formulario.querySelector('button');
+    const campo = formulario.querySelector('input');
+    const mensaje = formulario.querySelector('[role="status"]');
 
-    boton.onclick = async () => {
+    formulario.onsubmit = async evento => {
+      evento.preventDefault();
+      if (boton.disabled) return;
       const usuario = state.who;
       boton.disabled = true;
-      mensaje.textContent = 'Generando acceso…';
+      mensaje.textContent = 'Guardando PIN…';
       try {
-        const clave = await pedir('puesto_pasillo_activar');
-        if (!contenido.isConnected || state.who !== usuario) return;
-        const url = new URL('puesto-pasillo.html', location.href);
-        url.hash = new URLSearchParams({ activar: clave }).toString();
-        campo.value = url.href;
-        panel.querySelector('[data-ps="enlace"]').hidden = false;
-        mensaje.textContent = 'Abrí el enlace en la PC del pasillo para activarla.';
+        await pedir('puesto_pasillo_pin_guardar', { p_pin: campo.value });
+        if (!formulario.isConnected || state.who !== usuario) return;
+        campo.value = '';
+        mensaje.textContent = 'PIN guardado. Elegí PASILLO en el selector de usuarios.';
       } catch {
-        mensaje.textContent = 'No se pudo generar el enlace. Revisá la conexión y tu acceso de administración.';
+        mensaje.textContent = 'No se pudo guardar el PIN. Revisá la conexión y tu acceso de administración.';
       } finally {
         boton.disabled = false;
-      }
-    };
-
-    panel.querySelector('[data-ps="copiar"]').onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(campo.value);
-        mensaje.textContent = 'Enlace copiado.';
-      } catch {
-        campo.focus();
-        campo.select();
-        mensaje.textContent = 'Copiá el enlace seleccionado.';
       }
     };
   }

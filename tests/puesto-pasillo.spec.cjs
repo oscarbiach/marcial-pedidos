@@ -2,9 +2,10 @@ const { test, expect } = require('@playwright/test');
 
 test.use({ viewport: { width: 1360, height: 768 } });
 
-test('Puesto Pasillo activa el navegador y solo consulta la vista seleccionada', async ({ page }) => {
+test('PASILLO ingresa con PIN y solo muestra Stock comprometido y Pedidos', async ({ page }) => {
   const clave = 'a'.repeat(64);
   const consultas = [];
+  let cerrada = false;
   let revocado = false;
   const item = { producto: 'Pan para hamburguesa', cantidad: 3, medida: 'caja' };
   const filas = {
@@ -14,9 +15,28 @@ test('Puesto Pasillo activa el navegador y solo consulta la vista seleccionada',
       { cliente: 'Cliente de prueba', fecha: '2026-12-02', listo: true,
         items: [item, ...Array.from({ length: 6 }, (_, i) => ({ ...item, producto: 'Producto extra ' + (i + 1) }))] }
     ],
-    pedidos: [{ cliente: 'Cliente de prueba', fecha: '2026-12-02', retiro: true, numero: 24, listo: true,
+    stock_consulta: [{ cliente: 'Cliente de prueba', fecha: '2026-12-02', retiro: true,
       items: [item, { ...item, cantidad: 2 }] }]
   };
+  await page.route('https://**/*', route => route.abort());
+  await page.route('**/vendor/supabase-*.min.js', route => route.fulfill({ contentType: 'text/javascript', body: `
+    window.supabase = { createClient: () => ({ auth: {
+      getSession: async () => ({ data: { session: localStorage.getItem('test.personal') ? { access_token: 'test' } : null } }),
+      signOut: async opciones => {
+        localStorage.setItem('test.scope', opciones.scope);
+        localStorage.removeItem('test.personal');
+        return {};
+      },
+      onAuthStateChange: () => ({})
+    }}) };` }));
+  await page.route('**/rest/v1/rpc/puesto_pasillo_iniciar', route => {
+    const valido = route.request().postDataJSON().p_pin === '354729';
+    return route.fulfill({ json: valido ? { ok: true, clave } : { ok: false, error: 'PIN incorrecto para PASILLO' } });
+  });
+  await page.route('**/rest/v1/rpc/puesto_pasillo_cerrar', route => {
+    cerrada = route.request().postDataJSON().p_clave === clave;
+    return route.fulfill({ status: 204 });
+  });
   await page.route('**/rest/v1/rpc/puesto_pasillo_tablero', async route => {
     const consulta = route.request().postDataJSON();
     consultas.push(consulta.p_vista);
@@ -25,55 +45,74 @@ test('Puesto Pasillo activa el navegador y solo consulta la vista seleccionada',
     await route.fulfill(revocado ? { status: 401, json: { code: '42501' } }
       : { json: { filas: filas[consulta.p_vista], actualizado: '2026-12-02T12:42:00Z' } });
   });
-  const url = 'http://localhost:4173/puesto-pasillo.html';
+  const root = 'http://localhost:4173/';
+  const url = root + 'puesto-pasillo.html';
   await page.clock.install();
-  await page.goto(url);
-  await expect(page.getByRole('heading', { name: 'Activá este navegador' })).toBeVisible();
-  expect(consultas).toHaveLength(0);
-
   await page.goto(url + '#activar=' + clave);
+  await expect(page.locator('#whoPinName')).toHaveText('PASILLO');
+  expect(consultas).toHaveLength(0);
+  expect(new URL(page.url()).hash).toBe('');
+  expect(await page.evaluate(() => localStorage.getItem('marcial.pasillo.sesion'))).toBeNull();
+
+  await page.getByRole('button', { name: 'No soy yo' }).click();
+  await page.getByRole('button', { name: 'Mateo', exact: true }).click();
+  await expect(page.locator('#pinInput')).toHaveAttribute('maxlength', '4');
+  await page.getByRole('button', { name: 'No soy yo' }).click();
+  await page.getByRole('button', { name: 'PASILLO', exact: true }).click();
+  const pin = page.locator('#pinInput');
+  await expect(pin).toHaveAttribute('maxlength', '6');
+  await pin.fill('111111');
+  await pin.press('Enter');
+  await expect(page.locator('#pinError')).toHaveText('PIN incorrecto para PASILLO');
+  await page.evaluate(() => {
+    localStorage.setItem('test.personal', '1');
+    localStorage.setItem('dm_ped_who', 'Oscar');
+    localStorage.setItem('dm_ped_cache', 'historial de ejemplo');
+  });
+  await pin.fill('354729');
+  await pin.press('Enter');
+  await expect(page).toHaveURL(/puesto-pasillo\.html\?vista=stock$/);
+  const opciones = page.locator('.ps-menu [data-vista]');
+  await expect(opciones).toHaveText(['Stock comprometido', 'Pedidos']);
+  await expect.poll(() => consultas).toEqual(['stock_consulta']);
+  expect(await page.evaluate(() => [
+    localStorage.getItem('test.scope'), localStorage.getItem('dm_ped_who'), localStorage.getItem('dm_ped_cache')
+  ])).toEqual(['local', null, null]);
+  expect(new URL(page.url()).hash).toBe('');
+
+  const stock = page.locator('#stock-pantalla');
+  await expect(stock.getByRole('heading', { name: 'Pedidos de clientes' })).toBeVisible();
+  await expect(stock.locator('.sc-cliente')).toContainText('5 cajas');
+  await page.getByRole('combobox', { name: 'Sector' }).selectOption('panes');
+  await stock.getByRole('button', { name: 'Ver en monitor' }).click();
+  await expect(stock.locator('#sm-cantidad')).toHaveText('5 cajas');
+  await expect(stock.locator('#sm-filas')).toContainText('Cliente de prueba');
+  await stock.getByRole('button', { name: 'Salir', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
   await expect(page.getByText('Actualizado 09:42')).toBeVisible();
   await expect(page.locator('#ps-preparando > li')).toHaveCount(2);
   await expect(page.locator('#ps-listos h3').first()).toHaveText('Cliente de prueba');
   await expect(page.locator('#ps-listos .ps-productos-retiro li').first()).toHaveText('Pan para hamburguesa3 cajas');
   await expect(page.locator('#ps-listos').getByText('02/12/2026').first()).toBeVisible();
   await expect(page.locator('#ps-retiros').getByText('024', { exact: true })).toHaveCount(0);
-  expect(consultas).toEqual(['retiros_tarjetas']);
-  expect(new URL(page.url()).hash).toBe('');
+  expect(consultas.at(-1)).toBe('retiros_tarjetas');
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(768);
   await page.clock.fastForward(12000);
   await expect(page.locator('#ps-listos').getByText('Producto extra 6')).toBeVisible();
   await expect(page.locator('#ps-preparando').getByText('Bar La Plaza')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
-  await page.getByRole('searchbox', { name: 'Buscar pedido' }).fill('024');
-  await page.locator('#ps-lista-pedidos').getByText('Cliente de prueba').click();
-  await expect(page.getByText('3 cajas · Pan para hamburguesa')).toBeVisible();
-  await page.getByRole('button', { name: 'Stock comprometido' }).click();
-  const stock = page.locator('#stock-pantalla');
-  await expect(stock.getByRole('heading', { name: 'Pedidos de clientes' })).toBeVisible();
-  await expect(stock.locator('.sc-cliente')).toContainText('Cliente de prueba');
+  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
+  await expect(page.getByRole('button', { name: 'PASILLO', exact: true })).toBeVisible();
+  expect(cerrada).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem('marcial.pasillo.sesion'))).toBeNull();
+
+  await page.getByRole('button', { name: 'PASILLO', exact: true }).click();
+  await pin.fill('354729');
+  await pin.press('Enter');
   await expect(stock.locator('.sc-cliente')).toContainText('5 cajas');
-  await page.getByRole('combobox', { name: 'Sector' }).selectOption('panes');
-  await expect(stock.locator('#sc-lista button')).toContainText('5 cajas');
-  await page.getByRole('combobox', { name: 'Sector' }).selectOption('freezer');
-  await expect(stock.getByText('5 cajas')).toHaveCount(0);
-  await page.getByRole('combobox', { name: 'Sector' }).selectOption('panes');
-  await stock.getByRole('button', { name: 'Ver en monitor' }).click();
-  await expect(stock.locator('.sm-marca h1')).toHaveText('Stock comprometido');
-  await expect(stock.locator('#sm-sector')).toHaveText('Panes');
-  await expect(stock.locator('#sm-filas')).toContainText('Cliente de prueba');
-  await expect(stock.locator('#sm-cantidad')).toHaveText('5 cajas');
-  await stock.getByRole('button', { name: 'Salir', exact: true }).click();
-  await expect(stock.locator('#sc-lista button')).toContainText('5 cajas');
-
-  await page.goto(url + '?vista=stock&pantalla=comprometido');
-  await expect(stock.locator('#sm-cantidad')).toHaveText('5 cajas');
-  await stock.getByRole('button', { name: 'Salir', exact: true }).click();
-
   revocado = true;
-  await page.getByRole('button', { name: 'Retiros', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Activá este navegador' })).toBeVisible();
-  await expect(page.getByText('El acceso venció o fue reemplazado.')).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('marcial.puesto-pasillo'))).toBeNull();
+  await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
+  await expect(page.locator('#whoPinName')).toHaveText('PASILLO');
+  expect(await page.evaluate(() => localStorage.getItem('marcial.pasillo.sesion'))).toBeNull();
 });
