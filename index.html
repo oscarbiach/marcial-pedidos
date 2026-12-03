@@ -2207,9 +2207,12 @@ async function sincronizarReloj(forzar = false) {
   })();
   try { await relojPendiente; } finally { relojPendiente = null; }
 }
-function hoyArg() {
-  const fecha = relojServidor ? relojServidor.fecha + performance.now() - relojServidor.inicio : Date.now();
-  return new Intl.DateTimeFormat('en-CA', { timeZone:'America/Argentina/Buenos_Aires' }).format(new Date(fecha));
+function ahoraApp() {
+  return relojServidor ? relojServidor.fecha + performance.now() - relojServidor.inicio : Date.now();
+}
+const fechaArgentina = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Argentina/Buenos_Aires'});
+function hoyArg(fecha = ahoraApp()) {
+  return fechaArgentina.format(new Date(fecha));
 }
 
 // Un pedido de la base → la forma que ya usa toda la app.
@@ -3918,7 +3921,8 @@ const MAX_PARADAS = 10;
 let repSel = [];
 // Id de la hoja ya guardada para ESTA selección. Si no se tocó nada desde
 // que se guardó, copiar de nuevo no crea otra hoja repetida.
-let repHojaId = '';
+let repHojaId = '', repHojaSeleccion = '';
+const repHojaGuardada = peds => repHojaId && repHojaSeleccion === JSON.stringify(peds.map(p => p.id));
 
 // Un pedido entra en la hoja si está pendiente y NO es retiro (esos los
 // pasa a buscar el cliente, no se cargan). Los que todavía están en la
@@ -3928,15 +3932,27 @@ function repElegible(p) {
   return p.estado === 'Pendiente' && !p.retiro && !p.enCola && !p.errorCola;
 }
 
+function horarioReparto() {
+  const ahora = ahoraApp();
+  const corte = Date.parse(hoyArg(ahora) + 'T13:00:00-03:00');
+  const tarde = ahora >= corte;
+  const proximoCambio = tarde ? corte + 11 * 3600000 : corte;
+  return { tarde, espera: Math.ceil(proximoCambio - ahora) };
+}
+function repTurnoVisible(p, tarde) {
+  return p.turno !== 'tarde' || tarde;
+}
 function repPedidosElegibles() {
-  return (state.pedidos || []).filter(repElegible);
+  const {tarde} = horarioReparto();
+  return (state.pedidos || []).filter(p => repElegible(p) && repTurnoVisible(p,tarde));
 }
 
 // Los elegidos EN EL ORDEN EN QUE SE TOCARON.
 function repElegidos() {
+  const {tarde} = horarioReparto();
   return repSel
     .map(id => (state.pedidos || []).find(p => p.id === id))
-    .filter(p => p && repElegible(p));
+    .filter(p => p && repElegible(p) && repTurnoVisible(p,tarde));
 }
 
 function repToggle(id) {
@@ -3984,8 +4000,7 @@ function repGrupoDe(p) {
                ' · en ' + d + ' día' + (d !== 1 ? 's' : ''), cls:'' };
 }
 
-function repItemHtml(p) {
-  const n = repSel.indexOf(p.id);
+function repItemHtml(p, n) {
   const dir = String(p.direccion || '').trim();
   // Se muestran hasta 3 productos: lo justo para reconocer el pedido sin
   // que la lista se vuelva ilegible. El detalle completo sale en el texto.
@@ -3997,7 +4012,7 @@ function repItemHtml(p) {
       <span class="rep-check">${n === -1 ? '' : n + 1}</span>
       <div class="rep-cuerpo">
         <div class="rep-top">
-          <span class="rep-cli">${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</span>
+          <span class="rep-cli">${esc(p.cliente)}</span>
           ${p.quien ? `<span class="rep-quien">${mIco('user', 'ico-sm')} ${esc(p.quien)}</span>` : ''}
         </div>
         ${dir
@@ -4038,6 +4053,7 @@ function renderReparto() {
   }
 
   const elegibles = repPedidosElegibles();
+  const seleccion = new Map(repElegidos().map((p,i) => [p.id,i]));
   if (!elegibles.length) {
     lista.innerHTML = `<p style="text-align:center;color:var(--gray);padding:40px">
       No hay pedidos pendientes para repartir.<br>
@@ -4057,7 +4073,7 @@ function renderReparto() {
       const elegidos = items.filter(p => repSel.indexOf(p.id) !== -1).length;
       return `<div class="rep-grupo ${g.cls}"><span>${g.lbl}</span>
                 <span class="rg-n">${elegidos ? elegidos + ' de ' : ''}${items.length}</span></div>` +
-             items.map(repItemHtml).join('');
+             items.map(p => repItemHtml(p, seleccion.get(p.id) ?? -1)).join('');
     }).join('');
   }
 
@@ -4142,7 +4158,7 @@ function actualizarBarraRep() {
 
   const conDir = peds.filter(p => String(p.direccion || '').trim()).length;
   const bultos = totalsOf(peds).length;
-  const guardada = repHojaId ? ' · ✓ guardada' : '';
+  const guardada = repHojaGuardada(peds) ? ' · ✓ guardada' : '';
 
   document.getElementById('repInfo').innerHTML =
     `<b>${peds.length} pedido${peds.length !== 1 ? 's' : ''} · ${bultos} producto${bultos !== 1 ? 's' : ''}</b>` +
@@ -4264,7 +4280,7 @@ function repMostrarTexto(txt) {
 function repGuardarHoja(txt) {
   const peds = repElegidos();
   if (!peds.length) return;
-  if (repHojaId) { toast('✓ Esta hoja ya estaba guardada'); return; }
+  if (repHojaGuardada(peds)) { toast('✓ Esta hoja ya estaba guardada'); return; }
 
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const hoja = {
@@ -4281,6 +4297,7 @@ function repGuardarHoja(txt) {
     .withSuccessHandler(res => {
       if (!res || res.ok === false) { toast('⚠ No se pudo guardar la hoja'); return; }
       repHojaId = id;
+      repHojaSeleccion = JSON.stringify(peds.map(p => p.id));
       // Se agrega arriba sin esperar al próximo refresco, para que se vea
       // en el acto que quedó anotada.
       // Se suma a la lista en memoria para que se vea en el acto. No se
@@ -6811,7 +6828,7 @@ function abrirInstalar() {
 <!-- Para cargar (Telegram) reservado. Ver docs/diseno-pedidos.md. -->
 <script src="cargar-pedido.js?v=186"></script>
 <script src="pedidos-fijos.js?v=170"></script>
-<script src="preparacion.js?v=117"></script>
+<script src="preparacion.js?v=207"></script>
 <script>window.LECTOR_PESOS_ACTIVO = false; // Conservado para poder retomar el lector más adelante.</script>
 <script src="peso-fuentes.js?v=117"></script>
 <script src="balanza.js?v=117"></script>
@@ -6826,8 +6843,8 @@ function abrirInstalar() {
 <script src="reparto-fotos.js?v=165"></script>
 <script src="retiros-express.js?v=193"></script>
 <script src="armado-pedido.js?v=165"></script>
-<script src="reparto-control.js?v=190"></script>
-<script src="reparto-vivo.js?v=206"></script>
+<script src="reparto-control.js?v=207"></script>
+<script src="reparto-vivo.js?v=207"></script>
 <script src="navegacion.js?v=173"></script>
 </body>
 </html>

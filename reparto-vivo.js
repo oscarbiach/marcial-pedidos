@@ -13,7 +13,18 @@
   const S = { filas: new Map(), pedidos: [], canal: null, timer: null, debounce: null, loading: false,
     again: false, ready: false, live: false, error: '', busy: new Set(), legacy: false, drag: null, dirty: false, usuario: '', generation: 0, revision:0,
     items: new Map(), dias: new Map(), diaActual: '', busqueda:'', turno:'todos' };
-  const visible = p => mateo() ? etapa(p.id)!=='pendiente' : envia()||S.turno==='todos'||Turnos.clave(p)===S.turno;
+  const visibleParaUsuario = p => mateo() ? etapa(p.id)!=='pendiente' : envia()||S.turno==='todos'||Turnos.clave(p)===S.turno;
+  function pedidosVisibles() {
+    const {tarde} = horarioReparto();
+    return S.pedidos.filter(p => repTurnoVisible(p,tarde) && visibleParaUsuario(p));
+  }
+  let cambioTurno;
+  function programarCambioTurno() {
+    clearTimeout(cambioTurno);
+    cambioTurno = setTimeout(() => {
+      if (activeTab === 'reparto') renderReparto();
+    }, horarioReparto().espera);
+  }
   const mateo = () => state.who === 'Mateo';
   const envia = () => ['Oscar','Thiago','Joaquin'].includes(state.who);
   const opera = () => envia() || mateo();
@@ -59,7 +70,7 @@
     S.generation++;
     if (S.canal) sb.removeChannel(S.canal);
     S.canal = null; S.live = false;
-    clearInterval(S.timer); clearTimeout(S.debounce);
+    clearInterval(S.timer); clearTimeout(S.debounce); clearTimeout(cambioTurno);
   }
   function programar() {
     clearTimeout(S.debounce);
@@ -155,7 +166,7 @@
     $('repClasico').hidden = mateo() || !S.legacy;
     root.hidden = S.legacy && !mateo();
     if (root.hidden || activeTab !== 'reparto') cancel();
-    if (activeTab === 'reparto') { iniciar(); pintar(); }
+    if (activeTab === 'reparto') { programarCambioTurno(); iniciar(); pintar(); }
   }
   function productoTarjeta(it,e) {
     const x=['preparando','listo'].includes(e)?S.items.get(it.id)||{}:{};
@@ -176,7 +187,7 @@
     return `<article class="rv-card${!navigator.onLine||S.error||busy?' rv-no-drag':''}" tabindex="0" data-id="${esc(p.id)}" data-etapa="${e}" aria-label="${esc(p.cliente)} · ${etapas[e]}${abre?' · Tocar para ver el pedido':''}" aria-keyshortcuts="ArrowLeft ArrowRight${abre?' Enter Space':''}" aria-busy="${busy}">
       ${envia()?`<button type="button" class="rv-quitar" data-rv="quitar" data-id="${esc(p.id)}" title="Sacar del reparto" aria-label="Sacar del reparto a ${esc(p.cliente)}" ${busy||!S.ready||S.error?'disabled':''}>${icono('x')}</button>`:''}
       ${!mateo()?`<div class="rv-card-top"><span>${esc(fecha)}</span><span>${esc(p.quien || '')}</span></div>`:''}
-      <h3>${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</h3>${e==='listo'&&p.remitoHecho&&!remitoEditable?'<div class="rv-remito-done">✓ Remito hecho</div>':''}
+      <h3>${esc(p.cliente)}</h3>${e==='listo'&&p.remitoHecho&&!remitoEditable?'<div class="rv-remito-done">✓ Remito hecho</div>':''}
       ${mateo()||(envia()&&e==='listo')?'':Turnos.selector(p,busy||!S.ready||!!S.error)}
       <p class="rv-dir">${esc(p.direccion || 'Sin dirección')}</p>
       <ul>${p.items.map(it=>productoTarjeta(it,e)).join('')}</ul>
@@ -226,8 +237,9 @@
     const focusKey = foco && { id: foco.dataset.id, action: foco.dataset.rv, to: foco.dataset.to, day: foco.dataset.day };
     const scrolls = [...r.querySelectorAll('.rv-list')].map(el => [el.dataset.col,el.scrollTop]);
     const cols = opera() ? ['preparando','listo'] : ['pendiente','por_preparar','preparando','listo'];
-    const total = S.pedidos.filter(p => visible(p)&&etapa(p.id) !== 'pendiente').length;
-    const listos = S.pedidos.filter(p => visible(p)&&etapa(p.id) === 'listo').length;
+    const visibles = pedidosVisibles();
+    const total = visibles.filter(p => etapa(p.id) !== 'pendiente').length;
+    const listos = visibles.filter(p => etapa(p.id) === 'listo').length;
     const conexion=`<span class="rv-connection ${S.live && !S.error && navigator.onLine ? 'online' : ''}" role="status">${!navigator.onLine ? 'Sin conexión' : S.error ? 'Sin sincronizar' : S.live ? 'En vivo' : 'Reconectando…'}</span>`;
     const resumen=`<div class="rv-summary"><b aria-label="${listos} de ${total} pedidos listos">${mateo()?`${listos}/${total}`:`${listos} de ${total} listos`}</b><div class="rv-progress" role="progressbar" aria-label="Pedidos listos" aria-valuemin="0" aria-valuemax="${total || 1}" aria-valuenow="${listos}"><i style="width:${total ? listos/total*100 : 0}%"></i></div><button class="rv-truck" data-rv="camioneta" aria-label="Camioneta: controlar y cargar" title="Controlar y cargar" ${!total||listos!==total||!S.ready||S.error?'disabled':''}>${mateo()?icono('truck'):'Camioneta · Controlar y cargar →'}</button></div>`;
     if(mateo()){
@@ -240,9 +252,9 @@
       ${S.error ? `<div class="rv-error" role="alert">${esc(S.error)} <button data-rv="refresh">Reintentar</button></div>` : ''}
       ${mateo()||envia()?'':Turnos.filtros(S.turno,'data-rv-turno')}
       <div class="rv-board ${mateo() ? 'rv-mateo' : envia()?'rv-oficina':''}">${cols.map(e => {
-        const pedidos = S.pedidos.filter(p => {
+        const pedidos = visibles.filter(p => {
           const fase=etapa(p.id);
-          return visible(p)&&(fase===e||(opera()&&e==='preparando'&&fase==='por_preparar'))&&(e!=='pendiente'||coincide(p));
+          return (fase===e||(opera()&&e==='preparando'&&fase==='por_preparar'))&&(e!=='pendiente'||coincide(p));
         }).sort((a,b) => {
           if(e === 'pendiente') return (a.fechaEntrega || '9999').localeCompare(b.fechaEntrega || '9999');
           if (e==='preparando'||e==='listo') {
@@ -309,6 +321,7 @@
     if(S.error || !S.ready){cargar();return;}
     if(etapa(id)==='pendiente'){mover(id,'preparando',true);return;}
     const p=state.pedidos.find(p=>p.id===id);
+    if(p && !repTurnoVisible(p,horarioReparto().tarde)){toast('En reparto · Visible desde las 13:00');return;}
     if(p && !S.pedidos.some(p=>p.id===id))S.pedidos.push(p);
     S.legacy=false;goTab('reparto');
     const card=$('rv-raiz')?.querySelector(`.rv-card[data-id="${CSS.escape(id)}"]`);
@@ -364,7 +377,7 @@
     if(b.dataset.rv==='quitar'&&envia()){const p=S.pedidos.find(x=>x.id===b.dataset.id);if(p)mover(p.id,'pendiente',true);}
     if(b.dataset.rv==='editar'&&envia()&&etapa(b.dataset.id)!=='pendiente'){const p=S.pedidos.find(x=>x.id===b.dataset.id);if(p)openPedidoEdit(p.id,p);}
     if (b.dataset.rv === 'remito' && envia()) RepartoControl.remito(b.dataset.id);
-    if (b.dataset.rv === 'camioneta') RepartoControl.camioneta(S.pedidos.filter(p=>visible(p)&&etapa(p.id)==='listo').map(p=>p.id));
+    if (b.dataset.rv === 'camioneta') RepartoControl.camioneta(pedidosVisibles().filter(p=>etapa(p.id)==='listo').map(p=>p.id));
     if (b.dataset.rv === 'hojas') { S.legacy = true; montar(); renderReparto(); }
   }
   async function abrirArmado(id) {
@@ -489,6 +502,6 @@
   window.addEventListener('blur', cancel);
   window.addEventListener('pageshow',()=>{cancel();if(S.canal)cargar();});
   document.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); else if (S.canal) cargar(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); else if (S.canal) { if(activeTab==='reparto')renderReparto(); cargar(); } });
   window.RepartoVivo = { etapa, envia, botonPedido, accionPedido, montar, acceso, navegacion, volver, refrescar: programar, activo: () => !S.legacy || mateo(), detener };
 })();

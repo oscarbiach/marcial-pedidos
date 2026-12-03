@@ -86,7 +86,7 @@
   const short=p.items.filter(it=>faltante(it,(r.items||[]).find(x=>x.item_id===it.id)||{})>0).length;
   const expanded=S.expanded.has(p.id),off=S.busy||!!S.error||!available;
   const remitoOff=S.busy||!!S.error||p.estado!=='Pendiente';
-  return `<article class="rc-order ${loaded?'rc-loaded':''}" data-pedido="${esc(p.id)}"><div class="rc-order-top"><div><h3>${esc(p.cliente)}${window.AdminUI?.enlaceFicha(p.cliente)||''}</h3>${p.direccion?`<p>${esc(p.direccion)}</p>`:''}</div><span class="rc-status">${loaded?'✓ Cargado y despachado':p.estado==='Despachado'?'Despachado':!available?'En preparación':short?'Con faltantes':'Completo'}</span></div>
+  return `<article class="rc-order ${loaded?'rc-loaded':''}" data-pedido="${esc(p.id)}"><div class="rc-order-top"><div><h3>${esc(p.cliente)}${activeTab==='reparto'?'':window.AdminUI?.enlaceFicha(p.cliente)||''}</h3>${p.direccion?`<p>${esc(p.direccion)}</p>`:''}</div><span class="rc-status">${loaded?'✓ Cargado y despachado':p.estado==='Despachado'?'Despachado':!available?'En preparación':short?'Con faltantes':'Completo'}</span></div>
    ${p.notas?`<p class="rc-notes ${esReposicion(p)?'nota-reposicion':''}">${esc(p.notas)}</p>`:''}
    <button class="rc-expand" data-rc="expandir" data-id="${esc(p.id)}" aria-expanded="${expanded}">${expanded?'Ocultar productos':'Ver productos'} ${expanded?'−':'+'}</button>
    ${expanded?tabla(r)+RepartoFotos.retirados(r.retirados,S.fotos,esc):''}
@@ -103,10 +103,12 @@
   if(S.interacting||$('rc-raiz')?.querySelector('.rc-viewer,.rc-weight-dialog')){S.repaint=true;return;}S.repaint=false;
   const r=$('rc-raiz'),scroll=$('rc-content')?.scrollTop||0,active=document.activeElement;
   const focus=r.contains(active)?{a:active.dataset.rc,id:active.dataset.id}:null;
-  const loaded=S.rows.filter(r=>r.control?.cargado&&r.pedido.estado==='Despachado').length;
-  const html=`<div class="rc-panel"><header><div><h2 id="rc-title">${S.modo==='camioneta'?'Camioneta · Control y carga':'Resumen para remito'}</h2>${S.modo==='camioneta'?`<p>${loaded} de ${S.ids.length} pedidos cargados</p>`:''}</div><button data-rc="cerrar" aria-label="Volver a Reparto">✕</button></header>
+  const {tarde}=horarioReparto();
+  const visibles=activeTab==='reparto'?S.rows.filter(r=>repTurnoVisible(r.pedido,tarde)):S.rows;
+  const loaded=visibles.filter(r=>r.control?.cargado&&r.pedido.estado==='Despachado').length;
+  const html=`<div class="rc-panel"><header><div><h2 id="rc-title">${S.modo==='camioneta'?'Camioneta · Control y carga':'Resumen para remito'}</h2>${S.modo==='camioneta'?`<p>${loaded} de ${visibles.length} pedidos cargados</p>`:''}</div><button data-rc="cerrar" aria-label="Volver a Reparto">✕</button></header>
    <div id="rc-content" class="rc-content">${S.error?`<p class="rc-error" role="alert">${esc(S.error)} <button data-rc="actualizar">Reintentar</button></p>`:''}${S.actionError?`<p class="rc-error" role="alert">${esc(S.actionError)}</p>`:''}
-   ${(state.who==='Mateo'?S.rows.map(tarjeta).join(''):Turnos.grupos(S.rows.map(r=>({...r,turno:r.pedido.turno})),tarjeta))||`<p>${S.loading?'Cargando pedidos…':'No hay pedidos disponibles.'}</p>`}</div></div>`;
+   ${(state.who==='Mateo'?visibles.map(tarjeta).join(''):Turnos.grupos(visibles.map(r=>({...r,turno:r.pedido.turno})),tarjeta))||`<p>${S.loading?'Cargando pedidos…':'No hay pedidos disponibles.'}</p>`}</div></div>`;
   if(r._html===html)return;r._html=html;r.innerHTML=html;$('rc-content').scrollTop=scroll;
   if(focus?.a)[...r.querySelectorAll('[data-rc]')].find(el=>el.dataset.rc===focus.a&&el.dataset.id===focus.id)?.focus({preventScroll:true});
  }
