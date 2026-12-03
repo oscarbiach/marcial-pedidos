@@ -2218,6 +2218,16 @@ test('Pago en el detalle de reparto y botón centrado de retiro con respuesta in
   const centrado=async(card)=>{
    const boton=card.locator('.pago-pedido'),caja=await card.boundingBox(),b=await boton.boundingBox();
    expect(Math.abs(caja.x+caja.width/2-b.x-b.width/2)).toBeLessThan(2);
+   if(await boton.getAttribute('aria-pressed')==='false'){
+    const icono=boton.locator('.pago-moneda');
+    await expect(icono).toHaveCSS('color','rgb(170, 48, 48)');
+    const signo=await icono.locator('path').boundingBox();
+    expect(Math.abs(signo.x+signo.width/2-b.x-b.width/2)).toBeLessThan(1);
+    expect(Math.abs(signo.y+signo.height/2-b.y-b.height/2)).toBeLessThan(1);
+   }else{
+    await expect(boton).toHaveCSS('background-color','rgb(23, 103, 78)');
+    await expect(boton.locator('.pago-confirmado')).toHaveCSS('color','rgb(255, 255, 255)');
+   }
   };
   await centrado(lista.locator('.cal-dia [data-pid="p3"]'));
   await centrado(lista.locator('.cal-pendiente[data-pid="p6"]'));
@@ -2229,7 +2239,7 @@ test('Pago en el detalle de reparto y botón centrado de retiro con respuesta in
   await reparto.locator('.blk-cliente').click();
   await expect(movil.locator('#detailModal [data-pago-pedido="p1"]')).toHaveAttribute('aria-pressed','true');
   await movil.evaluate(()=>closeModal('detailModal'));
-  await expect(boton.locator('.pago-sin-marcar')).toHaveText('$');
+  await expect(boton.locator('.pago-moneda')).toBeVisible();
   await expect(boton.locator('.pago-confirmado')).toBeHidden();
   await centrado(card);
   await movil.evaluate(()=>{
