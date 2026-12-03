@@ -90,6 +90,7 @@ test('PASILLO ingresa con PIN y solo muestra Stock comprometido y Pedidos', asyn
   await stock.getByRole('button', { name: 'Salir', exact: true }).click();
 
   await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Retiros de hoy', exact: true })).toBeVisible();
   await expect(page.getByText('Actualizado 09:42')).toBeVisible();
   await expect(page.locator('#ps-preparando > li')).toHaveCount(2);
   await expect(page.locator('#ps-listos h3').first()).toHaveText('Cliente de prueba');
@@ -101,6 +102,10 @@ test('PASILLO ingresa con PIN y solo muestra Stock comprometido y Pedidos', asyn
   await page.clock.fastForward(12000);
   await expect(page.locator('#ps-listos').getByText('Producto extra 6')).toBeVisible();
   await expect(page.locator('#ps-preparando').getByText('Bar La Plaza')).toBeVisible();
+
+  filas.retiros_tarjetas = [];
+  await page.clock.fastForward(10000);
+  await expect(page.locator('#ps-preparando')).toHaveText('Sin retiros de hoy en preparación');
 
   await page.getByRole('button', { name: 'Cambiar usuario' }).click();
   await expect(page.getByRole('button', { name: 'PASILLO', exact: true })).toBeVisible();
