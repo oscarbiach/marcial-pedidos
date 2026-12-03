@@ -121,7 +121,9 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
   await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Retiros de hoy', exact: true })).toBeVisible();
   await expect(page.getByText('Actualizado 09:42')).toBeVisible();
-  await expect(page.locator('#ps-preparando > li')).toHaveCount(2);
+  await expect(page.getByRole('heading', { name: 'Listos para retirar' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'En preparación' })).toHaveCount(0);
+  await expect(page.locator('#ps-retiros').getByText('Almacén del Centro')).toHaveCount(0);
   await expect(page.locator('#ps-listos h3').first()).toHaveText('Cliente de prueba');
   await expect(page.locator('#ps-listos .ps-productos-retiro li').first()).toHaveText('Pan para hamburguesa3 cajas');
   await expect(page.locator('#ps-listos').getByText('02/12/2026').first()).toBeVisible();
@@ -130,11 +132,15 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(768);
   await page.clock.fastForward(12000);
   await expect(page.locator('#ps-listos').getByText('Producto extra 6')).toBeVisible();
-  await expect(page.locator('#ps-preparando').getByText('Bar La Plaza')).toBeVisible();
+  await expect(page.locator('#ps-retiros').getByText('Bar La Plaza')).toHaveCount(0);
 
-  filas.retiros_tarjetas = [];
+  const nuevoListo = filas.retiros_tarjetas[0];
+  nuevoListo.listo = true;
   await page.clock.fastForward(10000);
-  await expect(page.locator('#ps-preparando')).toHaveText('Sin retiros de hoy en preparación');
+  await expect(page.locator('#ps-listos').getByText(nuevoListo.cliente)).toBeVisible();
+  for (const tarjeta of filas.retiros_tarjetas) tarjeta.listo = false;
+  await page.clock.fastForward(10000);
+  await expect(page.locator('#ps-listos')).toHaveText('No hay pedidos listos para retirar hoy');
 
   await page.getByRole('button', { name: 'Volver a la app' }).click();
   await expect(botonKiosco).toBeVisible();
