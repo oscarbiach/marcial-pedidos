@@ -13,7 +13,10 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
       ...['Almacén del Centro', 'Rotisería La Esquina', 'Bar La Plaza'].map(cliente =>
         ({ cliente, fecha: '2026-12-02', listo: false, items: [{ ...item, producto: 'Pan clásico' }] })),
       { cliente: 'Cliente de prueba', fecha: '2026-12-02', listo: true,
-        items: [item, ...Array.from({ length: 6 }, (_, i) => ({ ...item, producto: 'Producto extra ' + (i + 1) }))] }
+        items: [item, ...Array.from({ length: 5 }, (_, i) => ({ ...item, producto: 'Producto extra ' + (i + 1) }))] },
+      ...Array.from({ length: 5 }, (_, i) => ({
+        cliente: 'Retiro extra ' + (i + 1), fecha: '2026-12-02', listo: true, items: i === 0 ? [item, item] : [item]
+      }))
     ],
     stock_consulta: [{ cliente: 'Cliente de prueba', fecha: '2026-12-02', retiro: true,
       items: [item, { ...item, cantidad: 2 }] }]
@@ -129,13 +132,48 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
   await expect(page.locator('#ps-listos').getByText('02/12/2026').first()).toBeVisible();
   await expect(page.locator('#ps-retiros').getByText('024', { exact: true })).toHaveCount(0);
   expect(consultas.at(-1)).toBe('retiros_tarjetas');
+  const lista = page.locator('#ps-listos');
+  const pie = page.locator('#ps-pagina-listos');
+  await expect(lista.locator('.ps-tarjeta')).toHaveCount(6);
+  await expect(lista.getByText('Producto extra 5')).toBeVisible();
+  await expect(pie).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(768);
   await page.clock.fastForward(12000);
-  await expect(page.locator('#ps-listos').getByText('Producto extra 6')).toBeVisible();
+  await expect(lista.locator('.ps-tarjeta')).toHaveCount(6);
+  await expect(pie).toBeHidden();
   await expect(page.locator('#ps-retiros').getByText('Bar La Plaza')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1360, height: 640 });
+  await expect(pie).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(640);
+  await page.setViewportSize({ width: 1360, height: 500 });
+  await expect(pie).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(500);
+  await page.setViewportSize({ width: 1360, height: 768 });
+  await expect(pie).toBeHidden();
+  await expect(lista.locator('.ps-tarjeta')).toHaveCount(6);
+
+  const pedidoLargo = filas.retiros_tarjetas[3];
+  pedidoLargo.items = Array.from({ length: 36 }, (_, i) => ({ ...item, producto: 'Renglón ' + (i + 1) }));
+  await page.clock.fastForward(10000);
+  await expect(pie).toBeVisible();
+  const paginas = Number((await pie.textContent()).split(' de ')[1]);
+  const renglones = new Set();
+  for (let i = 0; i < paginas; i++) {
+    const productos = await lista.getByText(/^Renglón /).allTextContents();
+    productos.forEach(producto => renglones.add(producto));
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(768);
+    if (i + 1 < paginas) {
+      const consulta = page.waitForResponse('**/rest/v1/rpc/puesto_pasillo_tablero');
+      await page.clock.fastForward(12000);
+      await (await consulta).finished();
+    }
+  }
+  expect(renglones.size).toBe(36);
 
   const nuevoListo = filas.retiros_tarjetas[0];
   nuevoListo.listo = true;
+  pedidoLargo.items = [item];
   await page.clock.fastForward(10000);
   await expect(page.locator('#ps-listos').getByText(nuevoListo.cliente)).toBeVisible();
   for (const tarjeta of filas.retiros_tarjetas) tarjeta.listo = false;
