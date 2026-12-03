@@ -255,15 +255,16 @@ header h1 {
 
 .pago-pedido {
   display:inline-flex; align-items:center; justify-content:center;
-  min-width:38px; min-height:34px; padding:3px 10px; border:1px solid #739e90; border-radius:999px;
-  color:#185e49; background:#fff; box-shadow:0 1px 2px #193c3221;
+  min-width:38px; min-height:34px; padding:3px 10px; border:1px solid #c77c7c; border-radius:999px;
+  color:#aa3030; background:#fff; box-shadow:0 1px 2px #193c3221;
   font:700 12px var(--m-fuente,system-ui); white-space:nowrap; cursor:pointer; touch-action:manipulation;
 }
-.pago-sin-marcar b { font-size:17px; line-height:1; }
+.pago-sin-marcar { display:inline-flex; align-items:center; justify-content:center; gap:5px; }
+.pago-moneda { display:block; flex:none; }
 .pago-pedido[aria-pressed=false] .pago-confirmado,
 .pago-pedido[aria-pressed=true] .pago-sin-marcar { display:none; }
 .pago-pedido[aria-pressed=true] { color:#fff; background:#17674e; border-color:#17674e; }
-.pago-pedido:hover { border-color:#175d49; }
+.pago-pedido[aria-pressed=false]:hover { border-color:currentColor; }
 .pago-pedido:focus-visible { outline:2px solid #164e75; outline-offset:2px; }
 .pago-pedido:active { transform:translateY(1px); }
 .pago-pedido[aria-busy=true] { cursor:progress; }
