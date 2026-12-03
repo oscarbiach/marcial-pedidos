@@ -3,7 +3,7 @@
 
   const $ = id => document.getElementById(id);
   const menu = document.querySelector('.ps-menu');
-  const vistas = { retiros: 'Pedidos para retirar', stock: 'Stock comprometido' };
+  const vistas = { retiros: 'Retiros de hoy', stock: 'Stock comprometido' };
   const acceso = window.PuestoPasilloAcceso;
   const reloj = new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
   const calendario = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
@@ -16,6 +16,7 @@
     return;
   }
   let datos = [];
+  let retiroSinDatos = 'Cargando retiros…';
   let firma;
   let pagina = 0;
   let peticion;
@@ -91,8 +92,10 @@
   }
 
   function retiros() {
-    filasDePedidos(datos.filter(pedido => !pedido.listo), $('ps-preparando'), $('ps-pagina-prep'), 'Sin pedidos en preparación');
-    filasDePedidos(datos.filter(pedido => pedido.listo), $('ps-listos'), $('ps-pagina-listos'), 'Sin pedidos listos por ahora');
+    filasDePedidos(datos.filter(pedido => !pedido.listo), $('ps-preparando'), $('ps-pagina-prep'),
+      retiroSinDatos || 'Sin retiros de hoy en preparación');
+    filasDePedidos(datos.filter(pedido => pedido.listo), $('ps-listos'), $('ps-pagina-listos'),
+      retiroSinDatos || 'Sin retiros de hoy listos por ahora');
   }
 
   function cantidad(item) {
@@ -180,6 +183,7 @@
       }
       if (!respuesta.ok || !Array.isArray(cuerpo?.filas)) throw Error('Consulta incompleta');
       datos = cuerpo.filas;
+      if (pendiente === 'retiros') retiroSinDatos = '';
       if (pendiente === 'stock') {
         ultimoStock = Date.now();
         falloStock = false;
@@ -197,6 +201,7 @@
       if (pendiente === 'stock') falloStock = true;
       else {
         datos = [];
+        retiroSinDatos = 'No se pudieron cargar los retiros';
         firma = undefined;
       }
       pintores[pendiente]();
@@ -211,6 +216,7 @@
     peticion?.abort();
     peticion = undefined;
     datos = [];
+    retiroSinDatos = 'Cargando retiros…';
     firma = undefined;
     pagina = 0;
     compromisos = [];

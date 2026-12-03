@@ -20,8 +20,8 @@ async function setup(browser,{turnosPlegados=false}={}){
  async function request(q){
   if(q.name==='puesto_pasillo_pin_guardar'){writes.push(q);return {data:null};}
   if(q.name==='puesto_pasillo_retiro'){
-   db.turnoRetiro||={numero:null,listo:null};
-   if(q.args.p_accion==='registrar')db.turnoRetiro={numero:24,listo:false};
+   db.turnoRetiro||={es_hoy:true,listo:false};
+   writes.push(q);
    if(q.args.p_accion==='listo')db.turnoRetiro.listo=true;
    if(q.args.p_accion==='preparando')db.turnoRetiro.listo=false;
    return {data:structuredClone(db.turnoRetiro)};
@@ -384,7 +384,7 @@ function enCola(s,etapa='preparando') {
  s.db.prep_cola=[{pedido_id:'p1',etapa,version:1,actualizado_por:'Oscar'}];
 }
 const fotoPrueba={name:'balanza.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=','base64')};
-test('el personal configura el PIN de PASILLO y anuncia un retiro desde el detalle',async({browser})=>{
+test('el personal configura el PIN de PASILLO y marca un retiro de hoy listo desde el detalle',async({browser})=>{
  const s=await setup(browser);
  try{
   const p=await s.open('Oscar');
@@ -398,11 +398,18 @@ test('el personal configura el PIN de PASILLO y anuncia un retiro desde el detal
   await expect(p.getByLabel('PIN de PASILLO')).toHaveCount(0);
   await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
   await p.locator('#pedidosList [data-pid="p3"]').click();
-  await p.getByRole('button',{name:'Mostrar en tablero'}).click();
   await expect(p.locator('#ps-turno')).toContainText('En preparación');
   await p.getByRole('button',{name:'Marcar listo para retirar'}).click();
   await expect(p.locator('#ps-turno')).toContainText('Listo para retirar');
+  await p.getByRole('button',{name:'Volver a preparación'}).click();
+  await expect(p.locator('#ps-turno')).toContainText('En preparación');
   expect(s.db.pedidos[2].estado).toBe('Pendiente');
+  expect(s.writes.filter(q=>q.name==='puesto_pasillo_retiro').map(q=>q.args.p_accion)).toEqual(['ver','listo','preparando']);
+  s.db.turnoRetiro.es_hoy=false;
+  await p.evaluate(()=>closeModal('detailModal'));
+  await p.locator('#pedidosList [data-pid="p3"]').click();
+  await expect(p.locator('#ps-turno')).toContainText('fecha de entrega de hoy');
+  await expect(p.locator('#ps-turno button')).toBeHidden();
  }finally{await s.close();}
 });
 test('retiros express: peso automático, varias fotos, galería y remito conservado',async({browser})=>{
