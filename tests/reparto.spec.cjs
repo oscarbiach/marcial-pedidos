@@ -1252,10 +1252,11 @@ test('PIN de otro usuario no instala sesión y Juan Marcos admite su identidad a
  const s=await setup(browser),p=await s.open('Oscar');
  await p.evaluate(()=>{window.sesionesInstaladas=[];sb.auth.setSession=async x=>{sesionesInstaladas.push(x);return {data:{}};};});
  await p.route('**/functions/v1/login',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({quien:'Mateo',access_token:'test-access',refresh_token:'test-refresh'})}));
- let r=await p.evaluate(()=>entrarConPin('1234','Joaquin'));expect(r.ok).toBe(false);expect(r.error).toContain('PIN incorrecto');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(0);
- r=await p.evaluate(()=>entrarConPin('1234','Mateo'));expect(r.ok).toBe(true);expect(r.quien).toBe('Mateo');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(1);
+ const ingresar=nombre=>p.evaluate(quien=>{pickWho(quien);return entrarConPin('1234',quien);},nombre);
+ let r=await ingresar('Joaquin');expect(r.ok).toBe(false);expect(r.error).toContain('PIN incorrecto');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(0);
+ r=await ingresar('Mateo');expect(r.ok).toBe(true);expect(r.quien).toBe('Mateo');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(1);
  await p.route('**/functions/v1/login',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({quien:'Charly',access_token:'test-access',refresh_token:'test-refresh'})}));
- r=await p.evaluate(()=>entrarConPin('1234','Juan Marcos'));expect(r.ok).toBe(true);expect(r.quien).toBe('Juan Marcos');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(2);
+ r=await ingresar('Juan Marcos');expect(r.ok).toBe(true);expect(r.quien).toBe('Juan Marcos');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(2);
  expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -2090,6 +2091,35 @@ test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus s
   await llegada.click();await expect(p.locator('#tab-llegadas')).toHaveClass(/active/);
  }
  expect(s.errors).toEqual([]);await s.close();
+});
+
+test('Pedidos permite elegir Día y Semana a cualquier ancho',async({browser})=>{
+ const s=await setup(browser);
+ try{
+  const p=await s.open('Oscar',{width:320,height:768});await irAPedidos(p,s);
+  const dia=p.getByRole('button',{name:'Día',exact:true});
+  const semana=p.getByRole('button',{name:'Semana',exact:true});
+  const visibles=p.locator('.cal-dia:visible');
+  await expect(dia).toHaveAttribute('aria-pressed','true');
+  await p.getByRole('button',{name:'Semana siguiente'}).click();
+  await p.locator('.cal-tira button').nth(3).click();
+  const fecha=await visibles.getAttribute('data-cal-drop');
+  for(const width of [320,390,768,1099,1100,1360,1440,1920,390]){
+   await p.setViewportSize({width,height:768});
+   await expect(dia).toBeVisible();await expect(semana).toBeVisible();
+   await expect(visibles).toHaveCount(1);await expect(visibles).toHaveAttribute('data-cal-drop',fecha);
+   await semana.click();await expect(semana).toHaveAttribute('aria-pressed','true');
+   await expect(visibles).toHaveCount(7);await expect(p.locator('.cal-dia-cab:visible')).toHaveCount(7);
+   for(const selector of ['.cal-cab','.cal-nav-semana','.cal-grilla']){
+    const cabe=await p.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1);
+    expect(cabe,selector+' a '+width+' px').toBe(true);
+   }
+   await dia.click();await expect(p.locator('.cal-tira button:visible')).toHaveCount(7);
+  }
+  await semana.click();await p.setViewportSize({width:1920,height:1080});
+  await expect(visibles).toHaveCount(7);await expect(semana).toHaveAttribute('aria-pressed','true');
+  expect(s.errors).toEqual([]);
+ }finally{await s.close();}
 });
 
 test('Pedidos por día centra el panel y cada fila, incluso con un único pedido',async({browser})=>{

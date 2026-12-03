@@ -3,12 +3,12 @@ const CalendarioPedidos=(()=>{
  let semana, seleccionado, ultimoHoy, ultimaBusqueda='', ultimoFiltro='',ultimoDia='';
  const $=id=>document.getElementById(id);
  const movil=matchMedia('(max-width:1099px)');
- const intermedio=matchMedia('(min-width:1100px) and (max-width:1439.98px)');
- let porDia=false;
+ let vistaElegida;
  const reducir=matchMedia('(prefers-reduced-motion: reduce)');
  function lunes(d){return sumarDias(d,-((new Date(d+'T12:00:00Z').getUTCDay()+6)%7));}
  function formato(d,op){return new Intl.DateTimeFormat('es-AR',{...op,timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));}
  function html(pedidos){
+  const porDia=vistaElegida ? vistaElegida==='dia' : movil.matches;
   const hoy=state.today||hoyArg();
   if(!semana || (ultimoHoy!==hoy && seleccionado===ultimoHoy)){semana=lunes(hoy);seleccionado=hoy;}
   ultimoHoy=hoy;
@@ -16,7 +16,7 @@ const CalendarioPedidos=(()=>{
   if(busqueda && busqueda!==ultimaBusqueda && pedidos.length && pedidos.every(p=>p.fechaEntrega)){
     const enSemana=pedidos.some(p=>lunes(p.fechaEntrega)===semana);
     if(!enSemana){const primero=[...pedidos].sort((a,b)=>a.fechaEntrega.localeCompare(b.fechaEntrega))[0];seleccionado=primero.fechaEntrega;semana=lunes(seleccionado);}
-    else if((movil.matches || (intermedio.matches && porDia)) && !pedidos.some(p=>p.fechaEntrega===seleccionado)){seleccionado=pedidos.find(p=>lunes(p.fechaEntrega)===semana).fechaEntrega;}
+    else if(porDia && !pedidos.some(p=>p.fechaEntrega===seleccionado)){seleccionado=pedidos.find(p=>lunes(p.fechaEntrega)===semana).fechaEntrega;}
   }
   ultimaBusqueda=busqueda;
   const domingo=sumarDias(semana,6),actual=semana===lunes(hoy),fechas=dias.map((_,i)=>sumarDias(semana,i));
@@ -117,7 +117,7 @@ const CalendarioPedidos=(()=>{
   const b=e.target.closest('.calendario button');if(!b)return;
   if(b.dataset.paso){const n=Number(b.dataset.paso)*7;semana=sumarDias(semana,n);seleccionado=sumarDias(seleccionado,n);}
   else if(b.id==='calHoy'){seleccionado=state.today;semana=lunes(seleccionado);}
-  else if(b.dataset.vista){porDia=b.dataset.vista==='dia';if(porDia)ultimaBusqueda='';}
+  else if(b.dataset.vista){vistaElegida=b.dataset.vista;if(vistaElegida==='dia')ultimaBusqueda='';}
   else if(b.dataset.dia){seleccionado=b.dataset.dia;}
   else return;
   renderPedidos();
@@ -164,6 +164,9 @@ const CalendarioPedidos=(()=>{
   if(el===e.target&&['Enter',' '].includes(e.key)){e.preventDefault();openPedidoDetail(el.dataset.pid);}
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('fijos')&&!$('fijos').hidden){fijos(false);$('calPin').focus();}});
- movil.addEventListener('change',()=>{if(typeof state!=='undefined'&&state.today)renderPedidos()});
+ movil.addEventListener('change',()=>{
+  if(!vistaElegida && movil.matches)ultimaBusqueda='';
+  if(typeof state!=='undefined'&&state.today)renderPedidos();
+ });
  return {html,pintado,fijos};
 })();

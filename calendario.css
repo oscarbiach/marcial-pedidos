@@ -64,9 +64,9 @@ body.arrastrando-pedido [data-cal-drop].dz-over{outline:3px solid #409178;outlin
 .cal-turno.cal-destino{display:none}
 .cal-dia:has(.arrastrable.dragging:not(.retiro)) .cal-destino{display:block;padding:8px;border-style:dashed;font-size:.8rem}
 @media(max-width:1099px){
- .cal-tira{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:8px 0}
- .cal-tira button{padding:5px 0;min-width:0;display:grid;justify-items:center;gap:1px;font-size:11px}.cal-tira strong{font-size:18px}.cal-tira small{font-size:10px}.cal-tira [aria-current=date]{border-color:#37836b}.cal-tira [aria-pressed=true]{background:#213e57;color:white}
- .cal-grilla{display:block}.cal-dia{display:none}.cal-dia.seleccionado{display:block}.cal-dia-cab{display:none}.cal-bandeja{grid-template-columns:1fr}
+ .cal-grilla{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+ .cal-dia{min-height:0}
+ .cal-bandeja{grid-template-columns:1fr}
 }
 @media(max-width:767px){
  .cal-cab h2{font-size:19px}.cal-control button{min-width:34px;padding:5px 7px}
@@ -95,6 +95,32 @@ body.arrastrando-pedido [data-cal-drop].dz-over{outline:3px solid #409178;outlin
 .cal-nav-semana button{border:0;background:transparent;color:var(--m-tinta);font:700 13px var(--m-fuente,system-ui);cursor:pointer;min-height:38px}
 .cal-flechas button{display:grid;place-items:center;width:38px}.cal-flechas button+button{border-left:1px solid var(--m-linea)}
 .cal-nav-semana button:hover{background:var(--m-superficie-3)}#calHoy{padding:0 8px;border-radius:8px;white-space:nowrap}
+.cal-cab,.cal-nav-semana{flex-wrap:wrap}
+.cal-vistas{display:inline-flex;border:1px solid var(--m-linea-2);border-radius:10px;background:white;padding:3px}
+.cal-vistas button{border-radius:7px;padding:5px 12px}
+.cal-vistas button[aria-pressed=true]{background:var(--m-marino-800);color:white}
+.cal-por-dia .cal-tira,.cal-tira-flotante .cal-tira{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.cal-por-dia .cal-tira button{display:flex;align-items:center;justify-content:center;gap:6px}
+.cal-por-dia .cal-tira small{padding:2px 6px;border-radius:10px;background:var(--m-superficie-3);color:var(--m-tinta-2)}
+.cal-por-dia .cal-tira [aria-pressed=true]{background:var(--m-marino-800);color:white}
+#tab-pedidos:has(.cal-por-dia){max-inline-size:66rem;margin-inline:auto}
+.cal-por-dia .cal-dia-cab{justify-content:center}
+.cal-por-dia .cal-dia-cab small{margin-left:0}
+.cal-por-dia .cal-vacio{text-align:center}
+.cal-por-dia .cal-grilla{display:block}
+.cal-por-dia .cal-dia{display:none}
+.cal-por-dia .cal-dia.seleccionado{display:block;padding:12px}
+.cal-por-dia .cal-turno:not(.cal-destino){display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:8px}
+.cal-por-dia .cal-turno h4{flex:0 0 100%}
+.cal-por-dia .cal-turno>.cal-pedido{flex:0 1 20rem}
+.cal-por-dia .cal-pedido .oc-pie{justify-content:flex-end}
+.cal-tira [aria-current=date]{border-color:#37836b}
+@media(max-width:767px){
+ .cal-por-dia .cal-tira,.cal-tira-flotante .cal-tira{gap:3px}
+ .cal-por-dia .cal-tira button,.cal-tira-flotante .cal-tira button{display:grid;justify-items:center;gap:1px;min-width:0;padding:5px 0;font-size:11px}
+ .cal-tira strong{font-size:18px}
+ .cal-tira small{font-size:10px}
+}
 .cal-pendiente{display:block;border:1px solid var(--m-linea-2);border-radius:8px;padding:7px 10px;cursor:grab;user-select:none;touch-action:none;color:var(--m-tinta)}
 .cal-pendiente:hover,.cal-pendiente:focus-visible{border-color:#718399;box-shadow:0 2px 8px #233f5814}.cal-pendiente:active{cursor:grabbing}
 .cal-pendiente strong{font-size:13px}.cal-productos{font-size:12px;color:var(--m-tinta-2);line-height:1.45}
