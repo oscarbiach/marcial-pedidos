@@ -17,7 +17,7 @@
   function montar(root,datos,hoy,permitido){
     let semana=lunes(hoy()),filas=[],lectura=0,editor=null,ocupado=false,drag=null,noClick=0,vivo=true;
     const eventos=new AbortController();
-    root.innerHTML='<div class="cp-header"><div><div class="cp-kicker">Proveedores</div><h2>Calendario de llegadas</h2></div><button type="button" class="cp-primary" data-cp="nuevo">'+icon('plus')+'Nueva llegada</button></div>'+
+    root.innerHTML='<div class="cp-header"><div><div class="cp-kicker">Proveedores</div><h2>Calendario de llegadas</h2></div><div class="cp-header-actions"><button type="button" class="cp-fixed-open" data-cp="fijos">Pedidos fijos</button><button type="button" class="cp-primary" data-cp="nuevo">'+icon('plus')+'Nueva llegada</button></div></div>'+
       '<div class="cp-bar"><div class="cp-periodo"><div class="cp-calicon">'+icon('calendar-days')+'</div><div><small>Semana del</small><h3 aria-live="polite"></h3></div></div>'+
       '<nav aria-label="Cambiar semana"><button type="button" data-cp="anterior" aria-label="Semana anterior">'+icon('chevron-left')+'</button><button type="button" data-cp="hoy">Esta semana</button><button type="button" data-cp="siguiente" aria-label="Semana siguiente">'+icon('chevron-right')+'</button></nav></div>'+
       '<div class="cp-board" aria-label="Llegadas de lunes a viernes"></div><p class="cp-status" role="status"></p>';
@@ -27,7 +27,7 @@
         const dia=sumar(semana,i),lista=filas.filter(p=>p.fecha===dia).sort((a,b)=>(a.hora||'99').localeCompare(b.hora||'99')||a.proveedor.localeCompare(b.proveedor,'es'));
         return '<section data-dia="'+dia+'" class="cp-day'+(dia===hoy()?' cp-today':'')+'"><div class="cp-dia-head"><div><small>'+nombre+'</small><strong>'+format(dia,{day:'numeric',month:'short'})+'</strong></div>'+
           (dia===hoy()?'<span class="cp-today-label">Hoy</span>':'')+'<button class="cp-add" data-cp="nuevo" data-fecha="'+dia+'" aria-label="Programar llegada el '+nombre.toLowerCase()+'">'+icon('plus')+'</button></div>'+
-          (lista.length?lista.map(p=>'<button type="button" class="cp-card'+(p.recibido?' cp-recibido':'')+'" data-cp="editar" data-id="'+esc(p.id)+'" aria-label="'+esc(p.proveedor)+(p.recibido?', recibido':', pendiente')+'"><span class="cp-time">'+icon('clock')+(p.hora?esc(p.hora.slice(0,5))+' h':'Sin horario')+'</span><b>'+esc(p.proveedor)+'</b><span class="cp-det">'+esc(p.detalle)+'</span>'+(p.fija_id?'<span class="cp-fija">↻ Fijo'+(p.fecha!==p.fecha_original?' · Reprogramado':'')+'</span>':'')+'</button>').join(''):'<p class="cp-empty">Sin llegadas</p>')+'</section>';
+          (lista.length?lista.map(p=>'<article tabindex="0" class="cp-card'+(p.recibido?' cp-recibido':'')+'" data-cp="editar" data-id="'+esc(p.id)+'" aria-label="Editar llegada de '+esc(p.proveedor)+'"><span class="cp-time">'+icon('clock')+(p.hora?esc(p.hora.slice(0,5))+' h':'Sin horario')+'</span><b>'+esc(p.proveedor)+'</b><span class="cp-det">'+esc(p.detalle)+'</span>'+(p.fija_id?'<span class="cp-fija">↻ Fijo'+(p.fecha!==p.fecha_original?' · Reprogramado':'')+'</span>':'')+'<button type="button" class="cp-received-toggle" data-cp="recibido" data-id="'+esc(p.id)+'" aria-pressed="'+!!p.recibido+'" aria-label="Recibido: '+esc(p.proveedor)+'">'+icon('check')+'</button></article>').join(''):'<p class="cp-empty">Sin llegadas</p>')+'</section>';
       }).join('');
     }
     async function cargar(){
@@ -54,8 +54,7 @@
         '<label>Productos y cantidades<textarea name="detalle" maxlength="3000" rows="4" placeholder="Elegí productos arriba o escribí el detalle">'+esc(p?.detalle)+'</textarea></label>'+
         '<div class="cp-fields"><label>Fecha de llegada<input name="fecha" type="date" required value="'+dia+'"></label>'+
         '<label>Hora <small>(opcional)</small><input name="hora" type="time" value="'+esc(p?.hora?.slice(0,5))+'"></label></div>'+
-        (!p?'<label class="cp-recepcion cp-repeat"><input name="fija" type="checkbox"> Repetir cada semana</label><p class="cp-ayuda" data-repeticion hidden></p>':p.fija_id?'<p class="cp-ayuda">Los cambios se aplican solo a esta llegada. El pedido fijo sigue los '+dias[(fecha(p.fecha_original).getUTCDay()+6)%7].toLowerCase()+'.</p>'+(p.fija_hasta?'<p class="cp-ayuda">Repetición detenida.</p>':'<label class="cp-recepcion"><input name="detener" type="checkbox"> Dejar de repetir después de esta llegada</label><p class="cp-ayuda" data-detener hidden>Se conservan las otras llegadas que ya editaste.</p>'):'')+
-        (p?'<label class="cp-recepcion"><input name="recibido" type="checkbox" '+(p.recibido?'checked':'')+'> Pedido recibido</label>':'')+
+        (!p?'<label class="cp-recepcion cp-repeat"><input name="fija" type="checkbox"> Repetir cada semana</label><p class="cp-ayuda" data-repeticion hidden></p>':p.fija_id?'<p class="cp-ayuda">Editás solo esta llegada. La repetición se administra en Pedidos fijos.</p>':'')+
         '<div class="cp-form-error" role="alert"></div><footer><button type="button" data-cerrar>Cancelar</button><button type="submit" class="cp-primary">Guardar llegada</button></footer></form>';
       root.append(doc);doc.showModal();
       const form=doc.querySelector('form'),error=doc.querySelector('[role="alert"]');
@@ -97,7 +96,6 @@
       form.addEventListener('change',()=>{
         const ayuda=form.querySelector('[data-repeticion]');
         if(ayuda){const marcada=form.elements.fija.checked;ayuda.hidden=!marcada;const d=form.elements.fecha.value;ayuda.textContent=d?'Todos los '+format(d,{weekday:'long'})+' desde el '+format(d,{day:'numeric',month:'short'})+'.':'';}
-        const detener=form.querySelector('[data-detener]');if(detener)detener.hidden=!form.elements.detener.checked;
       });
       let guardando=false;
       doc.addEventListener('close',()=>{doc.remove();if(editor===doc)editor=null;});
@@ -109,11 +107,11 @@
         const f=new FormData(form),fechaElegida=f.get('fecha'),nombre=f.get('proveedor').trim();
         if(!nombre){error.textContent='Escribí el nombre del proveedor.';return;}
         if([0,6].includes(fecha(fechaElegida).getUTCDay())){error.textContent='Elegí una fecha de lunes a viernes.';return;}
-        const nueva={id,proveedor:nombre,detalle:f.get('detalle').trim(),fecha:fechaElegida,hora:f.get('hora')||null,recibido:f.has('recibido')};
+        const nueva={id,proveedor:nombre,detalle:f.get('detalle').trim(),fecha:fechaElegida,hora:f.get('hora')||null,recibido:!!p?.recibido};
         error.textContent='';guardando=true;
         form.querySelectorAll('button,input,textarea').forEach(x=>x.disabled=true);
         try{
-          if(p?.fija_id)await datos.guardarFija(nueva,p,f.has('detener'));
+          if(p?.fija_id)await datos.guardarFija(nueva,p,false);
           else if(f.has('fija'))await datos.crearFija(nueva);
           else await datos.guardar(nueva,p?.version??0);
           if(!permitido()||!root.isConnected||editor!==doc)return;
@@ -126,6 +124,8 @@
     root.onclick=e=>{
       const b=e.target.closest('[data-cp]');if(!b||!permitido()||ocupado||Date.now()<noClick)return;
       switch(b.dataset.cp){
+        case 'fijos': abrirFijos();break;
+        case 'recibido': {const p=filas.find(x=>x.id===b.dataset.id);if(p)recibir(p,b);break;}
         case 'nuevo': abrirEditor(b.dataset.fecha||(lunes(hoy())===semana && hoy()<=sumar(semana,4)?hoy():semana));break;
         case 'editar': {const p=filas.find(x=>x.id===b.dataset.id);if(p)abrirEditor(p.fecha,p);break;}
         case 'anterior':semana=sumar(semana,-7);cargar();break;
@@ -134,6 +134,46 @@
         case 'actualizar':cargar();break;
       }
     };
+    root.addEventListener('keydown',e=>{if(e.target.matches('.cp-card')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click();}},{signal:eventos.signal});
+    async function recibir(p,boton){
+      ocupado=true;const card=boton.closest('.cp-card'),valor=!p.recibido;
+      boton.disabled=true;card.classList.toggle('cp-recibido',valor);boton.setAttribute('aria-pressed',String(valor));
+      card.setAttribute('aria-busy','true');status.textContent='';
+      try{
+        const nueva={...p,recibido:valor};
+        if(p.fija_id)await datos.guardarFija(nueva,p,false);else await datos.guardar(nueva,p.version);
+        const lista=await datos.leer(semana,sumar(semana,4));
+        if(!vivo||!permitido())return;
+        filas=lista;const actual=filas.find(x=>x.id===p.id);
+        if(actual){card.classList.toggle('cp-recibido',!!actual.recibido);boton.setAttribute('aria-pressed',String(!!actual.recibido));}
+        else pintar();
+      }catch(e){if(vivo&&permitido()){await cargar();status.textContent=e.message||'No se pudo guardar. Reintentá.';}}
+      finally{ocupado=false;boton.disabled=false;card.removeAttribute('aria-busy');}
+    }
+    async function abrirFijos(){
+      if(editor)return;
+      const doc=document.createElement('dialog');doc.className='cp-dialog cp-fixed-dialog';editor=doc;
+      doc.innerHTML='<div class="cp-dialog-head"><h3>Pedidos fijos</h3><button type="button" data-cerrar aria-label="Cerrar">'+icon('x')+'</button></div><p class="cp-ayuda">Se repiten cada semana mientras estén activos.</p><div class="cp-fixed-list"></div><p role="status" class="cp-form-error"></p>';
+      root.append(doc);doc.showModal();let guardando=false;
+      doc.querySelector('[data-cerrar]').onclick=()=>{if(!guardando)doc.close();};
+      doc.addEventListener('cancel',e=>{if(guardando)e.preventDefault();});
+      doc.addEventListener('close',()=>{doc.remove();if(editor===doc)editor=null;if(vivo)cargar();});
+      const lista=doc.querySelector('.cp-fixed-list'),error=doc.querySelector('[role="status"]');
+      async function leer(){
+        lista.textContent='Cargando…';
+        try{
+          const fijos=await datos.fijos();if(editor!==doc||!permitido())return;
+          lista.innerHTML=fijos.map(f=>'<div class="cp-fixed-row"><div><b>'+esc(f.proveedor)+'</b><span>'+format(f.inicio,{weekday:'long'})+(f.hora?' · '+esc(f.hora.slice(0,5)):'')+'</span></div><button type="button" role="switch" aria-checked="'+!f.hasta+'" aria-label="Pedido fijo de '+esc(f.proveedor)+'" data-fijo="'+esc(f.id)+'"><span class="cp-switch-track"></span><span>'+(!f.hasta?'Activo':'Desactivado')+'</span></button></div>').join('')||'<p>No hay pedidos fijos.</p>';
+          lista.querySelectorAll('[data-fijo]').forEach(b=>b.onclick=async()=>{
+            if(guardando||!permitido())return;guardando=true;error.textContent='';doc.querySelectorAll('button').forEach(x=>x.disabled=true);
+            try{const f=fijos.find(x=>x.id===b.dataset.fijo);await datos.activarFija(f,!!f.hasta);await leer();}
+            catch(e){error.textContent=e.message||'No se pudo guardar. Reintentá.';await leer();}
+            finally{guardando=false;doc.querySelectorAll('button').forEach(x=>x.disabled=false);}
+          });
+        }catch(e){lista.textContent='';error.textContent=e.message||'No se pudieron cargar los pedidos fijos.';}
+      }
+      await leer();
+    }
     async function mover(p,dia){
       if(ocupado||!permitido()||p.fecha===dia)return;
       ocupado=true;root.setAttribute('aria-busy','true');status.textContent='Guardando cambio…';
@@ -167,7 +207,7 @@
       function tick(){if(drag!==d)return;if(!root.getClientRects().length||document.hidden){cancelarDrag();return;}const top=90,bottom=innerHeight-75;const v=d.y<top?-12:d.y>bottom?12:0;if(v)window.scrollBy(0,v);posicionar(d);d.raf=requestAnimationFrame(tick);}d.raf=requestAnimationFrame(tick);
     }
     root.addEventListener('pointerdown',e=>{
-      const card=e.target.closest('.cp-card');if(!card||drag||ocupado||editor||!permitido()||e.button!==0||!e.isPrimary)return;
+      const card=e.target.closest('.cp-card');if(!card||e.target.closest('button')||drag||ocupado||editor||!permitido()||e.button!==0||!e.isPrimary)return;
       const p=filas.find(x=>x.id===card.dataset.id);if(!p)return;
       drag={card,p,pointer:e.pointerId,sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,touch:e.pointerType==='touch'};
       card.setPointerCapture(e.pointerId);const d=drag;
@@ -190,6 +230,8 @@
 
   const permitido=()=>['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who) && !!state.pin;
   const datos={
+    async fijos(){const {data,error}=await RepartoRed.pedir(sb.from('proveedores_llegadas_fijas').select('id,proveedor,inicio,hora,hasta').order('proveedor'));if(error)throw error;return data||[];},
+    async activarFija(f,activo){const {error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_fija_activar',{p_id:f.id,p_activo:activo,p_anterior:f.hasta||null}));if(error)throw error;},
     productos:()=>[...new Set((state.products||[]).filter(p=>p.act!==false).map(p=>p.n))].sort((a,b)=>a.localeCompare(b,'es')),
     async proveedores(){
       const {data,error}=await RepartoRed.pedir(sb.from('llegadas_proveedores').select('nombre').order('nombre').limit(1000));
