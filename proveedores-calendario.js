@@ -48,16 +48,33 @@
       if(editor)return;
       const doc=document.createElement('dialog');doc.className='cp-dialog';editor=doc;
       const id=p?.id||crypto.randomUUID();
+      const unidades={caja:'Cajas',unidad:'Unidades',kg:'Kg',pack:'Packs',tira:'Tiras'};
+      const items=[],notas=[];
+      // Texto legible y compatible con las llegadas anteriores y sus repeticiones.
+      for(const linea of (p?.detalle||'').split('\n').filter(Boolean)){
+        const m=linea.match(/^(\d+(?:[.,]\d+)?)\s+(cajas?|unidades?|un\.?|kg|packs?|tiras?)\s+(?:·\s+)?(.+)$/i);
+        if(m){const u=clave(m[2]);items.push({nombre:m[3],cantidad:m[1],unidad:u.startsWith('caja')?'caja':u.startsWith('un')?'unidad':u.startsWith('pack')?'pack':u.startsWith('tira')?'tira':'kg'});}
+        else notas.push(linea);
+      }
       doc.innerHTML='<form><div class="cp-dialog-head"><h3>'+(p?'Editar llegada':'Nueva llegada')+'</h3><button type="button" data-cerrar aria-label="Cerrar">'+icon('x')+'</button></div>'+
         '<label>Proveedor<input name="proveedor" maxlength="120" required autofocus autocomplete="off" value="'+esc(p?.proveedor)+'" placeholder="Buscar o escribir proveedor"></label><div class="cp-opciones" data-proveedores hidden></div><p class="cp-ayuda" data-proveedor-error hidden></p>'+
         '<label>Agregar producto<input name="buscarProducto" autocomplete="off" maxlength="200" placeholder="Buscar o escribir un producto"></label><div class="cp-opciones" data-productos hidden></div>'+
-        '<label>Productos y cantidades<textarea name="detalle" maxlength="3000" rows="4" placeholder="Elegí productos arriba o escribí el detalle">'+esc(p?.detalle)+'</textarea></label>'+
+        '<div class="cp-product-rows" aria-label="Productos de la llegada"></div>'+
+        '<label>Detalle adicional <small>(opcional)</small><textarea name="detalle" maxlength="3000" rows="2" placeholder="Observaciones">'+esc(notas.join('\n'))+'</textarea></label>'+
         '<div class="cp-fields"><label>Fecha de llegada<input name="fecha" type="date" required value="'+dia+'"></label>'+
         '<label>Hora <small>(opcional)</small><input name="hora" type="time" value="'+esc(p?.hora?.slice(0,5))+'"></label></div>'+
         (!p?'<label class="cp-recepcion cp-repeat"><input name="fija" type="checkbox"> Repetir cada semana</label><p class="cp-ayuda" data-repeticion hidden></p>':p.fija_id?'<p class="cp-ayuda">Editás solo esta llegada. La repetición se administra en Pedidos fijos.</p>':'')+
         '<div class="cp-form-error" role="alert"></div><footer><button type="button" data-cerrar>Cancelar</button><button type="submit" class="cp-primary">Guardar llegada</button></footer></form>';
       root.append(doc);doc.showModal();
       const form=doc.querySelector('form'),error=doc.querySelector('[role="alert"]');
+      const renglones=doc.querySelector('.cp-product-rows');
+      function dibujarItems(){
+        renglones.innerHTML=items.map((it,i)=>'<div class="cp-product-row"><div class="cp-product-name"><b>'+esc(it.nombre)+'</b><button type="button" data-quitar="'+i+'" aria-label="Quitar '+esc(it.nombre)+'">'+icon('x')+'</button></div><div class="cp-product-values"><label>Cantidad<input data-cantidad="'+i+'" aria-label="Cantidad de '+esc(it.nombre)+'" inputmode="decimal" autocomplete="off" maxlength="16" value="'+esc(it.cantidad)+'" required></label><label>Medida<select data-unidad="'+i+'" aria-label="Medida de '+esc(it.nombre)+'">'+Object.entries(unidades).map(([v,n])=>'<option value="'+v+'"'+(it.unidad===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label></div></div>').join('');
+        renglones.querySelectorAll('[data-cantidad]').forEach(e=>e.oninput=()=>{items[Number(e.dataset.cantidad)].cantidad=e.value;e.setCustomValidity('');});
+        renglones.querySelectorAll('[data-unidad]').forEach(e=>e.onchange=()=>items[Number(e.dataset.unidad)].unidad=e.value);
+        renglones.querySelectorAll('[data-quitar]').forEach(e=>{e.textContent='×';e.onclick=()=>{items.splice(Number(e.dataset.quitar),1);dibujarItems();};});
+      }
+      dibujarItems();
       let proveedores=[...new Set(filas.map(x=>x.proveedor))];
       function opciones(input,contenedor,lista,elegir,nuevo){
         function dibujar(){
@@ -81,11 +98,11 @@
       const proveedor=form.elements.proveedor;
       const refrescar=opciones(proveedor,doc.querySelector('[data-proveedores]'),()=>proveedores,n=>{proveedor.value=n;},'Usar nuevo proveedor');
       function agregar(n){
-        const campo=form.elements.detalle,actual=campo.value.trim();
-        if(actual.split('\n').some(linea=>clave(linea)===clave(n))){form.elements.buscarProducto.value='';return true;}
-        const valor=actual?actual+'\n'+n:n;
-        if(valor.length>3000){error.textContent='El detalle admite hasta 3000 caracteres.';return false;}
-        campo.value=valor;form.elements.buscarProducto.value='';error.textContent='';return true;
+        n=n.replace(/[\r\n]+/g,' ').trim();if(!n)return false;
+        let i=items.findIndex(it=>clave(it.nombre)===clave(n));
+        if(i<0){const medida=datos.medida?.(n);items.push({nombre:n,cantidad:'1',unidad:unidades[medida]?medida:'unidad'});i=items.length-1;dibujarItems();}
+        form.elements.buscarProducto.value='';error.textContent='';
+        const cantidad=renglones.querySelector('[data-cantidad="'+i+'"]');cantidad.focus();cantidad.select();return true;
       }
       opciones(form.elements.buscarProducto,doc.querySelector('[data-productos]'),()=>datos.productos?.()||[],agregar,'Agregar');
       datos.proveedores?.().then(nombres=>{
@@ -107,9 +124,17 @@
         const f=new FormData(form),fechaElegida=f.get('fecha'),nombre=f.get('proveedor').trim();
         if(!nombre){error.textContent='Escribí el nombre del proveedor.';return;}
         if([0,6].includes(fecha(fechaElegida).getUTCDay())){error.textContent='Elegí una fecha de lunes a viernes.';return;}
-        const nueva={id,proveedor:nombre,detalle:f.get('detalle').trim(),fecha:fechaElegida,hora:f.get('hora')||null,recibido:!!p?.recibido};
+        const lineas=[];
+        for(const [i,it] of items.entries()){
+          const texto=it.cantidad.trim(),cantidad=Number(texto.replace(',','.'));
+          if(!/^\d+(?:[.,]\d+)?$/.test(texto)||!Number.isFinite(cantidad)||cantidad<=0){error.textContent='Ingresá una cantidad mayor que cero para '+it.nombre+'.';renglones.querySelector('[data-cantidad="'+i+'"]').focus();return;}
+          lineas.push(texto.replace('.',',')+' '+(cantidad===1?{caja:'caja',unidad:'unidad',kg:'kg',pack:'pack',tira:'tira'}[it.unidad]:unidades[it.unidad].toLowerCase())+' · '+it.nombre);
+        }
+        const detalle=[...lineas,f.get('detalle').trim()].filter(Boolean).join('\n');
+        if(detalle.length>3000){error.textContent='El detalle admite hasta 3000 caracteres.';return;}
+        const nueva={id,proveedor:nombre,detalle,fecha:fechaElegida,hora:f.get('hora')||null,recibido:!!p?.recibido};
         error.textContent='';guardando=true;
-        form.querySelectorAll('button,input,textarea').forEach(x=>x.disabled=true);
+        form.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=true);
         try{
           if(p?.fija_id)await datos.guardarFija(nueva,p,false);
           else if(f.has('fija'))await datos.crearFija(nueva);
@@ -118,7 +143,7 @@
           doc.close();semana=lunes(fechaElegida);await cargar();
         }catch(e){
           error.textContent=e.message||'No se pudo guardar. Reintentá.';
-        }finally{guardando=false;form.querySelectorAll('button,input,textarea').forEach(x=>x.disabled=false);}
+        }finally{guardando=false;form.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=false);}
       };
     }
     root.onclick=e=>{
@@ -230,6 +255,7 @@
 
   const permitido=()=>['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who) && !!state.pin;
   const datos={
+    medida:n=>(state.products||[]).find(p=>clave(p.n)===clave(n))?.u,
     async fijos(){const {data,error}=await RepartoRed.pedir(sb.from('proveedores_llegadas_fijas').select('id,proveedor,inicio,hora,hasta').order('proveedor'));if(error)throw error;return data||[];},
     async activarFija(f,activo){const {error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_fija_activar',{p_id:f.id,p_activo:activo,p_anterior:f.hasta||null}));if(error)throw error;},
     productos:()=>[...new Set((state.products||[]).filter(p=>p.act!==false).map(p=>p.n))].sort((a,b)=>a.localeCompare(b,'es')),

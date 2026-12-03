@@ -52,6 +52,12 @@
 .cp-dialog label{display:block;margin:15px 0 0;font-size:13px;font-weight:700}.cp-dialog label small{font-weight:500;color:var(--m-tinta-3)}
 .cp-dialog input:not([type="checkbox"]),.cp-dialog textarea{display:block;border:1px solid var(--m-linea-2);border-radius:9px;width:100%;padding:10px;margin-top:5px;min-height:42px;font:inherit;color:var(--m-tinta);background:white}
 .cp-dialog textarea{resize:vertical;line-height:1.65;font-weight:500}
+.cp-product-row{margin-top:12px;padding:12px;border:1px solid var(--m-linea);border-radius:11px;background:#f5f8fc}
+.cp-product-name{display:flex;align-items:center;justify-content:space-between;gap:12px}.cp-product-name b{font-size:14px;overflow-wrap:anywhere}
+.cp-dialog .cp-product-name button{background:transparent;border:0;min-width:36px;min-height:36px;padding:4px;font-size:23px;font-weight:400;color:#536c85}
+.cp-product-values{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cp-dialog .cp-product-values label{margin-top:8px;font-size:12px}
+.cp-dialog .cp-product-values input{font-size:17px;font-weight:700}
+.cp-product-values select{width:100%;min-height:44px;margin-top:5px;border:1px solid var(--m-linea-2);border-radius:9px;padding:8px;background:white;color:var(--m-tinta);font:inherit;font-size:14px}
 .cp-opciones{max-height:180px;overflow:auto;border:1px solid var(--m-linea);border-radius:10px;margin-top:5px;background:white}
 .cp-dialog .cp-opciones button{display:block;width:100%;text-align:left;border:0;border-radius:0;border-bottom:1px solid #edf0f4;padding:11px 12px;min-height:44px;font-weight:500}
 .cp-dialog .cp-opciones button:hover,.cp-dialog .cp-opciones button:focus{background:#edf3fa}
