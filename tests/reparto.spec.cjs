@@ -34,6 +34,16 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
    setTimeout(()=>emit('prep_items'),0);return {data:structuredClone(x)};
   }
   if(q.name==='proveedores_llegadas_leer')return {data:structuredClone((db.proveedores_llegadas||[]).filter(p=>p.fecha>=q.args.p_desde&&p.fecha<=q.args.p_hasta))};
+  if(q.name==='proveedores_llegadas_guardar'){
+   if(failItem)return {error:{message:'Sin conexión'}};
+   const a=q.args;writes.push(q);db.proveedores_llegadas||=[];
+   let r=db.proveedores_llegadas.find(r=>r.id===a.p_id);
+   if(r&&r.version!==a.p_version)return {error:{message:'La llegada cambió'}};
+   if(!r){r={id:a.p_id};db.proveedores_llegadas.push(r);}
+   Object.assign(r,{proveedor:a.p_proveedor,detalle:a.p_detalle,fecha:a.p_fecha,hora:a.p_hora,recibido:a.p_recibido,version:a.p_version+1});
+   db.llegadas_proveedores||=[];if(!db.llegadas_proveedores.some(x=>x.nombre===r.proveedor))db.llegadas_proveedores.push({nombre:r.proveedor});
+   return {data:null};
+  }
   if(q.name==='proveedores_pagos_leer')return {data:{pagos:structuredClone(db.proveedores_pagos||[]),puede_transferir:['Oscar','Joaquin','Thiago'].includes(q.who),puede_cargar:q.who==='Joaquin'}};
   if(q.name==='proveedores_pagos_guardar'){
    const a=q.args;if(failItem)return {error:{message:'Sin conexión'}};
@@ -1922,6 +1932,47 @@ test('Hoy se distingue del día elegido en pedidos, carga y llegadas',async({bro
  expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Llegadas: colores, proveedores guardados, productos y arrastre con recuperación',async({browser})=>{
+ const s=await setup(browser);
+ s.db.llegadas_proveedores=[{nombre:'Molino histórico'}];
+ const p=await s.open('Oscar');await p.evaluate(()=>goTab('llegadas'));
+ await p.getByRole('button',{name:'Nueva llegada',exact:true}).click();
+ await p.getByLabel('Proveedor',{exact:true}).fill('hist');
+ await p.locator('[data-proveedores]').getByRole('button',{name:'Molino histórico',exact:true}).click();
+ await p.getByLabel('Agregar producto',{exact:true}).fill('mozz');
+ await p.locator('[data-productos]').getByRole('button',{name:'Mozzarella',exact:true}).click();
+ await p.getByLabel('Agregar producto',{exact:true}).fill('Producto especial');
+ await p.locator('[data-productos]').getByRole('button',{name:'Agregar “Producto especial”',exact:true}).click();
+ await expect(p.getByLabel('Productos y cantidades')).toHaveValue('Mozzarella\nProducto especial');
+ await p.getByLabel('Productos y cantidades').fill('2 cajas Mozzarella\nProducto especial');
+ await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ const card=p.locator('.cp-card');await expect(card).toHaveCount(1);
+ expect(await card.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(255, 248, 223)');
+ await card.click();await p.getByLabel('Pedido recibido').check();await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ await expect(card).toHaveClass(/cp-recibido/);await expect(card).not.toContainText('Recibido');
+ expect(await card.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(230, 245, 235)');
+ async function mover(dia){const a=await card.boundingBox(),b=await p.locator('.cp-day[data-dia="'+dia+'"]').boundingBox();await p.mouse.move(a.x+40,a.y+40);await p.mouse.down();await p.mouse.move(b.x+b.width/2,b.y+110,{steps:12});await p.mouse.up();await p.clock.runFor(450);}
+ await mover('2026-11-18');await expect(p.locator('[data-dia="2026-11-18"] .cp-card')).toHaveClass(/cp-recibido/);
+ await expect(p.locator('.cp-dialog')).toHaveCount(0);expect(s.db.proveedores_llegadas[0].detalle).toBe('2 cajas Mozzarella\nProducto especial');
+ s.failItem(true);await mover('2026-11-19');await expect(p.locator('.cp-status')).toContainText('Sin conexión');
+ await expect(p.locator('[data-dia="2026-11-18"] .cp-card')).toHaveCount(1);
+ s.failItem(false);await mover('2026-11-19');await expect(p.locator('[data-dia="2026-11-19"] .cp-card')).toHaveCount(1);
+ await card.click();await p.getByLabel('Pedido recibido').uncheck();await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();await expect(card).not.toHaveClass(/cp-recibido/);
+ await p.screenshot({path:'test-results/llegadas-calendario.png'});
+ const tablet=await s.open('Oscar',{width:820,height:1180},{hasTouch:true});await tablet.evaluate(()=>goTab('llegadas'));
+ await tablet.locator('.cp-card').tap();await expect(tablet.locator('.cp-dialog')).toBeVisible();
+ await tablet.getByLabel('Agregar producto',{exact:true}).fill('aceite');await tablet.locator('[data-productos]').getByRole('button',{name:'Aceite',exact:true}).tap();
+ await tablet.screenshot({path:'test-results/llegadas-editor-ipad.png'});
+ await tablet.getByRole('button',{name:'Guardar llegada',exact:true}).tap();
+ const a=await tablet.locator('.cp-card').boundingBox(),b=await tablet.locator('.cp-day[data-dia="2026-11-20"]').boundingBox();
+ const cdp=await tablet.context().newCDPSession(tablet);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:a.x+40,y:a.y+40}]});await tablet.clock.runFor(280);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:b.x+b.width/2,y:b.y+110}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await tablet.clock.runFor(450);
+ await expect(tablet.locator('[data-dia="2026-11-20"] .cp-card')).toHaveCount(1);await expect(tablet.locator('.cp-dialog')).toHaveCount(0);
+ expect(await tablet.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(s.errors).toEqual([]);await s.close();
+});
+
 test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde PC y móvil',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar');
  await p.evaluate(()=>{
@@ -1948,7 +1999,10 @@ test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde 
  await p.evaluate(()=>cpFalla=false);await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
  await expect(p.locator('.cp-card')).toContainText('Fijo');
  expect(await p.evaluate(()=>cpEscrituras[0].a.p_id===cpEscrituras[1].a.p_id)).toBe(true);
- await p.locator('.cp-card').click();await p.getByLabel('Fecha de llegada').fill('2026-11-19');
+ const origen=await p.locator('.cp-card').boundingBox(),destino=await p.locator('.cp-day[data-dia="2026-11-19"]').boundingBox();
+ await p.mouse.move(origen.x+35,origen.y+35);await p.mouse.down();await p.mouse.move(destino.x+destino.width/2,destino.y+100,{steps:12});await p.mouse.up();await p.clock.runFor(450);
+ await expect(p.locator('.cp-day[data-dia="2026-11-19"] .cp-card')).toHaveCount(1);
+ await p.locator('.cp-card').click();await expect(p.getByLabel('Fecha de llegada')).toHaveValue('2026-11-19');
  await p.getByLabel('Pedido recibido').check();await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
  await expect(p.locator('.cp-day').nth(3).locator('.cp-card')).toContainText('Reprogramado');
  await expect(p.locator('.cp-day').nth(4).locator('.cp-card')).toHaveCount(0);
