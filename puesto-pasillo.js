@@ -73,10 +73,12 @@
     return tarjeta;
   }
 
-  function filasDePedidos(pedidos, lista, pie, vacio) {
+  function retiros() {
+    const lista = $('ps-listos');
+    const pie = $('ps-pagina-listos');
     const porPagina = 2;
     const porTarjeta = 3;
-    const tarjetas = pedidos.flatMap(pedido => {
+    const tarjetas = datos.flatMap(pedido => {
       const items = Array.isArray(pedido.items) ? pedido.items : [];
       const pedidoVisible = { ...pedido, items };
       return Array.from({ length: Math.max(1, Math.ceil(items.length / porTarjeta)) }, (_, i) =>
@@ -86,16 +88,9 @@
     const actual = pagina % paginas;
     const visibles = tarjetas.slice(actual * porPagina, (actual + 1) * porPagina);
     lista.replaceChildren(...visibles.map(({ pedido, desde }) => tarjetaRetiro(pedido, desde, desde + porTarjeta)));
-    if (!visibles.length) lista.append(elemento('li', vacio, 'ps-vacio'));
+    if (!visibles.length) lista.append(elemento('li', retiroSinDatos || 'No hay pedidos listos para retirar hoy', 'ps-vacio'));
     pie.hidden = paginas === 1;
     pie.textContent = paginas > 1 ? 'Página ' + (actual + 1) + ' de ' + paginas : '';
-  }
-
-  function retiros() {
-    filasDePedidos(datos.filter(pedido => !pedido.listo), $('ps-preparando'), $('ps-pagina-prep'),
-      retiroSinDatos || 'Sin retiros de hoy en preparación');
-    filasDePedidos(datos.filter(pedido => pedido.listo), $('ps-listos'), $('ps-pagina-listos'),
-      retiroSinDatos || 'Sin retiros de hoy listos por ahora');
   }
 
   function cantidad(item) {
@@ -182,7 +177,7 @@
         return;
       }
       if (!respuesta.ok || !Array.isArray(cuerpo?.filas)) throw Error('Consulta incompleta');
-      datos = cuerpo.filas;
+      datos = pendiente === 'retiros' ? cuerpo.filas.filter(pedido => pedido.listo === true) : cuerpo.filas;
       if (pendiente === 'retiros') retiroSinDatos = '';
       if (pendiente === 'stock') {
         ultimoStock = Date.now();
