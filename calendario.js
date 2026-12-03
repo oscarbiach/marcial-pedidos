@@ -59,7 +59,7 @@ const CalendarioPedidos=(()=>{
    pendiente?'<span class="cola-tag">'+(p.errorCola?'Sin enviar':'Enviando…')+'</span>':''
   ].join('');
   const arrastre=pendiente?'':' onmousedown="pedidoPointerDown(event,this.dataset.pid)"';
-  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" tabindex="0" role="button" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>';
+  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-detalle" tabindex="0" role="button"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>'+pagoPedidoHtml(p)+'</div>';
  }
  function pintado(pendientes){
   const raiz=$('pedidosList');if(!raiz)return;
@@ -161,7 +161,7 @@ const CalendarioPedidos=(()=>{
  document.addEventListener('lostpointercapture',terminarTacto);
  document.addEventListener('keydown',e=>{
   const el=e.target.closest('.cal-pendiente');
-  if(el===e.target&&['Enter',' '].includes(e.key)){e.preventDefault();openPedidoDetail(el.dataset.pid);}
+  if(el && e.target.classList.contains('cal-pendiente-detalle') && ['Enter',' '].includes(e.key)){e.preventDefault();openPedidoDetail(el.dataset.pid);}
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('fijos')&&!$('fijos').hidden){fijos(false);$('calPin').focus();}});
  movil.addEventListener('change',()=>{

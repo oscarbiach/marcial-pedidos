@@ -2147,6 +2147,47 @@ test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus s
  expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Pago de un pedido se comparte entre tarjeta y detalle, persiste y permite corregirlo',async({browser})=>{
+ const s=await setup(browser);
+ try{
+  s.db.pedidos[1].fecha_entrega=null;
+  s.db.pedidos[4].fecha_despacho='2026-11-16';
+  const pc=await s.open('Oscar',{width:1360,height:768});await irAPedidos(pc,s);
+  const tarjeta=pc.locator('.cal-dia [data-pago-pedido="p1"]');
+  await expect(tarjeta).toHaveText('$ Marcar pago');
+  await tarjeta.click();
+  await expect(tarjeta).toHaveText('✓ Pagado');
+  await expect(pc.locator('#detailModal')).not.toHaveClass(/open/);
+  expect(s.db.pedidos[0].pago_confirmado).toBe(true);
+  expect(s.db.pedidos[0].estado).toBe('Pendiente');
+  await pc.locator('.cal-pendiente [data-pago-pedido="p2"]').click();
+  await expect(pc.locator('.cal-pendiente [data-pago-pedido="p2"]')).toHaveAttribute('aria-pressed','true');
+  await expect(pc.locator('#detailModal')).not.toHaveClass(/open/);
+  await pc.locator('#pedidosList .prog-notice').click();
+  const despachado=pc.locator('#pedidosList [data-pago-pedido="p5"]');
+  await despachado.click();await expect(despachado).toHaveAttribute('aria-pressed','true');
+  expect(s.db.pedidos[4].estado).toBe('Despachado');
+  const movil=await s.open('Thiago',{width:390,height:844});await irAPedidos(movil,s);
+  const retiro=movil.locator('.cal-dia [data-pago-pedido="p3"]');
+  await retiro.click();await expect(retiro).toHaveAttribute('aria-pressed','true');
+  const bloque=movil.locator('.cal-dia [data-pid="p1"]');
+  await expect(bloque.locator('.pago-pedido')).toHaveAttribute('aria-pressed','true');
+  await bloque.screenshot({path:'test-results/pago-pedido-movil.png',animations:'disabled'});
+  await bloque.locator('.blk-cliente').click();
+  const detalle=movil.locator('#detailModal [data-pago-pedido="p1"]');
+  await detalle.click();await expect(detalle).toHaveAttribute('aria-pressed','false');
+  await expect(bloque.locator('.pago-pedido')).toHaveAttribute('aria-pressed','false');
+  expect(s.db.pedidos[0].pago_confirmado).toBe(false);
+  await movil.evaluate(()=>{
+   const original=window.__db;
+   window.__db=q=>q.value?.pago_confirmado===true?{error:{message:'Sin conexión'}}:original(q);
+  });
+  await detalle.click();await expect(movil.locator('#toast')).toContainText('No se pudo guardar el pago');
+  await expect(detalle).toBeEnabled();await expect(detalle).toHaveAttribute('aria-pressed','false');
+  expect(s.errors).toEqual([]);
+ }finally{await s.close();}
+});
+
 test('Pedidos permite elegir Día y Semana a cualquier ancho',async({browser})=>{
  const s=await setup(browser);
  try{

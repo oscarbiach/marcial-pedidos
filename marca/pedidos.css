@@ -252,3 +252,18 @@ header h1 {
   #whoBtn { padding: 0; width: 40px; justify-content: center; }
   #whoBtn span { display: none; }
 }
+
+.pago-pedido {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  min-height:28px; padding:3px 7px; border:1px solid transparent; border-radius:8px;
+  background:transparent; color:var(--m-tinta-2); font:600 12px var(--m-fuente,system-ui);
+  white-space:nowrap; cursor:pointer;
+}
+.pago-pedido > span { font-weight:800; }
+.pago-pedido[aria-pressed=true] { color:#12624c; background:#e3f3ea; }
+.pago-pedido:is(:hover,:focus-visible) { border-color:currentColor; }
+.pago-pedido:disabled { opacity:.65; cursor:wait; }
+:is(.oc-pie,.blk-acc):has(.pago-pedido) { flex-wrap:wrap; align-items:center; gap:4px; }
+:is(.oc-pie,.blk-acc) > .pago-pedido { margin-inline-end:auto; }
+.cal-pendiente > .pago-pedido { margin-top:4px; }
+@media(pointer:coarse) { .pago-pedido { min-height:36px; } }
