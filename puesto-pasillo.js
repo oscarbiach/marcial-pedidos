@@ -19,6 +19,8 @@
   let retiroSinDatos = 'Cargando retiros…';
   let firma;
   let pagina = 0;
+  let paginasRetiros = [];
+  let ajusteRetiros;
   let peticion;
   let compromisos = [];
   let ultimoStock = 0;
@@ -50,7 +52,7 @@
     }
   }
 
-  function tarjetaRetiro({ cliente, fecha: entrega, items }, desde, hasta) {
+  function tarjetaRetiro({ cliente, fecha: entrega, items }, desde = 0, hasta = items.length) {
     const tarjeta = elemento('li', '', 'ps-tarjeta');
     const encabezado = elemento('div', '', 'ps-tarjeta-encabezado');
     encabezado.append(elemento('h3', cliente || 'Pedido para retirar'), elemento('p', fecha(entrega)));
@@ -67,30 +69,88 @@
     }
     tarjeta.append(productos);
     if (desde || hasta < items.length) {
-      tarjeta.append(elemento('p', 'Productos ' + (desde + 1) + '–' + Math.min(hasta, items.length)
-        + ' de ' + items.length, 'ps-continuacion'));
+      tarjeta.append(elemento('p', 'Productos ' + (desde + 1) + '–' + hasta + ' de ' + items.length, 'ps-continuacion'));
     }
     return tarjeta;
+  }
+
+  function mostrarPaginaRetiros() {
+    const lista = $('ps-listos');
+    const pie = $('ps-pagina-listos');
+    const paginas = paginasRetiros.length;
+    lista.replaceChildren(...(paginasRetiros[pagina] || [
+      elemento('li', retiroSinDatos || 'No hay pedidos listos para retirar hoy', 'ps-vacio')
+    ]));
+    pie.hidden = paginas < 2;
+    pie.textContent = pie.hidden ? '' : 'Página ' + (pagina + 1) + ' de ' + paginas;
   }
 
   function retiros() {
     const lista = $('ps-listos');
     const pie = $('ps-pagina-listos');
-    const porPagina = 2;
-    const porTarjeta = 3;
-    const tarjetas = datos.flatMap(pedido => {
-      const items = Array.isArray(pedido.items) ? pedido.items : [];
-      const pedidoVisible = { ...pedido, items };
-      return Array.from({ length: Math.max(1, Math.ceil(items.length / porTarjeta)) }, (_, i) =>
-        ({ pedido: pedidoVisible, desde: i * porTarjeta }));
+    const pedidos = datos.map(pedido => ({ ...pedido, items: Array.isArray(pedido.items) ? pedido.items : [] }));
+    const tarjetas = pedidos.map(pedido => tarjetaRetiro(pedido));
+    pagina = 0;
+    paginasRetiros = [];
+    pie.hidden = true;
+    lista.replaceChildren(...tarjetas);
+
+    const limite = document.documentElement.clientHeight - window.scrollY
+      - parseFloat(getComputedStyle($('ps-retiros')).paddingBottom)
+      - parseFloat(getComputedStyle(lista.parentElement).borderBottomWidth);
+    const cabe = (altoPie = 0) => lista.getBoundingClientRect().bottom + altoPie <= limite + 0.5;
+
+    if (tarjetas.length && cabe()) {
+      paginasRetiros.push(tarjetas);
+    } else if (tarjetas.length) {
+      pie.textContent = 'Página 1';
+      pie.hidden = false;
+      const altoPie = pie.getBoundingClientRect().height;
+      lista.replaceChildren();
+
+      function guardarPagina() {
+        if (lista.children.length) paginasRetiros.push(Array.from(lista.children));
+        lista.replaceChildren();
+      }
+
+      for (const [i, tarjeta] of tarjetas.entries()) {
+        lista.append(tarjeta);
+        if (cabe(altoPie)) continue;
+        tarjeta.remove();
+        guardarPagina();
+        lista.append(tarjeta);
+        const pedido = pedidos[i];
+        if (cabe(altoPie) || pedido.items.length < 2) continue;
+
+        // Solo se divide un pedido cuando su tarjeta completa supera una pantalla.
+        for (let desde = 0; desde < pedido.items.length;) {
+          let hasta = desde + 1;
+          let menor = hasta + 1;
+          let mayor = pedido.items.length;
+          while (menor <= mayor) {
+            const corte = Math.floor((menor + mayor) / 2);
+            lista.replaceChildren(tarjetaRetiro(pedido, desde, corte));
+            if (cabe(altoPie)) {
+              hasta = corte;
+              menor = corte + 1;
+            } else mayor = corte - 1;
+          }
+          lista.replaceChildren(tarjetaRetiro(pedido, desde, hasta));
+          desde = hasta;
+          if (desde < pedido.items.length) guardarPagina();
+        }
+      }
+      guardarPagina();
+    }
+    mostrarPaginaRetiros();
+  }
+
+  function reacomodarRetiros() {
+    if (vista !== 'retiros' || !clave || ajusteRetiros) return;
+    ajusteRetiros = requestAnimationFrame(() => {
+      ajusteRetiros = undefined;
+      if (vista === 'retiros' && clave) retiros();
     });
-    const paginas = Math.max(1, Math.ceil(tarjetas.length / porPagina));
-    const actual = pagina % paginas;
-    const visibles = tarjetas.slice(actual * porPagina, (actual + 1) * porPagina);
-    lista.replaceChildren(...visibles.map(({ pedido, desde }) => tarjetaRetiro(pedido, desde, desde + porTarjeta)));
-    if (!visibles.length) lista.append(elemento('li', retiroSinDatos || 'No hay pedidos listos para retirar hoy', 'ps-vacio'));
-    pie.hidden = paginas === 1;
-    pie.textContent = paginas > 1 ? 'Página ' + (actual + 1) + ' de ' + paginas : '';
   }
 
   function cantidad(item) {
@@ -183,14 +243,13 @@
         ultimoStock = Date.now();
         falloStock = false;
       }
+      $('ps-conexion').textContent = 'Actualizado ' + reloj.format(new Date(cuerpo.actualizado));
       const nueva = JSON.stringify(datos);
       if (nueva !== firma) {
-        if (pendiente === 'retiros') pagina = 0;
         if (pendiente === 'stock') compromisos = prepararCompromisos(datos);
         pintores[pendiente]();
         firma = nueva;
       }
-      $('ps-conexion').textContent = 'Actualizado ' + reloj.format(new Date(cuerpo.actualizado));
     } catch {
       if (peticion !== actual) return;
       if (pendiente === 'stock') falloStock = true;
@@ -199,8 +258,8 @@
         retiroSinDatos = 'No se pudieron cargar los retiros';
         firma = undefined;
       }
-      pintores[pendiente]();
       $('ps-conexion').textContent = 'Sin datos actualizados · Reintentando';
+      pintores[pendiente]();
     } finally {
       clearTimeout(limite);
       if (peticion === actual) peticion = undefined;
@@ -214,6 +273,7 @@
     retiroSinDatos = 'Cargando retiros…';
     firma = undefined;
     pagina = 0;
+    paginasRetiros = [];
     compromisos = [];
     ultimoStock = 0;
     falloStock = false;
@@ -241,7 +301,7 @@
     detener();
     clave = null;
     $('ps-shell').hidden = true;
-    retiros();
+    $('ps-listos').replaceChildren();
     document.exitFullscreen?.().catch(() => {});
   }
 
@@ -271,12 +331,15 @@
     acceso.volver();
   });
   document.addEventListener('visibilitychange', actualizar);
+  document.addEventListener('fullscreenchange', reacomodarRetiros);
+  window.addEventListener('resize', reacomodarRetiros);
+  document.fonts?.ready.then(reacomodarRetiros);
   window.addEventListener('online', actualizar);
   setInterval(actualizar, 10000);
   setInterval(() => {
-    if (vista !== 'retiros' || !clave || document.hidden) return;
-    pagina++;
-    retiros();
+    if (vista !== 'retiros' || !clave || document.hidden || paginasRetiros.length < 2) return;
+    pagina = (pagina + 1) % paginasRetiros.length;
+    mostrarPaginaRetiros();
   }, 12000);
 
   irA(vista);

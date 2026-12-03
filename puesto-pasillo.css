@@ -52,7 +52,7 @@
   padding: 14px 7px; font-size: clamp(20px, 3.05vw, 42px); line-height: 1.12;
 }
 .ps-tarjetas {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr)); gap: clamp(6px, 1vw, 14px);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: clamp(6px, 1vw, 14px);
   align-content: start; list-style: none; margin: 0; padding: clamp(8px, 1.15vw, 16px);
 }
 .ps-tarjeta {
@@ -87,6 +87,9 @@
 @media (min-width: 651px) and (max-height: 800px) {
   .ps-tablero { padding-block: 16px; }
   :fullscreen .ps-tablero { padding-bottom: 20px; }
+  .ps-listos h2, .ps-tarjetas, .ps-tarjeta { padding-block: 10px; }
+  .ps-tarjetas { row-gap: 8px; }
+  .ps-productos-retiro li { padding-block: 3px; }
 }
 
 @media (max-width: 650px) {
