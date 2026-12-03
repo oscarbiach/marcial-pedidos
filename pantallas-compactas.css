@@ -1,6 +1,5 @@
 .nav-secciones{display:contents}
 #pcNav .nav-mas,#bottomNav .nav-mas{display:none}
-.cal-vistas{display:none}
 
 @media(max-width:1439.98px){
   #pcNav .nav-mas,#bottomNav .nav-mas{display:inline-flex}
@@ -48,26 +47,6 @@
   #cal-proveedores .cp-board{grid-template-columns:1fr}
   .cp-board .cp-day{min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px;align-content:start}
   .cp-board .cp-dia-head,.cp-board .cp-empty{grid-column:1/-1;margin-bottom:0}
-}
-@media(min-width:1100px) and (max-width:1439.98px){
-  .cal-vistas{display:inline-flex;border:1px solid var(--m-linea-2);border-radius:10px;background:white;padding:3px}
-  .cal-vistas button{border-radius:7px;padding:5px 12px}
-  .cal-vistas [aria-pressed=true]{background:var(--m-marino-800);color:white}
-  .cal-por-dia .cal-tira{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:10px}
-  .cal-por-dia .cal-tira button{display:flex;align-items:center;justify-content:center;gap:6px}
-  .cal-por-dia .cal-tira small{padding:2px 6px;border-radius:10px;background:var(--m-superficie-3);color:var(--m-tinta-2)}
-  .cal-por-dia .cal-tira [aria-pressed=true]{background:var(--m-marino-800);color:white}
-  #tab-pedidos:has(.cal-por-dia){max-inline-size:66rem;margin-inline:auto}
-  .cal-por-dia .cal-dia-cab{justify-content:center}
-  .cal-por-dia .cal-dia-cab small{margin-left:0}
-  .cal-por-dia .cal-vacio{text-align:center}
-  .cal-por-dia .cal-grilla{display:block}
-  .cal-por-dia .cal-dia{display:none}
-  .cal-por-dia .cal-dia.seleccionado{display:block;padding:12px}
-  .cal-por-dia .cal-turno:not(.cal-destino){display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:8px}
-  .cal-por-dia .cal-turno h4{flex:0 0 100%}
-  .cal-por-dia .cal-turno>.cal-pedido{flex:0 1 20rem}
-  .cal-por-dia .cal-pedido .oc-pie{justify-content:flex-end}
 }
 @media(min-width:1100px) and (max-width:1439.98px) and (max-height:850px){
   body:not(.usuario-mateo) #rv-raiz:not([hidden]):has(.rv-oficina){display:grid;grid-template-columns:minmax(0,3fr) minmax(260px,1fr);gap:12px;align-items:stretch}
