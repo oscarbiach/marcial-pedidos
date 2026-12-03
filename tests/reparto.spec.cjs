@@ -7,7 +7,7 @@ const mockClient = `window.supabase={createClient:()=>({
  removeChannel(){window.__listeners=[]},storage:{from:()=>({createSignedUrls:async paths=>({data:paths.map(path=>({path,signedUrl:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII='}))}),upload:(path,blob)=>window.__db({upload:path,size:blob.size})})}
 })};`;
 function pedido(id,cliente,extra={}) {return {id,cliente,fecha:'2026-11-16',fecha_entrega:'2026-11-16',quien:'Oscar',direccion:'San Martín 123',estado:'Pendiente',retiro:false,eliminado_en:null,notas:'',pedido_items:[{id:Number(id.slice(1)),producto:'Mozzarella',cantidad:2,orden:0}],...extra};}
-async function setup(browser,{turnosPlegados=false}={}){
+async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:00:00Z'}={}){
  const pages=[],errors=[],moves=[];
  const db={pedidos:[pedido('p1','Almacén del Centro'),pedido('p2','La Esquina'),pedido('p3','Retiro',{retiro:true}),pedido('p4','Eliminado',{eliminado_en:'2026-11-16'}),pedido('p5','Despachado',{estado:'Despachado'})],prep_cola:[],prep_items:[],prep_productos:[],prep_pedidos:[]};
  db.app_notas=[];db.catalogo_decisiones=[];
@@ -140,7 +140,7 @@ async function setup(browser,{turnosPlegados=false}={}){
   await page.exposeFunction('__db',request);
   await page.route('**/vendor/supabase-2.45.4.min.js',r=>r.fulfill({body:mockClient,contentType:'text/javascript'}));
   await page.route('https://**/*',r=>r.abort());
-  await page.route('**/manifest.webmanifest?hora=*',r=>r.fulfill({status:200,headers:{Date:'Mon, 16 Nov 2026 15:00:00 GMT'},body:''}));
+  await page.route('**/manifest.webmanifest?hora=*',r=>r.fulfill({status:200,headers:{Date:new Date(horaServidor).toUTCString()},body:''}));
   await page.goto('http://127.0.0.1:4173');
   // Esperar el inicio asincrónico (reloj y sesión) antes de simular el perfil.
   await expect(page.locator('#whoModal')).toHaveClass(/open/);
@@ -164,7 +164,7 @@ async function setup(browser,{turnosPlegados=false}={}){
  return {db,open,emit,moves,errors,writes,uploads,fail:()=>{fail=true},failItem:v=>{failItem=v},failPhoto:v=>{failPhoto=v},failLoad:v=>{failLoad=v},changeOnLoad:()=>{changeOnLoad=true},close:async()=>Promise.all(pages.map(p=>p.close()))};
 }
 test('turnos siempre desplegados y preparación muestra incidencias en vivo',async({browser})=>{
- const s=await setup(browser,{turnosPlegados:true});s.db.pedidos[0].turno='manana';s.db.pedidos[1].turno='tarde';
+ const s=await setup(browser,{turnosPlegados:true,horaServidor:'2026-11-16T16:00:00Z'});s.db.pedidos[0].turno='manana';s.db.pedidos[1].turno='tarde';
  s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1},{pedido_id:'p2',etapa:'preparando',version:1}];
  s.db.prep_items=[{item_id:1,falta:true,enviado:1,separado:true},{item_id:2,falta:true,enviado:0,separado:true,sustituto:'Tybo',sustituto_cantidad:2,sustituto_medida:'unidad',sustituye:2}];
  const o=await s.open('Oscar');
@@ -188,8 +188,43 @@ test('turnos siempre desplegados y preparación muestra incidencias en vivo',asy
  expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Reparto muestra el turno tarde desde las 13 de Argentina sin volver a enviarlo',async({browser})=>{
+ const s=await setup(browser,{horaServidor:'2026-11-16T15:59:40Z'});
+ s.db.pedidos[0].turno='manana';s.db.pedidos[1].turno='tarde';
+ s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:2},{pedido_id:'p2',etapa:'preparando',version:1}];
+ const p=await s.open('Oscar',undefined,{timezoneId:'America/Los_Angeles'}),m=await s.open('Mateo',{width:390,height:844});
+ for(const page of [p,m]){
+  await expect(page.locator('.rv-card[data-id=p1]')).toBeVisible();
+  await expect(page.locator('.rv-card[data-id=p2]')).toHaveCount(0);
+  await expect(page.locator('[data-rv=camioneta]:visible')).toBeEnabled();
+ }
+ await p.locator('[data-rv=camioneta]:visible').click();
+ await expect(p.locator('.rc-order')).toHaveCount(1);
+ await expect(p.locator('#rc-content [data-ficha-nombre]')).toHaveCount(0);
+ await p.locator('[data-rc=cerrar]').click();
+ await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
+ await expect(p.locator('#pedidosList [data-envio-pedido=p2]:visible')).toHaveText(/EN REPARTO/);
+ await p.evaluate(()=>goTab('reparto'));
+ await p.locator('[data-rv=hojas]').click();
+ await expect(p.locator('#repLista')).toContainText('Almacén del Centro');
+ await expect(p.locator('#repLista')).not.toContainText('La Esquina');
+ await expect(p.locator('#repLista [data-ficha-nombre]')).toHaveCount(0);
+ await p.clock.fastForward(20000);
+ await expect(p.locator('#repLista')).toContainText('La Esquina');
+ await p.evaluate(()=>RepartoVivo.volver());
+ await m.clock.fastForward(20000);
+ for(const page of [p,m]){
+  await expect(page.locator('.rv-preparando .rv-card[data-id=p2]')).toBeVisible();
+  await expect(page.locator('[data-rv=camioneta]:visible')).toBeDisabled();
+ }
+ await m.clock.fastForward('11:00:00');
+ await expect(m.locator('.rv-card[data-id=p2]')).toHaveCount(0);
+ expect(s.db.prep_cola.find(c=>c.pedido_id==='p2')).toMatchObject({etapa:'preparando',version:1});
+ expect(s.moves).toHaveLength(0);expect(s.errors).toEqual([]);await s.close();
+});
+
 test('turnos manuales: grupos, cambio en vivo, error y carga conjunta de la tanda',async({browser})=>{
- const s=await setup(browser);s.db.pedidos[0].turno='manana';s.db.pedidos[1].turno='tarde';
+ const s=await setup(browser,{horaServidor:'2026-11-16T16:00:00Z'});s.db.pedidos[0].turno='manana';s.db.pedidos[1].turno='tarde';
  s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:1},{pedido_id:'p2',etapa:'preparando',version:1}];
  const o=await s.open('Oscar'),m=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});
  await expect(m.locator('.rv-listo .rv-card')).toContainText('Almacén del Centro');
@@ -914,7 +949,7 @@ test('remito anticipado solo para Oscar y Joaquin; Mateo lo ve al pasar a Listos
 });
 
 test('Reparto ordena los remitos por hora de marcado en cada turno y columna',async({browser})=>{
- const s=await setup(browser);
+ const s=await setup(browser,{horaServidor:'2026-11-16T16:00:00Z'});
  s.db.pedidos=[1,2,3,4,5,6].map(i=>pedido('p'+i,'Cliente '+i,{turno:i===6?'manana':'tarde',
   remito_hecho:[2,3,5,6].includes(i),remito_hecho_en:({2:'2026-11-16T12:00:00.000120+00:00',3:'2026-11-16T12:00:00.000110+00:00',5:'2026-11-16T11:00:00+00:00',6:'2026-11-16T09:00:00+00:00'})[i]}));
  s.db.prep_cola=s.db.pedidos.map((p,i)=>({pedido_id:p.id,etapa:[3,4].includes(i)?'listo':'preparando',version:1,enviado_en:'2026-11-15T10:00:00Z'}));

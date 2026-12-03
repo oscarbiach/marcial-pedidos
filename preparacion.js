@@ -43,14 +43,15 @@
       const faltan = ids;
       if (faltan.length && typeof mapPedido_ === 'function') {
         const { data, error } = await sb.from('pedidos')
-          .select('id,fecha,quien,cliente,fecha_entrega,direccion,notas,estado,fecha_despacho,retiro,remito_hecho,pedido_items(id,producto,cantidad,fetear,sin_cuero,en_unidades,medida,orden,cantidad_entregada,motivo_faltante,detalle_faltante)')
+          .select('id,fecha,quien,cliente,fecha_entrega,turno,direccion,notas,estado,fecha_despacho,retiro,remito_hecho,pedido_items(id,producto,cantidad,fetear,sin_cuero,en_unidades,medida,orden,cantidad_entregada,motivo_faltante,detalle_faltante)')
           .is('eliminado_en', null)
           .in('id', faltan);
         if (error) throw error;
         ids.forEach(id => enEstado.delete(id));
         (data || []).forEach(r => enEstado.set(r.id, mapPedido_(r)));
       }
-      const pedidos = ids.map(id => enEstado.get(id)).filter(Boolean);
+      const {tarde} = horarioReparto();
+      const pedidos = ids.map(id => enEstado.get(id)).filter(p => p && (activeTab!=='reparto' || p.estado!=='Pendiente' || repTurnoVisible(p,tarde)));
       const itemIds = pedidos.flatMap(p => p.items.map(it => it.id)).filter(x => x != null);
       const [pi, pp, pr] = await Promise.all([
         itemIds.length ? sb.from('prep_items').select('*').in('item_id', itemIds) : { data: [] },

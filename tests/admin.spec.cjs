@@ -201,15 +201,12 @@ test('desde el pedido se edita el precio con IVA y se filtran clientes',async({b
  expect(page.errors).toEqual([]);await page.close();
 });
 
-test('Reparto abre la ficha en el celular y vuelve al mismo pedido',async({browser})=>{
+test('Reparto muestra el cliente sin acceso a la ficha desde el celular',async({browser})=>{
  const s=setup({reparto:true}),page=await abrir(browser,s,'Oscar',{width:390,height:844});
  await page.evaluate(()=>goTab('reparto'));
- const atajo=page.locator('.rv-card[data-id="p1"] [data-ficha-nombre]');
- await atajo.click();
- await expect(page.locator('#adm-ficha-h')).toHaveText('Almacén del Centro');
- await page.keyboard.press('Escape');
- await expect(atajo).toBeVisible();
- expect(await page.evaluate(()=>activeTab)).toBe('reparto');
+ const tarjeta=page.locator('.rv-card[data-id="p1"]');
+ await expect(tarjeta.locator('h3')).toHaveText('Almacén del Centro');
+ await expect(tarjeta.locator('[data-ficha-nombre]')).toHaveCount(0);
  expect(page.errors).toEqual([]);await page.close();
 });
 
