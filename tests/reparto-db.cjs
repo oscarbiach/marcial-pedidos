@@ -241,6 +241,27 @@ const assert = require('node:assert/strict');
   await db.query("update prep_items set peso=19,peso_revision='confirmado' where item_id=$1",[rep]);
   assert.equal((await db.query('select falta from prep_items where item_id=$1',[rep])).rows[0].falta,true);
   assert.equal((await db.query("select remito_hecho from pedidos where id='regresion-retiro'")).rows[0].remito_hecho,false);
+  // Migrar solo las fechas comprobables y conservar la marca al guardar el armado.
+  await db.exec(`create table app_auditoria(registro text,tabla text,en timestamptz,despues jsonb);
+    update pedidos set remito_hecho=true where id='regresion-retiro';
+    insert into app_auditoria values ('regresion-retiro','pedidos','2026-11-30 08:00:00Z','{"remito_hecho":true}'),
+     ('regresion-retiro','pedidos','2026-11-30 12:00:00Z','{"remito_hecho":true}');`);
+  await db.exec(fs.readFileSync('supabase/migrations/20261203_reparto_remitos.sql','utf8'));
+  const marca=async id=>(await db.query('select remito_hecho,remito_hecho_en::text as fecha from pedidos where id=$1',[id])).rows[0];
+  const anterior=await marca('regresion-retiro');
+  assert.match(anterior.fecha,/2026-11-30 12:00:00/);
+  await db.query('update prep_items set separado=true where item_id=$1',[rep]);await listo('regresion-retiro');
+  assert.deepEqual(await marca('regresion-retiro'),anterior);
+  const trabajo='armado-con-remito',item=await nuevo(trabajo);
+  await db.query('update pedidos set remito_hecho=true where id=$1',[trabajo]);
+  const primera=await marca(trabajo);assert.ok(primera.fecha);
+  await db.query('insert into prep_items(item_id,separado) values($1,true) on conflict(item_id) do update set separado=excluded.separado',[item]);
+  await db.query('update pedidos set remito_hecho=true where id=$1',[trabajo]);
+  await listo(trabajo);assert.deepEqual(await marca(trabajo),primera);
+  await db.query('update pedidos set remito_hecho=false where id=$1',[trabajo]);
+  assert.deepEqual(await marca(trabajo),{remito_hecho:false,fecha:null});
+  await db.query('update pedidos set remito_hecho=true where id=$1',[trabajo]);
+  assert.ok((await marca(trabajo)).fecha>primera.fecha);
   await db.close();
   console.log('OK: cola y Realtime; peso/foto opcionales; control; despacho atómico; faltantes; sustitutos; reintentos; cambios concurrentes y acceso.');
 })().catch(e => {console.error(e); process.exitCode=1;});

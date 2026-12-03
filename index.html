@@ -2242,7 +2242,7 @@ function mapPedido_(row) {
     fechaEntrega: row.fecha_entrega || '', turno: row.turno || '', direccion: row.direccion || '',
     items: items, notas: row.notas || '',
     estado: row.estado || 'Pendiente', fechaDespacho: row.fecha_despacho || '',
-    retiro: !!row.retiro, remitoHecho: !!row.remito_hecho
+    retiro: !!row.retiro, remitoHecho: !!row.remito_hecho, remitoHechoEn: row.remito_hecho_en || ''
   };
 }
 
@@ -6827,7 +6827,7 @@ function abrirInstalar() {
 <script src="retiros-express.js?v=193"></script>
 <script src="armado-pedido.js?v=165"></script>
 <script src="reparto-control.js?v=190"></script>
-<script src="reparto-vivo.js?v=192"></script>
+<script src="reparto-vivo.js?v=206"></script>
 <script src="navegacion.js?v=173"></script>
 </body>
 </html>
