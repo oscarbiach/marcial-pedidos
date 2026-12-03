@@ -94,7 +94,7 @@
       // Paginar evita el límite de 1000 de PostgREST. La cola se consulta solo para pedidos vigentes.
       const pedidos = [];
       const resumen = envia() && activeTab==='pedidos';
-      const campos = resumen ? 'id' : 'id,fecha,quien,cliente,fecha_entrega,turno,direccion,notas,estado,fecha_despacho,retiro,remito_hecho,eliminado_en,pedido_items(id,producto,cantidad,fetear,sin_cuero,en_unidades,medida,orden,cantidad_entregada,motivo_faltante,detalle_faltante)';
+      const campos = resumen ? 'id' : 'id,fecha,quien,cliente,fecha_entrega,turno,direccion,notas,estado,fecha_despacho,retiro,remito_hecho,remito_hecho_en,eliminado_en,pedido_items(id,producto,cantidad,fetear,sin_cuero,en_unidades,medida,orden,cantidad_entregada,motivo_faltante,detalle_faltante)';
       for (let desde = 0; ; desde += 500) {
         const {data,error} = await pedir(sb.from('pedidos').select(campos).eq('estado','Pendiente').is('eliminado_en',null).or('retiro.eq.false,retiro.is.null').order('id').range(desde,desde+499));
         if (error) throw error;
@@ -245,6 +245,11 @@
           return visible(p)&&(fase===e||(opera()&&e==='preparando'&&fase==='por_preparar'))&&(e!=='pendiente'||coincide(p));
         }).sort((a,b) => {
           if(e === 'pendiente') return (a.fechaEntrega || '9999').localeCompare(b.fechaEntrega || '9999');
+          if (e==='preparando'||e==='listo') {
+            if (a.remitoHecho!==b.remitoHecho) return a.remitoHecho?-1:1;
+            // PostgREST devuelve las marcas en UTC. Comparar el texto conserva los microsegundos.
+            if (a.remitoHecho && a.remitoHechoEn!==b.remitoHechoEn) return a.remitoHechoEn<b.remitoHechoEn?-1:1;
+          }
           return String(S.filas.get(a.id)?.enviado_en || '').localeCompare(String(S.filas.get(b.id)?.enviado_en || '')) || a.id.localeCompare(b.id);
         });
         const contenido=mateo()?pedidos.map(tarjeta).join(''):

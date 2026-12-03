@@ -124,9 +124,12 @@ async function setup(browser,{turnosPlegados=false}={}){
    db.prep_cola=db.prep_cola.filter(r=>r.pedido_id!==a.p_id).concat(next);setTimeout(()=>emit('prep_cola'),0);return {data:next};
   }
   if(q.name)return {data:[]};
-  if(q.value&&q.table==='pedidos'){const p=db.pedidos.find(p=>(q.filters||[]).every(([,k,v])=>p[k]===v));if(p)Object.assign(p,q.value);return {data:p?[{id:p.id}]:[]};}
+  if(q.value&&q.table==='pedidos'){const p=db.pedidos.find(p=>(q.filters||[]).every(([,k,v])=>p[k]===v));if(p){
+   if('remito_hecho' in q.value && !!p.remito_hecho!==q.value.remito_hecho)p.remito_hecho_en=q.value.remito_hecho?new Date().toISOString():null;
+   Object.assign(p,q.value);
+  }return {data:p?[{id:p.id}]:[]};}
   if(q.value){writes.push(q);if(failItem&&q.table==='prep_items')return {error:{message:'Sin conexión'}};const key=q.table==='prep_items'?'item_id':'pedido_id'; const row=db[q.table].find(r=>r[key]===q.value[key]);if(row)Object.assign(row,q.value);else db[q.table].push(q.value);
-   if(q.table==='prep_items'){const p=db.pedidos.find(p=>p.pedido_items.some(i=>i.id===q.value.item_id));if(p){p.remito_hecho=false;const c=db.prep_pedidos.find(x=>x.pedido_id===p.id);if(c){c.controlado=false;c.control_firma=null;}}}
+   if(q.table==='prep_items'){const p=db.pedidos.find(p=>p.pedido_items.some(i=>i.id===q.value.item_id));if(p){if(db.prep_cola.find(c=>c.pedido_id===p.id)?.etapa!=='preparando'){p.remito_hecho=false;p.remito_hecho_en=null;}const c=db.prep_pedidos.find(x=>x.pedido_id===p.id);if(c){c.controlado=false;c.control_firma=null;}}}
    setTimeout(()=>emit(q.table),0);return {data:null};}
   return {data:(db[q.table]||[]).filter(row=>(q.filters||[]).every(([op,k,v])=>op==='eq'?row[k]===v:op==='neq'?row[k]!==v:op==='gte'?row[k]>=v:op==='lte'?row[k]<=v:v.includes(row[k])))};
  }
@@ -901,6 +904,26 @@ test('remito anticipado solo para Oscar y Joaquin; Mateo lo ve al pasar a Listos
  await expect(mateo.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
  for(const p of [mateo,thiago])await expect(p.locator('[data-rv="marcar-remito"]')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
+});
+
+test('Reparto ordena los remitos por hora de marcado en cada turno y columna',async({browser})=>{
+ const s=await setup(browser);
+ s.db.pedidos=[1,2,3,4,5,6].map(i=>pedido('p'+i,'Cliente '+i,{turno:i===6?'manana':'tarde',
+  remito_hecho:[2,3,5,6].includes(i),remito_hecho_en:({2:'2026-11-16T12:00:00.000120+00:00',3:'2026-11-16T12:00:00.000110+00:00',5:'2026-11-16T11:00:00+00:00',6:'2026-11-16T09:00:00+00:00'})[i]}));
+ s.db.prep_cola=s.db.pedidos.map((p,i)=>({pedido_id:p.id,etapa:[3,4].includes(i)?'listo':'preparando',version:1,enviado_en:'2026-11-15T10:00:00Z'}));
+ const page=await s.open('Oscar');
+ const ids=stage=>page.locator('.rv-'+stage+' [data-turno="tarde"] .rv-card').evaluateAll(cards=>cards.map(c=>c.dataset.id));
+ await expect.poll(()=>ids('preparando')).toEqual(['p3','p2','p1']);
+ await expect.poll(()=>ids('listo')).toEqual(['p5','p4']);
+ await page.locator('.rv-card[data-id="p3"] [data-rv="mover"]').click();
+ await expect.poll(()=>ids('listo')).toEqual(['p5','p3','p4']);
+ await page.locator('.rv-card[data-id="p5"] [data-rv="marcar-remito"]').click();
+ await expect.poll(()=>ids('listo')).toEqual(['p3','p4','p5']);
+ await page.locator('.rv-card[data-id="p5"] [data-rv="marcar-remito"]').click();
+ await expect.poll(()=>ids('listo')).toEqual(['p3','p5','p4']);
+ const otra=await s.open('Joaquin',{width:390,height:844});
+ await expect(otra.locator('.rv-listo [data-turno="tarde"] .rv-card').first()).toHaveAttribute('data-id','p3');
+ await s.close();
 });
 
 test('Listos muestra remito hecho y preparación distingue productos completos en vivo',async({browser})=>{
