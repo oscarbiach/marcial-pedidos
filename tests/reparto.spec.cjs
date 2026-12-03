@@ -1948,16 +1948,19 @@ test('Llegadas: colores, proveedores guardados, productos y arrastre con recuper
  await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
  const card=p.locator('.cp-card');await expect(card).toHaveCount(1);
  expect(await card.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(255, 248, 223)');
- await card.click();await p.getByLabel('Pedido recibido').check();await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ await card.getByRole('button',{name:'Recibido: Molino histórico',exact:true}).click();
+ await expect(p.locator('.cp-dialog')).toHaveCount(0);
  await expect(card).toHaveClass(/cp-recibido/);await expect(card).not.toContainText('Recibido');
- expect(await card.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(230, 245, 235)');
+ await expect.poll(()=>card.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(230, 245, 235)');
  async function mover(dia){const a=await card.boundingBox(),b=await p.locator('.cp-day[data-dia="'+dia+'"]').boundingBox();await p.mouse.move(a.x+40,a.y+40);await p.mouse.down();await p.mouse.move(b.x+b.width/2,b.y+110,{steps:12});await p.mouse.up();await p.clock.runFor(450);}
  await mover('2026-11-18');await expect(p.locator('[data-dia="2026-11-18"] .cp-card')).toHaveClass(/cp-recibido/);
  await expect(p.locator('.cp-dialog')).toHaveCount(0);expect(s.db.proveedores_llegadas[0].detalle).toBe('2 cajas Mozzarella\nProducto especial');
  s.failItem(true);await mover('2026-11-19');await expect(p.locator('.cp-status')).toContainText('Sin conexión');
  await expect(p.locator('[data-dia="2026-11-18"] .cp-card')).toHaveCount(1);
  s.failItem(false);await mover('2026-11-19');await expect(p.locator('[data-dia="2026-11-19"] .cp-card')).toHaveCount(1);
- await card.click();await p.getByLabel('Pedido recibido').uncheck();await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();await expect(card).not.toHaveClass(/cp-recibido/);
+ await card.getByRole('button',{name:'Recibido: Molino histórico',exact:true}).click();await expect(card).not.toHaveClass(/cp-recibido/);
+ await expect(card.getByRole('button')).toBeEnabled();
+ s.failItem(true);await card.getByRole('button').click();await expect(p.locator('.cp-status')).toContainText('Sin conexión');await expect(card).not.toHaveClass(/cp-recibido/);s.failItem(false);
  await p.screenshot({path:'test-results/llegadas-calendario.png'});
  const tablet=await s.open('Oscar',{width:820,height:1180},{hasTouch:true});await tablet.evaluate(()=>goTab('llegadas'));
  await tablet.locator('.cp-card').tap();await expect(tablet.locator('.cp-dialog')).toBeVisible();
@@ -1984,9 +1987,10 @@ test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde 
     return {data:rows.filter(r=>r.fecha>=a.p_desde&&r.fecha<=a.p_hasta)};
    }
    if(n==='proveedores_llegadas_fija_crear'){cpEscrituras.push({n,a});if(cpFalla)return {error:{message:'Sin conexión'}};cpFija=a;return {data:null};}
+   if(n==='proveedores_llegadas_fija_activar'){cpFija.hasta=a.p_activo?null:'2026-11-16';window.cpFijos[0].hasta=cpFija.hasta;return {data:null};}
    if(n==='proveedores_llegadas_fija_guardar'){cpEscrituras.push({n,a});cpExcepciones[a.p_original]={id:a.p_original,proveedor:a.p_proveedor,detalle:a.p_detalle,fecha:a.p_fecha,fecha_original:a.p_original,fija_id:a.p_fija,hora:a.p_hora,recibido:a.p_recibido,version:a.p_version+1};if(a.p_detener)cpFija.hasta=a.p_original;return {data:null};}
    return original(n,a);
-  };goTab('llegadas');
+  };window.cpFijos=[];const from=sb.from;sb.from=t=>t==='proveedores_llegadas_fijas'?{select(){return this;},order:async()=>({data:cpFijos})}:from(t);goTab('llegadas');
  });
  await p.getByRole('button',{name:'Nueva llegada',exact:true}).click();
  await p.getByLabel('Proveedor',{exact:true}).fill('Pan semanal');
@@ -2002,8 +2006,10 @@ test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde 
  const origen=await p.locator('.cp-card').boundingBox(),destino=await p.locator('.cp-day[data-dia="2026-11-19"]').boundingBox();
  await p.mouse.move(origen.x+35,origen.y+35);await p.mouse.down();await p.mouse.move(destino.x+destino.width/2,destino.y+100,{steps:12});await p.mouse.up();await p.clock.runFor(450);
  await expect(p.locator('.cp-day[data-dia="2026-11-19"] .cp-card')).toHaveCount(1);
+ await p.locator('.cp-card').getByRole('button',{name:'Recibido: Pan semanal',exact:true}).click();await expect(p.locator('.cp-card')).toHaveClass(/cp-recibido/);
  await p.locator('.cp-card').click();await expect(p.getByLabel('Fecha de llegada')).toHaveValue('2026-11-19');
- await p.getByLabel('Pedido recibido').check();await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ await expect(p.getByLabel('Pedido recibido')).toHaveCount(0);await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ await expect(p.locator('.cp-card')).toHaveClass(/cp-recibido/);
  await expect(p.locator('.cp-day').nth(3).locator('.cp-card')).toContainText('Reprogramado');
  await expect(p.locator('.cp-day').nth(4).locator('.cp-card')).toHaveCount(0);
  await p.getByRole('button',{name:'Semana siguiente'}).click();
@@ -2011,11 +2017,16 @@ test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde 
  await expect(p.locator('.cp-check')).toHaveCount(0);
  await p.setViewportSize({width:390,height:844});await p.locator('.cp-card').click();
  await expect(p.getByLabel('Fecha de llegada')).toHaveValue('2026-11-27');
- await p.getByLabel('Dejar de repetir después de esta llegada').check();
+ await expect(p.getByLabel('Dejar de repetir después de esta llegada')).toHaveCount(0);
  await p.screenshot({path:'test-results/llegadas-fijas-movil.png'});
  expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
+ await p.evaluate(()=>cpFijos.push({id:cpFija.p_id,proveedor:cpFija.p_proveedor,inicio:cpFija.p_fecha,hora:cpFija.p_hora,hasta:null}));
+ await p.getByRole('button',{name:'Pedidos fijos',exact:true}).click();
+ await p.getByRole('switch',{name:'Pedido fijo de Pan semanal',exact:true}).click();await expect(p.getByRole('switch')).toHaveAttribute('aria-checked','false');
+ await p.locator('.cp-fixed-dialog').getByRole('button',{name:'Cerrar',exact:true}).click();
  await p.getByRole('button',{name:'Semana siguiente'}).click();await expect(p.locator('.cp-card')).toHaveCount(0);
+ await p.getByRole('button',{name:'Pedidos fijos',exact:true}).click();await p.getByRole('switch').click();await expect(p.getByRole('switch')).toHaveAttribute('aria-checked','true');await p.locator('.cp-fixed-dialog').getByRole('button',{name:'Cerrar',exact:true}).click();await expect(p.locator('.cp-card')).toHaveCount(1);
  expect(s.errors).toEqual([]);await s.close();
 });
 
