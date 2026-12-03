@@ -64,7 +64,7 @@
   function pintarAcceso(ok) {
     E.ok = ok;
     // El monitor solo consulta pedidos existentes; no concede administración de stock.
-    const monitor = !!ok || (st()?.who === 'Juan Marcos' && !!st()?.pin);
+    const monitor = !!ok || (['Juan Marcos', 'PASILLO'].includes(st()?.who) && !!st()?.pin);
     document.body.classList.toggle('stock-visible', monitor);
     if (!monitor && typeof activeTab !== 'undefined' && activeTab === 'stock' && typeof setTab === 'function') setTab('pedidos');
   }

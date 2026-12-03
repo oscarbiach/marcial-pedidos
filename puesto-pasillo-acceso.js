@@ -51,11 +51,5 @@
     location.replace(destino);
   }
 
-  async function ingresar(pin) {
-    const respuesta = await pedir('puesto_pasillo_iniciar', { p_pin: pin }, AbortSignal.timeout(10000));
-    if (!respuesta.ok || !respuesta.cuerpo) throw Error('No se pudo conectar.');
-    return respuesta.cuerpo;
-  }
-
-  window.PuestoPasilloAcceso = { almacenamiento, pedir, leer, guardar, borrar, abrir, volver, ingresar };
+  window.PuestoPasilloAcceso = { almacenamiento, pedir, leer, guardar, borrar, abrir, volver };
 })();

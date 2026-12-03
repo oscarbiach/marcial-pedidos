@@ -97,7 +97,7 @@
     return {cargar,cerrar(){++lectura;editor?.close();editor=null;root.onclick=null;root.replaceChildren();}};
   }
 
-  const permitido=()=>['Oscar','Joaquin','Thiago'].includes(state.who) && !!state.pin;
+  const permitido=()=>['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who) && !!state.pin;
   const datos={
     async leer(desde,hasta){
       const {data,error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_leer',{p_desde:desde,p_hasta:hasta}));
