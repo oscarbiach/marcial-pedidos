@@ -1607,7 +1607,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 </style>
 <link rel="stylesheet" href="marca/tokens.css">
 <link rel="stylesheet" href="marca/marcial.css">
-<link rel="stylesheet" href="marca/pedidos.css?v=213">
+<link rel="stylesheet" href="marca/pedidos.css?v=216">
 <link rel="stylesheet" href="seguimiento-clientes.css?v=155">
 <link rel="stylesheet" href="whatsapp-inbox.css?v=195">
 <link rel="stylesheet" href="precios-mensaje.css?v=197">
@@ -1637,7 +1637,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <script src="backend-publico.js"></script>
 <script src="puesto-pasillo-acceso.js?v=208"></script>
 <link rel="stylesheet" href="calendario.css?v=209">
-<script src="calendario.js?v=213"></script>
+<script src="calendario.js?v=216"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=209">
 <link rel="stylesheet" href="hoy.css?v=186">
 <link rel="stylesheet" href="administracion-vista.css?v=194">
@@ -4498,15 +4498,33 @@ function pedidoNotasHtml(p) {
   </div>`;
 }
 
-const pagosGuardando = new Set();
-function pagoPedidoHtml(p) {
-  if (p.enCola || p.errorCola) return '';
-  const pagado = !!p.pagoConfirmado;
+// La intención en curso también se muestra si se redibuja el calendario o se abre el detalle.
+const pagosGuardando = new Map();
+function pagoPedidoHtml(p, enTarjeta = false) {
+  if (p.enCola || p.errorCola || (enTarjeta && !p.retiro)) return '';
+  const pagado = pagosGuardando.get(p.id) ?? !!p.pagoConfirmado;
   return `<button type="button" class="pago-pedido" data-pago-pedido="${escAttr(esc(p.id))}"
     aria-pressed="${pagado}" aria-label="Pago confirmado de ${escAttr(esc(p.cliente))}"
-    title="${pagado ? 'Volver a dejar el pago sin marcar' : 'Marcar como pagado'}"
-    ${pagosGuardando.has(p.id) ? 'disabled aria-busy="true"' : ''}
-    onclick="cambiarPagoPedido(event,this)"><span aria-hidden="true">${pagado ? '✓' : '$'}</span> ${pagado ? 'Pagado' : 'Marcar pago'}</button>`;
+    title="Marcar o desmarcar el pago" ${pagosGuardando.has(p.id) ? 'aria-busy="true" aria-disabled="true"' : ''}
+    onclick="cambiarPagoPedido(event,this)"><span class="pago-sin-marcar" aria-hidden="true"><b>$</b>${enTarjeta ? '' : ' Marcar pago'}</span><span class="pago-confirmado" aria-hidden="true">✓ PAGADO</span></button>`;
+}
+
+function pintarPagoPedido(boton,p) {
+  const guardando = pagosGuardando.has(p.id);
+  boton.setAttribute('aria-pressed',String(pagosGuardando.get(p.id) ?? !!p.pagoConfirmado));
+  boton.setAttribute('aria-busy',String(guardando));
+  boton.setAttribute('aria-disabled',String(guardando));
+}
+
+function actualizarCachePago(id) {
+  const pedido = state.pedidos.find(x => x.id === id);
+  if (!pedido) return;
+  const cache = leerCache();
+  const copia = cache?.pedidos?.find(x => x.id === id);
+  if (copia && copia.pagoConfirmado !== pedido.pagoConfirmado) {
+    copia.pagoConfirmado = pedido.pagoConfirmado;
+    guardarCache(cache);
+  }
 }
 
 async function cambiarPagoPedido(evento, boton) {
@@ -4515,28 +4533,24 @@ async function cambiarPagoPedido(evento, boton) {
   const p = state.pedidos.find(x => x.id === id);
   if (!p || p.enCola || p.errorCola || pagosGuardando.has(id)) return;
   const valor = boton.getAttribute('aria-pressed') !== 'true';
-  pagosGuardando.add(id);
-  const selector = '[data-pago-pedido="' + CSS.escape(id) + '"]';
-  for (const b of document.querySelectorAll(selector)) {
-    b.disabled = true;
-    b.setAttribute('aria-busy','true');
-  }
+  const repintar = pedido => {
+    for (const b of document.querySelectorAll('[data-pago-pedido="' + CSS.escape(id) + '"]')) pintarPagoPedido(b,pedido);
+  };
+  pagosGuardando.set(id,valor);
+  repintar(p);
   try {
     const {data,error} = await sb.from('pedidos').update({pago_confirmado:valor})
       .eq('id',id).is('eliminado_en',null).select('id');
-    if (error || !data?.length) throw new Error('No se pudo guardar el pago. Volvé a intentar.');
-    p.pagoConfirmado = valor;
-    const actual = state.pedidos.find(x => x.id === id);
-    if (actual) actual.pagoConfirmado = valor;
-    const cache = leerCache();
-    const guardado = cache?.pedidos?.find(x => x.id === id);
-    if (guardado) { guardado.pagoConfirmado = valor; guardarCache(cache); }
-  } catch (e) {
+    if (error || !data?.length) throw new Error('Pago sin confirmar');
+    const actual = state.pedidos.find(x => x.id === id) || p;
+    actual.pagoConfirmado = valor;
+    if (window.requestIdleCallback) window.requestIdleCallback(() => actualizarCachePago(id),{timeout:1000});
+    else setTimeout(() => actualizarCachePago(id),0);
+  } catch {
     toast('No se pudo guardar el pago. Volvé a intentar.');
   } finally {
     pagosGuardando.delete(id);
-    const actual = state.pedidos.find(x => x.id === id) || p;
-    for (const b of document.querySelectorAll(selector)) b.outerHTML = pagoPedidoHtml(actual);
+    repintar(state.pedidos.find(x => x.id === id) || p);
   }
 }
 
@@ -4634,7 +4648,7 @@ function pedidoBloqueHtml(p) {
         <span>${cargaLabel(p.fecha)}</span>
         <span>${p.items.length} producto${p.items.length !== 1 ? 's' : ''}</span>
       </div>
-      ${(() => { const b = pagoPedidoHtml(p)+(window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
+      ${(() => { const b = pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -4694,7 +4708,7 @@ function pedidoCardHtml(p) {
           <span class="oc-q">${itemDespachoLabelCorto(p, it)}</span><span class="oc-p">${esc(it.prod)}${itemTags(it)}${itemPartialTagHtml(p, it)}</span>`).join('')}
         ${p.items.length > 3 ? `<div class="oc-mas">+ ${p.items.length - 3} más…</div>` : ''}
       </div>
-      ${(() => { const b = pagoPedidoHtml(p)+(window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
+      ${(() => { const b = pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -5206,9 +5220,7 @@ function renderListaPedidos() {
   const pagoDetalle = document.querySelector('#detailModal.open [data-pago-pedido]');
   if (pagoDetalle) {
     const pedido = state.pedidos.find(p => p.id === pagoDetalle.dataset.pagoPedido);
-    if (pedido && String(!!pedido.pagoConfirmado) !== pagoDetalle.getAttribute('aria-pressed')) {
-      pagoDetalle.outerHTML = pagoPedidoHtml(pedido);
-    }
+    if (pedido) pintarPagoPedido(pagoDetalle,pedido);
   }
   actualizarRetiroToggle(coincidencias);
   CalendarioPedidos.pintado(pendientes);

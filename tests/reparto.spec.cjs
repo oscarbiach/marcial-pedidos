@@ -2172,43 +2172,71 @@ test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus s
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('Pago de un pedido se comparte entre tarjeta y detalle, persiste y permite corregirlo',async({browser})=>{
+test('Pago en el detalle de reparto y botón centrado de retiro con respuesta inmediata',async({browser})=>{
  const s=await setup(browser);
  try{
   s.db.pedidos[1].fecha_entrega=null;
   s.db.pedidos[4].fecha_despacho='2026-11-16';
+  s.db.pedidos.push(pedido('p6','Retiro sin fecha',{retiro:true,fecha_entrega:null}));
   const pc=await s.open('Oscar',{width:1360,height:768});await irAPedidos(pc,s);
-  const tarjeta=pc.locator('.cal-dia [data-pago-pedido="p1"]');
-  await expect(tarjeta).toHaveText('$ Marcar pago');
-  await tarjeta.click();
-  await expect(tarjeta).toHaveText('✓ Pagado');
-  await expect(pc.locator('#detailModal')).not.toHaveClass(/open/);
-  expect(s.db.pedidos[0].pago_confirmado).toBe(true);
+  const lista=pc.locator('#pedidosList');
+  await expect(lista.locator('[data-pago-pedido="p1"],[data-pago-pedido="p2"]')).toHaveCount(0);
+  await lista.locator('[data-pid="p1"] .oc-main').click();
+  const pagoDetalle=pc.locator('#detailModal [data-pago-pedido="p1"]');
+  await pagoDetalle.click();await expect(pagoDetalle).toHaveAttribute('aria-pressed','true');
+  await expect.poll(()=>s.db.pedidos[0].pago_confirmado).toBe(true);
   expect(s.db.pedidos[0].estado).toBe('Pendiente');
-  await pc.locator('.cal-pendiente [data-pago-pedido="p2"]').click();
-  await expect(pc.locator('.cal-pendiente [data-pago-pedido="p2"]')).toHaveAttribute('aria-pressed','true');
-  await expect(pc.locator('#detailModal')).not.toHaveClass(/open/);
-  await pc.locator('#pedidosList .prog-notice').click();
-  const despachado=pc.locator('#pedidosList [data-pago-pedido="p5"]');
-  await despachado.click();await expect(despachado).toHaveAttribute('aria-pressed','true');
+  await pc.evaluate(()=>closeModal('detailModal'));
+  await lista.locator('.prog-notice').click();
+  await expect(lista.locator('[data-pago-pedido="p5"]')).toHaveCount(0);
+  await lista.locator('[data-pid="p5"] .oc-main').click();
+  await pc.locator('#detailModal [data-pago-pedido="p5"]').click();
+  await expect.poll(()=>s.db.pedidos[4].pago_confirmado).toBe(true);
   expect(s.db.pedidos[4].estado).toBe('Despachado');
+  await pc.evaluate(()=>closeModal('detailModal'));
+  const centrado=async(card)=>{
+   const boton=card.locator('.pago-pedido'),caja=await card.boundingBox(),b=await boton.boundingBox();
+   expect(Math.abs(caja.x+caja.width/2-b.x-b.width/2)).toBeLessThan(2);
+  };
+  await centrado(lista.locator('.cal-dia [data-pid="p3"]'));
+  await centrado(lista.locator('.cal-pendiente[data-pid="p6"]'));
+
   const movil=await s.open('Thiago',{width:390,height:844});await irAPedidos(movil,s);
-  const retiro=movil.locator('.cal-dia [data-pago-pedido="p3"]');
-  await retiro.click();await expect(retiro).toHaveAttribute('aria-pressed','true');
-  const bloque=movil.locator('.cal-dia [data-pid="p1"]');
-  await expect(bloque.locator('.pago-pedido')).toHaveAttribute('aria-pressed','true');
-  await bloque.screenshot({path:'test-results/pago-pedido-movil.png',animations:'disabled'});
-  await bloque.locator('.blk-cliente').click();
-  const detalle=movil.locator('#detailModal [data-pago-pedido="p1"]');
-  await detalle.click();await expect(detalle).toHaveAttribute('aria-pressed','false');
-  await expect(bloque.locator('.pago-pedido')).toHaveAttribute('aria-pressed','false');
-  expect(s.db.pedidos[0].pago_confirmado).toBe(false);
+  const card=movil.locator('.cal-dia [data-pid="p3"]'),boton=card.locator('.pago-pedido');
+  const reparto=movil.locator('.cal-dia [data-pid="p1"]');
+  await expect(reparto.locator('.pago-pedido')).toHaveCount(0);
+  await reparto.locator('.blk-cliente').click();
+  await expect(movil.locator('#detailModal [data-pago-pedido="p1"]')).toHaveAttribute('aria-pressed','true');
+  await movil.evaluate(()=>closeModal('detailModal'));
+  await expect(boton.locator('.pago-sin-marcar')).toHaveText('$');
+  await expect(boton.locator('.pago-confirmado')).toBeHidden();
+  await centrado(card);
   await movil.evaluate(()=>{
-   const original=window.__db;
-   window.__db=q=>q.value?.pago_confirmado===true?{error:{message:'Sin conexión'}}:original(q);
+   const db=window.__db;window.escriturasPago=0;
+   window.__db=q=>{
+    if(q.value?.pago_confirmado===undefined)return db(q);
+    window.escriturasPago++;
+    return new Promise(resolve=>{window.resolverPago=ok=>resolve(ok?db(q):{error:{message:'Sin conexión'}});});
+   };
   });
-  await detalle.click();await expect(movil.locator('#toast')).toContainText('No se pudo guardar el pago');
-  await expect(detalle).toBeEnabled();await expect(detalle).toHaveAttribute('aria-pressed','false');
+  await boton.click();await expect(boton.locator('.pago-confirmado')).toBeVisible();
+  await expect(boton).toHaveAttribute('aria-busy','true');await centrado(card);
+  await expect(movil.locator('#detailModal')).not.toHaveClass(/open/);
+  await boton.dispatchEvent('click');
+  expect(await movil.evaluate(()=>window.escriturasPago)).toBe(1);
+  await movil.evaluate(()=>renderListaPedidos());await expect(boton).toHaveAttribute('aria-pressed','true');
+  await card.locator('.blk-cliente').click();
+  const detalle=movil.locator('#detailModal [data-pago-pedido="p3"]');
+  await expect(detalle).toHaveAttribute('aria-pressed','true');
+  await movil.evaluate(()=>window.resolverPago(true));await expect(detalle).toBeEnabled();
+  expect(s.db.pedidos[2].pago_confirmado).toBe(true);
+  await detalle.click();await expect(detalle).toHaveAttribute('aria-pressed','false');
+  await movil.evaluate(()=>window.resolverPago(false));
+  await expect(movil.locator('#toast')).toContainText('No se pudo guardar el pago');
+  await expect(detalle).toHaveAttribute('aria-pressed','true');await expect(boton).toHaveAttribute('aria-pressed','true');
+  await detalle.click();await movil.evaluate(()=>window.resolverPago(true));
+  await expect.poll(()=>s.db.pedidos[2].pago_confirmado).toBe(false);
+  await expect(boton).toHaveAttribute('aria-pressed','false');
   expect(s.errors).toEqual([]);
  }finally{await s.close();}
 });
