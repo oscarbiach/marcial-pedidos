@@ -33,7 +33,12 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
    if(a.p_ruta){let paths=[x.foto,...x.fotos_extra||[]].filter(Boolean);paths=a.p_quitar?paths.filter(p=>p!==a.p_ruta):[...new Set([...paths,a.p_ruta])];x.foto=paths[0]||null;x.fotos_extra=paths.slice(1);}
    setTimeout(()=>emit('prep_items'),0);return {data:structuredClone(x)};
   }
-  if(q.name==='proveedores_llegadas_leer')return {data:structuredClone((db.proveedores_llegadas||[]).filter(p=>p.fecha>=q.args.p_desde&&p.fecha<=q.args.p_hasta))};
+  if(q.name==='proveedores_llegadas_leer')return {data:structuredClone((db.proveedores_llegadas||[]).filter(p=>!p.eliminado_en&&p.fecha>=q.args.p_desde&&p.fecha<=q.args.p_hasta))};
+  if(q.name==='proveedores_llegadas_eliminar'){
+   if(failItem)return {error:{message:'Sin conexión'}};
+   const a=q.args,r=db.proveedores_llegadas.find(r=>r.id===a.p_id);if(!r||r.version!==a.p_version)return {error:{message:'La llegada cambió'}};
+   r.eliminado_en=a.p_eliminar?'2026-11-16':null;r.version++;return {data:{version:r.version}};
+  }
   if(q.name==='proveedores_llegadas_guardar'){
    if(failItem)return {error:{message:'Sin conexión'}};
    const a=q.args;writes.push(q);db.proveedores_llegadas||=[];
@@ -1988,6 +1993,18 @@ test('Llegadas: colores, proveedores guardados, productos y arrastre con recuper
  expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Llegadas: eliminar, error recuperable y deshacer con cantidades intactas',async({browser})=>{
+ const s=await setup(browser);s.db.proveedores_llegadas=[{id:'l1',fecha:'2026-11-17',proveedor:'Molino',detalle:'12 cajas · Harina',recibido:true,version:1}];
+ const p=await s.open('Oscar');await p.evaluate(()=>goTab('llegadas'));
+ await p.locator('.cp-card').click();s.failItem(true);await p.getByRole('button',{name:'Eliminar llegada',exact:true}).click();
+ await expect(p.locator('.cp-form-error')).toContainText('Sin conexión');await expect(p.getByRole('button',{name:'Eliminar llegada',exact:true})).toBeEnabled();
+ s.failItem(false);await p.getByRole('button',{name:'Eliminar llegada',exact:true}).click();await expect(p.locator('.cp-dialog')).toHaveCount(0);await expect(p.locator('.cp-card')).toHaveCount(0);
+ await p.getByRole('button',{name:'Esta semana',exact:true}).click();await expect(p.locator('.cp-card')).toHaveCount(0);
+ await p.getByRole('button',{name:'Deshacer',exact:true}).click();await expect(p.locator('.cp-card')).toHaveClass(/cp-recibido/);await expect(p.locator('.cp-card')).toContainText('12 cajas · Harina');
+ await p.setViewportSize({width:390,height:844});await p.locator('.cp-card').click();await expect(p.getByRole('button',{name:'Eliminar llegada',exact:true})).toBeVisible();
+ expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(s.errors).toEqual([]);await s.close();
+});
+
 test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde PC y móvil',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar');
  await p.evaluate(()=>{
@@ -1996,10 +2013,11 @@ test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde 
   sb.rpc=async(n,a)=>{
    if(n==='proveedores_llegadas_leer'){
     const rows=cpFija?['2026-11-20','2026-11-27','2026-12-04'].filter(d=>!cpFija.hasta||d<=cpFija.hasta).map(d=>cpExcepciones[d]||{id:d,proveedor:cpFija.p_proveedor,detalle:cpFija.p_detalle,fecha:d,fecha_original:d,fija_id:cpFija.p_id,hora:cpFija.p_hora,version:0,fija_hasta:cpFija.hasta}):[];
-    return {data:rows.filter(r=>r.fecha>=a.p_desde&&r.fecha<=a.p_hasta)};
+    return {data:rows.filter(r=>!r.eliminado_en&&r.fecha>=a.p_desde&&r.fecha<=a.p_hasta)};
    }
    if(n==='proveedores_llegadas_fija_crear'){cpEscrituras.push({n,a});if(cpFalla)return {error:{message:'Sin conexión'}};cpFija=a;return {data:null};}
    if(n==='proveedores_llegadas_fija_activar'){cpFija.hasta=a.p_activo?null:'2026-11-16';window.cpFijos[0].hasta=cpFija.hasta;return {data:null};}
+   if(n==='proveedores_llegadas_eliminar'){const r=cpExcepciones[a.p_original]||{id:a.p_id,proveedor:cpFija.p_proveedor,detalle:cpFija.p_detalle,fecha:a.p_original,fecha_original:a.p_original,fija_id:a.p_fija,version:0};r.eliminado_en=a.p_eliminar?'2026-11-16':null;r.version++;cpExcepciones[a.p_original]=r;return {data:{version:r.version}};}
    if(n==='proveedores_llegadas_fija_guardar'){cpEscrituras.push({n,a});cpExcepciones[a.p_original]={id:a.p_original,proveedor:a.p_proveedor,detalle:a.p_detalle,fecha:a.p_fecha,fecha_original:a.p_original,fija_id:a.p_fija,hora:a.p_hora,recibido:a.p_recibido,version:a.p_version+1};if(a.p_detener)cpFija.hasta=a.p_original;return {data:null};}
    return original(n,a);
   };window.cpFijos=[];const from=sb.from;sb.from=t=>t==='proveedores_llegadas_fijas'?{select(){return this;},order:async()=>({data:cpFijos})}:from(t);goTab('llegadas');
@@ -2017,6 +2035,9 @@ test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde 
  await expect(p.locator('.cp-card')).toContainText('Fijo');
  expect(await p.evaluate(()=>cpFija.p_detalle)).toBe('12 cajas · Aceite\n10 cajas');
  expect(await p.evaluate(()=>cpEscrituras[0].a.p_id===cpEscrituras[1].a.p_id)).toBe(true);
+ await p.locator('.cp-card').click();await p.getByRole('button',{name:'Eliminar llegada',exact:true}).click();await expect(p.locator('.cp-card')).toHaveCount(0);
+ await p.getByRole('button',{name:'Semana siguiente',exact:true}).click();await expect(p.locator('.cp-card')).toHaveCount(1);
+ await p.getByRole('button',{name:'Deshacer',exact:true}).click();await expect(p.locator('.cp-day[data-dia="2026-11-20"] .cp-card')).toHaveCount(1);
  const origen=await p.locator('.cp-card').boundingBox(),destino=await p.locator('.cp-day[data-dia="2026-11-19"]').boundingBox();
  await p.mouse.move(origen.x+35,origen.y+35);await p.mouse.down();await p.mouse.move(destino.x+destino.width/2,destino.y+100,{steps:12});await p.mouse.up();await p.clock.runFor(450);
  await expect(p.locator('.cp-day[data-dia="2026-11-19"] .cp-card')).toHaveCount(1);

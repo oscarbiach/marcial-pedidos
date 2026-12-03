@@ -15,12 +15,12 @@
     return primero+' – '+format(fin,{day:'numeric',month:'long',year:'numeric'});
   }
   function montar(root,datos,hoy,permitido){
-    let semana=lunes(hoy()),filas=[],lectura=0,editor=null,ocupado=false,drag=null,noClick=0,vivo=true;
+    let semana=lunes(hoy()),filas=[],lectura=0,editor=null,ocupado=false,drag=null,noClick=0,vivo=true,ultimaEliminada=null;
     const eventos=new AbortController();
     root.innerHTML='<div class="cp-header"><div><div class="cp-kicker">Proveedores</div><h2>Calendario de llegadas</h2></div><div class="cp-header-actions"><button type="button" class="cp-fixed-open" data-cp="fijos">Pedidos fijos</button><button type="button" class="cp-primary" data-cp="nuevo">'+icon('plus')+'Nueva llegada</button></div></div>'+
       '<div class="cp-bar"><div class="cp-periodo"><div class="cp-calicon">'+icon('calendar-days')+'</div><div><small>Semana del</small><h3 aria-live="polite"></h3></div></div>'+
       '<nav aria-label="Cambiar semana"><button type="button" data-cp="anterior" aria-label="Semana anterior">'+icon('chevron-left')+'</button><button type="button" data-cp="hoy">Esta semana</button><button type="button" data-cp="siguiente" aria-label="Semana siguiente">'+icon('chevron-right')+'</button></nav></div>'+
-      '<div class="cp-board" aria-label="Llegadas de lunes a viernes"></div><p class="cp-status" role="status"></p>';
+      '<div class="cp-undo" role="status" hidden><span></span><button type="button" data-cp="deshacer">Deshacer</button></div><div class="cp-board" aria-label="Llegadas de lunes a viernes"></div><p class="cp-status" role="status"></p>';
     const board=root.querySelector('.cp-board'),status=root.querySelector('.cp-status');
     function pintar(){
       board.innerHTML=dias.map((nombre,i)=>{
@@ -64,7 +64,7 @@
         '<div class="cp-fields"><label>Fecha de llegada<input name="fecha" type="date" required value="'+dia+'"></label>'+
         '<label>Hora <small>(opcional)</small><input name="hora" type="time" value="'+esc(p?.hora?.slice(0,5))+'"></label></div>'+
         (!p?'<label class="cp-recepcion cp-repeat"><input name="fija" type="checkbox"> Repetir cada semana</label><p class="cp-ayuda" data-repeticion hidden></p>':p.fija_id?'<p class="cp-ayuda">Editás solo esta llegada. La repetición se administra en Pedidos fijos.</p>':'')+
-        '<div class="cp-form-error" role="alert"></div><footer><button type="button" data-cerrar>Cancelar</button><button type="submit" class="cp-primary">Guardar llegada</button></footer></form>';
+        '<div class="cp-form-error" role="alert"></div><footer>'+(p?'<button type="button" class="cp-delete" data-eliminar>Eliminar llegada</button>':'')+'<button type="button" data-cerrar>Cancelar</button><button type="submit" class="cp-primary">Guardar llegada</button></footer></form>';
       root.append(doc);doc.showModal();
       const form=doc.querySelector('form'),error=doc.querySelector('[role="alert"]');
       const renglones=doc.querySelector('.cp-product-rows');
@@ -118,6 +118,20 @@
       doc.addEventListener('close',()=>{doc.remove();if(editor===doc)editor=null;});
       doc.addEventListener('cancel',e=>{if(guardando)e.preventDefault();});
       doc.querySelectorAll('[data-cerrar]').forEach(b=>b.onclick=()=>doc.close());
+      const eliminar=doc.querySelector('[data-eliminar]');
+      if(eliminar)eliminar.onclick=async()=>{
+        if(guardando||!permitido())return;
+        guardando=true;error.textContent='';form.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=true);
+        try{
+          const resultado=await datos.eliminar(p,true);
+          if(!vivo||!permitido()||editor!==doc)return;
+          ultimaEliminada={...p,version:resultado.version};
+          const aviso=root.querySelector('.cp-undo');aviso.hidden=false;
+          aviso.querySelector('span').textContent='Llegada de '+p.proveedor+' eliminada.';
+          doc.close();await cargar();
+        }catch(e){error.textContent=e.message||'No se pudo eliminar. Reintentá.';}
+        finally{guardando=false;form.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=false);}
+      };
       form.onsubmit=async e=>{
         e.preventDefault();if(!permitido()||guardando)return;
         const pendiente=form.elements.buscarProducto.value.trim();if(pendiente&&!agregar(pendiente))return;
@@ -149,6 +163,7 @@
     root.onclick=e=>{
       const b=e.target.closest('[data-cp]');if(!b||!permitido()||ocupado||Date.now()<noClick)return;
       switch(b.dataset.cp){
+        case 'deshacer': restaurar();break;
         case 'fijos': abrirFijos();break;
         case 'recibido': {const p=filas.find(x=>x.id===b.dataset.id);if(p)recibir(p,b);break;}
         case 'nuevo': abrirEditor(b.dataset.fecha||(lunes(hoy())===semana && hoy()<=sumar(semana,4)?hoy():semana));break;
@@ -159,6 +174,16 @@
         case 'actualizar':cargar();break;
       }
     };
+    async function restaurar(){
+      if(!ultimaEliminada||ocupado)return;ocupado=true;
+      const aviso=root.querySelector('.cp-undo'),boton=aviso.querySelector('button');boton.disabled=true;
+      try{
+        await datos.eliminar(ultimaEliminada,false);
+        if(!vivo||!permitido())return;
+        semana=lunes(ultimaEliminada.fecha);ultimaEliminada=null;aviso.hidden=true;await cargar();
+      }catch(e){status.textContent=e.message||'No se pudo recuperar. Reintentá.';}
+      finally{ocupado=false;boton.disabled=false;}
+    }
     root.addEventListener('keydown',e=>{if(e.target.matches('.cp-card')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click();}},{signal:eventos.signal});
     async function recibir(p,boton){
       ocupado=true;const card=boton.closest('.cp-card'),valor=!p.recibido;
@@ -255,6 +280,7 @@
 
   const permitido=()=>['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who) && !!state.pin;
   const datos={
+    async eliminar(p,eliminar){const {data,error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_eliminar',{p_id:p.id,p_version:p.version,p_fija:p.fija_id||null,p_original:p.fecha_original||null,p_eliminar:eliminar}));if(error)throw error;return data;},
     medida:n=>(state.products||[]).find(p=>clave(p.n)===clave(n))?.u,
     async fijos(){const {data,error}=await RepartoRed.pedir(sb.from('proveedores_llegadas_fijas').select('id,proveedor,inicio,hora,hasta').order('proveedor'));if(error)throw error;return data||[];},
     async activarFija(f,activo){const {error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_fija_activar',{p_id:f.id,p_activo:activo,p_anterior:f.hasta||null}));if(error)throw error;},
