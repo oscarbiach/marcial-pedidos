@@ -29,9 +29,9 @@
 .cp-card{width:100%;display:flex;flex-direction:column;align-items:start;text-align:left;gap:5px;border:1px solid #e9d48a;border-left:4px solid #d8a62c;border-radius:10px;background:#fff8df;color:var(--m-tinta);padding:12px;margin-bottom:8px;box-shadow:0 2px 4px #10284208;overflow-wrap:anywhere;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab!important;transition:background .18s,border-color .18s,box-shadow .18s}
 .cp-card:hover{box-shadow:0 3px 12px #10284218}
 .cp-card{position:relative;padding-right:58px;transition:background-color .65s ease,border-color .65s ease,box-shadow .2s ease}
-#cal-proveedores .cp-received-toggle{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:38px;height:38px;padding:0;display:grid;place-items:center;border:2px solid #c6ac60;border-radius:50%;background:#ffffffa6;color:#137445;cursor:pointer;touch-action:manipulation;transition:background-color .4s,border-color .4s,box-shadow .4s}
+.cp-card .cp-received-toggle{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:38px;height:38px;padding:0;display:grid;place-items:center;border:2px solid #c6ac60;border-radius:50%;background:#ffffffa6;color:#137445;cursor:pointer;touch-action:manipulation;transition:background-color .4s,border-color .4s,box-shadow .4s}
 .cp-received-toggle .cp-icon{width:23px;height:23px;stroke-width:3;opacity:0;transform:scale(.4) rotate(-20deg);transition:opacity .2s,transform .4s cubic-bezier(.2,1.6,.4,1)}
-#cal-proveedores .cp-recibido .cp-received-toggle{border-color:#229358;background:#d2eedb;box-shadow:0 0 0 4px #2293580d}
+.cp-card.cp-recibido .cp-received-toggle{border-color:#229358;background:#d2eedb;box-shadow:0 0 0 4px #2293580d}
 .cp-recibido .cp-received-toggle .cp-icon{opacity:1;transform:scale(1) rotate(0)}
 .cp-received-toggle:disabled{cursor:wait!important}
 .cp-header-actions{display:flex;align-items:center;gap:10px}
