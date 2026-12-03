@@ -1943,8 +1943,14 @@ test('Llegadas: colores, proveedores guardados, productos y arrastre con recuper
  await p.locator('[data-productos]').getByRole('button',{name:'Mozzarella',exact:true}).click();
  await p.getByLabel('Agregar producto',{exact:true}).fill('Producto especial');
  await p.locator('[data-productos]').getByRole('button',{name:'Agregar “Producto especial”',exact:true}).click();
- await expect(p.getByLabel('Productos y cantidades')).toHaveValue('Mozzarella\nProducto especial');
- await p.getByLabel('Productos y cantidades').fill('2 cajas Mozzarella\nProducto especial');
+ await expect(p.locator('.cp-product-row')).toHaveCount(2);
+ await p.getByLabel('Cantidad de Mozzarella',{exact:true}).fill('2');
+ await p.getByLabel('Medida de Mozzarella',{exact:true}).selectOption('caja');
+ await p.getByLabel('Cantidad de Producto especial',{exact:true}).fill('0');
+ await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();await expect(p.locator('.cp-form-error')).toContainText('mayor que cero');
+ await p.getByLabel('Cantidad de Producto especial',{exact:true}).fill('3,5');
+ await p.getByLabel('Medida de Producto especial',{exact:true}).selectOption('kg');
+ await p.getByLabel('Agregar producto',{exact:true}).fill('mozz');await p.locator('[data-productos]').getByRole('button',{name:'Mozzarella',exact:true}).click();await expect(p.locator('.cp-product-row')).toHaveCount(2);
  await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
  const card=p.locator('.cp-card');await expect(card).toHaveCount(1);
  expect(await card.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(255, 248, 223)');
@@ -1954,7 +1960,7 @@ test('Llegadas: colores, proveedores guardados, productos y arrastre con recuper
  await expect.poll(()=>card.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(230, 245, 235)');
  async function mover(dia){const a=await card.boundingBox(),b=await p.locator('.cp-day[data-dia="'+dia+'"]').boundingBox();await p.mouse.move(a.x+40,a.y+40);await p.mouse.down();await p.mouse.move(b.x+b.width/2,b.y+110,{steps:12});await p.mouse.up();await p.clock.runFor(450);}
  await mover('2026-11-18');await expect(p.locator('[data-dia="2026-11-18"] .cp-card')).toHaveClass(/cp-recibido/);
- await expect(p.locator('.cp-dialog')).toHaveCount(0);expect(s.db.proveedores_llegadas[0].detalle).toBe('2 cajas Mozzarella\nProducto especial');
+ await expect(p.locator('.cp-dialog')).toHaveCount(0);expect(s.db.proveedores_llegadas[0].detalle).toBe('2 cajas · Mozzarella\n3,5 kg · Producto especial');
  s.failItem(true);await mover('2026-11-19');await expect(p.locator('.cp-status')).toContainText('Sin conexión');
  await expect(p.locator('[data-dia="2026-11-18"] .cp-card')).toHaveCount(1);
  s.failItem(false);await mover('2026-11-19');await expect(p.locator('[data-dia="2026-11-19"] .cp-card')).toHaveCount(1);
@@ -1964,7 +1970,13 @@ test('Llegadas: colores, proveedores guardados, productos y arrastre con recuper
  await p.screenshot({path:'test-results/llegadas-calendario.png'});
  const tablet=await s.open('Oscar',{width:820,height:1180},{hasTouch:true});await tablet.evaluate(()=>goTab('llegadas'));
  await tablet.locator('.cp-card').tap();await expect(tablet.locator('.cp-dialog')).toBeVisible();
+ await expect(tablet.getByLabel('Cantidad de Mozzarella',{exact:true})).toHaveValue('2');
+ await expect(tablet.getByLabel('Medida de Mozzarella',{exact:true})).toHaveValue('caja');
+ await expect(tablet.getByLabel('Cantidad de Producto especial',{exact:true})).toHaveValue('3,5');
+ await expect(tablet.getByLabel('Cantidad de Producto especial',{exact:true})).toHaveAttribute('inputmode','decimal');
  await tablet.getByLabel('Agregar producto',{exact:true}).fill('aceite');await tablet.locator('[data-productos]').getByRole('button',{name:'Aceite',exact:true}).tap();
+ await expect(tablet.getByLabel('Medida de Aceite',{exact:true})).toHaveValue('caja');
+ await tablet.getByRole('button',{name:'Quitar Aceite',exact:true}).tap();await expect(tablet.locator('.cp-product-row')).toHaveCount(2);
  await tablet.screenshot({path:'test-results/llegadas-editor-ipad.png'});
  await tablet.getByRole('button',{name:'Guardar llegada',exact:true}).tap();
  const a=await tablet.locator('.cp-card').boundingBox(),b=await tablet.locator('.cp-day[data-dia="2026-11-20"]').boundingBox();
@@ -1995,6 +2007,7 @@ test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde 
  await p.getByRole('button',{name:'Nueva llegada',exact:true}).click();
  await p.getByLabel('Proveedor',{exact:true}).fill('Pan semanal');
  await p.locator('.cp-dialog [name="detalle"]').fill('10 cajas');
+ await p.getByLabel('Agregar producto',{exact:true}).fill('Aceite');await p.locator('[data-productos]').getByRole('button',{name:'Aceite',exact:true}).click();await p.getByLabel('Cantidad de Aceite',{exact:true}).fill('12');
  await p.getByLabel('Fecha de llegada').fill('2026-11-20');
  await p.getByLabel('Repetir cada semana').check();
  await expect(p.locator('[data-repeticion]')).toContainText('viernes');
@@ -2002,6 +2015,7 @@ test('Llegadas fijas: crear, mover solo una entrega, reintentar y detener desde 
  await expect(p.locator('.cp-form-error')).toContainText('Sin conexión');
  await p.evaluate(()=>cpFalla=false);await p.getByRole('button',{name:'Guardar llegada',exact:true}).click();
  await expect(p.locator('.cp-card')).toContainText('Fijo');
+ expect(await p.evaluate(()=>cpFija.p_detalle)).toBe('12 cajas · Aceite\n10 cajas');
  expect(await p.evaluate(()=>cpEscrituras[0].a.p_id===cpEscrituras[1].a.p_id)).toBe(true);
  const origen=await p.locator('.cp-card').boundingBox(),destino=await p.locator('.cp-day[data-dia="2026-11-19"]').boundingBox();
  await p.mouse.move(origen.x+35,origen.y+35);await p.mouse.down();await p.mouse.move(destino.x+destino.width/2,destino.y+100,{steps:12});await p.mouse.up();await p.clock.runFor(450);
