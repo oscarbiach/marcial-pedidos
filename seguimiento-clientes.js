@@ -32,7 +32,7 @@
     // Quién ve la pestaña Clientes (nombres como figuran en la app; se comparan sin mayúsculas ni tildes): Oscar, Joaquin y Charly (decisión del
     // usuario, 13/10). Charly pasa a llamarse Juan Marcos: están los dos para que el cambio de nombre no le saque el acceso. Es solo de interfaz:
     // no protege los datos (la base deja leer los pedidos a cualquier sesión con PIN válido).
-    usuarios: ['Oscar', 'Joaquin', 'Charly', 'Juan Marcos', 'Thiago'],
+    usuarios: ['Oscar', 'Joaquin', 'Charly', 'Juan Marcos', 'Thiago', 'PASILLO'],
     // Quién ve Clientes también en el celular (pantalla táctil angosta): Oscar, Joaquin y Juan Marcos. Los demás siguen igual que antes:
     // en el celular la pestaña no se muestra y redirige a Pedidos. En PC no cambia nada.
     celular: ['Oscar', 'Joaquin', 'Juan Marcos', 'Thiago'],

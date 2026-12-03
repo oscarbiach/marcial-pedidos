@@ -9,11 +9,19 @@ async function comprobar() {
     await db.exec(`
       create role anon;
       create role authenticated;
+      create role service_role;
       create schema auth;
+      grant usage on schema auth to authenticated;
       create schema extensions;
       create extension pgcrypto schema extensions;
       create function auth.uid() returns uuid language sql
         as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+      create table auth.users (id uuid primary key, email text, raw_app_meta_data jsonb);
+      create table auth.sessions (user_id uuid references auth.users);
+      create table notas_acceso (user_id uuid primary key, nombre text);
+      create table seg_usuarios (user_id uuid primary key, nombre text, ve_todo boolean);
+      create function public.seg_es_ve_todo() returns boolean language sql security definer
+        as $$ select coalesce((select ve_todo from public.seg_usuarios where user_id = auth.uid()), false) $$;
       create function public.stock_es_admin() returns boolean language sql
         as $$ select coalesce(current_setting('test.admin', true), '') = 'yes' $$;
       create table pedidos(id text primary key, cliente text, fecha_entrega date, retiro boolean,
@@ -126,7 +134,59 @@ async function comprobar() {
     await assert.rejects(tablero(segundaSesion, 'retiros_tarjetas'), /Acceso del puesto/);
     assert.equal((await iniciar(pin)).ok, false);
     assert.equal((await iniciar('460281')).ok, true);
-    console.log('PASILLO: PIN, sesiones, permisos y ciclo de retiros verificados.');
+
+    await db.exec(`
+      reset role;
+      insert into auth.users values
+        ('00000000-0000-0000-0000-000000000002', 'pasillo@usuarios.marcial.invalid', '{"marcial_perfil":"pasillo"}'),
+        ('00000000-0000-0000-0000-000000000001', 'admin@test.invalid', '{}');
+      insert into auth.sessions select id from auth.users;
+    `);
+    // Las firmas presentes en producción se usan para probar que la migración amplía
+    // los operadores de cada función sin dar acceso a la identidad compartida.
+    const reparto = [
+      ['prep_mover', 'text,text,integer,p_quien text'],
+      ['prep_confirmar', 'text,text,p_quien text,text,boolean'],
+      ['prep_cargar', 'text,text,p_quien text'],
+      ['prep_revisar_peso', 'text,bigint,boolean,numeric,text,p_quien text'],
+      ['despachar_con_faltantes', 'text[],jsonb,p_quien text']
+    ];
+    for (const [nombre, argumentos] of reparto) {
+      await db.exec(`create function public.${nombre}(${argumentos}) returns text language plpgsql as $$
+        begin
+          if p_quien is null or p_quien not in ('Oscar','Thiago','Joaquin') then raise exception 'Operador inválido'; end if;
+          return p_quien;
+        end $$;`);
+    }
+    await db.exec(fs.readFileSync('supabase/migrations/20261203_puesto_pasillo_operativo.sql', 'utf8'));
+    const validarPin = p => valor('select public.puesto_pasillo_validar_pin($1)', [p]);
+    const kiosco = () => valor('select public.puesto_pasillo_kiosco()');
+    await db.exec('set role anon');
+    await assert.rejects(validarPin('460281'), /permission denied/);
+    await assert.rejects(kiosco(), /permission denied/);
+    await db.exec('set role service_role');
+    assert.deepEqual(await validarPin('460281'), { ok: true });
+    await db.exec("set role authenticated; reset test.admin; set test.uid = '00000000-0000-0000-0000-000000000001'");
+    await assert.rejects(kiosco(), /corresponde a PASILLO/);
+    await assert.rejects(valor("select public.prep_mover('', '', 0, 'PASILLO')"), /Operador inválido/);
+
+    await db.exec("set test.uid = '00000000-0000-0000-0000-000000000002'");
+    assert.equal(await valor('select public.proveedores_llegadas_acceso()'), true);
+    assert.equal(await valor('select public.seg_es_ve_todo()'), true);
+    assert.equal(await valor('select public.seg_es_gestor()'), false);
+    assert.equal(await valor("select public.prep_mover('', '', 0, 'PASILLO')"), 'PASILLO');
+    await assert.rejects(valor("select public.prep_mover('', '', 0, 'Oscar')"), /Operador inválido/);
+    const claveKiosco = await kiosco();
+    await db.exec('set role anon');
+    assert.deepEqual((await tablero(claveKiosco, 'retiros_tarjetas')).filas, [tarjeta]);
+
+    await db.exec("set role authenticated; set test.admin = 'yes'; set test.uid = '00000000-0000-0000-0000-000000000001'");
+    await cambiarPin(pin);
+    await db.exec('set role anon');
+    await assert.rejects(tablero(claveKiosco, 'retiros_tarjetas'), /Acceso del puesto/);
+    await db.exec('reset role');
+    assert.equal(await valor('select (select count(*) from auth.sessions)::integer'), 1);
+    console.log('PASILLO: PIN, permisos operativos, sesiones de kiosco y ciclo de retiros verificados.');
   } finally {
     await db.close();
   }

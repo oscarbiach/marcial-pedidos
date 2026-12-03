@@ -26,7 +26,7 @@
     }, horarioReparto().espera);
   }
   const mateo = () => state.who === 'Mateo';
-  const envia = () => ['Oscar','Thiago','Joaquin'].includes(state.who);
+  const envia = () => ['Oscar','Thiago','Joaquin','PASILLO'].includes(state.who);
   const opera = () => envia() || mateo();
   const etapa = id => S.filas.get(id)?.etapa || 'pendiente';
   const elegible = p => p.estado === 'Pendiente' && !p.retiro && !p.enCola && !p.errorCola && !p.eliminado_en;

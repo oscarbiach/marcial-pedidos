@@ -250,7 +250,7 @@
     document.exitFullscreen?.().catch(() => {});
   }
 
-  async function cambiarUsuario() {
+  async function salirDelKiosco() {
     const anterior = clave;
     limpiarVista();
     acceso.borrar();
@@ -269,7 +269,7 @@
   $('ps-pantalla').onclick = () => document.documentElement.requestFullscreen?.().catch(() => {
     $('ps-conexion').textContent = 'Usá F11 para ver en pantalla completa.';
   });
-  $('ps-salir').onclick = cambiarUsuario;
+  $('ps-salir').onclick = salirDelKiosco;
   window.addEventListener('storage', evento => {
     if (evento.key !== acceso.almacenamiento || evento.newValue === clave) return;
     limpiarVista();

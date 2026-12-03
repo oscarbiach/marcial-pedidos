@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v207';
+const CACHE = 'dm-pedidos-v208';
 
 const SHELL = [
   './precios-mensaje.js?v=197',
@@ -17,9 +17,9 @@ const SHELL = [
   './index.html',
   './puesto-pasillo.html',
   './puesto-pasillo.css?v=205',
-  './puesto-pasillo.js?v=205',
+  './puesto-pasillo.js?v=208',
   './puesto-pasillo-personal.js?v=205',
-  './puesto-pasillo-acceso.js?v=204',
+  './puesto-pasillo-acceso.js?v=208',
   './backend-publico.js',
   './stock-sectores.js',
   './retiros-express.js?v=193',
@@ -40,7 +40,7 @@ const SHELL = [
   './marca/fuentes/manrope-latin-var.woff2',
   './marca/logo/logo-horizontal.svg',
   './marca/logo/logo-blanco.svg',
-  './seguimiento-clientes.js?v=163',
+  './seguimiento-clientes.js?v=208',
   './seguimiento-datos.js',
   './seguimiento-contexto.js?v=155',
   './guia-seguimiento.html',
@@ -55,11 +55,11 @@ const SHELL = [
   './whatsapp-fotos.js',
   './whatsapp-oportunidades.js',
   './whatsapp-precios.js?v=196',
-  './stock.js',
+  './stock.js?v=208',
   './stock.css',
   './bitacora-asistencia.js?v=190',
   './bitacora.js?v=190',
-  './proveedores-calendario.js?v=2',
+  './proveedores-calendario.js?v=208',
   './proveedores-calendario.css?v=3',
   './proveedores-pagos.js?v=162',
   './proveedores-pagos.css?v=162',
@@ -68,12 +68,12 @@ const SHELL = [
   './stock-pantalla.css?v=185',
   './preparacion.js?v=207',
   './preparacion.css',
-  './reparto-vivo.js?v=207',
+  './reparto-vivo.js?v=208',
   './turnos.js?v=170',
   './turnos.css?v=157',
   './reparto-vivo.css?v=184',
   './reparto-red.js?v=117',
-  './gestion.js?v=194',
+  './gestion.js?v=208',
   './gestion.css?v=159',
   './bonificaciones-cliente.js?v=194',
   './admin.js?v=201',
@@ -89,7 +89,7 @@ const SHELL = [
   './peso-fuentes.js?v=117',
   './balanza.js?v=117',
   './armado-pedido.css?v=165',
-  './reparto-control.js?v=207',
+  './reparto-control.js?v=208',
   './reparto-control.css?v=165',
   './cargar-pedido.css?v=174',
   './cargar-pedido.js?v=186',

@@ -92,6 +92,13 @@ header span { font-size:22px; }
   background:rgba(255,255,255,.15); border:none; color:#fff;
   border-radius:20px; padding:5px 12px; font-size:13px; cursor:pointer;
 }
+#pasilloKiosco {
+  min-height:36px; padding:0 14px; white-space:nowrap;
+  border:1px solid var(--m-linea-2); border-radius:var(--m-r-pill);
+  background:var(--m-azul-50); color:var(--m-marino-800);
+  font:700 var(--m-t-sm)/1 var(--m-fuente); cursor:pointer;
+}
+#pasilloKiosco:hover { border-color:var(--m-tinta-3); }
 #pcNav { display:flex; gap:6px; }
 #pcNav button {
   background:rgba(255,255,255,.12); border:none; color:#fff;
@@ -1628,7 +1635,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
      (que es justo cuando se carga un pedido en el campo). Version fija. -->
 <script src="./vendor/supabase-2.45.4.min.js"></script>
 <script src="backend-publico.js"></script>
-<script src="puesto-pasillo-acceso.js?v=204"></script>
+<script src="puesto-pasillo-acceso.js?v=208"></script>
 <link rel="stylesheet" href="calendario.css?v=176">
 <script src="calendario.js?v=193"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=175">
@@ -1712,6 +1719,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
     <button id="notas-bell" data-g="bell" aria-haspopup="dialog" aria-expanded="false" aria-controls="notas-popover" aria-label="Notas pendientes"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><b></b></button>
     <button id="adminBtn" type="button" data-adm="abrir" aria-label="Administración" aria-haspopup="dialog" title="Administración"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-settings"/></svg></button>
     <button id="whoBtn" onclick="openWhoModal()" aria-label="Cambiar usuario"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-user"/></svg><span>—</span></button>
+    <button id="pasilloKiosco" type="button" onclick="abrirKioscoPasillo()" hidden>Modo kiosco</button>
   </header>
 
   <main>
@@ -2156,7 +2164,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="seguimiento-clientes.js?v=163"></script>
+<script src="seguimiento-clientes.js?v=208"></script>
 <script src="seguimiento-datos.js"></script>
 <script src="seguimiento-contexto.js?v=155"></script>
 <script src="seguimiento-clientes-ui.js?v=195"></script>
@@ -2174,6 +2182,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 
 const { url: SB_URL, anon: SB_ANON } = window.MarcialBackend;
 const LOGIN_URL = SB_URL + '/functions/v1/login';
+const LOGIN_PASILLO_URL = SB_URL + '/functions/v1/login-pasillo';
 
 const sb = window.supabase.createClient(SB_URL, SB_ANON, {
   auth: {
@@ -2679,7 +2688,7 @@ async function entrarConPin(pin, elegido) {
   if (!VENDEDORES.includes(esperado)) return { ok:false, error:'Elegí un usuario' };
   let resp;
   try {
-    resp = await fetch(LOGIN_URL, {
+    resp = await fetch(esperado === 'PASILLO' ? LOGIN_PASILLO_URL : LOGIN_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -2698,10 +2707,12 @@ async function entrarConPin(pin, elegido) {
     const recibido = nombreUsuario_(cuerpo.quien);
     if (recibido !== esperado) return { ok:false, error:'PIN incorrecto para ' + esperado };
 
-    await sb.auth.setSession({
+    if (pendingWho !== esperado) return { ok:false };
+    const sesion = await sb.auth.setSession({
       access_token: cuerpo.access_token,
       refresh_token: cuerpo.refresh_token
     });
+    if (sesion.error) throw sesion.error;
     return { ok: true, quien: recibido };
   }
   if (resp.status === 429) return { ok: false, error: cuerpo.error || 'Demasiados intentos. Esperá unos minutos.' };
@@ -2788,7 +2799,7 @@ let searchTipo = '';
 // arriba, y cargarle el PIN en la propiedad PINS del script (Apps Script →
 // Configuración del proyecto → Propiedades). Sin el PIN, el nombre
 // aparece pero no lo deja entrar.
-const VENDEDORES = ['Joaquin', 'Oscar', 'Thiago', 'Mateo', 'Juan Marcos'];
+const VENDEDORES = ['Joaquin', 'Oscar', 'Thiago', 'Mateo', 'Juan Marcos', 'PASILLO'];
 
 // Nombre elegido en el primer paso, todavía sin PIN confirmado.
 let pendingWho = '';
@@ -2810,6 +2821,7 @@ function leerCache() {
 }
 
 function mostrarApp() {
+  document.getElementById('pasilloKiosco').hidden = state.who !== 'PASILLO';
   window.RetiroExpress?.iniciar();
   window.Bitacora?.iniciar();
   window.CalendarioProveedores?.iniciar();
@@ -2884,17 +2896,10 @@ function marcarRefrescando(on) {
 
 window.addEventListener('load', async () => {
   const destino = new URL(location.href);
-  if (destino.searchParams.get('usuario') === 'pasillo') {
+  const pidePasillo = destino.searchParams.get('usuario') === 'pasillo';
+  if (pidePasillo) {
     destino.searchParams.delete('usuario');
     if (location.protocol !== 'file:') history.replaceState(null, '', destino);
-    document.getElementById('loading').style.display = 'none';
-    document.getElementById('whoModal').classList.add('open');
-    pickWho('PASILLO');
-    return;
-  }
-  if (window.PuestoPasilloAcceso?.leer()) {
-    PuestoPasilloAcceso.abrir();
-    return;
   }
   await sincronizarReloj();
   // La prueba de variantes de carga terminó: quedó el selector a pantalla
@@ -2907,12 +2912,20 @@ window.addEventListener('load', async () => {
   // válida (la guarda supabase-js y se renueva sola), se entra derecho.
   let sesion = null;
   try { const r = await sb.auth.getSession(); sesion = r.data.session; } catch (e) { /* sin sesión */ }
-  const savedWho = nombreUsuario_(localStorage.getItem('dm_ped_who'));
+  const pasillo = sesion?.user?.app_metadata?.marcial_perfil === 'pasillo';
+  const guardado = nombreUsuario_(localStorage.getItem('dm_ped_who'));
+  const savedWho = pasillo ? 'PASILLO' : guardado;
+  const perfilCoincide = pasillo || (!pidePasillo && savedWho !== 'PASILLO');
   if (savedWho) localStorage.setItem('dm_ped_who', savedWho);
 
-  if (sesion && savedWho && VENDEDORES.includes(savedWho)) {
+  if (sesion && perfilCoincide && VENDEDORES.includes(savedWho)) {
     state.who = savedWho;
     if (state.who === 'Mateo') activeTab = 'reparto';
+    if (pasillo) {
+      const anterior = sessionStorage.getItem('marcial.pasillo.pestana');
+      if (anterior && Object.hasOwn(TAB_TITLES, anterior)) activeTab = anterior;
+      sessionStorage.removeItem('marcial.pasillo.pestana');
+    }
     state.pin = 'ok';   // sentinela de "sesión iniciada" (el PIN real no se guarda)
     pendingWho = savedWho;
     document.getElementById('whoBtn').innerHTML = mIco('user') + '<span>' + esc(savedWho) + '</span>';
@@ -2934,6 +2947,7 @@ window.addEventListener('load', async () => {
     document.getElementById('loading').style.display = 'none';
     showWhoPick();
     document.getElementById('whoModal').classList.add('open');
+    if (pidePasillo) pickWho('PASILLO');
   }
   checkInstallBar();
 });
@@ -2987,26 +3001,7 @@ async function submitPin() {
 
   // El PIN debe corresponder al usuario elegido antes de instalar la sesión.
   let r;
-  try {
-    if (elegido === 'PASILLO') {
-      r = await PuestoPasilloAcceso.ingresar(pin);
-      if (r.ok && pendingWho === elegido) {
-        const anterior = await sb.auth.getSession();
-        if (anterior.error) throw anterior.error;
-        if (anterior.data.session) {
-          const salida = await sb.auth.signOut({ scope: 'local' });
-          if (salida.error) throw salida.error;
-        }
-        if (pendingWho === elegido) {
-          localStorage.removeItem('dm_ped_who');
-          localStorage.removeItem(CACHE_KEY);
-          PuestoPasilloAcceso.guardar(r.clave);
-          PuestoPasilloAcceso.abrir();
-          return;
-        }
-      }
-    } else r = await entrarConPin(pin, elegido);
-  }
+  try { r = await entrarConPin(pin, elegido); }
   catch (e) { r = { ok: false, error: 'No se pudo conectar. Probá de nuevo.' }; }
 
   if (pendingWho !== elegido) {
@@ -3021,6 +3016,7 @@ async function submitPin() {
 
   state.who = r.quien || pendingWho;
   if (state.who === 'Mateo') activeTab = 'reparto';
+  if (state.who === 'PASILLO') activeTab = 'cargar';
   state.pin = 'ok';   // sentinela de "sesión iniciada"
   localStorage.setItem('dm_ped_who', state.who);
   document.getElementById('whoBtn').innerHTML = mIco('user') + '<span>' + esc(state.who) + '</span>';
@@ -3034,6 +3030,24 @@ async function submitPin() {
 function openWhoModal() {
   showWhoPick();
   document.getElementById('whoModal').classList.add('open');
+}
+
+async function abrirKioscoPasillo() {
+  const boton = document.getElementById('pasilloKiosco');
+  if (state.who !== 'PASILLO' || !state.pin || boton.disabled) return;
+  boton.disabled = true;
+  try {
+    const { data, error } = await sb.rpc('puesto_pasillo_kiosco');
+    if (error) throw error;
+    if (state.who !== 'PASILLO' || !state.pin) return;
+    sessionStorage.setItem('marcial.pasillo.pestana', activeTab);
+    PuestoPasilloAcceso.guardar(data);
+    PuestoPasilloAcceso.abrir();
+  } catch {
+    toast('No se pudo abrir el kiosco. Probá de nuevo.');
+  } finally {
+    boton.disabled = false;
+  }
 }
 
 // silencioso = la app ya está en pantalla con datos de la caché y esto es
@@ -6818,10 +6832,10 @@ function abrirInstalar() {
 <script src="whatsapp-oportunidades.js"></script>
 <script src="whatsapp-precios.js?v=196"></script>
 <script src="precios-mensaje.js?v=197"></script>
-<script src="stock.js?v=171"></script>
+<script src="stock.js?v=208"></script>
 <script src="bitacora-asistencia.js?v=190"></script>
 <script src="bitacora.js?v=190"></script>
-<script src="proveedores-calendario.js?v=2"></script>
+<script src="proveedores-calendario.js?v=208"></script>
 <script src="proveedores-pagos.js?v=162"></script>
 <script src="stock-sectores.js"></script>
 <script src="stock-pantalla.js?v=203"></script>
@@ -6834,7 +6848,7 @@ function abrirInstalar() {
 <script src="balanza.js?v=117"></script>
 <script src="reparto-red.js?v=117"></script>
 <script src="turnos.js?v=170"></script>
-<script src="gestion.js?v=194"></script>
+<script src="gestion.js?v=208"></script>
 <script src="auditoria.js?v=194"></script>
 <script src="bonificaciones-cliente.js?v=194"></script>
 <script src="precios-editor.js?v=3"></script>
@@ -6843,8 +6857,8 @@ function abrirInstalar() {
 <script src="reparto-fotos.js?v=165"></script>
 <script src="retiros-express.js?v=193"></script>
 <script src="armado-pedido.js?v=165"></script>
-<script src="reparto-control.js?v=207"></script>
-<script src="reparto-vivo.js?v=207"></script>
+<script src="reparto-control.js?v=208"></script>
+<script src="reparto-vivo.js?v=208"></script>
 <script src="navegacion.js?v=173"></script>
 </body>
 </html>

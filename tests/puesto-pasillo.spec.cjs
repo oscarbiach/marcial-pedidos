@@ -1,8 +1,8 @@
 const { test, expect } = require('@playwright/test');
 
-test.use({ viewport: { width: 1360, height: 768 } });
+test.use({ viewport: { width: 1360, height: 768 }, serviceWorkers: 'block' });
 
-test('PASILLO ingresa con PIN y solo muestra Stock comprometido y Pedidos', async ({ page }) => {
+test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', async ({ page }) => {
   const clave = 'a'.repeat(64);
   const consultas = [];
   let cerrada = false;
@@ -20,18 +20,36 @@ test('PASILLO ingresa con PIN y solo muestra Stock comprometido y Pedidos', asyn
   };
   await page.route('https://**/*', route => route.abort());
   await page.route('**/vendor/supabase-*.min.js', route => route.fulfill({ contentType: 'text/javascript', body: `
-    window.supabase = { createClient: () => ({ auth: {
-      getSession: async () => ({ data: { session: localStorage.getItem('test.personal') ? { access_token: 'test' } : null } }),
-      signOut: async opciones => {
-        localStorage.setItem('test.scope', opciones.scope);
-        localStorage.removeItem('test.personal');
-        return {};
+    window.supabase = { createClient: () => ({
+      auth: {
+        getSession: async () => ({ data: { session: JSON.parse(localStorage.getItem('test.session')) } }),
+        setSession: async () => {
+          const sesion = { access_token: 'operativo', user: { app_metadata: { marcial_perfil: 'pasillo' } } };
+          localStorage.setItem('test.session', JSON.stringify(sesion));
+          return { data: { session: sesion } };
+        },
+        onAuthStateChange: () => ({})
       },
-      onAuthStateChange: () => ({})
-    }}) };` }));
-  await page.route('**/rest/v1/rpc/puesto_pasillo_iniciar', route => {
-    const valido = route.request().postDataJSON().p_pin === '354729';
-    return route.fulfill({ json: valido ? { ok: true, clave } : { ok: false, error: 'PIN incorrecto para PASILLO' } });
+      from() {
+        const consulta = new Proxy({}, { get: (_, metodo) => metodo === 'then'
+          ? resolver => Promise.resolve({ data: [] }).then(resolver)
+          : () => consulta });
+        return consulta;
+      },
+      rpc: async name => ({ data: name === 'puesto_pasillo_kiosco' ? '${clave}'
+        : name === 'seg_yo' ? { nombre: 'PASILLO', ve_todo: true, gestor: false } : [] }),
+      channel() {
+        const canal = { on: () => canal, subscribe: fn => { fn?.('SUBSCRIBED'); return canal; } };
+        return canal;
+      },
+      removeChannel() {}
+    }) };` }));
+  await page.route('**/functions/v1/login-pasillo', route => {
+    const { pin, quien } = route.request().postDataJSON();
+    expect(quien).toBe('PASILLO');
+    return route.fulfill(pin === '354729'
+      ? { json: { quien, access_token: 'operativo', refresh_token: 'refresco' } }
+      : { status: 400, json: { error: 'PIN incorrecto para PASILLO' } });
   });
   await page.route('**/rest/v1/rpc/puesto_pasillo_cerrar', route => {
     cerrada = route.request().postDataJSON().p_clave === clave;
@@ -64,20 +82,31 @@ test('PASILLO ingresa con PIN y solo muestra Stock comprometido y Pedidos', asyn
   await pin.fill('111111');
   await pin.press('Enter');
   await expect(page.locator('#pinError')).toHaveText('PIN incorrecto para PASILLO');
-  await page.evaluate(() => {
-    localStorage.setItem('test.personal', '1');
-    localStorage.setItem('dm_ped_who', 'Oscar');
-    localStorage.setItem('dm_ped_cache', 'historial de ejemplo');
-  });
   await pin.fill('354729');
   await pin.press('Enter');
+  const botonKiosco = page.getByRole('button', { name: 'Modo kiosco', exact: true });
+  await expect(botonKiosco).toBeVisible();
+  await expect(page.locator('#whoBtn')).toHaveText('PASILLO');
+  await expect(page.locator('#pcNav > button:visible')).toHaveText(['Cargar', 'Pedidos', 'Reparto', 'Más']);
+  const mas = page.locator('#pcNav .nav-mas');
+  await mas.click();
+  await expect(page.locator('#pcNav-secciones button:visible')).toHaveText(['Clientes', 'Precios', 'Stock', 'Llegadas', 'Notas']);
+  await mas.click();
+  await expect(page.locator('#adminBtn')).toBeHidden();
+  expect(consultas).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1360);
+  for (const tab of ['cargar', 'clientes', 'whatsapp', 'stock', 'llegadas', 'notas', 'pedidos', 'reparto']) {
+    const boton = page.locator('#pcNav [data-tab="' + tab + '"]');
+    if (!await boton.isVisible()) await mas.click();
+    await boton.click();
+    await expect(page.locator('#tab-' + tab)).toBeVisible();
+  }
+  await expect(page.locator('.rv-board')).toBeVisible();
+  await botonKiosco.click();
   await expect(page).toHaveURL(/puesto-pasillo\.html\?vista=stock$/);
   const opciones = page.locator('.ps-menu [data-vista]');
   await expect(opciones).toHaveText(['Stock comprometido', 'Pedidos']);
   await expect.poll(() => consultas).toEqual(['stock_consulta']);
-  expect(await page.evaluate(() => [
-    localStorage.getItem('test.scope'), localStorage.getItem('dm_ped_who'), localStorage.getItem('dm_ped_cache')
-  ])).toEqual(['local', null, null]);
   expect(new URL(page.url()).hash).toBe('');
 
   const stock = page.locator('#stock-pantalla');
@@ -107,17 +136,16 @@ test('PASILLO ingresa con PIN y solo muestra Stock comprometido y Pedidos', asyn
   await page.clock.fastForward(10000);
   await expect(page.locator('#ps-preparando')).toHaveText('Sin retiros de hoy en preparación');
 
-  await page.getByRole('button', { name: 'Cambiar usuario' }).click();
-  await expect(page.getByRole('button', { name: 'PASILLO', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Volver a la app' }).click();
+  await expect(botonKiosco).toBeVisible();
+  await expect(page.locator('#tab-reparto')).toBeVisible();
   expect(cerrada).toBe(true);
   expect(await page.evaluate(() => localStorage.getItem('marcial.pasillo.sesion'))).toBeNull();
 
-  await page.getByRole('button', { name: 'PASILLO', exact: true }).click();
-  await pin.fill('354729');
-  await pin.press('Enter');
+  await botonKiosco.click();
   await expect(stock.locator('.sc-cliente')).toContainText('5 cajas');
   revocado = true;
   await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
-  await expect(page.locator('#whoPinName')).toHaveText('PASILLO');
+  await expect(botonKiosco).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('marcial.pasillo.sesion'))).toBeNull();
 });
