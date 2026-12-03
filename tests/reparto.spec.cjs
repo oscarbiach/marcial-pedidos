@@ -1252,10 +1252,11 @@ test('PIN de otro usuario no instala sesión y Juan Marcos admite su identidad a
  const s=await setup(browser),p=await s.open('Oscar');
  await p.evaluate(()=>{window.sesionesInstaladas=[];sb.auth.setSession=async x=>{sesionesInstaladas.push(x);return {data:{}};};});
  await p.route('**/functions/v1/login',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({quien:'Mateo',access_token:'test-access',refresh_token:'test-refresh'})}));
- let r=await p.evaluate(()=>entrarConPin('1234','Joaquin'));expect(r.ok).toBe(false);expect(r.error).toContain('PIN incorrecto');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(0);
- r=await p.evaluate(()=>entrarConPin('1234','Mateo'));expect(r.ok).toBe(true);expect(r.quien).toBe('Mateo');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(1);
+ const ingresar=nombre=>p.evaluate(quien=>{pickWho(quien);return entrarConPin('1234',quien);},nombre);
+ let r=await ingresar('Joaquin');expect(r.ok).toBe(false);expect(r.error).toContain('PIN incorrecto');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(0);
+ r=await ingresar('Mateo');expect(r.ok).toBe(true);expect(r.quien).toBe('Mateo');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(1);
  await p.route('**/functions/v1/login',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({quien:'Charly',access_token:'test-access',refresh_token:'test-refresh'})}));
- r=await p.evaluate(()=>entrarConPin('1234','Juan Marcos'));expect(r.ok).toBe(true);expect(r.quien).toBe('Juan Marcos');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(2);
+ r=await ingresar('Juan Marcos');expect(r.ok).toBe(true);expect(r.quien).toBe('Juan Marcos');expect(await p.evaluate(()=>sesionesInstaladas.length)).toBe(2);
  expect(s.errors).toEqual([]);await s.close();
 });
 
