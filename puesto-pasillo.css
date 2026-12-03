@@ -3,6 +3,7 @@
 .ps-admin [role="status"] { margin-top: 10px; }
 .ps-admin input { display: block; width: 100%; max-width: 13rem; margin: 5px 0 10px; padding: 8px; }
 #ps-turno p { margin: 6px 0 10px; }
+#ps-turno button[hidden] { display: none; }
 
 .ps-pagina, .ps-pagina * { box-sizing: border-box; }
 .ps-pagina {

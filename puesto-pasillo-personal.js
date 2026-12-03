@@ -18,11 +18,14 @@
     const boton = panel.querySelector('button');
 
     function mostrar() {
-      mensaje.textContent = turno?.numero
-        ? (turno.listo ? 'Listo para retirar' : 'En preparación')
-        : 'El pedido todavía no aparece en la pantalla de retiros.';
-      boton.textContent = !turno?.numero ? 'Mostrar en tablero'
-        : turno.listo ? 'Volver a preparación' : 'Marcar listo para retirar';
+      boton.hidden = !turno.es_hoy;
+      if (!turno.es_hoy) {
+        mensaje.textContent = 'El tablero muestra los retiros con fecha de entrega de hoy.';
+        return;
+      }
+      mensaje.textContent = turno.listo ? 'Listo para retirar' : 'En preparación';
+      boton.textContent = turno.listo ? 'Volver a preparación' : 'Marcar listo para retirar';
+      boton.onclick = () => actualizar(turno.listo ? 'preparando' : 'listo');
     }
 
     async function actualizar(accion) {
@@ -32,10 +35,10 @@
       try {
         turno = await pedir('puesto_pasillo_retiro', { p_pedido: id, p_accion: accion });
         if (!panel.isConnected || state.who !== usuario) return;
-        boton.onclick = () => actualizar(!turno.numero ? 'registrar' : turno.listo ? 'preparando' : 'listo');
         mostrar();
       } catch {
         mensaje.textContent = 'No se pudo actualizar el tablero.';
+        boton.hidden = false;
         boton.textContent = 'Reintentar';
         boton.onclick = () => actualizar(accion);
       } finally {
@@ -45,7 +48,7 @@
     }
 
     mensaje.textContent = 'Consultando tablero…';
-    boton.textContent = 'Mostrar en tablero';
+    boton.hidden = true;
     actualizar('ver');
   }
 

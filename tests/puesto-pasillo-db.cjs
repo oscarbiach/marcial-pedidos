@@ -23,7 +23,14 @@ async function comprobar() {
       create table productos(nombre_key text primary key, unidad text, unidades_por_caja integer, caja_en text, alterna_unidad boolean);
       insert into productos values ('pan', 'caja', 12, 'u', false);
       insert into pedidos(id, cliente, fecha_entrega, retiro) values
-        ('retiro', 'Cliente privado', '2026-12-02', true), ('reparto', 'Otro cliente', '2026-12-02', false);
+        ('retiro', 'Cliente privado', timezone('America/Argentina/Buenos_Aires', now())::date, true),
+        ('reparto', 'Otro cliente', timezone('America/Argentina/Buenos_Aires', now())::date, false),
+        ('pasado', 'Ayer', timezone('America/Argentina/Buenos_Aires', now())::date - 1, true),
+        ('futuro', 'Mañana', timezone('America/Argentina/Buenos_Aires', now())::date + 1, true),
+        ('s-fecha', 'Sin fecha', null, true);
+      insert into pedidos(id, cliente, fecha_entrega, retiro, estado, eliminado_en) values
+        ('cancelado', 'Cancelado', timezone('America/Argentina/Buenos_Aires', now())::date, true, 'Cancelado', null),
+        ('papelera', 'Eliminado', timezone('America/Argentina/Buenos_Aires', now())::date, true, 'Pendiente', now());
       insert into pedido_items(pedido_id, producto, cantidad, en_unidades, orden) values
         ('retiro', 'Pan', 2, false, 0), ('reparto', 'pan', 3, false, 0), ('retiro', 'Pan', 4, true, 1);
     `);
@@ -39,6 +46,8 @@ async function comprobar() {
     const claveAnterior = await valor('select puesto_pasillo_privado.renovar_clave()');
     await db.exec(fs.readFileSync('supabase/migrations/20261202_puesto_pasillo_pin.sql', 'utf8'));
     await db.exec(fs.readFileSync('supabase/migrations/20261202_puesto_pasillo_pin_reinicio.sql', 'utf8'));
+    await db.exec(fs.readFileSync('supabase/migrations/20261203_puesto_pasillo_retiros_hoy.sql', 'utf8'));
+    const hoy = await valor("select timezone('America/Argentina/Buenos_Aires', now())::date::text");
     const cambiarPin = pin => valor('select public.puesto_pasillo_pin_guardar($1)', [pin]);
     const iniciar = pin => valor('select public.puesto_pasillo_iniciar($1)', [pin]);
     const cerrar = clave => valor('select public.puesto_pasillo_cerrar($1)', [clave]);
@@ -50,10 +59,9 @@ async function comprobar() {
     await db.exec("set test.admin = 'yes'");
     await assert.rejects(cambiarPin('1234'), /6 números/);
     await cambiarPin(pin);
-    assert.deepEqual(await preparar('retiro', 'ver'), { numero: null, listo: null });
-    const inicial = await preparar('retiro', 'registrar');
-    assert.deepEqual(await preparar('retiro', 'registrar'), inicial);
-    await assert.rejects(preparar('reparto', 'registrar'), /no está disponible/);
+    assert.deepEqual(await preparar('retiro', 'ver'), { es_hoy: true, numero: null, listo: false });
+    assert.deepEqual(await preparar('futuro', 'listo'), { es_hoy: false, numero: null, listo: false });
+    await assert.rejects(preparar('reparto', 'listo'), /no está disponible/);
 
     await db.exec('reset role; set role anon; reset test.uid');
     await assert.rejects(tablero(claveAnterior, 'retiros_tarjetas'), /Acceso del puesto/);
@@ -67,10 +75,13 @@ async function comprobar() {
     const { clave } = await iniciar(pin);
     assert.match(clave, /^[a-f0-9]{64}$/);
     await assert.rejects(tablero(clave, 'pedidos'), /Vista no válida/);
-    const [tarjeta] = (await tablero(clave, 'retiros_tarjetas')).filas;
+    const { filas: tarjetas } = await tablero(clave, 'retiros_tarjetas');
+    assert.equal(tarjetas.length, 1);
+    const [tarjeta] = tarjetas;
     assert.deepEqual(Object.keys(tarjeta).sort(), ['cliente', 'fecha', 'items', 'listo']);
     assert.equal(tarjeta.cliente, 'Cliente privado');
-    assert.equal(tarjeta.fecha, '2026-12-02');
+    assert.equal(tarjeta.fecha, hoy);
+    assert.equal(tarjeta.listo, false);
     assert.deepEqual(tarjeta.items.map(i => [i.producto, i.cantidad, i.medida]),
       [['Pan', 2, 'caja'], ['Pan', 4, 'unidad']]);
     const filasStock = (await tablero(clave, 'stock_consulta')).filas;
@@ -78,18 +89,24 @@ async function comprobar() {
     assert.deepEqual(Object.keys(filasStock[0]).sort(), ['cliente', 'fecha', 'items', 'retiro']);
 
     await db.exec("reset role; set role authenticated; set test.uid = '00000000-0000-0000-0000-000000000001'");
-    assert.deepEqual(await preparar('retiro', 'listo'), { ...inicial, listo: true });
-    assert.deepEqual(await preparar('retiro', 'preparando'), inicial);
-    await preparar('retiro', 'listo');
+    const listo = await preparar('retiro', 'listo');
+    assert.equal(listo.listo, true);
+    assert.deepEqual(await preparar('retiro', 'preparando'), { ...listo, listo: false });
+    assert.deepEqual(await preparar('retiro', 'listo'), listo);
     await db.exec('reset role; set role anon');
     assert.equal((await tablero(clave, 'retiros_tarjetas')).filas[0].listo, true);
+    await db.exec("reset role; update pedidos set fecha_entrega = fecha_entrega + 1 where id = 'retiro'; set role anon");
+    assert.deepEqual((await tablero(clave, 'retiros_tarjetas')).filas, []);
+    await db.exec("reset role; update pedidos set fecha_entrega = fecha_entrega - 1 where id = 'retiro'; set role anon");
+    assert.deepEqual((await tablero(clave, 'retiros_tarjetas')).filas, [tarjeta]);
+
+    await db.exec('reset role; set role authenticated');
+    await preparar('retiro', 'listo');
     await db.exec("reset role; update pedidos set estado = 'Despachado' where id = 'retiro'; set role anon");
     assert.deepEqual((await tablero(clave, 'retiros_tarjetas')).filas, []);
 
     await db.exec("reset role; update pedidos set estado = 'Pendiente' where id = 'retiro'; set role authenticated");
-    const reapertura = await preparar('retiro', 'registrar');
-    assert.equal(reapertura.listo, false);
-    assert.notEqual(reapertura.numero, inicial.numero);
+    assert.deepEqual(await preparar('retiro', 'ver'), { es_hoy: true, numero: null, listo: false });
     await db.exec('reset role; set role anon');
     const segundaSesion = (await iniciar(pin)).clave;
     assert.notEqual(segundaSesion, clave);
