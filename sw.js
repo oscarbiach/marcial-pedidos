@@ -71,7 +71,7 @@ const SHELL = [
   './preparacion.js?v=207',
   './preparacion.css',
   './reparto-vivo.js?v=220',
-  './reparto-mapa.js?v=220',
+  './reparto-mapa.js?v=221',
   './reparto-mapa.css?v=220',
   './vendor/leaflet-1.9.4/leaflet.js',
   './vendor/leaflet-1.9.4/leaflet.css',
