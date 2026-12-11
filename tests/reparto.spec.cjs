@@ -1262,6 +1262,7 @@ test('Cámara de entrada configura el visor por dispositivo y ofrece demo local'
  try{
   const p=await s.open('Oscar',{width:1360,height:768});await irAPedidos(p,s);
   const enlace=p.getByRole('link',{name:'Ver entrada',exact:true});
+  await expect(p.locator('[data-camara-configurar]')).toBeHidden();
   await enlace.click();
   const d=p.locator('#camara-configuracion');
   await expect(d).toBeVisible();
@@ -1282,7 +1283,8 @@ test('Cámara de entrada configura el visor por dispositivo y ofrece demo local'
   const rect=await d.boundingBox();expect(rect.x).toBeGreaterThanOrEqual(0);expect(rect.x+rect.width).toBeLessThanOrEqual(390);
   await d.getByText('Probar la demo en esta PC',{exact:true}).click();
   await expect(d.getByRole('link',{name:'Abrir demo local'})).toHaveAttribute('href','http://127.0.0.1:19426/');
-  await d.getByRole('button',{name:'Quitar dirección'}).click();await enlace.click();
+  await d.getByRole('button',{name:'Quitar dirección'}).click();
+  await expect(p.locator('[data-camara-configurar]')).toBeHidden();await expect(enlace).toBeFocused();await enlace.click();
   await expect(campo).toHaveValue('');
   await p.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(enlace).toBeFocused();
   expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

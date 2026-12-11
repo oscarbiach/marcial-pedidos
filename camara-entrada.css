@@ -1,5 +1,5 @@
 .camara-acceso { display:inline-flex; align-items:center; gap:4px; flex:none; }
-.camara-acceso[hidden],#camara-configuracion [hidden] { display:none!important; }
+.camara-acceso[hidden],.camara-acceso [hidden],#camara-configuracion [hidden] { display:none!important; }
 .camara-acceso a,.camara-acceso button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:40px; padding:8px 11px; border:1px solid var(--m-linea-2); border-radius:10px; color:var(--m-marino-800); background:var(--m-superficie); font:650 13px var(--m-fuente,system-ui); text-decoration:none; cursor:pointer; }
 .camara-acceso button { min-width:40px; padding:6px; font-size:18px; }
 .camara-acceso :is(a,button):hover { background:var(--m-superficie-3); }

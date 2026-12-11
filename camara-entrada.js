@@ -54,7 +54,9 @@
       const campo = dialogo.querySelector('input');
       const error = dialogo.querySelector('.camara-error');
       dialogo.querySelector('[data-camara-cerrar]').onclick = () => dialogo.close();
-      dialogo.addEventListener('close', () => origen?.isConnected && origen.focus());
+      dialogo.addEventListener('close', () => {
+        if (origen?.isConnected) (origen.hidden ? origen.parentElement.querySelector('[data-camara-abrir]') : origen)?.focus();
+      });
       dialogo.addEventListener('submit', evento => {
         evento.preventDefault();
         let url;
