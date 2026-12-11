@@ -2,6 +2,7 @@
   'use strict';
   const clave = 'marcial.camara.entrada.visor';
   const seleccion = 'marcial.camara.seleccionada';
+  const conexionGuardada = 'marcial.camara.conexion';
   const local = 'http://127.0.0.1:19426/';
   const red = 'https://marcial-camaras.local:19427/';
   const esTablet = /iPad|iPhone|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -22,6 +23,25 @@
   }
   function direccion() {
     try { return validar(localStorage.getItem(clave) || (esTablet ? red : local)); } catch { return esTablet ? red : local; }
+  }
+  function recordarConexion(password) {
+    try {
+      if (password && dialogo.querySelector('[name=recordar]').checked) {
+        localStorage.setItem(conexionGuardada, JSON.stringify({servidor, password}));
+      } else localStorage.removeItem(conexionGuardada);
+    } catch {
+      dialogo.querySelector('[data-camara-aviso]').textContent = 'La conexión funciona, pero este navegador no permitió recordarla.';
+    }
+  }
+  function cargarConexion() {
+    try {
+      const recordar = localStorage.getItem(conexionGuardada + '.recordar') !== '0';
+      dialogo.querySelector('[name=recordar]').checked = recordar;
+      const guardada = JSON.parse(localStorage.getItem(conexionGuardada));
+      if (recordar && guardada?.servidor === direccion() && typeof guardada.password === 'string') {
+        dialogo.querySelector('[name=clave]').value = guardada.password;
+      }
+    } catch {}
   }
   function limpiarImagen() {
     const img = dialogo.querySelector('img');
@@ -136,6 +156,7 @@
       if ([...select.options].some(o => o.value === anterior)) select.value = anterior;
       select.hidden = false;
       try { localStorage.setItem(clave,servidor); } catch {}
+      recordarConexion(password);
       dialogo.querySelector('details').open = false;
       elegir(mover);
     } catch(e) {
@@ -175,10 +196,28 @@
           <p>En esta PC: http://127.0.0.1:19426/. En el iPad: https://marcial-camaras.local:19427/, conectado al Wi-Fi del depósito y con el certificado instalado.</p>
           <label for="camara-clave">Clave de conexión</label>
           <input id="camara-clave" name="clave" type="password" autocomplete="off" placeholder="Solo si el servicio pide una clave">
-          <p>La clave queda en memoria hasta cerrar o recargar la app. No se guarda en el dispositivo.</p>
+          <label class="camara-recordar"><input name="recordar" type="checkbox" checked> Recordar en este dispositivo</label>
+          <p>Marcial se conectará automáticamente la próxima vez. Desmarcá esta opción para borrar la conexión guardada.</p>
           <div class="camara-acciones"><button type="submit" class="camara-guardar">Conectar</button></div>
         </form></details>`;
       document.body.append(dialogo);
+      dialogo.querySelector('[name=recordar]').onchange = e => {
+        try {
+          localStorage.setItem(conexionGuardada + '.recordar', e.target.checked ? '1' : '0');
+          if (!e.target.checked) localStorage.removeItem(conexionGuardada);
+        } catch {}
+      };
+      dialogo.querySelector('[name=servidor]').oninput = e => {
+        let nueva;
+        try { nueva = validar(e.target.value); } catch {}
+        if (nueva !== servidor) {
+          dialogo.querySelector('[name=clave]').value = '';
+          autorizacion = '';
+          detener();
+          dialogo.querySelector('[data-camara-controles]').hidden = true;
+          estado('Ingresá la clave de esta conexión y tocá Conectar.');
+        }
+      };
       dialogo.querySelector('[data-camara-cerrar]').onclick = () => dialogo.close();
       dialogo.querySelector('select').onchange = () => { dialogo.querySelector('[data-camara-aviso]').textContent = ''; elegir(true); };
       for (const boton of dialogo.querySelectorAll('[data-camara-mover]')) boton.onclick = () => mover(boton.dataset.camaraMover);
@@ -192,7 +231,10 @@
         else conectar();
       });
     }
-    dialogo.querySelector('[name=servidor]').value = direccion();
+    const campo = dialogo.querySelector('[name=servidor]'), destino = direccion();
+    if (campo.value !== destino) dialogo.querySelector('[name=clave]').value = '';
+    campo.value = destino;
+    cargarConexion();
     dialogo.showModal();
     dialogo.querySelector('[data-camara-cerrar]').focus();
     dialogo.querySelector('[data-camara-aviso]').textContent = '';
