@@ -1262,10 +1262,12 @@ test('Cámaras se ven dentro de la app, cambian y ocultan imágenes sin señal',
  try{
   const p=await s.open('Oscar',{width:1360,height:768});await irAPedidos(p,s);
   const jpeg=await p.screenshot({type:'jpeg'});
-  let modo='rtsp',senal=true,fotos=0;
+  let modo='rtsp',senal=true,fotos=0,movimientos=0,pasos=[];
   await p.route('**/api/camaras**',r=>{
    const path=new URL(r.request().url()).pathname;
-   if(path==='/api/camaras')return r.fulfill({json:{camaras:[{id:'entrada',nombre:'Entrada'},{id:'deposito',nombre:'Depósito'}]}});
+   if(path==='/api/camaras')return r.fulfill({json:{camaras:[{id:'entrada',nombre:'Entrada',movimiento:true},{id:'deposito',nombre:'Depósito',movimiento:false}]}});
+   if(path.includes('/mover/')){pasos.push(path.split('/').pop());expect(r.request().method()).toBe('POST');return r.fulfill({json:{ok:true}});}
+   if(path.endsWith('/abrir')){movimientos++;expect(r.request().method()).toBe('POST');return r.fulfill({json:{posicion:'guardada'}});}
    if(path.endsWith('/estado'))return r.fulfill({json:{modo,estado:senal?'en_vivo':'sin_senal'}});
    fotos++;return r.fulfill({contentType:'image/jpeg',body:jpeg});
   });
@@ -1273,13 +1275,28 @@ test('Cámaras se ven dentro de la app, cambian y ocultan imágenes sin señal',
   await expect(p.locator('#tab-pedidos [data-camara-entrada]')).toHaveCount(0);
   await expect(p.locator('#notas-bell + [data-camara-entrada] button')).toBeVisible();
   await boton.click();
-  const d=p.locator('#camara-configuracion'),imagen=d.locator('img'),estado=d.locator('[role=status]');
+  const d=p.locator('#camara-configuracion'),imagen=d.locator('img'),estado=d.locator('[data-camara-estado]');
   await expect(estado).toHaveText('En vivo');await expect(imagen).toBeVisible();
+  expect(movimientos).toBe(1);
+  await d.getByRole('button',{name:'Mover a la derecha',exact:true}).click();
+  await expect.poll(()=>pasos).toEqual(['derecha']);
+  const visible=await imagen.getAttribute('src');
+  await p.evaluate(()=>{
+   const original=Image.prototype.decode;
+   window.__holdFrame=true;
+   Image.prototype.decode=function(){return original.call(this).then(()=>window.__holdFrame?new Promise(resolve=>window.__releaseFrame=resolve):undefined);};
+  });
+  await expect.poll(()=>p.evaluate(()=>!!window.__releaseFrame)).toBe(true);
+  await expect(imagen).toBeVisible();await expect(imagen).toHaveAttribute('src',visible);
+  await p.evaluate(()=>{window.__holdFrame=false;window.__releaseFrame();});
+  await expect(imagen).not.toHaveAttribute('src',visible);
+  const grande=await d.boundingBox();expect(grande.width).toBeGreaterThan(1250);expect(grande.height).toBeGreaterThan(700);
   await d.getByLabel('Elegir cámara').selectOption('deposito');
+  await expect(d.getByRole('group',{name:'Mover cámara'})).toBeHidden();
   await expect(estado).toHaveText('En vivo');
   expect(await p.evaluate(()=>localStorage.getItem('marcial.camara.seleccionada'))).toBe('deposito');
   senal=false;await expect(estado).toContainText('sin señal');await expect(imagen).toBeHidden();
-  senal=true;await expect(imagen).toBeVisible();
+  senal=true;await expect(imagen).toBeVisible();expect(movimientos).toBe(2);
   modo='ensayo';await expect(estado).toContainText('modo de prueba');await expect(imagen).toBeHidden();
   await d.getByText('Configurar conexión',{exact:true}).click();
   const campo=d.getByLabel('Dirección de la PC de cámaras');
@@ -1297,6 +1314,40 @@ test('Cámaras se ven dentro de la app, cambian y ocultan imágenes sin señal',
   expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await p.evaluate(()=>goTab('reparto'));await expect(boton).toBeVisible();
   expect(p.context().pages()).toHaveLength(1);expect(s.errors).toEqual([]);
+ }finally{await s.close();}
+});
+
+test('Cámaras en iPad usan HTTPS y recuperan la conexión sin repetir movimientos',async({browser})=>{
+ const s=await setup(browser);
+ try{
+  const p=await s.open('Oscar',{width:1024,height:768},{hasTouch:true,userAgent:'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'});
+  const jpeg=await p.screenshot({type:'jpeg'});let catalogos=0,movimientos=0,pasos=0;
+  await p.route('https://marcial-camaras.local:19427/api/camaras**',r=>{
+   const path=new URL(r.request().url()).pathname;
+   if(path==='/api/camaras')return ++catalogos===1?r.fulfill({status:503}):r.fulfill({json:{camaras:[{id:'frente',nombre:'Frente',movimiento:true}]}});
+   if(path.includes('/mover/')){pasos++;return r.fulfill({json:{ok:true}});}
+   if(path.endsWith('/abrir')){movimientos++;return r.fulfill({json:{posicion:'guardada'}});}
+   if(path.endsWith('/estado'))return r.fulfill({json:{modo:'rtsp',estado:'en_vivo'}});
+   return r.fulfill({contentType:'image/jpeg',body:jpeg});
+  });
+  await p.getByRole('button',{name:'Ver cámaras',exact:true}).click();
+  const d=p.locator('#camara-configuracion');
+  await expect(d.getByLabel('Dirección de la PC de cámaras')).toHaveValue('https://marcial-camaras.local:19427/');
+  await expect(d.locator('[data-camara-estado]')).toContainText('Reintentando');
+  await p.clock.runFor(5200);
+  await expect(d.locator('img')).toBeVisible();expect(movimientos).toBe(0);
+  await d.getByRole('button',{name:'Mover hacia abajo'}).tap();
+  await expect.poll(()=>pasos).toBe(1);
+  for(const size of [{width:1024,height:768},{width:768,height:1024}]){
+   await p.setViewportSize(size);const box=await d.boundingBox();
+   expect(box.width).toBeGreaterThan(size.width*.9);expect(box.height).toBeGreaterThan(size.height*.9);
+   expect(await d.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+   expect((await d.locator('.camara-video').boundingBox()).height).toBeGreaterThan(400);
+  }
+  await d.getByRole('button',{name:'Cerrar cámaras'}).click();
+  await p.getByRole('button',{name:'Ver cámaras',exact:true}).click();
+  await expect(d.locator('img')).toBeVisible();expect(movimientos).toBe(1);
+  expect(s.errors).toEqual([]);
  }finally{await s.close();}
 });
 

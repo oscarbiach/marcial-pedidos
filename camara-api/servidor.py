@@ -10,11 +10,13 @@ import re
 import os
 import ssl
 import time
+import subprocess
+from xml.sax.saxutils import escape
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from aiohttp import web
+from aiohttp import web, ClientSession, ClientTimeout, ClientError
 import imageio_ffmpeg
 
 
@@ -24,7 +26,7 @@ VIEWER = Path(__file__).with_name("visor.html")
 
 
 class Camera:
-    def __init__(self, source, demo):
+    def __init__(self, source, demo, preset=None, ptz=None):
         self.demo = demo
         self.source = source
         self.frame = None
@@ -34,6 +36,49 @@ class Camera:
         self.condition = asyncio.Condition()
         self.worker = None
         self.binary = imageio_ffmpeg.get_ffmpeg_exe()
+        self.preset = preset
+        self.ptz = ptz or preset
+        self.pose_lock = asyncio.Lock()
+        self.last_pose = 0
+
+    async def command_ptz(self, method, inside, config=None):
+        p = config or self.ptz
+        action = 'http://www.onvif.org/ver20/ptz/wsdl/' + method
+        body = ('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tt="http://www.onvif.org/ver10/schema" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl"><s:Body>'
+                f'<tptz:{method}><tptz:ProfileToken>' + escape(p['perfil']) + '</tptz:ProfileToken>'
+                + inside + f'</tptz:{method}></s:Body></s:Envelope>')
+        async with ClientSession(timeout=ClientTimeout(total=3)) as client:
+            async with client.post(p['url'], data=body.encode(), headers={'Content-Type':f'application/soap+xml; charset=utf-8; action="{action}"', 'SOAPAction':f'"{action}"'}) as response:
+                content = await response.text()
+                if response.status != 200 or 'Fault' in content:
+                    raise ValueError('La cámara rechazó el movimiento')
+
+    async def move(self, direction):
+        vectors = {'izquierda':(-1,0), 'derecha':(1,0), 'arriba':(0,1), 'abajo':(0,-1)}
+        if direction not in vectors:
+            raise web.HTTPBadRequest()
+        if not self.ptz:
+            raise web.HTTPConflict(text='Esta cámara no tiene control de movimiento')
+        if self.pose_lock.locked():
+            raise web.HTTPConflict(text='Movimiento en curso')
+        async with self.pose_lock:
+            x,y = vectors[direction]
+            try:
+                await self.command_ptz('ContinuousMove', f'<tptz:Velocity><tt:PanTilt x="{x}" y="{y}"/></tptz:Velocity><tptz:Timeout>PT1S</tptz:Timeout>')
+                await asyncio.sleep(0.15)
+            finally:
+                # Corte en la propia cámara + Stop: no depende de soltar un botón ni del navegador.
+                await self.command_ptz('Stop', '<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>false</tptz:Zoom>')
+
+    async def position(self):
+        if not self.preset:
+            return False
+        async with self.pose_lock:
+            if time.monotonic() - self.last_pose < 5:
+                return True
+            await self.command_ptz('GotoPreset', '<tptz:PresetToken>' + escape(self.preset['token']) + '</tptz:PresetToken>', self.preset)
+            self.last_pose = time.monotonic()
+            return True
 
     def ready(self):
         return self.frame is not None and time.monotonic() - self.stamp < FRESH
@@ -64,7 +109,8 @@ class Camera:
             try:
                 proc = await asyncio.create_subprocess_exec(
                     *self.command(), stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.DEVNULL)
+                    stderr=asyncio.subprocess.DEVNULL,
+                    **({'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}))
                 while True:
                     frame = await asyncio.wait_for(self.read_frame(proc.stdout), timeout=12)
                     async with self.condition:
@@ -97,7 +143,7 @@ class Camera:
                 await self.worker
 
 
-def application(camera, password, loopback, cameras=None, allowed_origins=None):
+def application(camera, password, loopback, cameras=None, allowed_origins=None, manage_cameras=True):
     cameras = cameras or {"entrada": ("Entrada", camera)}
     origins = set(allowed_origins or ["https://oscarbiach.github.io"])
 
@@ -113,7 +159,7 @@ def application(camera, password, loopback, cameras=None, allowed_origins=None):
         if not origin and request.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
             raise web.HTTPForbidden()
         if request.method == "OPTIONS":
-            if not origin or request.headers.get("Access-Control-Request-Method") != "GET":
+            if not origin or request.headers.get("Access-Control-Request-Method") not in {"GET", "POST"}:
                 raise web.HTTPForbidden()
             return web.Response(status=204)
         if credentials:
@@ -123,8 +169,9 @@ def application(camera, password, loopback, cameras=None, allowed_origins=None):
         return await handler(request)
 
     app = web.Application(middlewares=[protect])
-    for _, device in cameras.values():
-        app.cleanup_ctx.append(device.lifecycle)
+    if manage_cameras:
+        for _, device in cameras.values():
+            app.cleanup_ctx.append(device.lifecycle)
 
     async def headers(request, response):
         response.headers["Cache-Control"] = "no-store"
@@ -134,7 +181,7 @@ def application(camera, password, loopback, cameras=None, allowed_origins=None):
         if request.headers.get("Origin") in origins:
             response.headers["Access-Control-Allow-Origin"] = request.headers["Origin"]
             response.headers["Vary"] = "Origin"
-            response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
             response.headers["Access-Control-Allow-Headers"] = "Authorization"
             if request.headers.get("Access-Control-Request-Private-Network") == "true":
                 response.headers["Access-Control-Allow-Private-Network"] = "true"
@@ -152,13 +199,28 @@ def application(camera, password, loopback, cameras=None, allowed_origins=None):
         return item[1]
 
     async def catalog(request):
-        return web.json_response({"camaras": [{"id": key, "nombre": name} for key, (name, _) in cameras.items()]})
+        return web.json_response({"camaras": [{"id": key, "nombre": name, "movimiento": bool(getattr(device, 'ptz', None))} for key, (name, device) in cameras.items()]})
 
     async def status(request):
         camera = selected(request)
         return web.json_response({"camara": request.match_info.get("camera_id", "entrada"), "modo": "ensayo" if camera.demo else "rtsp",
                                   "estado": "en_vivo" if camera.ready() else "sin_senal",
                                   "ultimo_fotograma_utc": camera.at})
+
+    async def position(request):
+        device = selected(request)
+        try:
+            moved = await device.position()
+        except (OSError, ValueError, asyncio.TimeoutError, ClientError):
+            raise web.HTTPServiceUnavailable(text='No se pudo recuperar la posición')
+        return web.json_response({'posicion': 'guardada' if moved else 'sin_cambios'})
+
+    async def move(request):
+        try:
+            await selected(request).move(request.match_info['direction'])
+        except (OSError, ValueError, asyncio.TimeoutError, ClientError):
+            raise web.HTTPServiceUnavailable(text='No se pudo mover la cámara')
+        return web.json_response({'ok': True})
 
     def require_live(camera):
         if not camera.ready():
@@ -198,6 +260,8 @@ def application(camera, password, loopback, cameras=None, allowed_origins=None):
     app.router.add_get("/api/camaras/{camera_id}/estado", status)
     app.router.add_get("/api/camaras/{camera_id}/foto.jpg", photo)
     app.router.add_get("/api/camaras/{camera_id}/vivo.mjpeg", live)
+    app.router.add_post("/api/camaras/{camera_id}/abrir", position)
+    app.router.add_post("/api/camaras/{camera_id}/mover/{direction}", move)
     app.router.add_route("OPTIONS", "/api/{tail:.*}", preflight)
     return app
 
@@ -238,7 +302,7 @@ def main():
                 parsed = urlsplit(url)
                 if parsed.scheme != "rtsp" or not parsed.hostname:
                     raise ValueError()
-                cameras[key] = (name, Camera(url, False))
+                cameras[key] = (name, Camera(url, False, entry.get('posicion'), entry.get('ptz')))
             if not cameras:
                 raise ValueError()
         except (OSError, ValueError, KeyError, TypeError):

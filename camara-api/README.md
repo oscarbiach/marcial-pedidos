@@ -18,9 +18,23 @@ Para agregar cámaras, agregar entradas con id único al JSON y reiniciar el ser
 
 ## Otros dispositivos
 
-El iPad necesita una dirección HTTPS del servicio accesible en su red, con certificado confiable y una clave de conexión. El modo --host IP_PRIVADA exige --cert y --key y solicita MARCIAL_VISOR_PASSWORD o la clave por entrada oculta. El usuario de la API es marcial. La app solicita esa clave en el diálogo, la mantiene solo en memoria mientras está abierto y la envía en Authorization; nunca en la URL ni en almacenamiento. CORS permite solo el origen de Marcial y GET, incluso para solicitudes previas a la autenticación. No configurar reenvío público de puertos.
+El iPad usa `https://marcial-camaras.local:19427/`, dentro del mismo Wi-Fi. `preparar_red.py --carpeta CARPETA_PRIVADA --ip IP_DE_LA_PC` crea una CA privada, certificado HTTPS y perfil de instalación Apple; las claves deben tener acceso limitado al usuario que ejecuta el servicio. El usuario instala el perfil y habilita su confianza en el iPad. `clave.local.txt` contiene la clave del visor (usuario marcial). La app la mantiene solo en memoria hasta recargar/cerrar la app, nunca en URL ni almacenamiento del navegador.
+
+`red_local.py --carpeta CARPETA_PRIVADA` comparte las conexiones RTSP entre el acceso PC (loopback 19426) y HTTPS 19427. Publica el nombre local por mDNS. HTTP 19428 entrega solamente instrucciones y el certificado público, nunca video ni claves. CORS permite el origen de Marcial; HTTPS requiere autenticación incluso sin Origin. No configurar reenvío público de puertos. El modo anterior `servidor.py --host IP_PRIVADA --cert CERT --key KEY` sigue disponible.
+
+En Windows, copiar `iniciar.ps1` y los archivos Python al directorio privado, crear allí `.venv`, instalar requirements y ejecutar el iniciador como tarea oculta del usuario al iniciar sesión, con recuperación periódica y `MultipleInstances=IgnoreNew`. El iniciador reinicia el servicio si termina, las cámaras reintentan tras pérdida de señal y la app vuelve a consultar sin mostrar imágenes viejas. Permitir en firewall exclusivamente TCP 19427/19428 y mDNS UDP 5353 desde LocalSubnet por la interfaz del depósito. No necesita privilegios administrativos para ejecutar el servicio. Requiere la PC encendida, sesión iniciada y red disponible. El certificado de servidor se renueva bajo la misma CA cuando faltan 30 días; no hace falta reinstalar el perfil durante la vida útil de la CA (10 años).
+
+## Posición al abrir
+
+Solo las cámaras que incluyan `posicion: {url: ENDPOINT_PTZ, perfil: PROFILE_TOKEN, token: PRESET_TOKEN}` en el JSON privado vuelven a un preset existente. Guardarlo con ONVIF SetPreset tras orientar la cámara; no guardar de nuevo en cada apertura. La app envía `POST /api/camaras/ID/abrir` únicamente al abrir/elegir cámara o conectar explícitamente. Consultas de imagen, estado, reconexión o regreso de pestaña no mueven la cámara. Peticiones simultáneas se agrupan durante 5 segundos. Un fallo del movimiento muestra aviso y permite seguir viendo video.
 
 El modo --demo se conserva para pruebas del servicio, pero el visor integrado lo rechaza expresamente.
+
+## Imagen y controles manuales
+
+El visor decodifica cada fotograma nuevo fuera del elemento visible y lo intercambia cuando está listo. Así conserva la imagen durante la decodificación y evita el parpadeo de Safari. Al perder señal o cerrar el visor se revocan todas las imágenes pendientes.
+
+Las cámaras con `ptz: {url: ENDPOINT_PTZ, perfil: PROFILE_TOKEN}` muestran cuatro flechas. `POST /api/camaras/ID/mover/DIRECCION` admite solamente arriba, abajo, izquierda y derecha; ejecuta un pulso corto y siempre envía Stop, además del límite de un segundo en la cámara. No encola movimientos de usuarios simultáneos. Un fallo del control no interrumpe el video. El seguimiento automático de V380 es independiente de estas órdenes y puede volver a mover la cámara; esta integración no afirma desactivarlo.
 
 ## Verificar
 

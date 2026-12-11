@@ -4,7 +4,11 @@
 .camara-acceso button { min-width:40px; padding:6px; font-size:18px; }
 .camara-acceso :is(a,button):hover { background:var(--m-superficie-3); }
 .camara-acceso :focus-visible,#camara-configuracion :focus-visible { outline:2px solid var(--m-azul-500); outline-offset:2px; }
-#camara-configuracion { box-sizing:border-box; width:min(860px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); margin:auto; padding:20px; border:1px solid var(--m-linea-2); border-radius:16px; background:var(--m-superficie); color:var(--m-tinta); font:14px var(--m-fuente,system-ui); overflow:auto; box-shadow:0 20px 65px #10284240; }
+#camara-configuracion { box-sizing:border-box; width:calc(100vw - 32px); max-width:1800px; height:calc(100dvh - 32px); max-height:calc(100dvh - 32px); margin:auto; padding:20px; border:1px solid var(--m-linea-2); border-radius:16px; background:var(--m-superficie); color:var(--m-tinta); font:14px var(--m-fuente,system-ui); overflow:auto; box-shadow:0 20px 65px #10284240; }
+#camara-configuracion[open] { display:flex; flex-direction:column; }
+#camara-configuracion > * { flex-shrink:0; }
+#camara-configuracion [data-camara-aviso]:empty { display:none; }
+#camara-configuracion [data-camara-aviso] { color:#955a12; margin:8px 0 0; }
 #camara-configuracion::backdrop { background:#10284270; }
 #camara-configuracion .camara-cab { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 #camara-configuracion h2 { margin:0; font-size:21px; }
@@ -25,10 +29,15 @@
 
 .camara-acceso[data-camara-compacta] button { width:40px; height:40px; min-width:40px; padding:0; border-radius:50%; }
 #camara-configuracion .camara-barra { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:16px 0; }
+#camara-configuracion .camara-controles { display:flex; align-items:center; gap:6px; }
+#camara-configuracion .camara-controles span { color:var(--m-tinta-2); font-size:13px; margin-right:4px; }
+#camara-configuracion .camara-controles button { width:44px; height:44px; padding:0; font-size:24px; touch-action:manipulation; }
+#camara-configuracion .camara-controles button:active { color:white; background:var(--m-marino-800); }
+@media(max-width:540px) { #camara-configuracion .camara-controles { order:3; width:100%; justify-content:center; } }
 #camara-configuracion select { max-width:100%; min-height:40px; padding:8px 12px; border:1px solid var(--m-linea-2); border-radius:9px; background:var(--m-superficie); color:var(--m-tinta); font:inherit; }
 #camara-configuracion [data-camara-estado] { color:var(--m-tinta-2); font-size:13px; }
 #camara-configuracion [data-camara-estado].en-vivo { color:#117a52; font-weight:700; }
-#camara-configuracion .camara-video { position:relative; display:grid; place-items:center; aspect-ratio:16/9; overflow:hidden; border-radius:12px; background:#102232; }
+#camara-configuracion .camara-video { position:relative; display:grid; place-items:center; flex:1 0 160px; min-height:160px; overflow:hidden; border-radius:12px; background:#102232; }
 #camara-configuracion .camara-video img { width:100%; height:100%; object-fit:contain; position:absolute; inset:0; }
 #camara-configuracion [data-camara-vacio] { padding:24px; color:#d6e2ee; text-align:center; }
 #camara-configuracion details p { font-size:12px; overflow-wrap:anywhere; }
