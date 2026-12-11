@@ -3,3 +3,6 @@ __pycache__/
 config*.json
 *.pem
 *.log
+clave*.txt
+*.mobileconfig
+tls/

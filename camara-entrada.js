@@ -3,6 +3,8 @@
   const clave = 'marcial.camara.entrada.visor';
   const seleccion = 'marcial.camara.seleccionada';
   const local = 'http://127.0.0.1:19426/';
+  const red = 'https://marcial-camaras.local:19427/';
+  const esTablet = /iPad|iPhone|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const puestos = [...document.querySelectorAll('[data-camara-entrada]')];
   let dialogo, origen, timer, peticion, imagenURL, sesion = 0, servidor = '', autorizacion = '';
 
@@ -17,7 +19,7 @@
     return url.origin + '/';
   }
   function direccion() {
-    try { return validar(localStorage.getItem(clave) || local); } catch { return local; }
+    try { return validar(localStorage.getItem(clave) || (esTablet ? red : local)); } catch { return esTablet ? red : local; }
   }
   function limpiarImagen() {
     const img = dialogo.querySelector('img');
@@ -38,12 +40,12 @@
     e.classList.toggle('en-vivo', vivo);
     dialogo.querySelector('[data-camara-vacio]').hidden = vivo;
   }
-  async function consultar(ruta, signal) {
+  async function consultar(ruta, signal, method = 'GET') {
     const r = await fetch(new URL(ruta, servidor), {
-      signal, mode:'cors', credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer',
+      signal, method, mode:'cors', credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer',
       headers: autorizacion ? {Authorization:autorizacion} : {}
     });
-    if (r.status === 401) throw Error('Ingresá la clave de conexión en Configurar.');
+    if (r.status === 401) { const e = Error('Ingresá la clave de conexión en Configurar.'); e.auth = true; throw e; }
     if (!r.ok) throw Error('Cámara sin señal. Reintentando…');
     return r;
   }
@@ -79,15 +81,24 @@
       if (version === sesion && dialogo.open && !document.hidden) timer = setTimeout(() => fotograma(id, version), demora);
     }
   }
-  function elegir() {
+  async function elegir(mover = false) {
     detener();
     const id = dialogo.querySelector('select').value;
     if (!id) return;
     try { localStorage.setItem(seleccion,id); } catch {}
     estado('Conectando…');
+    const version = sesion;
+    if (mover) {
+      peticion = new AbortController();
+      const limite = setTimeout(() => peticion.abort(), 8000);
+      try { await consultar('api/camaras/' + encodeURIComponent(id) + '/abrir', peticion.signal, 'POST'); }
+      catch { if(version === sesion) dialogo.querySelector('[data-camara-aviso]').textContent = 'No se pudo recuperar la posición guardada. Podés seguir viendo la cámara.'; }
+      finally { clearTimeout(limite); }
+      if (version !== sesion) return;
+    }
     fotograma(id, sesion);
   }
-  async function conectar() {
+  async function conectar(mover = false) {
     detener();
     const version = sesion;
     dialogo.querySelector('select').hidden = true;
@@ -98,7 +109,8 @@
     autorizacion = password ? 'Basic ' + btoa(Array.from(new TextEncoder().encode('marcial:' + password), b => String.fromCharCode(b)).join('')) : '';
     estado('Conectando…');
     peticion = new AbortController();
-    const limite = setTimeout(() => peticion.abort(), 4000);
+    const controller = peticion;
+    const limite = setTimeout(() => controller.abort(), 15000);
     try {
       const datos = await (await consultar('api/camaras',peticion.signal)).json();
       if (version !== sesion) return;
@@ -111,11 +123,12 @@
       select.hidden = false;
       try { localStorage.setItem(clave,servidor); } catch {}
       dialogo.querySelector('details').open = false;
-      elegir();
+      elegir(mover);
     } catch(e) {
       if (version !== sesion) return;
       estado(e.name === 'TypeError' || e.name === 'AbortError' ? 'Cámara sin conectar. Revisá que la PC de cámaras esté encendida y permití el acceso a la red local.' : e.message);
       dialogo.querySelector('details').open = true;
+      if (!e.auth && dialogo.open && !document.hidden) timer = setTimeout(() => conectar(false), 5000);
     } finally { clearTimeout(limite); }
   }
   function abrir(boton) {
@@ -127,21 +140,22 @@
       dialogo.innerHTML = `<div class="camara-cab"><h2 id="camara-titulo">Cámaras</h2><button type="button" data-camara-cerrar aria-label="Cerrar cámaras">×</button></div>
         <div class="camara-barra"><select aria-label="Elegir cámara" hidden></select><span data-camara-estado role="status">Cámara sin conectar</span></div>
         <div class="camara-video"><img alt="Imagen en vivo de la cámara seleccionada" hidden><div data-camara-vacio>La imagen aparecerá acá cuando haya señal.</div></div>
+        <p data-camara-aviso role="status"></p>
         <details><summary>Configurar conexión</summary><form>
           <label for="camara-url">Dirección de la PC de cámaras</label>
           <input id="camara-url" name="servidor" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-          <p>En esta PC: http://127.0.0.1:19426/. Desde el iPad se necesita la dirección HTTPS de esta PC en la red.</p>
+          <p>En esta PC: http://127.0.0.1:19426/. En el iPad: https://marcial-camaras.local:19427/, conectado al Wi-Fi del depósito y con el certificado instalado.</p>
           <label for="camara-clave">Clave de conexión</label>
           <input id="camara-clave" name="clave" type="password" autocomplete="off" placeholder="Solo si el servicio pide una clave">
-          <p>La clave se usa mientras esta ventana está abierta; no se guarda.</p>
+          <p>La clave queda en memoria hasta cerrar o recargar la app. No se guarda en el dispositivo.</p>
           <div class="camara-acciones"><button type="submit" class="camara-guardar">Conectar</button></div>
         </form></details>`;
       document.body.append(dialogo);
       dialogo.querySelector('[data-camara-cerrar]').onclick = () => dialogo.close();
-      dialogo.querySelector('select').onchange = elegir;
-      dialogo.querySelector('form').onsubmit = e => { e.preventDefault(); conectar(); };
+      dialogo.querySelector('select').onchange = () => { dialogo.querySelector('[data-camara-aviso]').textContent = ''; elegir(true); };
+      dialogo.querySelector('form').onsubmit = e => { e.preventDefault(); conectar(true); };
       dialogo.addEventListener('close', () => {
-        detener(); autorizacion = ''; dialogo.querySelector('[name=clave]').value = ''; origen?.focus();
+        detener(); origen?.focus();
       });
       document.addEventListener('visibilitychange', () => {
         if (!dialogo.open) return;
@@ -152,7 +166,8 @@
     dialogo.querySelector('[name=servidor]').value = direccion();
     dialogo.showModal();
     dialogo.querySelector('[data-camara-cerrar]').focus();
-    conectar();
+    dialogo.querySelector('[data-camara-aviso]').textContent = '';
+    conectar(true);
   }
   const icono = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg>';
   for (const puesto of puestos) {

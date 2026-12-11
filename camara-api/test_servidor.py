@@ -1,5 +1,14 @@
 import base64
+import asyncio
 import unittest
+import tempfile
+import ssl
+import plistlib
+from pathlib import Path
+from unittest.mock import patch
+from datetime import datetime, timedelta, timezone
+from cryptography import x509
+from preparar_red import prepare, renew
 from aiohttp.test_utils import TestClient, TestServer
 from servidor import application
 
@@ -12,6 +21,9 @@ class FakeCamera:
         return self.live
     async def lifecycle(self, app):
         yield
+    async def position(self):
+        self.moves = getattr(self, 'moves', 0) + 1
+        return True
 
 class CameraTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -54,6 +66,56 @@ class CameraTests(unittest.IsolatedAsyncioTestCase):
         self.b.demo=True
         r=await self.client.get("/api/camaras/patio/estado",headers=self.headers)
         self.assertEqual((await r.json())["modo"],"ensayo")
+
+    async def test_position_is_explicit_authenticated_post(self):
+        path='/api/camaras/entrada/abrir'
+        r=await self.client.get(path,headers=self.headers)
+        self.assertEqual(r.status,405)
+        r=await self.client.post(path,headers={'Origin':ORIGIN})
+        self.assertEqual(r.status,401)
+        r=await self.client.post(path,headers={**self.headers,'Origin':'https://ajeno.test'})
+        self.assertEqual(r.status,403)
+        self.assertFalse(hasattr(self.a,'moves'))
+        r=await self.client.options(path,headers={'Origin':ORIGIN,'Access-Control-Request-Method':'POST'})
+        self.assertEqual(r.status,204)
+        r=await self.client.post(path,headers=self.headers)
+        self.assertEqual(r.status,200)
+        self.assertEqual(self.a.moves,1)
+        for _ in range(3):
+            await self.client.get('/api/camaras/entrada/estado',headers=self.headers)
+        self.assertEqual(self.a.moves,1)
+        self.assertFalse(hasattr(self.b,'moves'))
+
+class CertificateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_trust_profile_tls_and_renewal_keep_same_ca(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory)
+            prepare(folder,'192.168.1.20')
+            target=folder/'tls'
+            profile=plistlib.loads((target/'Marcial-Camaras.mobileconfig').read_bytes())
+            self.assertEqual(profile['PayloadContent'][0]['PayloadType'],'com.apple.security.root')
+            self.assertNotIn(b'PRIVATE KEY',(target/'Marcial-Camaras.mobileconfig').read_bytes())
+            context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(target/'servidor.pem',target/'servidor-key.pem')
+            trusted=ssl.create_default_context(cafile=str(target/'ca.pem'))
+            async def reply(reader,writer):
+                writer.write(b'ok');await writer.drain();writer.close()
+            server=await asyncio.start_server(reply,'127.0.0.1',0,ssl=context)
+            try:
+                reader,writer=await asyncio.open_connection('127.0.0.1',server.sockets[0].getsockname()[1],ssl=trusted,server_hostname='marcial-camaras.local')
+                self.assertEqual(await reader.read(),b'ok')
+                writer.close();await writer.wait_closed()
+            finally:
+                server.close();await server.wait_closed()
+            original=(target/'ca.pem').read_bytes()
+            self.assertFalse(renew(folder))
+            future=datetime.now(timezone.utc)+timedelta(days=340)
+            with patch('preparar_red.datetime') as clock:
+                clock.now.return_value=future
+                self.assertTrue(renew(folder))
+            self.assertEqual((target/'ca.pem').read_bytes(),original)
+            self.assertGreater(x509.load_pem_x509_certificate((target/'servidor.pem').read_bytes()).not_valid_after_utc,future+timedelta(days=350))
+
 
 if __name__ == "__main__":
     unittest.main()

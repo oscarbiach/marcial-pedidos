@@ -1,2 +1,4 @@
 aiohttp>=3.9,<4
 imageio-ffmpeg>=0.5,<1
+cryptography>=44,<52
+zeroconf>=0.140,<1
