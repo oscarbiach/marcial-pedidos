@@ -92,6 +92,8 @@ body.rm-abierto { overflow:hidden; }
 .rm-pin-orden { background:var(--m-marino-700,#163459); border:2px solid #fff; font-size:14px; box-shadow:0 0 0 1px #0b1c33, 0 3px 10px #0b1c3388; }
 .rm-pin-orden.rm-pin-pendiente { box-shadow:0 0 0 4px #EE8A1A, 0 3px 10px #0b1c3388; }
 .rm-pin-orden.rm-pin-entregado { box-shadow:0 0 0 4px #23945A, 0 3px 10px #0b1c3388; }
+.rm-pin-deposito { background:#fff; border:3px solid var(--m-marino-700,#163459); border-radius:9px; color:var(--m-marino-700,#163459); box-shadow:0 3px 10px #0b1c3388; }
+.rm-pin-deposito .ico { width:16px; height:16px; }
 .rm .leaflet-marker-icon:hover .rm-pin, .rm .leaflet-marker-icon:focus-visible .rm-pin { transform:scale(1.2); }
 .rm .leaflet-marker-icon:focus-visible { outline:none; }
 .rm .leaflet-marker-icon:focus-visible .rm-pin { box-shadow:0 0 0 3px #fff, 0 0 0 6px #5789ca; }
@@ -118,6 +120,8 @@ body.rm-abierto { overflow:hidden; }
 .rm-ley-libre { width:10px; height:10px; background:#fff; border:2px solid #8a9bb0; }
 .rm-ley-pendiente { width:14px; height:14px; background:#EE8A1A; border:2px solid #fff; box-shadow:0 0 0 1px #a85a06; }
 .rm-ley-entregado { width:14px; height:14px; background:#23945A; border:2px solid #fff; box-shadow:0 0 0 1px #12613a; font-size:8px; }
+.rm-ley-deposito { width:16px; height:16px; border-radius:4px; background:#fff; border:2px solid var(--m-marino-700,#163459); color:var(--m-marino-700,#163459); }
+.rm-ley-deposito .ico { width:10px; height:10px; }
 .rm-ley-orden { width:16px; height:16px; background:var(--m-marino-700,#163459); font-size:9px; }
 
 /* Propuesta de ruta óptima. */

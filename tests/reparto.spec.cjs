@@ -2508,7 +2508,7 @@ test('búsqueda de pedidos: historial paginado, sugerencias exactas y escritura 
 test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óptima',async({browser})=>{
  const A='20000000-0000-0000-0000-00000000000a',B='20000000-0000-0000-0000-00000000000b',C='20000000-0000-0000-0000-00000000000c',E='20000000-0000-0000-0000-00000000000e',F='20000000-0000-0000-0000-00000000000f';
  const s=await setup(browser);
- s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.640,longitud:-60.700,eliminado_en:null},
+ s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.640,longitud:-60.705,eliminado_en:null},
   {id:B,nombre:'Bar Norte',direccion:'',latitud:-31.610,longitud:-60.700,eliminado_en:null},
   {id:C,nombre:'Cantina Sur',direccion:'Mitre 50',latitud:-31.640,longitud:-60.720,eliminado_en:null},
   {id:E,nombre:'Despachado',direccion:'Rivadavia 1',latitud:-31.630,longitud:-60.690,eliminado_en:null},
@@ -2538,10 +2538,12 @@ test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óp
  await pin('Despachado').hover();await o.clock.runFor(250);await expect(tip).toContainText('✓ 1 despachado');
  await pin('Almacén del Centro').hover();await o.clock.runFor(250);await expect(tip).toContainText('1 pedido pendiente');
  // Ruta óptima con los pedidos del día: propone, no guarda.
- await expect(rm.locator('.rm-sug')).toContainText('Ordena los 3 clientes con pedidos pendientes');
+ await expect(rm.locator('.rm-sug')).toContainText('Ordena los 3 clientes con pedidos pendientes');await expect(rm.locator('.rm-sug')).toContainText('saliendo del depósito');
  await rm.getByRole('button',{name:'Armar ruta óptima'}).click();
- await expect(rm.locator('.rm-parada')).toHaveCount(3);expect(tablas).toHaveLength(1);
- await expect(rm.locator('.rm-parada').nth(1)).toContainText('Almacén del Centro');
+ await expect(rm.locator('.rm-parada')).toHaveCount(3);expect(tablas).toHaveLength(1);expect(tablas[0]).toContain('/driving/-60.696985,-31.642243;');
+ // Desde el depósito (Marcial Candioti 2957) lo más corto es La Esquina, Almacén y Cantina.
+ await expect(rm.locator('.rm-parada b')).toHaveText(['La Esquina','Almacén del Centro','Cantina Sur']);
+ await pin('Depósito Marcial').hover();await o.clock.runFor(250);await expect(rm.locator('.leaflet-tooltip.rm-tip')).toContainText('Marcial Candioti 2957');
  await expect(rm.locator('.rm-msg-info')).toContainText('Ruta óptima armada con 3 paradas');
  await expect(rm.locator('.rm-estado')).toHaveText('Sin guardar');expect(s.writes.some(w=>w.name==='ruta_dia_guardar')).toBe(false);
  await expect(pin('Almacén del Centro')).toHaveText('2');
@@ -2581,7 +2583,7 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
  await o.getByRole('button',{name:'Ruta del día'}).click();
  const rm=o.locator('#rm-raiz');
  await expect(rm).toBeVisible();await expect(rm.locator('.leaflet-container')).toBeVisible();await o.clock.runFor(400);
- await expect(rm.locator('.rm-pin')).toHaveCount(4);
+ await expect(rm.locator('.rm-pin')).toHaveCount(5);await expect(rm.locator('.rm-pin-deposito')).toHaveCount(1);
  await expect(rm.locator('.rm-pin-pendiente')).toHaveCount(1);await expect(rm.locator('.rm-pin-entregado')).toHaveText('✓');
  expect(await rm.locator('#rm-mapa').evaluate(e=>e.getBoundingClientRect().height)).toBeGreaterThan(400);
  await expect(rm.locator('.rm-vacia')).toContainText('La ruta está vacía');
@@ -2592,7 +2594,7 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
  await expect(rm.locator('.rm-parada b')).toHaveText(['Cantina Sur','Almacén del Centro']);
  await expect(pin('Cantina Sur')).toHaveText('1');await expect(pin('Almacén del Centro')).toHaveText('2');
  await o.clock.runFor(400);await expect(rm.locator('.rm-resumen')).toContainText('12,3 km');await expect(rm.locator('.rm-resumen')).toContainText('≈ 25 min');
- expect(pedidosOsrm.at(-1)).toContain('-60.720000,-31.655000;-60.700000,-31.640000');
+ expect(pedidosOsrm.at(-1)).toContain('/driving/-60.696985,-31.642243;-60.720000,-31.655000;-60.700000,-31.640000?');
  await pin('Bar Norte').click();
  await expect(pin('Bar Norte')).toHaveText('3');
  await rm.getByRole('button',{name:'Subir Almacén del Centro'}).click();
@@ -2644,7 +2646,7 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
  await expect(rm.locator('.rm-ubicando')).toContainText('Despensa Nueva');
  const caja=await rm.locator('#rm-mapa').boundingBox();
  await o.mouse.click(caja.x+caja.width*0.3,caja.y+caja.height*0.7);
- await expect(rm.locator('.rm-pin')).toHaveCount(5);
+ await expect(rm.locator('.rm-pin')).toHaveCount(6);
  const ubicar=s.writes.find(w=>w.name==='cliente_ubicar');
  expect(ubicar.args.p_id).toBe(D);expect(Number.isFinite(ubicar.args.p_latitud)&&Number.isFinite(ubicar.args.p_longitud)).toBe(true);
  await o.keyboard.press('Escape');await expect(rm).toBeHidden();
