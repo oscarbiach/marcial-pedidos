@@ -147,9 +147,10 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
    Object.assign(r,{paradas:[...a.p_paradas],distancia_m:a.p_distancia_m,duracion_s:a.p_duracion_s,version:r.version+1,actualizado_por:q.who});
    return {data:structuredClone(r)};
   }
-  if(q.name==='cliente_ubicar'){
+  if(q.name==='cliente_reubicar'){
    const a=q.args;writes.push(q);const c=(db.clientes||[]).find(c=>c.id===a.p_id);if(!c)return {error:{message:'El cliente ya no está disponible'}};
-   c.latitud=a.p_latitud;c.longitud=a.p_longitud;return {data:{id:c.id}};
+   if(c.direccion!==a.p_direccion)return {error:{message:'La dirección cambió'}};
+   c.latitud=a.p_latitud;c.longitud=a.p_longitud;c.ubicacion_pendiente=false;return {data:{id:c.id}};
   }
   if(q.name)return {data:[]};
   if(q.value&&q.table==='pedidos'){const p=db.pedidos.find(p=>(q.filters||[]).every(([,k,v])=>p[k]===v));if(p){
@@ -2582,6 +2583,11 @@ test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óp
  await expect(tip).toContainText('Sin dirección cargada');await expect(tip).toContainText('Sin pedidos este día');await expect(tip).toContainText('Tocá para sumarla como parada 1');
  expect((await tip.boundingBox()).width).toBeGreaterThanOrEqual(220);
  await pin('Despachado').hover();await o.clock.runFor(250);await expect(tip).toContainText('✓ 1 despachado');
+ await expect(tip).toContainText('no se agrega a la ruta');
+ await pin('Despachado').click();await expect(rm.locator('.rm-parada')).toHaveCount(0);
+ await pin('Despachado').focus();await o.keyboard.press('Enter');await expect(rm.locator('.rm-parada')).toHaveCount(0);
+ await expect(rm.locator('.leaflet-tile-pane')).toHaveCSS('filter','grayscale(1) brightness(1.07)');
+ await expect(rm.locator('.rm-pin-pendiente').first()).toHaveCSS('background-color','rgb(18, 97, 214)');
  await pin('Almacén del Centro').hover();await o.clock.runFor(250);await expect(tip).toContainText('1 pedido pendiente');
  // Ruta óptima con los pedidos del día: propone, no guarda.
  await expect(rm.locator('.rm-sug')).toContainText('Ordena los 3 clientes con pedidos pendientes');await expect(rm.locator('.rm-sug')).toContainText('saliendo del depósito');
@@ -2614,6 +2620,31 @@ test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óp
  expect(await m.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
  expect(s.errors).toEqual([]);await s.close();
 });
+test('ruta del día: dirección modificada y cliente con entregados y pendientes',async({browser})=>{
+ const A='30000000-0000-0000-0000-00000000000a',B='30000000-0000-0000-0000-00000000000b';
+ const s=await setup(browser);
+ s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 3299',latitud:-31.66,longitud:-60.75,ubicacion_pendiente:true,eliminado_en:null},
+  {id:B,nombre:'Despachado',direccion:'Rivadavia 1',latitud:-31.630,longitud:-60.690,ubicacion_pendiente:false,eliminado_en:null}];
+ s.db.pedidos.push(pedido('p6','Despachado'));
+ s.db.repartos_del_dia=[{fecha:'2026-11-16',paradas:[A],version:1,actualizado_por:'Oscar'}];
+ const o=await s.open('Oscar');await o.getByRole('button',{name:'Ruta del día'}).click();
+ const rm=o.locator('#rm-raiz'),pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
+ await expect(rm.locator('.rm-parada')).toHaveCount(1);
+ await expect(pin('Almacén del Centro')).toHaveCount(0);
+ await expect(rm.locator('.rm-resumen')).toContainText('1 parada sin ubicación');
+ await pin('Despachado').click();await expect(rm.locator('.rm-parada')).toHaveCount(2);
+ await rm.locator('.rm-sin summary').click();
+ await rm.locator('.rm-sin-lista li').filter({hasText:'Almacén del Centro'}).getByRole('button',{name:'Ubicar',exact:true}).click();
+ const caja=await rm.locator('#rm-mapa').boundingBox();await o.mouse.click(caja.x+caja.width*.4,caja.y+caja.height*.4);
+ await expect(pin('Almacén del Centro')).toHaveCount(1);
+ expect(s.db.clientes[0].ubicacion_pendiente).toBe(false);
+ expect(s.writes.find(w=>w.name==='cliente_reubicar').args.p_direccion).toBe('San Martín 3299');
+ await rm.getByRole('textbox',{name:'Buscar ubicación de cliente'}).fill('Almacén');
+ await rm.getByRole('button',{name:'Corregir pin'}).click();await expect(rm.locator('.rm-ubicando')).toContainText('Almacén');
+ await rm.getByRole('button',{name:'Cancelar',exact:true}).click();
+ expect(s.errors).toEqual([]);await s.close();
+});
+
 test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y ubicación',async({browser})=>{
  const A='10000000-0000-0000-0000-00000000000a',B='10000000-0000-0000-0000-00000000000b',C='10000000-0000-0000-0000-00000000000c',D='10000000-0000-0000-0000-00000000000d';
  const s=await setup(browser);
@@ -2693,7 +2724,7 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
  const caja=await rm.locator('#rm-mapa').boundingBox();
  await o.mouse.click(caja.x+caja.width*0.3,caja.y+caja.height*0.7);
  await expect(rm.locator('.rm-pin')).toHaveCount(6);
- const ubicar=s.writes.find(w=>w.name==='cliente_ubicar');
+ const ubicar=s.writes.find(w=>w.name==='cliente_reubicar');
  expect(ubicar.args.p_id).toBe(D);expect(Number.isFinite(ubicar.args.p_latitud)&&Number.isFinite(ubicar.args.p_longitud)).toBe(true);
  await o.keyboard.press('Escape');await expect(rm).toBeHidden();
  expect(s.errors).toEqual([]);

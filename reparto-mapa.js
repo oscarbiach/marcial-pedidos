@@ -22,7 +22,7 @@
   const icono = (n, cls = '') => `<svg class="ico ico-sm ${cls}" aria-hidden="true"><use href="marca/iconos.svg#i-${n}"/></svg>`;
   const normal = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   const iguales = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-  const ubicado = c => c && Number.isFinite(c.latitud) && Number.isFinite(c.longitud);
+  const ubicado = c => c && !c.ubicacion_pendiente && Number.isFinite(c.latitud) && Number.isFinite(c.longitud);
   const S = { abierto: false, fecha: '', clientes: new Map(), pendientes: new Map(), entregados: new Map(), optimizando: false, anterior: null, paradas: [], guardado: [], version: 0,
     meta: null, cargando: false, guardando: false, aviso: null, conflicto: false, soloPendientes: false, ubicando: null,
     buscar: '', ruta: { key: '', modo: null }, generacion: 0, opener: null, drag: null };
@@ -66,7 +66,7 @@
           <ol class="rm-lista"></ol>
           <div class="rm-acciones"></div>
           <details class="rm-sin"><summary></summary>
-            <input type="text" inputmode="search" class="rm-buscar" data-rm="buscar" placeholder="Buscar cliente sin ubicación…" aria-label="Buscar cliente sin ubicación" autocomplete="off">
+            <input type="text" inputmode="search" class="rm-buscar" data-rm="buscar" placeholder="Buscar cliente para ubicar o corregir…" aria-label="Buscar ubicación de cliente" autocomplete="off">
             <ul class="rm-sin-lista"></ul>
           </details>
         </aside>
@@ -156,7 +156,7 @@
     S.cargando = true; S.aviso = null; S.conflicto = false; pintarPanel();
     try {
       const [cli, ruta, ped] = await Promise.all([
-        sb.from('clientes').select('id,nombre,direccion,latitud,longitud').is('eliminado_en', null).order('nombre').range(0, 4999),
+        sb.from('clientes').select('id,nombre,direccion,latitud,longitud,ubicacion_pendiente').is('eliminado_en', null).order('nombre').range(0, 4999),
         sb.from('repartos_del_dia').select('*').eq('fecha', fecha).maybeSingle(),
         sb.from('pedidos').select('cliente_id,cliente,estado').eq('fecha_entrega', fecha).in('estado', ['Pendiente', 'Despachado'])
           .is('eliminado_en', null).not('retiro', 'is', true)
@@ -181,7 +181,7 @@
       const quitadas = S.guardado.length - vigentes.length;
       const borrador = leerBorrador(fecha);
       if (borrador && borrador.base === S.version && !iguales(borrador.paradas, S.guardado)) {
-        S.paradas = borrador.paradas.filter((id, i, a) => S.clientes.has(id) && a.indexOf(id) === i);
+        S.paradas = borrador.paradas.filter((id, i, a) => S.clientes.has(id) && a.indexOf(id) === i && (S.guardado.includes(id) || estadoCliente(id) !== 'entregado'));
         S.aviso = { tipo: 'info', texto: 'Recuperamos cambios sin guardar de esta ruta.' };
       } else if (borrador) borrarBorrador(fecha);
       if (quitadas) S.aviso = { tipo: 'aviso', texto: `${quitadas === 1 ? 'Una parada se quitó' : quitadas + ' paradas se quitaron'} porque el cliente ya no está activo. Guardá para confirmar.` };
@@ -207,7 +207,7 @@
       if (fecha !== S.fecha) return;
       S.meta = data; S.version = data.version; S.guardado = (data.paradas || []).slice();
       if (iguales(S.paradas, S.guardado)) borrarBorrador(fecha); else guardarBorrador();
-      S.aviso = null; toast('Ruta guardada');
+      S.aviso = { tipo: 'info', texto: 'Ruta guardada para este día. Podés volver a verla acá eligiendo esta fecha.' }; toast('Ruta guardada');
     } catch (e) {
       if (fecha !== S.fecha) return;
       if (e?.code === '40001') { S.conflicto = true; S.aviso = { tipo: 'error', texto: mensaje(e) }; }
@@ -221,10 +221,12 @@
     const c = S.clientes.get(id); if (!c) return;
     const lat = Math.round(latlng.lat * 1e6) / 1e6, lng = Math.round(latlng.lng * 1e6) / 1e6;
     S.ubicando = null; pintarUbicando();
-    const antes = { latitud: c.latitud, longitud: c.longitud };
-    c.latitud = lat; c.longitud = lng; refrescar();
-    const { error } = await sb.rpc('cliente_ubicar', { p_id: id, p_latitud: lat, p_longitud: lng });
-    if (error) {
+    const antes = { latitud: c.latitud, longitud: c.longitud, ubicacion_pendiente: c.ubicacion_pendiente };
+    c.latitud = lat; c.longitud = lng; c.ubicacion_pendiente = false; refrescar();
+    try {
+      const { error } = await sb.rpc('cliente_reubicar', { p_id: id, p_latitud: lat, p_longitud: lng, p_direccion: c.direccion });
+      if (error) throw error;
+    } catch (error) {
       Object.assign(c, antes); refrescar();
       toast(navigator.onLine ? 'No se pudo guardar la ubicación. ' + mensaje(error) : 'Sin conexión: la ubicación no se guardó.');
       return;
@@ -256,7 +258,7 @@
     if (S.aviso?.tipo !== 'error') S.aviso = null;
     guardarBorrador(); refrescar();
   }
-  const agregar = id => { if (!S.paradas.includes(id)) cambiarParadas([...S.paradas, id]); };
+  const agregar = id => { if (estadoCliente(id) !== 'entregado' && !S.paradas.includes(id)) cambiarParadas([...S.paradas, id]); };
   const quitar = id => cambiarParadas(S.paradas.filter(x => x !== id));
   function mover(desde, hasta) {
     if (hasta < 0 || hasta >= S.paradas.length || desde === hasta) return;
@@ -271,7 +273,7 @@
       case 'subir': mover(i, i - 1); enfocar(id, 'subir'); break;
       case 'bajar': mover(i, i + 1); enfocar(id, 'bajar'); break;
       case 'quitar': quitar(id); break;
-      case 'ubicar': S.ubicando = id; pintarUbicando(); break;
+      case 'ubicar': S.ubicando = id; verEnMapa(id); pintarUbicando(); break;
       case 'cancelar-ubicar': S.ubicando = null; pintarUbicando(); break;
       case 'ver': verEnMapa(id); break;
       case 'guardar': guardar(); break;
@@ -333,7 +335,7 @@
   function iconoMarcador(c) {
     const n = S.paradas.indexOf(c.id) + 1, est = estadoCliente(c.id);
     const cls = 'rm-pin rm-pin-' + est + (n ? ' rm-pin-orden' : '');
-    const tam = n ? 32 : est === 'libre' ? 14 : 24;
+    const tam = n ? 34 : est === 'libre' ? 18 : 28;
     const txt = n || (est === 'entregado' ? '✓' : '');
     return { key: cls + n, tam, icon: L.divIcon({ className: 'rm-pin-caja', html: `<span class="${cls}">${txt}</span>`, iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) };
   }
@@ -371,7 +373,7 @@
     return `<div class="rm-tip-cab">${n ? `<span class="rm-tip-n">${n}</span>` : ''}<b>${esc(c.nombre)}</b></div>
       <div class="rm-tip-dir">${icono('map-pin')}<span>${esc(c.direccion || 'Sin dirección cargada')}</span></div>
       <div class="rm-tip-chips">${chips}</div>
-      <div class="rm-tip-accion">${n ? `Parada ${n} de ${S.paradas.length} · tocá para verla en la lista` : `Tocá para sumarla como parada ${S.paradas.length + 1}`}</div>`;
+      <div class="rm-tip-accion">${n ? `Parada ${n} de ${S.paradas.length} · tocá para verla en la lista` : estadoCliente(id) === 'entregado' ? 'Ya despachado · no se agrega a la ruta' : `Tocá para sumarla como parada ${S.paradas.length + 1}`}</div>`;
   }
   function clicMarcador(id) {
     if (S.ubicando || S.cargando) return;
@@ -429,7 +431,7 @@
   // ── Ruta óptima: propone el orden más corto para los pedidos del día ──
   // Entran los clientes con pedidos pendientes ubicados y las paradas que ya estaban en la ruta.
   function candidatosOptima() {
-    const ids = [...new Set([...S.paradas, ...S.pendientes.keys()])];
+    const ids = [...new Set([...S.paradas, ...S.pendientes.keys()])].filter(id => estadoCliente(id) !== 'entregado');
     return { ubicados: ids.filter(id => ubicado(S.clientes.get(id))), sinUbic: S.paradas.filter(id => !ubicado(S.clientes.get(id))),
       pendSinUbic: [...S.pendientes.keys()].filter(id => S.clientes.has(id) && !ubicado(S.clientes.get(id))).length };
   }
@@ -537,6 +539,7 @@
     const estado = S.cargando ? 'Cargando…' : S.guardando ? 'Guardando…' : !iguales(S.paradas, S.guardado) ? 'Sin guardar' : S.meta ? `Guardada${S.meta.actualizado_por ? ' por ' + esc(S.meta.actualizado_por) : ''}` : 'Sin ruta guardada';
     r.innerHTML = `<div class="rm-resumen-fila"><b class="rm-total">${n} parada${n === 1 ? '' : 's'}</b><span class="rm-estado ${!iguales(S.paradas, S.guardado) ? 'rm-sucio' : ''}">${estado}</span></div>
       <div class="rm-resumen-fila">${trazo}</div>
+      ${S.meta && iguales(S.paradas, S.guardado) ? `<p class="rm-nota">Ruta del ${esc(S.fecha.split('-').reverse().join('/'))} · disponible para Oscar, Joaquín y Thiago.</p>` : ''}
       ${pend ? `<p class="rm-nota"><span class="rm-punto rm-punto-pendiente"></span>${enRuta} de ${pend} cliente${pend === 1 ? '' : 's'} con pedidos pendientes en la ruta</p>` : ''}
       ${S.entregados.size ? `<p class="rm-nota"><span class="rm-punto rm-punto-entregado"></span>${S.entregados.size} cliente${S.entregados.size === 1 ? '' : 's'} con pedidos ya despachados</p>` : ''}
       ${sinUbic ? `<p class="rm-nota rm-nota-aviso">${sinUbic} parada${sinUbic === 1 ? '' : 's'} sin ubicación: no entra${sinUbic === 1 ? '' : 'n'} en el recorrido.</p>` : ''}`;
@@ -588,14 +591,14 @@
   function pintarSin() {
     const r = $('rm-raiz')?.querySelector('.rm-sin'); if (!r) return;
     const todos = [...S.clientes.values()].filter(c => !ubicado(c));
-    r.querySelector('summary').innerHTML = `${icono('map-pin')} Clientes sin ubicación <b>${todos.length}</b>`;
+    r.querySelector('summary').innerHTML = `${icono('map-pin')} Ubicaciones de clientes ${todos.length ? `<b>${todos.length} por ubicar</b>` : ''}`;
     const q = normal(S.buscar);
-    const lista = todos.filter(c => !q || normal(c.nombre + ' ' + (c.direccion || '')).includes(q))
+    const lista = (q ? [...S.clientes.values()] : todos).filter(c => !q || normal(c.nombre + ' ' + (c.direccion || '')).includes(q))
       .sort((a, b) => (S.pendientes.has(b.id) - S.pendientes.has(a.id)) || a.nombre.localeCompare(b.nombre, 'es'));
     const ul = r.querySelector('.rm-sin-lista');
-    ul.innerHTML = !todos.length ? '<li class="rm-suave">Todos los clientes tienen ubicación.</li>'
+    ul.innerHTML = !q && !todos.length ? '<li class="rm-suave">Buscá un cliente para corregir su pin.</li>'
       : (lista.slice(0, 40).map(c => `<li><span><b>${esc(c.nombre)}</b><small>${esc(c.direccion || 'Sin dirección')}${S.pendientes.has(c.id) ? ' · <span class="rm-ped">con pedido</span>' : ''}</small></span>
-          <button type="button" data-rm="ubicar" data-id="${esc(c.id)}" ${S.ubicando === c.id ? 'aria-pressed="true"' : ''}>${icono('map-pin')}Ubicar</button></li>`).join('')
+          <button type="button" data-rm="ubicar" data-id="${esc(c.id)}" ${S.ubicando === c.id ? 'aria-pressed="true"' : ''}>${icono('map-pin')}${ubicado(c) ? 'Corregir pin' : 'Ubicar'}</button></li>`).join('')
         || '<li class="rm-suave">Sin coincidencias.</li>') + (lista.length > 40 ? `<li class="rm-suave">Y ${lista.length - 40} más: buscá por nombre.</li>` : '');
   }
   function pintarUbicando() {
