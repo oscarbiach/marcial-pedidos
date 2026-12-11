@@ -49,6 +49,7 @@
       S.dias.clear(); S.busqueda=''; S.turno='todos';
       if (window.Preparacion) Preparacion.cerrar(false);
       if (window.RepartoControl) RepartoControl.cerrar(true);
+      window.RepartoMapa?.cerrar();
       if (mateo()) { activeTab = 'reparto'; repSel = []; }
     }
     navegacion();
@@ -248,7 +249,7 @@
     }
     const html = `${mateo()?'':`<header class="rv-header"><div><span class="rv-eyebrow">DEPÓSITO · REPARTO</span><h2>Preparación en vivo</h2></div>
       <div class="rv-status">${conexion}
-      <button data-rv="refresh" aria-label="Actualizar preparación">↻ Actualizar</button><button data-rv="hojas">Hojas de reparto</button></div></header>${resumen}`}
+      <button data-rv="refresh" aria-label="Actualizar preparación">↻ Actualizar</button>${window.RepartoMapa?.puede()?`<button data-rv="mapa">Ruta del día</button>`:""}<button data-rv="hojas">Hojas de reparto</button></div></header>${resumen}`}
       ${S.error ? `<div class="rv-error" role="alert">${esc(S.error)} <button data-rv="refresh">Reintentar</button></div>` : ''}
       ${mateo()||envia()?'':Turnos.filtros(S.turno,'data-rv-turno')}
       <div class="rv-board ${mateo() ? 'rv-mateo' : envia()?'rv-oficina':''}">${cols.map(e => {
@@ -379,6 +380,7 @@
     if (b.dataset.rv === 'remito' && envia()) RepartoControl.remito(b.dataset.id);
     if (b.dataset.rv === 'camioneta') RepartoControl.camioneta(pedidosVisibles().filter(p=>etapa(p.id)==='listo').map(p=>p.id));
     if (b.dataset.rv === 'hojas') { S.legacy = true; montar(); renderReparto(); }
+    if (b.dataset.rv === 'mapa') window.RepartoMapa?.abrir(b);
   }
   async function abrirArmado(id) {
     const p = S.pedidos.find(x => x.id === id);
