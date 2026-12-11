@@ -1,11 +1,19 @@
-/* Ruta del día: la oficina arma a mano el orden de las paradas sobre el mapa.
-   Nada se reordena solo. OSRM solo dibuja el recorrido en el orden elegido;
-   si no responde, se unen las paradas con líneas rectas. */
+/* Ruta del día: la oficina arma el orden de las paradas sobre el mapa.
+   El orden lo decide quien arma la ruta; "Ruta óptima" solo propone un orden
+   con los pedidos del día, que se puede revisar, deshacer o guardar.
+   OSRM dibuja el recorrido en el orden elegido; si no responde, se unen las paradas con líneas rectas. */
 (function () {
   'use strict';
   const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
+  const OSRM_TABLA = 'https://router.project-osrm.org/table/v1/driving/';
   const LEAFLET = 'vendor/leaflet-1.9.4/';
-  const CENTRO = [-31.6333, -60.7000]; // Santa Fe capital
+  // Zona con la que abre el mapa: Santa Fe, Santo Tomé y Colastiné (de Empalme San Carlos a San José del Rincón).
+  const VISTA = [[-31.725, -60.83], [-31.535, -60.555]];
+  // Mapa base sin íconos de hospitales ni comercios, para que se lean los pines.
+  // Si no responde, se pasa al mapa de OpenStreetMap.
+  const MAPA_BASE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+  const MAPA_RESPALDO = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const OSM_ATRIB = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
   const EDITORES = ['Oscar', 'Thiago', 'Joaquin'];
   const $ = id => document.getElementById(id);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,9 +21,9 @@
   const normal = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   const iguales = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
   const ubicado = c => c && Number.isFinite(c.latitud) && Number.isFinite(c.longitud);
-  const S = { abierto: false, fecha: '', clientes: new Map(), pendientes: new Map(), paradas: [], guardado: [], version: 0,
+  const S = { abierto: false, fecha: '', clientes: new Map(), pendientes: new Map(), entregados: new Map(), optimizando: false, anterior: null, paradas: [], guardado: [], version: 0,
     meta: null, cargando: false, guardando: false, aviso: null, conflicto: false, soloPendientes: false, ubicando: null,
-    buscar: '', ruta: { key: '', modo: null }, generacion: 0, encuadrar: false, opener: null, drag: null };
+    buscar: '', ruta: { key: '', modo: null }, generacion: 0, opener: null, drag: null };
   let mapa, capa, linea, marcadores = new Map(), leaflet, trazoTimer, trazoCtrl;
 
   // state, sb, hoyArg y toast son globales del script principal de index.html.
@@ -52,6 +60,7 @@
         <aside class="rm-panel" aria-label="Paradas de la ruta">
           <div class="rm-resumen" aria-live="polite"></div>
           <div class="rm-aviso"></div>
+          <div class="rm-sugerencia"></div>
           <ol class="rm-lista"></ol>
           <div class="rm-acciones"></div>
           <details class="rm-sin"><summary></summary>
@@ -89,6 +98,7 @@
     catch (e) { S.aviso = { tipo: 'error', texto: e.message }; pintarPanel(); return; }
     if (!S.abierto) return;
     iniciarMapa();
+    vistaInicial();
     await cargar();
   }
 
@@ -102,13 +112,33 @@
     if (S.opener?.isConnected) S.opener.focus({ preventScroll: true });
   }
 
+  // En pantallas angostas la zona entera queda muy lejos: no se aleja más de 11,5.
+  function vistaInicial() {
+    mapa.invalidateSize({ animate: false });
+    mapa.fitBounds(VISTA, { animate: false });
+    if (mapa.getZoom() < 11.5) mapa.setView(L.latLngBounds(VISTA).getCenter(), 11.5, { animate: false });
+  }
   function iniciarMapa() {
     if (mapa) { requestAnimationFrame(() => mapa.invalidateSize()); return; }
-    mapa = L.map('rm-mapa', { zoomControl: true, attributionControl: true }).setView(CENTRO, 11);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
-    }).addTo(mapa);
+    mapa = L.map('rm-mapa', { zoomControl: true, attributionControl: true, zoomSnap: 0.5 }).fitBounds(VISTA);
+    const base = L.tileLayer(MAPA_BASE, { maxZoom: 19, attribution: 'Mapa &copy; Esri, HERE, Garmin, ' + OSM_ATRIB }).addTo(mapa);
+    let fallas = 0, cargadas = 0;
+    base.on('tileload', () => { cargadas++; });
+    base.on('tileerror', () => {
+      if (++fallas < 4 || cargadas > fallas || !mapa.hasLayer(base) || !navigator.onLine) return;
+      mapa.removeLayer(base);
+      L.tileLayer(MAPA_RESPALDO, { maxZoom: 19, attribution: OSM_ATRIB }).addTo(mapa);
+    });
     capa = L.layerGroup().addTo(mapa);
+    const leyenda = L.control({ position: 'bottomleft' });
+    leyenda.onAdd = () => {
+      const d = L.DomUtil.create('div', 'rm-leyenda');
+      d.innerHTML = `<span><i class="rm-ley rm-ley-libre"></i>Sin pedido</span><span><i class="rm-ley rm-ley-pendiente"></i>Pedido pendiente</span>
+        <span><i class="rm-ley rm-ley-entregado">✓</i>Despachado</span><span><i class="rm-ley rm-ley-orden">1</i>En la ruta</span>`;
+      L.DomEvent.disableClickPropagation(d);
+      return d;
+    };
+    leyenda.addTo(mapa);
     mapa.on('click', e => { if (S.ubicando) ubicar(S.ubicando, e.latlng); });
     requestAnimationFrame(() => mapa.invalidateSize());
   }
@@ -121,7 +151,7 @@
       const [cli, ruta, ped] = await Promise.all([
         sb.from('clientes').select('id,nombre,direccion,latitud,longitud').is('eliminado_en', null).order('nombre').range(0, 4999),
         sb.from('repartos_del_dia').select('*').eq('fecha', fecha).maybeSingle(),
-        sb.from('pedidos').select('cliente_id,cliente').eq('fecha_entrega', fecha).eq('estado', 'Pendiente')
+        sb.from('pedidos').select('cliente_id,cliente,estado').eq('fecha_entrega', fecha).in('estado', ['Pendiente', 'Despachado'])
           .is('eliminado_en', null).not('retiro', 'is', true)
       ]);
       const err = cli.error || ruta.error || ped.error;
@@ -129,11 +159,13 @@
       if (gen !== S.generacion) return;
       S.clientes = new Map(cli.data.map(c => [c.id, { ...c, latitud: c.latitud == null ? null : Number(c.latitud), longitud: c.longitud == null ? null : Number(c.longitud) }]));
       const porNombre = new Map(cli.data.map(c => [normal(c.nombre), c.id]));
-      S.pendientes = new Map();
+      S.pendientes = new Map(); S.entregados = new Map();
       for (const p of ped.data) {
         const id = p.cliente_id && S.clientes.has(p.cliente_id) ? p.cliente_id : porNombre.get(normal(p.cliente));
-        if (id) S.pendientes.set(id, (S.pendientes.get(id) || 0) + 1);
+        const m = p.estado === 'Despachado' ? S.entregados : S.pendientes;
+        if (id) m.set(id, (m.get(id) || 0) + 1);
       }
+      S.anterior = null;
       S.meta = ruta.data || null;
       S.version = ruta.data?.version || 0;
       S.guardado = (ruta.data?.paradas || []).slice();
@@ -146,7 +178,6 @@
         S.aviso = { tipo: 'info', texto: 'Recuperamos cambios sin guardar de esta ruta.' };
       } else if (borrador) borrarBorrador(fecha);
       if (quitadas) S.aviso = { tipo: 'aviso', texto: `${quitadas === 1 ? 'Una parada se quitó' : quitadas + ' paradas se quitaron'} porque el cliente ya no está activo. Guardá para confirmar.` };
-      S.encuadrar = true;
     } catch (e) {
       if (gen !== S.generacion) return;
       S.aviso = { tipo: 'error', texto: navigator.onLine ? 'No se pudo cargar la ruta. ' + mensaje(e) : 'Sin conexión: no se pudo cargar la ruta.', reintentar: true };
@@ -184,10 +215,10 @@
     const lat = Math.round(latlng.lat * 1e6) / 1e6, lng = Math.round(latlng.lng * 1e6) / 1e6;
     S.ubicando = null; pintarUbicando();
     const antes = { latitud: c.latitud, longitud: c.longitud };
-    c.latitud = lat; c.longitud = lng; refrescar(false);
+    c.latitud = lat; c.longitud = lng; refrescar();
     const { error } = await sb.rpc('cliente_ubicar', { p_id: id, p_latitud: lat, p_longitud: lng });
     if (error) {
-      Object.assign(c, antes); refrescar(false);
+      Object.assign(c, antes); refrescar();
       toast(navigator.onLine ? 'No se pudo guardar la ubicación. ' + mensaje(error) : 'Sin conexión: la ubicación no se guardó.');
       return;
     }
@@ -216,7 +247,7 @@
     if (S.cargando) return;
     S.paradas = nuevas;
     if (S.aviso?.tipo !== 'error') S.aviso = null;
-    guardarBorrador(); refrescar(false);
+    guardarBorrador(); refrescar();
   }
   const agregar = id => { if (!S.paradas.includes(id)) cambiarParadas([...S.paradas, id]); };
   const quitar = id => cambiarParadas(S.paradas.filter(x => x !== id));
@@ -237,13 +268,15 @@
       case 'cancelar-ubicar': S.ubicando = null; pintarUbicando(); break;
       case 'ver': verEnMapa(id); break;
       case 'guardar': guardar(); break;
-      case 'descartar': borrarBorrador(S.fecha); S.paradas = S.guardado.filter(x => S.clientes.has(x)); S.aviso = null; refrescar(false); break;
+      case 'optima': armarOptima(); break;
+      case 'volver': volverAnterior(); break;
+      case 'descartar': borrarBorrador(S.fecha); S.paradas = S.guardado.filter(x => S.clientes.has(x)); S.aviso = null; refrescar(); break;
       case 'recargar': borrarBorrador(S.fecha); cargar(); break;
     }
   }
   function cambio(e) {
     const t = e.target;
-    if (t.dataset.rm === 'pendientes') { S.soloPendientes = t.checked; refrescar(false); }
+    if (t.dataset.rm === 'pendientes') { S.soloPendientes = t.checked; refrescar(); }
     if (t.dataset.rm === 'fecha' && t.value && t.value !== S.fecha) {
       if (S.paradas.length && !iguales(S.paradas, S.guardado)) toast('Los cambios sin guardar del otro día quedaron en este equipo.');
       S.fecha = t.value; S.ubicando = null; pintarUbicando(); cargar();
@@ -287,41 +320,51 @@
   }
 
   // ── Mapa ────────────────────────────────────────────────────────────
+  // Un pedido pendiente manda sobre uno ya despachado del mismo cliente.
+  const estadoCliente = id => S.pendientes.has(id) ? 'pendiente' : S.entregados.has(id) ? 'entregado' : 'libre';
+  const conPedido = id => S.pendientes.has(id) || S.entregados.has(id);
   function iconoMarcador(c) {
-    const n = S.paradas.indexOf(c.id) + 1, pend = S.pendientes.has(c.id);
-    const cls = 'rm-pin' + (n ? ' rm-pin-orden' : '') + (pend ? ' rm-pin-pendiente' : '');
-    const tam = n ? 32 : 20;
-    return { key: cls + n, icon: L.divIcon({ className: 'rm-pin-caja', html: `<span class="${cls}">${n || ''}</span>`, iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) };
+    const n = S.paradas.indexOf(c.id) + 1, est = estadoCliente(c.id);
+    const cls = 'rm-pin rm-pin-' + est + (n ? ' rm-pin-orden' : '');
+    const tam = n ? 32 : est === 'libre' ? 14 : 24;
+    const txt = n || (est === 'entregado' ? '✓' : '');
+    return { key: cls + n, tam, icon: L.divIcon({ className: 'rm-pin-caja', html: `<span class="${cls}">${txt}</span>`, iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) };
   }
   function actualizarMarcadores() {
     if (!mapa) return;
     const visibles = new Set();
     for (const c of S.clientes.values()) {
       if (!ubicado(c)) continue;
-      if (S.soloPendientes && !S.pendientes.has(c.id) && !S.paradas.includes(c.id)) continue;
+      if (S.soloPendientes && !conPedido(c.id) && !S.paradas.includes(c.id)) continue;
       visibles.add(c.id);
-      const { key, icon } = iconoMarcador(c);
+      const { key, icon, tam } = iconoMarcador(c);
       let m = marcadores.get(c.id);
       if (!m) {
         m = L.marker([c.latitud, c.longitud], { icon, keyboard: true, title: c.nombre, riseOnHover: true });
         m._rmKey = key;
-        m.bindTooltip(() => tooltip(c.id), { direction: 'top', offset: [0, -12] });
+        m.bindTooltip(() => tooltip(c.id), { direction: 'top', offset: [0, -tam / 2 - 4], className: 'rm-tip', opacity: 1 });
         m.on('click', () => clicMarcador(c.id));
         m.on('keypress', ev => { if (ev.originalEvent.key === 'Enter') clicMarcador(c.id); });
         m.addTo(capa); marcadores.set(c.id, m);
       } else {
         const ll = m.getLatLng();
         if (ll.lat !== c.latitud || ll.lng !== c.longitud) m.setLatLng([c.latitud, c.longitud]);
-        if (m._rmKey !== key) { m.setIcon(icon); m._rmKey = key; }
+        if (m._rmKey !== key) { m.setIcon(icon); m._rmKey = key; m.getTooltip().options.offset = [0, -tam / 2 - 4]; }
+        if (m.isTooltipOpen()) m.getTooltip().update();
       }
-      m.setZIndexOffset(S.paradas.includes(c.id) ? 1000 : S.pendientes.has(c.id) ? 500 : 0);
+      m.setZIndexOffset(S.paradas.includes(c.id) ? 1000 : S.pendientes.has(c.id) ? 600 : S.entregados.has(c.id) ? 400 : 0);
     }
     for (const [id, m] of marcadores) if (!visibles.has(id)) { capa.removeLayer(m); marcadores.delete(id); }
   }
   function tooltip(id) {
     const c = S.clientes.get(id); if (!c) return '';
-    const n = S.paradas.indexOf(id) + 1, p = S.pendientes.get(id);
-    return `<b>${n ? n + '. ' : ''}${esc(c.nombre)}</b>${c.direccion ? '<br>' + esc(c.direccion) : ''}${p ? `<br><span class="rm-tip-ped">${p} pedido${p > 1 ? 's' : ''} para el día</span>` : ''}${n ? '' : '<br><i>Tocá para agregar a la ruta</i>'}`;
+    const n = S.paradas.indexOf(id) + 1, p = S.pendientes.get(id), d = S.entregados.get(id);
+    const chips = [p ? `<span class="rm-chip rm-chip-pendiente">${p} pedido${p > 1 ? 's' : ''} pendiente${p > 1 ? 's' : ''}</span>` : '',
+      d ? `<span class="rm-chip rm-chip-entregado">✓ ${d} despachado${d > 1 ? 's' : ''}</span>` : ''].join('') || '<span class="rm-chip">Sin pedidos este día</span>';
+    return `<div class="rm-tip-cab">${n ? `<span class="rm-tip-n">${n}</span>` : ''}<b>${esc(c.nombre)}</b></div>
+      <div class="rm-tip-dir">${icono('map-pin')}<span>${esc(c.direccion || 'Sin dirección cargada')}</span></div>
+      <div class="rm-tip-chips">${chips}</div>
+      <div class="rm-tip-accion">${n ? `Parada ${n} de ${S.paradas.length} · tocá para verla en la lista` : `Tocá para sumarla como parada ${S.paradas.length + 1}`}</div>`;
   }
   function clicMarcador(id) {
     if (S.ubicando || S.cargando) return;
@@ -332,9 +375,10 @@
   function encuadrar() {
     if (!mapa) return;
     const puntos = S.paradas.map(id => S.clientes.get(id)).filter(ubicado);
-    const base = puntos.length >= 2 ? puntos : [...S.clientes.values()].filter(c => ubicado(c) && (!S.soloPendientes || S.pendientes.has(c.id)));
-    if (base.length === 1) mapa.setView([base[0].latitud, base[0].longitud], 15);
-    else if (base.length) mapa.fitBounds(L.latLngBounds(base.map(c => [c.latitud, c.longitud])), { padding: [36, 36], maxZoom: 16 });
+    if (puntos.length < 2) return;
+    // Solo mueve el mapa si alguna parada quedó fuera de la vista actual.
+    const b = L.latLngBounds(puntos.map(c => [c.latitud, c.longitud]));
+    if (!mapa.getBounds().pad(-0.05).contains(b)) mapa.fitBounds(b, { padding: [48, 48], maxZoom: 15 });
   }
 
   // ── Trazado: respeta el orden manual ────────────────────────────────
@@ -373,6 +417,86 @@
     quitarLinea();
     linea = L.polyline(latlngs, { color: recta ? '#5B87BF' : '#1F4675', weight: recta ? 3 : 5, opacity: provisoria ? .45 : .9, dashArray: recta ? '8 8' : null, interactive: false }).addTo(mapa);
   }
+  // ── Ruta óptima: propone el orden más corto para los pedidos del día ──
+  // Entran los clientes con pedidos pendientes ubicados y las paradas que ya estaban en la ruta.
+  function candidatosOptima() {
+    const ids = [...new Set([...S.paradas, ...S.pendientes.keys()])];
+    return { ubicados: ids.filter(id => ubicado(S.clientes.get(id))), sinUbic: S.paradas.filter(id => !ubicado(S.clientes.get(id))),
+      pendSinUbic: [...S.pendientes.keys()].filter(id => S.clientes.has(id) && !ubicado(S.clientes.get(id))).length };
+  }
+  async function matrizViaje(puntos) {
+    if (navigator.onLine && puntos.length <= 100) {
+      const ctrl = new AbortController(), limite = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        const coords = puntos.map(c => `${c.longitud.toFixed(6)},${c.latitud.toFixed(6)}`).join(';');
+        const r = await fetch(`${OSRM_TABLA}${coords}?annotations=duration,distance`, { signal: ctrl.signal });
+        if (!r.ok) throw new Error('OSRM ' + r.status);
+        const j = await r.json();
+        const ok = j.code === 'Ok' && j.durations?.length === puntos.length && j.durations.every(f => f.every(Number.isFinite));
+        if (ok) return { costo: j.durations, calles: true };
+      } catch (_) { /* sigue con distancias en línea recta */ } finally { clearTimeout(limite); }
+    }
+    return { costo: puntos.map(a => puntos.map(b => a === b ? 0 : distanciaRecta([a, b]))), calles: false };
+  }
+  // Camino abierto más corto (sin volver al inicio). Exacto hasta 8 paradas; si no, vecino más cercano + 2-opt + or-opt.
+  function ordenOptimo(m) {
+    const n = m.length, costo = p => { let s = 0; for (let i = 1; i < p.length; i++) s += m[p[i - 1]][p[i]]; return s; };
+    if (n <= 2) return [...Array(n).keys()];
+    if (n <= 8) {
+      let mejor = null, mejorC = Infinity;
+      const permutar = (p, resto) => {
+        if (!resto.length) { const c = costo(p); if (c < mejorC) { mejorC = c; mejor = p.slice(); } return; }
+        for (let i = 0; i < resto.length; i++) { p.push(resto[i]); permutar(p, resto.filter((_, j) => j !== i)); p.pop(); }
+      };
+      permutar([], [...Array(n).keys()]);
+      return mejor;
+    }
+    let mejor = null, mejorC = Infinity;
+    for (let s = 0; s < n; s++) {
+      const p = [s], libre = new Set([...Array(n).keys()].filter(x => x !== s));
+      while (libre.size) { let b = -1; for (const x of libre) if (b < 0 || m[p.at(-1)][x] < m[p.at(-1)][b]) b = x; p.push(b); libre.delete(b); }
+      const c = costo(p); if (c < mejorC) { mejorC = c; mejor = p; }
+    }
+    let p = mejor, c = mejorC, mejoro = true, vueltas = 0;
+    while (mejoro && vueltas++ < 50) {
+      mejoro = false;
+      for (let i = 0; i < n - 1; i++) for (let k = i + 1; k < n; k++) {
+        const q = [...p.slice(0, i), ...p.slice(i, k + 1).reverse(), ...p.slice(k + 1)], cq = costo(q);
+        if (cq < c - 1e-6) { p = q; c = cq; mejoro = true; }
+      }
+      for (let len = 1; len <= 3; len++) for (let i = 0; i + len <= n; i++) {
+        const tramo = p.slice(i, i + len), resto = [...p.slice(0, i), ...p.slice(i + len)];
+        for (let j = 0; j <= resto.length; j++) {
+          if (j === i) continue;
+          const q = [...resto.slice(0, j), ...tramo, ...resto.slice(j)], cq = costo(q);
+          if (cq < c - 1e-6) { p = q; c = cq; mejoro = true; break; }
+        }
+      }
+    }
+    return p;
+  }
+  async function armarOptima() {
+    if (S.optimizando || S.cargando) return;
+    const { ubicados, sinUbic } = candidatosOptima();
+    if (ubicados.length < 2) return;
+    const fecha = S.fecha, gen = S.generacion, antes = S.paradas.slice();
+    S.optimizando = true; pintarSugerencia();
+    try {
+      const puntos = ubicados.map(id => S.clientes.get(id));
+      const { costo, calles } = await matrizViaje(puntos);
+      if (fecha !== S.fecha || gen !== S.generacion || !S.abierto) return;
+      const orden = ordenOptimo(costo).map(i => ubicados[i]);
+      cambiarParadas([...orden, ...sinUbic]);
+      S.anterior = antes.length && !iguales(antes, S.paradas) ? antes : null;
+      S.aviso = { tipo: 'info', texto: `Ruta óptima armada con ${orden.length} paradas${calles ? '' : ' (estimada en línea recta: no se pudo consultar el recorrido por calles)'}. Revisala y guardala si te sirve.`, volver: !!S.anterior };
+      pintarAviso(); encuadrar();
+    } finally { S.optimizando = false; pintarSugerencia(); }
+  }
+  function volverAnterior() {
+    if (!S.anterior) return;
+    const p = S.anterior.filter(id => S.clientes.has(id)); S.anterior = null; S.aviso = null; cambiarParadas(p);
+  }
+
   function quitarLinea() { if (linea) { mapa.removeLayer(linea); linea = null; } }
   function distanciaRecta(p) {
     let d = 0; const rad = x => x * Math.PI / 180;
@@ -385,12 +509,11 @@
   }
 
   // ── Panel ───────────────────────────────────────────────────────────
-  function refrescar(conEncuadre = true) {
+  function refrescar() {
     if (!S.abierto) return;
     pintarPanel(); actualizarMarcadores(); trazar();
-    if (conEncuadre && S.encuadrar && mapa) { S.encuadrar = false; encuadrar(); }
   }
-  function pintarPanel() { pintarResumen(); pintarAviso(); pintarLista(); pintarAcciones(); pintarSin(); pintarUbicando(); }
+  function pintarPanel() { pintarResumen(); pintarAviso(); pintarSugerencia(); pintarLista(); pintarAcciones(); pintarSin(); pintarUbicando(); }
   const km = m => m >= 1000 ? (m / 1000).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' km' : Math.round(m) + ' m';
   const minutos = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
   function pintarResumen() {
@@ -404,14 +527,25 @@
     const estado = S.cargando ? 'Cargando…' : S.guardando ? 'Guardando…' : !iguales(S.paradas, S.guardado) ? 'Sin guardar' : S.meta ? `Guardada${S.meta.actualizado_por ? ' por ' + esc(S.meta.actualizado_por) : ''}` : 'Sin ruta guardada';
     r.innerHTML = `<div class="rm-resumen-fila"><b class="rm-total">${n} parada${n === 1 ? '' : 's'}</b><span class="rm-estado ${!iguales(S.paradas, S.guardado) ? 'rm-sucio' : ''}">${estado}</span></div>
       <div class="rm-resumen-fila">${trazo}</div>
-      ${pend ? `<p class="rm-nota"><span class="rm-punto rm-punto-pendiente"></span>${enRuta} de ${pend} cliente${pend === 1 ? '' : 's'} con pedidos del día en la ruta</p>` : ''}
+      ${pend ? `<p class="rm-nota"><span class="rm-punto rm-punto-pendiente"></span>${enRuta} de ${pend} cliente${pend === 1 ? '' : 's'} con pedidos pendientes en la ruta</p>` : ''}
+      ${S.entregados.size ? `<p class="rm-nota"><span class="rm-punto rm-punto-entregado"></span>${S.entregados.size} cliente${S.entregados.size === 1 ? '' : 's'} con pedidos ya despachados</p>` : ''}
       ${sinUbic ? `<p class="rm-nota rm-nota-aviso">${sinUbic} parada${sinUbic === 1 ? '' : 's'} sin ubicación: no entra${sinUbic === 1 ? '' : 'n'} en el recorrido.</p>` : ''}`;
   }
   function pintarAviso() {
     const r = $('rm-raiz')?.querySelector('.rm-aviso'); if (!r) return;
     const a = S.aviso;
     r.innerHTML = !a ? '' : `<div class="rm-msg rm-msg-${a.tipo}" role="${a.tipo === 'error' ? 'alert' : 'status'}">${esc(a.texto)}
-      ${S.conflicto ? '<button type="button" data-rm="recargar">Recargar ruta</button>' : a.reintentar ? '<button type="button" data-rm="recargar">Reintentar</button>' : a.guardar ? '<button type="button" data-rm="guardar">Reintentar</button>' : ''}</div>`;
+      ${S.conflicto ? '<button type="button" data-rm="recargar">Recargar ruta</button>' : a.reintentar ? '<button type="button" data-rm="recargar">Reintentar</button>' : a.guardar ? '<button type="button" data-rm="guardar">Reintentar</button>' : a.volver && S.anterior ? '<button type="button" data-rm="volver">Volver al orden anterior</button>' : ''}</div>`;
+  }
+  function pintarSugerencia() {
+    const r = $('rm-raiz')?.querySelector('.rm-sugerencia'); if (!r) return;
+    const { ubicados, pendSinUbic } = candidatosOptima(), pend = S.pendientes.size;
+    if (S.cargando || !pend || ubicados.length < 2) { r.innerHTML = ''; return; }
+    const extra = S.paradas.filter(id => !S.pendientes.has(id) && ubicado(S.clientes.get(id))).length;
+    r.innerHTML = `<div class="rm-sug">
+      <div class="rm-sug-txt"><b>${S.optimizando ? 'Calculando el mejor orden…' : 'Ruta óptima'}</b>
+        <span>Ordena los ${pend} cliente${pend === 1 ? '' : 's'} con pedidos pendientes${extra ? ` y ${extra === 1 ? 'la otra parada' : 'las otras ' + extra + ' paradas'} de la ruta` : ''} por el recorrido más corto. No se guarda hasta que toques Guardar.${pendSinUbic ? ` ${pendSinUbic} sin ubicación queda${pendSinUbic === 1 ? '' : 'n'} afuera.` : ''}</span></div>
+      <button type="button" class="rm-sug-btn" data-rm="optima" ${S.optimizando || S.guardando ? 'disabled' : ''}>${icono('truck')}${S.optimizando ? 'Calculando…' : 'Armar ruta óptima'}</button></div>`;
   }
   function pintarLista() {
     const r = $('rm-raiz')?.querySelector('.rm-lista'); if (!r) return;
