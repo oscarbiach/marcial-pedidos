@@ -23,7 +23,7 @@ def local_ip():
 
 async def run(folder):
     data = json.loads((folder / 'config.local.json').read_text(encoding='utf-8-sig'))
-    cameras = {c['id']: (c['nombre'], Camera(c['rtsp'], False, c.get('posicion'))) for c in data['camaras']}
+    cameras = {c['id']: (c['nombre'], Camera(c['rtsp'], False, c.get('posicion'), c.get('ptz'))) for c in data['camaras']}
     password = (folder / 'clave.local.txt').read_text().strip()
     if len(password) < 16:
         raise ValueError('Falta una clave de conexión segura')

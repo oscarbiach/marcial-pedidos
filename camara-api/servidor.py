@@ -26,7 +26,7 @@ VIEWER = Path(__file__).with_name("visor.html")
 
 
 class Camera:
-    def __init__(self, source, demo, preset=None):
+    def __init__(self, source, demo, preset=None, ptz=None):
         self.demo = demo
         self.source = source
         self.frame = None
@@ -37,8 +37,38 @@ class Camera:
         self.worker = None
         self.binary = imageio_ffmpeg.get_ffmpeg_exe()
         self.preset = preset
+        self.ptz = ptz or preset
         self.pose_lock = asyncio.Lock()
         self.last_pose = 0
+
+    async def command_ptz(self, method, inside, config=None):
+        p = config or self.ptz
+        action = 'http://www.onvif.org/ver20/ptz/wsdl/' + method
+        body = ('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tt="http://www.onvif.org/ver10/schema" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl"><s:Body>'
+                f'<tptz:{method}><tptz:ProfileToken>' + escape(p['perfil']) + '</tptz:ProfileToken>'
+                + inside + f'</tptz:{method}></s:Body></s:Envelope>')
+        async with ClientSession(timeout=ClientTimeout(total=3)) as client:
+            async with client.post(p['url'], data=body.encode(), headers={'Content-Type':f'application/soap+xml; charset=utf-8; action="{action}"', 'SOAPAction':f'"{action}"'}) as response:
+                content = await response.text()
+                if response.status != 200 or 'Fault' in content:
+                    raise ValueError('La cámara rechazó el movimiento')
+
+    async def move(self, direction):
+        vectors = {'izquierda':(-1,0), 'derecha':(1,0), 'arriba':(0,1), 'abajo':(0,-1)}
+        if direction not in vectors:
+            raise web.HTTPBadRequest()
+        if not self.ptz:
+            raise web.HTTPConflict(text='Esta cámara no tiene control de movimiento')
+        if self.pose_lock.locked():
+            raise web.HTTPConflict(text='Movimiento en curso')
+        async with self.pose_lock:
+            x,y = vectors[direction]
+            try:
+                await self.command_ptz('ContinuousMove', f'<tptz:Velocity><tt:PanTilt x="{x}" y="{y}"/></tptz:Velocity><tptz:Timeout>PT1S</tptz:Timeout>')
+                await asyncio.sleep(0.15)
+            finally:
+                # Corte en la propia cámara + Stop: no depende de soltar un botón ni del navegador.
+                await self.command_ptz('Stop', '<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>false</tptz:Zoom>')
 
     async def position(self):
         if not self.preset:
@@ -46,16 +76,7 @@ class Camera:
         async with self.pose_lock:
             if time.monotonic() - self.last_pose < 5:
                 return True
-            p = self.preset
-            body = ('<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body>'
-                    '<GotoPreset xmlns="http://www.onvif.org/ver20/ptz/wsdl"><ProfileToken>'
-                    + escape(p['perfil']) + '</ProfileToken><PresetToken>' + escape(p['token'])
-                    + '</PresetToken></GotoPreset></s:Body></s:Envelope>')
-            async with ClientSession(timeout=ClientTimeout(total=6)) as client:
-                async with client.post(p['url'], data=body.encode(), headers={'Content-Type':'application/soap+xml'}) as response:
-                    content = await response.text()
-                    if response.status != 200 or 'Fault' in content:
-                        raise ValueError('No se pudo recuperar la posición')
+            await self.command_ptz('GotoPreset', '<tptz:PresetToken>' + escape(self.preset['token']) + '</tptz:PresetToken>', self.preset)
             self.last_pose = time.monotonic()
             return True
 
@@ -178,7 +199,7 @@ def application(camera, password, loopback, cameras=None, allowed_origins=None, 
         return item[1]
 
     async def catalog(request):
-        return web.json_response({"camaras": [{"id": key, "nombre": name} for key, (name, _) in cameras.items()]})
+        return web.json_response({"camaras": [{"id": key, "nombre": name, "movimiento": bool(getattr(device, 'ptz', None))} for key, (name, device) in cameras.items()]})
 
     async def status(request):
         camera = selected(request)
@@ -193,6 +214,13 @@ def application(camera, password, loopback, cameras=None, allowed_origins=None, 
         except (OSError, ValueError, asyncio.TimeoutError, ClientError):
             raise web.HTTPServiceUnavailable(text='No se pudo recuperar la posición')
         return web.json_response({'posicion': 'guardada' if moved else 'sin_cambios'})
+
+    async def move(request):
+        try:
+            await selected(request).move(request.match_info['direction'])
+        except (OSError, ValueError, asyncio.TimeoutError, ClientError):
+            raise web.HTTPServiceUnavailable(text='No se pudo mover la cámara')
+        return web.json_response({'ok': True})
 
     def require_live(camera):
         if not camera.ready():
@@ -233,6 +261,7 @@ def application(camera, password, loopback, cameras=None, allowed_origins=None, 
     app.router.add_get("/api/camaras/{camera_id}/foto.jpg", photo)
     app.router.add_get("/api/camaras/{camera_id}/vivo.mjpeg", live)
     app.router.add_post("/api/camaras/{camera_id}/abrir", position)
+    app.router.add_post("/api/camaras/{camera_id}/mover/{direction}", move)
     app.router.add_route("OPTIONS", "/api/{tail:.*}", preflight)
     return app
 
@@ -273,7 +302,7 @@ def main():
                 parsed = urlsplit(url)
                 if parsed.scheme != "rtsp" or not parsed.hostname:
                     raise ValueError()
-                cameras[key] = (name, Camera(url, False, entry.get('posicion')))
+                cameras[key] = (name, Camera(url, False, entry.get('posicion'), entry.get('ptz')))
             if not cameras:
                 raise ValueError()
         except (OSError, ValueError, KeyError, TypeError):

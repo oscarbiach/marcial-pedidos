@@ -30,6 +30,12 @@ Solo las cámaras que incluyan `posicion: {url: ENDPOINT_PTZ, perfil: PROFILE_TO
 
 El modo --demo se conserva para pruebas del servicio, pero el visor integrado lo rechaza expresamente.
 
+## Imagen y controles manuales
+
+El visor decodifica cada fotograma nuevo fuera del elemento visible y lo intercambia cuando está listo. Así conserva la imagen durante la decodificación y evita el parpadeo de Safari. Al perder señal o cerrar el visor se revocan todas las imágenes pendientes.
+
+Las cámaras con `ptz: {url: ENDPOINT_PTZ, perfil: PROFILE_TOKEN}` muestran cuatro flechas. `POST /api/camaras/ID/mover/DIRECCION` admite solamente arriba, abajo, izquierda y derecha; ejecuta un pulso corto y siempre envía Stop, además del límite de un segundo en la cámara. No encola movimientos de usuarios simultáneos. Un fallo del control no interrumpe el video. El seguimiento automático de V380 es independiente de estas órdenes y puede volver a mover la cámara; esta integración no afirma desactivarlo.
+
 ## Verificar
 
     python -m unittest discover -s camara-api -p test_servidor.py -v

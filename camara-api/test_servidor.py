@@ -5,12 +5,12 @@ import tempfile
 import ssl
 import plistlib
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
 from datetime import datetime, timedelta, timezone
 from cryptography import x509
 from preparar_red import prepare, renew
 from aiohttp.test_utils import TestClient, TestServer
-from servidor import application
+from servidor import application, Camera
 
 ORIGIN = "https://oscarbiach.github.io"
 
@@ -36,7 +36,7 @@ class CameraTests(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
     async def test_catalog_selection_and_stale(self):
         r = await self.client.get("/api/camaras", headers=self.headers)
-        self.assertEqual(await r.json(), {"camaras": [{"id":"entrada","nombre":"Entrada"},{"id":"patio","nombre":"Patio"}]})
+        self.assertEqual(await r.json(), {"camaras": [{"id":"entrada","nombre":"Entrada","movimiento":False},{"id":"patio","nombre":"Patio","movimiento":False}]})
         for key, content in [("entrada", b"foto-a"), ("patio", b"foto-b")]:
             r = await self.client.get("/api/camaras/"+key+"/foto.jpg",headers=self.headers)
             self.assertEqual(await r.read(),content)
@@ -85,6 +85,29 @@ class CameraTests(unittest.IsolatedAsyncioTestCase):
             await self.client.get('/api/camaras/entrada/estado',headers=self.headers)
         self.assertEqual(self.a.moves,1)
         self.assertFalse(hasattr(self.b,'moves'))
+
+    async def test_manual_move_requires_auth_and_valid_direction(self):
+        device=Camera('',False,ptz={'url':'http://camera.test/ptz','perfil':'perfil'})
+        self.a.move=device.move
+        device.command_ptz=AsyncMock()
+        path='/api/camaras/entrada/mover/derecha'
+        r=await self.client.get(path,headers=self.headers)
+        self.assertEqual(r.status,405)
+        r=await self.client.post(path,headers={'Origin':ORIGIN})
+        self.assertEqual(r.status,401)
+        device.command_ptz.assert_not_awaited()
+        r=await self.client.post('/api/camaras/entrada/mover/invalid',headers=self.headers)
+        self.assertEqual(r.status,400)
+        r=await self.client.post(path,headers=self.headers)
+        self.assertEqual(r.status,200)
+        self.assertEqual(device.command_ptz.await_args_list[0].args[0],'ContinuousMove')
+        self.assertIn('<tptz:Timeout>PT1S</tptz:Timeout>',device.command_ptz.await_args_list[0].args[1])
+        self.assertEqual(device.command_ptz.await_args_list[-1].args[0],'Stop')
+        device.command_ptz.reset_mock()
+        device.command_ptz.side_effect=[OSError('Corte de red'),None]
+        r=await self.client.post(path,headers=self.headers)
+        self.assertEqual(r.status,503)
+        self.assertEqual(device.command_ptz.await_args_list[-1].args[0],'Stop')
 
 class CertificateTests(unittest.IsolatedAsyncioTestCase):
     async def test_trust_profile_tls_and_renewal_keep_same_ca(self):

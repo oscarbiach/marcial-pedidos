@@ -7,6 +7,8 @@
   const esTablet = /iPad|iPhone|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const puestos = [...document.querySelectorAll('[data-camara-entrada]')];
   let dialogo, origen, timer, peticion, imagenURL, sesion = 0, servidor = '', autorizacion = '';
+  let control, moviendo = false;
+  const imagenes = new Set();
 
   function validar(valor) {
     let url;
@@ -25,13 +27,16 @@
     const img = dialogo.querySelector('img');
     img.hidden = true;
     img.removeAttribute('src');
-    if (imagenURL) URL.revokeObjectURL(imagenURL);
+    for (const url of imagenes) URL.revokeObjectURL(url);
+    imagenes.clear();
     imagenURL = null;
   }
   function detener() {
     sesion++;
     clearTimeout(timer);
     peticion?.abort();
+    control?.abort();
+    moviendo = false;
     limpiarImagen();
   }
   function estado(texto, vivo = false) {
@@ -63,13 +68,18 @@
       if (blob.type !== 'image/jpeg') throw Error('La cámara no entregó una imagen válida.');
       if (version !== sesion || document.hidden || !dialogo.open) return;
       const nueva = URL.createObjectURL(blob);
-      const img = dialogo.querySelector('img'), anterior = imagenURL;
-      imagenURL = nueva;
+      imagenes.add(nueva);
+      const img = new Image(), anterior = imagenURL;
+      img.alt = 'Imagen en vivo de la cámara seleccionada';
       img.src = nueva;
       try { await img.decode(); } catch { throw Error('No se pudo mostrar la imagen. Reintentando…'); }
-      finally { if (anterior) URL.revokeObjectURL(anterior); }
-      if (version !== sesion) return;
+      if (version !== sesion || peticion.signal.aborted || document.hidden || !dialogo.open) return;
+      // La imagen visible no cambia hasta que la siguiente está decodificada.
+      // Evita el destello negro de Safari al cambiar src en el mismo elemento.
       img.hidden = false;
+      dialogo.querySelector('.camara-video img').replaceWith(img);
+      imagenURL = nueva;
+      if (anterior) requestAnimationFrame(() => { URL.revokeObjectURL(anterior); imagenes.delete(anterior); });
       estado('En vivo', true);
     } catch (e) {
       if (version !== sesion) return;
@@ -85,6 +95,7 @@
     detener();
     const id = dialogo.querySelector('select').value;
     if (!id) return;
+    dialogo.querySelector('[data-camara-controles]').hidden = dialogo.querySelector('select').selectedOptions[0]?.dataset.movimiento !== 'true';
     try { localStorage.setItem(seleccion,id); } catch {}
     estado('Conectando…');
     const version = sesion;
@@ -102,6 +113,7 @@
     detener();
     const version = sesion;
     dialogo.querySelector('select').hidden = true;
+    dialogo.querySelector('[data-camara-controles]').hidden = true;
     const campo = dialogo.querySelector('[name=servidor]');
     try { servidor = validar(campo.value); }
     catch(e) { estado(e.message); return; }
@@ -116,7 +128,9 @@
       if (version !== sesion) return;
       if (!Array.isArray(datos.camaras) || !datos.camaras.length) throw Error('Cámara sin conectar.');
       const select = dialogo.querySelector('select');
-      select.replaceChildren(...datos.camaras.filter(c => /^[a-z0-9_-]+$/.test(c.id)).map(c => new Option(c.nombre,c.id)));
+      select.replaceChildren(...datos.camaras.filter(c => /^[a-z0-9_-]+$/.test(c.id)).map(c => {
+        const option = new Option(c.nombre,c.id); option.dataset.movimiento = String(c.movimiento === true); return option;
+      }));
       if (!select.options.length) throw Error('No hay cámaras configuradas.');
       let anterior;try { anterior = localStorage.getItem(seleccion); } catch {}
       if ([...select.options].some(o => o.value === anterior)) select.value = anterior;
@@ -131,6 +145,20 @@
       if (!e.auth && dialogo.open && !document.hidden) timer = setTimeout(() => conectar(false), 5000);
     } finally { clearTimeout(limite); }
   }
+  async function mover(direccion) {
+    if (!dialogo.open || moviendo || document.hidden || dialogo.querySelector('[data-camara-controles]').hidden) return;
+    const id = dialogo.querySelector('select').value, version = sesion;
+    if (!id) return;
+    moviendo = true;
+    const controller = control = new AbortController();
+    const limite = setTimeout(() => controller.abort(), 5000);
+    try {
+      await consultar('api/camaras/' + encodeURIComponent(id) + '/mover/' + direccion, controller.signal, 'POST');
+      if (version === sesion) dialogo.querySelector('[data-camara-aviso]').textContent = '';
+    } catch {
+      if (version === sesion) dialogo.querySelector('[data-camara-aviso]').textContent = 'No se pudo mover la cámara. Volvé a intentar.';
+    } finally { clearTimeout(limite); if (version === sesion) moviendo = false; }
+  }
   function abrir(boton) {
     origen = boton;
     if (!dialogo) {
@@ -138,7 +166,7 @@
       dialogo.id = 'camara-configuracion';
       dialogo.setAttribute('aria-labelledby','camara-titulo');
       dialogo.innerHTML = `<div class="camara-cab"><h2 id="camara-titulo">Cámaras</h2><button type="button" data-camara-cerrar aria-label="Cerrar cámaras">×</button></div>
-        <div class="camara-barra"><select aria-label="Elegir cámara" hidden></select><span data-camara-estado role="status">Cámara sin conectar</span></div>
+        <div class="camara-barra"><select aria-label="Elegir cámara" hidden></select><div class="camara-controles" data-camara-controles role="group" aria-label="Mover cámara" hidden><span>Mover</span><button type="button" data-camara-mover="izquierda" aria-label="Mover a la izquierda">←</button><button type="button" data-camara-mover="arriba" aria-label="Mover hacia arriba">↑</button><button type="button" data-camara-mover="abajo" aria-label="Mover hacia abajo">↓</button><button type="button" data-camara-mover="derecha" aria-label="Mover a la derecha">→</button></div><span data-camara-estado role="status">Cámara sin conectar</span></div>
         <div class="camara-video"><img alt="Imagen en vivo de la cámara seleccionada" hidden><div data-camara-vacio>La imagen aparecerá acá cuando haya señal.</div></div>
         <p data-camara-aviso aria-live="polite"></p>
         <details><summary>Configurar conexión</summary><form>
@@ -153,6 +181,7 @@
       document.body.append(dialogo);
       dialogo.querySelector('[data-camara-cerrar]').onclick = () => dialogo.close();
       dialogo.querySelector('select').onchange = () => { dialogo.querySelector('[data-camara-aviso]').textContent = ''; elegir(true); };
+      for (const boton of dialogo.querySelectorAll('[data-camara-mover]')) boton.onclick = () => mover(boton.dataset.camaraMover);
       dialogo.querySelector('form').onsubmit = e => { e.preventDefault(); conectar(true); };
       dialogo.addEventListener('close', () => {
         detener(); origen?.focus();
