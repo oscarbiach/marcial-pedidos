@@ -5,7 +5,7 @@
   'use strict';
   const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
   const LEAFLET = 'vendor/leaflet-1.9.4/';
-  const CENTRO = [-34.6037, -58.3816];
+  const CENTRO = [-31.6333, -60.7000]; // Santa Fe capital
   const EDITORES = ['Oscar', 'Thiago', 'Joaquin'];
   const $ = id => document.getElementById(id);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
