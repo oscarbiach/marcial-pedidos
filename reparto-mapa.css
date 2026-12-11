@@ -1,7 +1,11 @@
-/* Ruta del día: mapa a pantalla completa con la lista de paradas al costado (abajo en el celular). */
-body.rm-abierto { overflow:hidden; }
+/* Mapa conserva la navegación de la app y ocupa su propia pestaña. */
+body.mapa-visible main { max-width:none; padding:12px; }
+#pcNav [data-tab="mapa"][hidden], #bottomNav [data-tab="mapa"][hidden] { display:none!important; }
+.rm-turno{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700}
+.rm-turno select{font:750 13px system-ui;color:#165a79;background:#e8f5fa;border:1px solid #acd4e2;border-radius:10px;min-height:40px;padding:8px;max-width:180px}
+.rm .rm-llegada{display:inline-block;margin-top:5px;background:#dff4ed;color:#147454;padding:4px 8px;border-radius:7px;font-weight:750}
 .rm[hidden], .rm [hidden] { display:none !important; }
-.rm { position:fixed; inset:0; z-index:930; display:flex; flex-direction:column; background:var(--m-fondo,#F2F5F9); color:var(--m-tinta,#0F2238); font:14px var(--m-fuente,system-ui,sans-serif); }
+.rm { position:relative; height:calc(100dvh - 112px); min-height:520px; overflow:hidden; border:1px solid #d9e3ee; border-radius:18px; display:flex; flex-direction:column; background:var(--m-fondo,#F2F5F9); color:var(--m-tinta,#0F2238); font:14px var(--m-fuente,system-ui,sans-serif); }
 .rm button { font:inherit; cursor:pointer; min-height:40px; border:1px solid var(--m-linea-2,#CFD8E3); background:#fff; color:#29445f; border-radius:10px; padding:6px 12px; font-size:13px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; gap:6px; transition:background .18s, transform .18s; }
 .rm button:hover:not(:disabled) { background:#edf3fb; }
 .rm button:active:not(:disabled) { transform:scale(.97); }
@@ -16,6 +20,19 @@ body.rm-abierto { overflow:hidden; }
 .rm-fecha input { font:inherit; min-height:40px; padding:4px 10px; border:1px solid var(--m-linea-2,#CFD8E3); border-radius:10px; background:#fff; color:inherit; }
 .rm-check { min-height:40px; cursor:pointer; }
 .rm-check input { width:18px; height:18px; accent-color:var(--m-azul-500,#2F63A3); }
+.rm-check { padding:4px 9px; border-radius:10px; background:#f3f6fa; }
+.rm-check:has(:checked) { background:#e5efff; color:#1757a0; }
+.rm-filtro-reparto:has(:checked) { background:#d8f3e6; color:#116348; }
+.rm-ayuda { margin-top:16px; padding:14px; background:#edf4fb; border-radius:12px; color:#31536f; line-height:1.6; }
+.rm-ayuda .ico { vertical-align:middle; margin-right:6px; }
+.rm-estimado { background:#e6f4ef; color:#155849; border-radius:14px; padding:16px; width:100%; margin-top:8px; }
+.rm-estimado>span,.rm-estimado>strong,.rm-estimado>small { display:block; }
+.rm-estimado>strong { font-size:30px; letter-spacing:-1px; margin:4px 0; }
+.rm-estimado>small { font-size:12px; line-height:1.5; }
+.rm-estimado label { display:flex; gap:8px; align-items:center; margin-top:12px; font-size:12px; }
+.rm-estimado input { width:56px; border:1px solid #b2d4c5; padding:6px; border-radius:8px; font:inherit; background:white; }
+.rm-regreso { display:flex; align-items:center; gap:10px; background:#eef4f8; border-radius:12px; padding:14px; margin-top:8px; }
+.rm-regreso small { display:block; color:#5e6e84; margin-top:3px; }
 
 .rm-cuerpo { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 380px; }
 .rm-mapa-caja { position:relative; min-height:0; }
@@ -138,6 +155,8 @@ body.rm-abierto { overflow:hidden; }
 .rm .leaflet-control-zoom a { width:36px; height:36px; line-height:36px; }
 
 @media (max-width:767.98px) {
+  body.mapa-visible main { padding:6px; }
+  .rm { height:calc(100dvh - 150px); min-height:640px; border-radius:12px; }
   .rm-cab { flex-wrap:wrap; padding:calc(8px + env(safe-area-inset-top)) 12px 8px; gap:8px; }
   .rm-cab h2 { font-size:18px; }
   .rm-eyebrow { display:none; }
