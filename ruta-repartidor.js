@@ -1,92 +1,176 @@
 (function(){
  'use strict';
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- let root,mapa,capa,linea,canal,timer,fecha,datos=[],seleccion=null,guardando=false,cargando=false,ctrl;
+ const icono=n=>`<svg aria-hidden="true"><use href="marca/iconos.svg#i-${n}"/></svg>`;
+ const cantidad=n=>Number(n).toLocaleString('es-AR',{maximumFractionDigits:3});
+ const unidad=m=>({unidad:'un.',caja:'cajas',tira:'tiras',kg:'kg'}[m]||m||'un.');
+ const deposito={id:'deposito',nombre:'Distribuidora Marcial',direccion:'Marcial Candioti 2957',latitud:-31.642243,longitud:-60.696985};
+ let root,mapa,capa,linea,canal,timer,fecha,turno='',datos=[],seleccion=null,guardando=false,cargando=false,ctrl;
+ let vista='entrega',llegando=false,observador,previo,ultimoHtml='',ultimoAvance='',avisoTimer,revision=0,cargaToken=0;
+ const bajados=new Set();
  const elecciones=new Map();
  const completa=p=>p.pedidos.length>0&&p.pedidos.every(x=>x.entrega?.entregado);
  const siguiente=()=>datos.find(p=>p.pedidos.some(x=>!x.entrega?.entregado));
+ function tramoActual(){
+  if(!datos.length)return null;
+  const proxima=siguiente(),i=proxima?datos.indexOf(proxima):datos.length;
+  return {origen:i?datos[i-1]:deposito,destino:proxima||deposito,numero:i+1,regreso:!proxima};
+ }
+ const conPin=p=>p&&p.latitud!=null&&p.longitud!=null&&Number.isFinite(Number(p.latitud))&&Number.isFinite(Number(p.longitud));
  const pedido=(id)=>datos.flatMap(p=>p.pedidos).find(x=>x.id===id);
  const etiquetas={efectivo:'Efectivo',transferencia:'Transferencia',no_cobrado:'No cobrado',registrado:'Pago registrado por oficina'};
+ const cobroDe=x=>elecciones.get(x.id)||x.entrega?.cobro||x.pago_medio||(x.pago_confirmado?'registrado':'');
+ const claveProducto=(x,i)=>[fecha,x.id,i.id||i.producto,i.cantidad,i.medida,i.sustituto_de||''].join('|');
+ function mensaje(texto){if(root)root.querySelector('.rr-alerta').textContent=texto;}
+ function aviso(texto){
+  if(!root)return;const el=root.querySelector('.rr-aviso');el.textContent=texto;el.hidden=false;
+  clearTimeout(avisoTimer);avisoTimer=setTimeout(()=>{if(el.isConnected)el.hidden=true;},2600);
+ }
+ function elegirParada(id){
+  if(guardando||llegando)return;seleccion=id;mostrarVista('entrega');pintar();pintarMapa();
+  root.querySelector('.rr-panel').scrollTop=0;
+ }
+ function mostrarVista(nueva){
+  vista=nueva;if(!root)return;root.dataset.vista=vista;
+  root.querySelectorAll('[data-rr="vista"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.vista===vista)));
+  if(vista==='mapa')requestAnimationFrame(()=>{mapa?.invalidateSize();centrarMapa();});
+ }
+ function centrarMapa(){
+  if(!mapa)return;const t=tramoActual(),puntos=t?[t.origen,t.destino].filter(conPin).map(p=>[p.latitud,p.longitud]):[];
+  if(puntos.length)mapa.fitBounds(L.latLngBounds(puntos),{padding:[36,36],maxZoom:15});
+ }
  async function rpc(nombre,args){let limite;try{return await Promise.race([sb.rpc(nombre,args),new Promise((_,rechazar)=>{limite=setTimeout(()=>rechazar(new Error('La conexión demoró demasiado. Reintentá.')),15000);})]);}finally{clearTimeout(limite);}}
  function cerrar(){
-  clearInterval(timer);if(canal)sb.removeChannel(canal);canal=null;ctrl?.abort();mapa?.remove();mapa=null;capa=null;linea=null;root?.remove();root=null;datos=[];seleccion=null;elecciones.clear();cargando=false;guardando=false;
+  clearInterval(timer);clearTimeout(avisoTimer);observador?.disconnect();observador=null;
+  if(canal)sb.removeChannel(canal);canal=null;ctrl?.abort();mapa?.remove();mapa=null;capa=null;linea=null;
+  root?.remove();root=null;datos=[];seleccion=null;elecciones.clear();cargando=false;guardando=false;llegando=false;ultimoHtml='';ultimoAvance='';
+  document.body.classList.remove('rr-abierto');if(previo?.isConnected)previo.focus({preventScroll:true});previo=null;
  }
- async function abrir(dia){
+ async function abrir(dia,turnoElegido){
   if(!['Mateo','Oscar','Joaquin','Thiago'].includes(state.who))return;
-  cerrar();fecha=dia||hoyArg();root=document.createElement('section');root.className='rr';root.setAttribute('role','dialog');root.setAttribute('aria-label','Mi ruta');
-  root.innerHTML='<header class="rr-cab"><h2>Mi ruta</h2><div class="rr-avance"></div><button data-rr="actualizar" aria-label="Actualizar ruta">↻</button><button data-rr="cerrar" aria-label="Cerrar mi ruta">×</button></header><div class="rr-alerta" role="status"></div><div class="rr-cuerpo"><div class="rr-mapa" aria-label="Mapa de mi ruta"></div><div class="rr-panel"><div class="rr-actual"></div><details class="rr-paradas"><summary>Ver todas las paradas</summary><div></div></details></div></div>';
-  document.body.append(root);root.querySelector('[data-rr="cerrar"]').focus();
+  cerrar();previo=document.activeElement;fecha=dia||hoyArg();turno=['manana','tarde',''].includes(turnoElegido)?turnoElegido:(horarioReparto().tarde?'tarde':'manana');vista='entrega';
+  root=document.createElement('section');root.className='rr';root.dataset.vista=vista;root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Mi ruta');
+  root.innerHTML=`<header class="rr-cab"><div class="rr-marca">${icono('truck')}<h2>Mi ruta</h2></div><div class="rr-avance"></div><button class="rr-icono" data-rr="actualizar" aria-label="Actualizar ruta">${icono('refresh-cw')}</button><button class="rr-icono" data-rr="cerrar" aria-label="Cerrar mi ruta">${icono('x')}</button></header>
+   <div class="rr-turnos" role="group" aria-label="Turno de la ruta">${[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno']].map(([v,t])=>`<button data-rr="turno" data-turno="${v}" aria-pressed="${turno===v}">${t}</button>`).join('')}</div>
+   <div class="rr-vistas" aria-label="Vista de ruta"><button data-rr="vista" data-vista="entrega" aria-pressed="true">${icono('package')}Entrega</button><button data-rr="vista" data-vista="mapa" aria-pressed="false">${icono('map-pin')}Mapa</button></div>
+   <div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
+   <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-mapa-destino"></div></div><div class="rr-panel"><div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
+  document.body.classList.add('rr-abierto');document.body.append(root);root.querySelector('[data-rr="cerrar"]').focus({preventScroll:true});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();cerrar();}});
   root.addEventListener('click',e=>{
    const b=e.target.closest('[data-rr]');if(!b||b.disabled)return;
    const a=b.dataset.rr;if(a==='cerrar'){cerrar();return;}if(a==='actualizar'){cargar();return;}
-   if(a==='parada'){seleccion=b.dataset.id;pintar();const p=datos.find(p=>p.id===seleccion);if(p?.latitud!=null&&mapa)mapa.setView([p.latitud,p.longitud],15);}
+   if(a==='vista')mostrarVista(b.dataset.vista);
+   if(a==='turno'&&!guardando&&!llegando){if(b.dataset.turno!==turno)abrir(fecha,b.dataset.turno);return;}
+   if(a==='centrar')centrarMapa();
+   if(a==='parada')elegirParada(b.dataset.id);
+   if(a==='llegue')llegar();
    if(a==='cobro'){elecciones.set(b.dataset.pedido,b.dataset.valor);pintar();}
+   if(a==='producto'){
+    const k=b.dataset.clave;if(bajados.has(k))bajados.delete(k);else bajados.add(k);
+    b.setAttribute('aria-pressed',String(bajados.has(k)));b.querySelector('.rr-producto-check').innerHTML=icono(bajados.has(k)?'check':'package');
+   }
    if(a==='entregar'||a==='deshacer')marcar(b.dataset.pedido,a==='entregar');
   });
   const abierta=root;await cargar();if(root!==abierta)return;
   canal=sb.channel('mi-ruta-'+Date.now());
-  for(const t of ['ruta_entregas','repartos_del_dia','pedidos'])canal.on('postgres_changes',{event:'*',schema:'public',table:t},()=>cargar());
+  for(const t of ['ruta_entregas','ruta_llegadas','rutas_turno','pedidos','prep_cola','prep_items','pedido_items'])canal.on('postgres_changes',{event:'*',schema:'public',table:t},()=>cargar());
   canal.subscribe();timer=setInterval(()=>{if(!document.hidden)cargar();},20000);
   try{
    await RepartoMapa.cargarLeaflet();if(root!==abierta)return;
    mapa=L.map(root.querySelector('.rr-mapa')).setView([-31.64,-60.70],12);
    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(mapa);
    capa=L.layerGroup().addTo(mapa);pintarMapa(true);
+   observador=new ResizeObserver(()=>{if(mapa&&root?.querySelector('.rr-mapa').clientWidth){mapa.invalidateSize();centrarMapa();}});observador.observe(root.querySelector('.rr-mapa'));
   }catch(e){if(root===abierta)root.querySelector('.rr-alerta').textContent='El mapa no cargó. Podés seguir usando la lista de entregas.';}
  }
  async function cargar(){
-  if(!root||guardando||cargando)return;cargando=true;const actual=root;
+  if(!root||guardando||llegando||cargando)return;cargando=true;const actual=root,rev=revision,token=++cargaToken;
+  root.querySelector('[data-rr="actualizar"]').classList.add('rr-actualizando');
   try{
-   const {data,error}=await rpc('ruta_repartidor_leer',{p_fecha:fecha});if(error)throw error;if(root!==actual)return;
-   datos=data?.paradas||[];if(!datos.some(p=>p.id===seleccion&&!completa(p)))seleccion=siguiente()?.id||datos[0]?.id||null;
+   const {data,error}=await rpc('ruta_repartidor_leer',{p_fecha:fecha,p_turno:turno});if(error)throw error;if(root!==actual||rev!==revision)return;
+   datos=data?.paradas||[];if(!datos.some(p=>p.id===seleccion))seleccion=siguiente()?.id||(datos.length?'deposito':null);
    root.querySelector('.rr-alerta').textContent='';pintar();pintarMapa();
-  }catch(e){if(root===actual)root.querySelector('.rr-alerta').textContent='Sin sincronizar. Tocá ↻ para reintentar. '+(e.message||'');}
-  finally{if(root===actual)cargando=false;}
+  }catch(e){if(root===actual&&token===cargaToken&&rev===revision)root.querySelector('.rr-alerta').textContent='Sin sincronizar. Tocá ↻ para reintentar. '+(e.message||'');}
+  finally{if(root===actual&&token===cargaToken){cargando=false;root.querySelector('[data-rr="actualizar"]').classList.remove('rr-actualizando');}}
+ }
+ async function llegar(){
+  const p=datos.find(p=>p.id===seleccion);if(!p||llegando||guardando)return;const actual=root;
+  revision++;llegando=true;mensaje('');pintar();
+  try{
+   const {data,error}=await rpc('ruta_llegar',{p_fecha:fecha,p_turno:turno,p_parada:p.id});if(error)throw error;if(root!==actual)return;
+   p.llegada_en=data.llegada_en;llegando=false;pintar();pintarMapa();aviso('Llegada registrada · este es el pedido para bajar');
+  }catch(e){if(root===actual){llegando=false;mensaje('No se guardó la llegada. '+(e.message||'Reintentá.'));pintar();}}
  }
  async function marcar(id,entregado){
   if(guardando)return;const p=datos.find(p=>p.pedidos.some(x=>x.id===id)),x=pedido(id);if(!p||!x)return;
-  const cobro=elecciones.get(id)||x.entrega?.cobro||x.pago_medio||(x.pago_confirmado?'registrado':'');
+  const cobro=cobroDe(x);
   if(!cobro){root.querySelector('.rr-alerta').textContent='Elegí cómo se cobró, o No cobrado.';return;}
-  const actual=root;guardando=true;pintar();
+  const actual=root;revision++;guardando=true;mensaje('');pintar();
   try{
-   const {error}=await rpc('ruta_entrega_marcar',{p_fecha:fecha,p_parada:p.id,p_pedido:id,p_version:x.entrega?.version||0,p_entregado:entregado,p_cobro:cobro});
+   const {error}=await rpc('ruta_entrega_marcar',{p_fecha:fecha,p_turno:turno,p_parada:p.id,p_pedido:id,p_version:x.entrega?.version||0,p_entregado:entregado,p_cobro:cobro});
    if(error)throw error;if(root!==actual)return;elecciones.delete(id);if(entregado)seleccion=null;
-   guardando=false;await cargar();
+   guardando=false;cargando=false;await cargar();if(root===actual){mostrarVista('entrega');root.querySelector('.rr-panel').scrollTop=0;aviso(entregado?'✓ Entrega registrada':'Entrega desmarcada');}
   }catch(e){if(root===actual){guardando=false;root.querySelector('.rr-alerta').textContent='No se guardó. '+(e.message||'Reintentá.');pintar();}}
+ }
+ function productos(x,interactivo){
+  return `<ul class="rr-productos">${(x.productos||[]).map(i=>{
+   const k=claveProducto(x,i),ok=bajados.has(k),contenido=`<strong class="rr-cantidad">${cantidad(i.cantidad)}<small>${esc(unidad(i.medida))}</small></strong><span class="rr-producto-nombre">${esc(i.producto)}${i.detalle?`<small>${esc(i.detalle)}</small>`:''}${i.sustituto_de?`<small class="rr-sustituto">En lugar de ${esc(i.sustituto_de)}</small>`:''}${i.peso>0&&i.medida!=='kg'?`<small>${cantidad(i.peso)} kg</small>`:''}</span>`;
+   return `<li>${interactivo?`<button data-rr="producto" data-clave="${esc(k)}" aria-pressed="${ok}">${contenido}<span class="rr-producto-check">${icono(ok?'check':'package')}</span></button>`:`<div>${contenido}</div>`}</li>`;
+  }).join('')}</ul>`;
  }
  function pintar(){
   if(!root)return;const lista=datos.flatMap(p=>p.pedidos),hechos=lista.filter(x=>x.entrega?.entregado).length;
-  root.querySelector('.rr-avance').innerHTML=`<b>${hechos}/${lista.length}</b><progress max="${lista.length||1}" value="${hechos}" aria-label="Pedidos entregados"></progress>`;
-  const p=datos.find(p=>p.id===seleccion)||siguiente(),actual=root.querySelector('.rr-actual');
-  if(!p){actual.innerHTML='<div class="rr-vacia"><h2>Todavía no hay una ruta guardada</h2><p>La oficina la arma y te aparece acá.</p></div>';}
+  const avance=`<b>${hechos}/${lista.length}</b><progress max="${lista.length||1}" value="${hechos}" aria-label="Pedidos entregados"></progress>`;
+  if(avance!==ultimoAvance){root.querySelector('.rr-avance').innerHTML=avance;ultimoAvance=avance;}
+  root.querySelectorAll('[data-rr="turno"]').forEach(b=>b.disabled=guardando||llegando);
+  const p=datos.find(p=>p.id===seleccion)||siguiente(),actual=root.querySelector('.rr-actual');let html;
+  if(!p&&datos.length)html=`<div class="rr-destino rr-destino-hecho rr-regreso"><span class="rr-etiqueta">ENTREGAS COMPLETADAS</span>${icono('house')}<h2>Volvemos al depósito</h2><b>Distribuidora Marcial</b><p class="rr-direccion">${icono('map-pin')}${deposito.direccion}</p><a class="rr-navegar" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${deposito.latitud},${deposito.longitud}">${icono('arrow-up-right')}Volver a Distribuidora Marcial</a></div>`;
+  else if(!p)html=`<div class="rr-vacia">${icono('truck')}<h2>Sin ruta en este turno</h2><p>Cuando la oficina la guarde, aparecerá acá.</p></div>`;
   else{
-   const n=datos.indexOf(p)+1;
-   actual.innerHTML=`<span class="rr-etiqueta">${hechos===lista.length&&lista.length?'RUTA COMPLETADA':completa(p)?'ENTREGADO':'PRÓXIMA ENTREGA'} · ${n}/${datos.length}</span><h2>${esc(p.nombre)}</h2>${p.alias?`<b>${esc(p.alias)}</b>`:''}<p class="rr-direccion">${esc(p.direccion||'Sin dirección')}</p>
-    ${p.latitud!=null?`<a class="rr-navegar" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.latitud},${p.longitud}">Cómo llegar ↗</a>`:'<p>La oficina debe confirmar la ubicación.</p>'}
+   const n=datos.indexOf(p)+1,hecha=completa(p),llego=!!p.llegada_en;
+   html=`<div class="rr-destino ${hecha?'rr-destino-hecho':llego?'rr-destino-llegada':''}"><span class="rr-etiqueta">${hechos===lista.length&&lista.length?'RUTA COMPLETADA':hecha?'ENTREGADO':llego?'YA ESTÁS ACÁ':'PRÓXIMA ENTREGA'} · ${n}/${datos.length}</span><h2>${esc(p.nombre)}</h2>${p.alias?`<b>${esc(p.alias)}</b>`:''}<p class="rr-direccion">${icono('map-pin')}${esc(p.direccion||'Sin dirección')}</p>
+    ${!hecha&&p.latitud!=null?`<a class="rr-navegar" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.latitud},${p.longitud}">${icono('arrow-up-right')}Cómo llegar</a>`:''}
+    ${!hecha&&!llego?`<button class="rr-llegue" data-rr="llegue" ${llegando?'disabled':''}>${icono(llegando?'refresh-cw':'map-pin')}<span>${llegando?'Guardando…':'LLEGUÉ'}</span>${icono('arrow-right')}</button>`:''}</div>
     ${p.pedidos.map(x=>{
-     const cobro=elecciones.get(x.id)||x.entrega?.cobro||x.pago_medio||(x.pago_confirmado?'registrado':'');
-     return `<article class="rr-pedido ${x.entrega?.entregado?'rr-hecho':''}"><ul>${(x.productos||[]).map(i=>`<li><b>${Number(i.cantidad).toLocaleString('es-AR')} ${esc(i.medida||'')}</b> ${esc(i.producto)}</li>`).join('')}</ul>
-      ${x.entrega?.entregado?`<p class="rr-cobrado">✓ Entregado · ${esc(etiquetas[cobro]||'')}</p><button class="rr-deshacer" data-rr="deshacer" data-pedido="${esc(x.id)}" ${guardando?'disabled':''}>Deshacer entrega</button>`:
-       x.estado!=='Despachado'?'<p class="rr-preparando">Todavía está en preparación.</p>':
-       `<div class="rr-cobros" role="group" aria-label="Cobro del pedido">${['efectivo','transferencia','no_cobrado'].map(v=>`<button data-rr="cobro" data-pedido="${esc(x.id)}" data-valor="${v}" aria-pressed="${cobro===v}" ${guardando?'disabled':''}>${esc(etiquetas[v])}</button>`).join('')}</div>${cobro==='registrado'?'<p class="rr-cobrado">✓ La oficina ya marcó este pago.</p>':''}<button class="rr-entregar" data-rr="entregar" data-pedido="${esc(x.id)}" ${guardando?'disabled':''}>${guardando?'Guardando…':'Entregado → Siguiente'}</button>`}</article>`;
-    }).join('')||'<p>Esta parada no tiene pedidos para entregar.</p>'}`;
+     const cobro=cobroDe(x),hecho=x.entrega?.entregado,preparando=x.estado!=='Despachado';
+     const contenido=productos(x,llego&&!hecho&&!preparando);
+     return `<article class="rr-pedido ${hecho?'rr-hecho':''}">
+      ${llego&&!hecho?`<h3>${icono('package')}${preparando?'Pedido en preparación':'Para bajar'}</h3>${contenido}`:`<details class="rr-ver-pedido" data-pedido="${esc(x.id)}"><summary>${icono('package')}Ver pedido · ${(x.productos||[]).length} productos${icono('chevron-down')}</summary>${contenido}</details>`}
+      ${hecho?`<p class="rr-cobrado">${icono('circle-check')}Entregado · ${esc(etiquetas[cobro]||'')}</p><button class="rr-deshacer" data-rr="deshacer" data-pedido="${esc(x.id)}" ${guardando?'disabled':''}>${icono('undo-2')}Deshacer entrega</button>`:
+       preparando?`<p class="rr-preparando">${icono('clock')}Todavía está en preparación. Debe salir de reparto antes de marcarlo entregado.</p>`:
+       !llego?'':`<h3 class="rr-cobro-titulo">${icono('wallet')}Cobro</h3><div class="rr-cobros" role="group" aria-label="Cobro del pedido">${['efectivo','transferencia','no_cobrado'].map(v=>`<button data-rr="cobro" data-pedido="${esc(x.id)}" data-valor="${v}" aria-pressed="${cobro===v}" ${guardando?'disabled':''}>${icono(cobro===v?'circle-check':({efectivo:'banknote',transferencia:'smartphone',no_cobrado:'clock'}[v]))}<span>${esc(etiquetas[v])}</span></button>`).join('')}</div>${cobro==='registrado'?'<p class="rr-cobrado">✓ La oficina ya marcó este pago.</p>':''}<button class="rr-entregar" data-rr="entregar" data-pedido="${esc(x.id)}" ${guardando?'disabled':''}>${icono(guardando?'refresh-cw':'check')}<span>${guardando?'Guardando…':'Entregado → Siguiente'}</span></button>`}</article>`;
+    }).join('')}`;
   }
-  root.querySelector('.rr-paradas>div').innerHTML=datos.map((p,i)=>`<button data-rr="parada" data-id="${esc(p.id)}" class="${completa(p)?'rr-finalizada':''}"><b>${completa(p)?'✓':i+1}</b><span>${esc(p.nombre)}${p.alias?' · '+esc(p.alias):''}<small>${esc(p.direccion||'')}</small></span></button>`).join('');
+  // La sincronización no cierra productos ni reinicia el desplazamiento cada 20 segundos.
+  if(html!==ultimoHtml){
+   const abiertos=new Set([...actual.querySelectorAll('details[open]')].map(e=>e.dataset.pedido));
+   const foco=document.activeElement?.closest('[data-rr]'),clave=foco&&actual.contains(foco)?[foco.dataset.rr,foco.dataset.pedido,foco.dataset.valor,foco.dataset.clave]:null;
+   const fase=[p?.id,p?.llegada_en,completa(p||{pedidos:[]})].join('|'),animar=actual.dataset.fase!==fase;
+   actual.innerHTML=html;ultimoHtml=html;actual.dataset.fase=fase;
+   actual.querySelectorAll('details').forEach(e=>e.open=abiertos.has(e.dataset.pedido));
+   if(clave)[...actual.querySelectorAll('[data-rr]')].find(b=>b.dataset.rr===clave[0]&&b.dataset.pedido===clave[1]&&b.dataset.valor===clave[2]&&b.dataset.clave===clave[3])?.focus({preventScroll:true});
+   if(animar&&window.matchMedia('(prefers-reduced-motion: no-preference)').matches)actual.animate([{opacity:.35,transform:'translateY(10px)'},{opacity:1,transform:'translateY(0)'}],{duration:220,easing:'ease-out'});
+  }
+  const paradas=datos.map((p,i)=>`<button data-rr="parada" data-id="${esc(p.id)}" aria-current="${p.id===seleccion?'step':'false'}" class="${completa(p)?'rr-finalizada':''}" ${guardando||llegando?'disabled':''}><b>${completa(p)?'✓':i+1}</b><span>${esc(p.nombre)}${p.alias?' · '+esc(p.alias):''}<small>${esc(p.direccion||'')}</small></span>${icono('chevron-right')}</button>`).join('');
+  const panelParadas=root.querySelector('.rr-paradas>div');if(panelParadas.innerHTML!==paradas)panelParadas.innerHTML=paradas;
+  const t=tramoActual(),destino=root.querySelector('.rr-mapa-destino'),tarjeta=t?`<button data-rr="parada" data-id="${esc(t.destino.id)}"><span><small>${t.regreso?'Regreso al depósito':t.destino.llegada_en?'En el cliente':`Tramo ${t.numero-1} → ${t.numero} · Próxima entrega`}</small><b>${esc(t.destino.nombre)}</b></span>${icono('arrow-right')}</button>`:'';
+  if(destino.innerHTML!==tarjeta)destino.innerHTML=tarjeta;
  }
  function pintarMapa(centrar=false){
-  if(!mapa||!capa)return;capa.clearLayers();const puntos=[];
-  datos.forEach((p,i)=>{if(p.latitud==null||p.longitud==null)return;puntos.push([p.latitud,p.longitud]);
-   const icon=L.divIcon({className:'rr-pin '+(completa(p)?'rr-pin-hecho':p.id===seleccion?'rr-pin-actual':''),html:String(completa(p)?'✓':i+1),iconSize:[32,32],iconAnchor:[16,16]});
-   L.marker([p.latitud,p.longitud],{icon,title:p.nombre}).bindTooltip(esc(p.nombre)).on('click',()=>{seleccion=p.id;pintar();}).addTo(capa);});
-  if(centrar&&puntos.length)mapa.fitBounds(L.latLngBounds(puntos),{padding:[35,35],maxZoom:15});
-  const key=JSON.stringify(puntos);if(mapa._rutaKey===key)return;mapa._rutaKey=key;ctrl?.abort();ctrl=new AbortController();const signal=ctrl.signal;
-  if(linea){mapa.removeLayer(linea);linea=null;}if(!puntos.length)return;
-  const coords=[[-31.642243,-60.696985],...puntos].map(([lat,lng])=>`${lng},${lat}`).join(';');
+  if(!mapa||!capa)return;capa.clearLayers();const t=tramoActual(),par=t?[t.origen,t.destino]:[],puntos=[];
+  par.forEach((p,i)=>{if(!conPin(p))return;puntos.push([Number(p.latitud),Number(p.longitud)]);
+   const icon=L.divIcon({className:'rr-pin '+(i?'rr-pin-actual':'rr-pin-hecho'),html:p.id==='deposito'?'0':String(datos.indexOf(p)+1),iconSize:[36,36],iconAnchor:[18,18]});
+   L.marker([p.latitud,p.longitud],{icon,title:p.nombre}).bindTooltip(esc(p.nombre)).on('click',()=>elegirParada(p.id)).addTo(capa);});
+  const key=JSON.stringify(puntos),cambio=mapa._rutaKey!==key;
+  if(centrar||cambio)centrarMapa();
+  if(!cambio)return;mapa._rutaKey=key;ctrl?.abort();ctrl=new AbortController();const signal=ctrl.signal;
+  if(linea){mapa.removeLayer(linea);linea=null;}if(puntos.length!==2)return;
+  const coords=puntos.map(([lat,lng])=>`${lng},${lat}`).join(';');
   const actualCtrl=ctrl,limite=setTimeout(()=>actualCtrl.abort(),10000);
   fetch('https://router.project-osrm.org/route/v1/driving/'+coords+'?overview=full&geometries=geojson',{signal}).then(r=>r.json()).then(j=>{
    if(signal.aborted||!mapa||mapa._rutaKey!==key||!j.routes?.[0]?.geometry)return;
-   linea=L.polyline(j.routes[0].geometry.coordinates.map(([lng,lat])=>[lat,lng]),{color:'#1769d6',weight:4,interactive:false}).addTo(mapa);
+   linea=L.polyline(j.routes[0].geometry.coordinates.map(([lng,lat])=>[lat,lng]),{color:'#1769d6',weight:5,interactive:false}).addTo(mapa);
   }).catch(()=>{}).finally(()=>clearTimeout(limite));
  }
  window.RutaRepartidor=Object.freeze({abrir,cerrar});

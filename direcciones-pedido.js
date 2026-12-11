@@ -7,10 +7,15 @@
   input.dataset.destino=JSON.stringify({cliente,direccion:input.value,destino});
   window.actualizarChipExtras?.(prefix);
  }
- async function nueva(prefix,cliente,direccion){
-  const r=await UbicacionCliente.elegir({nombre:cliente,direccion,guardarDestino:true});
-  if(!r)return {cancelado:true};
-  const destino={id:crypto.randomUUID(),...r};aplicar(prefix,cliente,r.direccion,destino);return destino;
+ function nueva(prefix,cliente,direccion){
+  const d=document.createElement('dialog');d.className='uc-dialog dp-dialog';d.setAttribute('aria-label','Otra dirección de entrega');
+  d.innerHTML=`<form><div class="uc-cab"><h2>Otra dirección</h2><button type="button" data-dp="cerrar" aria-label="Cerrar direcciones">×</button></div><div class="dp-nueva"><label>Dirección<input name="direccion" aria-label="Dirección de entrega" value="${esc(direccion)}" required maxlength="300" autocomplete="street-address"></label><label>Guardar como<input name="alias" aria-label="Nombre para guardar la dirección" placeholder="Ej.: Depósito (opcional)" maxlength="80"></label><button type="submit">Usar esta dirección</button></div></form>`;
+  document.body.append(d);d.showModal();const cerrar=()=>{d.close();d.remove();};
+  d.addEventListener('cancel',e=>{e.preventDefault();cerrar();});d.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
+  d.addEventListener('click',e=>{if(e.target===d||e.target.closest('[data-dp="cerrar"]'))cerrar();});
+  d.querySelector('form').addEventListener('submit',e=>{e.preventDefault();const direccion=d.querySelector('[name="direccion"]').value.trim();if(!direccion)return;
+   aplicar(prefix,cliente,direccion,{id:crypto.randomUUID(),direccion,alias:d.querySelector('[name="alias"]').value.trim()||undefined});cerrar();});
+  d.querySelector('[name="direccion"]').focus();
  }
  async function abrir(prefix){
   const cliente=$(prefix+'_cliente').value.trim();if(!cliente){toast('Primero elegí un cliente.');return;}
@@ -41,8 +46,10 @@
   if(guardado&&norm(guardado.cliente)===norm(cliente)&&guardado.direccion===direccion)return guardado.destino;
   if(original&&norm(original.cliente)===norm(cliente)&&original.direccion===direccion)return undefined;
   const habitual=state.clientes.find(c=>norm(c.n)===norm(cliente));
-  if(habitual?.d===direccion)return original?.direccionId?null:undefined;
-  return nueva(prefix,cliente,direccion);
+  if(!habitual||norm(habitual.d)===norm(direccion))return original?.direccionId?null:undefined;
+  // Un pedido se guarda sin interrumpir la carga con un mapa. Si su destino
+  // cambió, se conserva el texto en una dirección sin pin (nunca el pin anterior).
+  const destino={id:crypto.randomUUID(),direccion};aplicar(prefix,cliente,direccion,destino);return destino;
  }
  function reset(prefix){const input=$(prefix+'_direccion');if(input)delete input.dataset.destino;}
  for(const prefix of ['n','p']){
