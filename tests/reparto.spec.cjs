@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test');
 const mockClient = `window.supabase={createClient:()=>({
  auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({}),signOut:async()=>({})},
- from(table){const filters=[];const q={select(){return q},eq(k,v){filters.push(['eq',k,v]);return q},neq(k,v){filters.push(['neq',k,v]);return q},gte(k,v){filters.push(['gte',k,v]);return q},lte(k,v){filters.push(['lte',k,v]);return q},is(k,v){filters.push(['eq',k,v]);return q},in(k,v){filters.push(['in',k,v]);return q},order(){return q},limit(){return q},range(){return q},or(){return q},upsert(value){q.value=value;return q},update(value){q.value=value;return q},then(a,b){return window.__db({table,filters,value:q.value}).then(a,b)}};return q},
+ from(table){const filters=[];const q={select(){return q},eq(k,v){filters.push(['eq',k,v]);return q},neq(k,v){filters.push(['neq',k,v]);return q},gte(k,v){filters.push(['gte',k,v]);return q},lte(k,v){filters.push(['lte',k,v]);return q},is(k,v){filters.push(['eq',k,v]);return q},in(k,v){filters.push(['in',k,v]);return q},order(){return q},limit(){return q},range(){return q},or(){return q},not(k,op,v){filters.push(['not',k,v]);return q},maybeSingle(){q.single=true;return q},upsert(value){q.value=value;return q},update(value){q.value=value;return q},then(a,b){return window.__db({table,filters,value:q.value}).then(r=>q.single&&Array.isArray(r?.data)?{...r,data:r.data[0]??null}:r).then(a,b)}};return q},
  rpc:(name,args)=>window.__db({name,args,who:typeof state==='undefined'?null:state.who}),
  channel(){const callbacks=[];return {on(type,filter,cb){callbacks.push([filter.table,cb]);return this},subscribe(cb){window.__listeners=(window.__listeners||[]).concat(callbacks);queueMicrotask(()=>cb?.('SUBSCRIBED'));return this}}},
  removeChannel(){window.__listeners=[]},storage:{from:()=>({createSignedUrls:async paths=>({data:paths.map(path=>({path,signedUrl:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII='}))}),upload:(path,blob)=>window.__db({upload:path,size:blob.size})})}
@@ -138,6 +138,19 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
    const next={pedido_id:a.p_id,etapa:a.p_etapa,version:(row?.version||0)+1,enviado_en:new Date().toISOString(),actualizado_por:a.p_quien};
    db.prep_cola=db.prep_cola.filter(r=>r.pedido_id!==a.p_id).concat(next);setTimeout(()=>emit('prep_cola'),0);return {data:next};
   }
+  if(q.name==='ruta_dia_guardar'){
+   const a=q.args;writes.push(q);if(failItem)return {error:{message:'Failed to fetch'}};
+   db.repartos_del_dia||=[];let r=db.repartos_del_dia.find(r=>r.fecha===a.p_fecha);
+   if(r&&JSON.stringify(r.paradas)===JSON.stringify(a.p_paradas))return {data:structuredClone(r)};
+   if(r&&r.version!==a.p_version)return {error:{message:'Otro compañero guardó la ruta de este día. Recargala para ver sus cambios.',code:'40001'}};
+   if(!r){r={fecha:a.p_fecha,estado:'armada',version:0};db.repartos_del_dia.push(r);}
+   Object.assign(r,{paradas:[...a.p_paradas],distancia_m:a.p_distancia_m,duracion_s:a.p_duracion_s,version:r.version+1,actualizado_por:q.who});
+   return {data:structuredClone(r)};
+  }
+  if(q.name==='cliente_ubicar'){
+   const a=q.args;writes.push(q);const c=(db.clientes||[]).find(c=>c.id===a.p_id);if(!c)return {error:{message:'El cliente ya no está disponible'}};
+   c.latitud=a.p_latitud;c.longitud=a.p_longitud;return {data:{id:c.id}};
+  }
   if(q.name)return {data:[]};
   if(q.value&&q.table==='pedidos'){const p=db.pedidos.find(p=>(q.filters||[]).every(([,k,v])=>p[k]===v));if(p){
    if('remito_hecho' in q.value && !!p.remito_hecho!==q.value.remito_hecho)p.remito_hecho_en=q.value.remito_hecho?new Date().toISOString():null;
@@ -146,7 +159,7 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
   if(q.value){writes.push(q);if(failItem&&q.table==='prep_items')return {error:{message:'Sin conexión'}};const key=q.table==='prep_items'?'item_id':'pedido_id'; const row=db[q.table].find(r=>r[key]===q.value[key]);if(row)Object.assign(row,q.value);else db[q.table].push(q.value);
    if(q.table==='prep_items'){const p=db.pedidos.find(p=>p.pedido_items.some(i=>i.id===q.value.item_id));if(p){if(db.prep_cola.find(c=>c.pedido_id===p.id)?.etapa!=='preparando'){p.remito_hecho=false;p.remito_hecho_en=null;}const c=db.prep_pedidos.find(x=>x.pedido_id===p.id);if(c){c.controlado=false;c.control_firma=null;}}}
    setTimeout(()=>emit(q.table),0);return {data:null};}
-  return {data:(db[q.table]||[]).filter(row=>(q.filters||[]).every(([op,k,v])=>op==='eq'?row[k]===v:op==='neq'?row[k]!==v:op==='gte'?row[k]>=v:op==='lte'?row[k]<=v:v.includes(row[k])))};
+  return {data:(db[q.table]||[]).filter(row=>(q.filters||[]).every(([op,k,v])=>op==='eq'?row[k]===v:op==='neq'?row[k]!==v:op==='gte'?row[k]>=v:op==='lte'?row[k]<=v:op==='not'?row[k]!==v:v.includes(row[k])))};
  }
  async function open(who,viewport,options={}){
   const page=await browser.newPage({viewport:viewport||{width:1440,height:1000},serviceWorkers:'block',...options});pages.push(page);
@@ -2396,5 +2409,96 @@ test('búsqueda de pedidos: historial paginado, sugerencias exactas y escritura 
  await expect(raiz.locator('.archived-notice')).toContainText('30 cancelados');
  await campo.fill('pendiente de borrar');await p.locator('.pedido-search:visible .search-clear').click();
  await p.clock.runFor(200);await expect(raiz.locator('.filtro-tag,.prog-notice,.archived-notice')).toHaveCount(0);
+ expect(s.errors).toEqual([]);await s.close();
+});
+test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y ubicación',async({browser})=>{
+ const A='10000000-0000-0000-0000-00000000000a',B='10000000-0000-0000-0000-00000000000b',C='10000000-0000-0000-0000-00000000000c',D='10000000-0000-0000-0000-00000000000d';
+ const s=await setup(browser);
+ s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-34.60,longitud:-58.38,eliminado_en:null},
+  {id:B,nombre:'Bar Norte',direccion:'Cabildo 900',latitud:-34.56,longitud:-58.45,eliminado_en:null},
+  {id:C,nombre:'Cantina Sur',direccion:'Mitre 50',latitud:-34.65,longitud:-58.40,eliminado_en:null},
+  {id:D,nombre:'Despensa Nueva',direccion:'Belgrano 10',latitud:null,longitud:null,eliminado_en:null}];
+ s.db.repartos_del_dia=[];
+ const pedidosOsrm=[];
+ const o=await s.open('Oscar');
+ await o.route('https://router.project-osrm.org/**',r=>{pedidosOsrm.push(r.request().url());r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',routes:[{distance:12345,duration:1500,geometry:{type:'LineString',coordinates:[[-58.40,-34.65],[-58.39,-34.62],[-58.38,-34.60]]}}]})});});
+ await o.getByRole('button',{name:'Ruta del día'}).click();
+ const rm=o.locator('#rm-raiz');
+ await expect(rm).toBeVisible();await expect(rm.locator('.leaflet-container')).toBeVisible();await o.clock.runFor(400);
+ await expect(rm.locator('.rm-pin')).toHaveCount(3);
+ await expect(rm.locator('.rm-pin-pendiente')).toHaveCount(1);
+ expect(await rm.locator('#rm-mapa').evaluate(e=>e.getBoundingClientRect().height)).toBeGreaterThan(400);
+ await expect(rm.locator('.rm-vacia')).toContainText('La ruta está vacía');
+ const pin=nombre=>rm.locator(`.leaflet-marker-icon[title="${nombre}"]`);
+ await pin('Cantina Sur').click();await pin('Almacén del Centro').click();
+ await expect(rm.locator('.rm-parada b')).toHaveText(['Cantina Sur','Almacén del Centro']);
+ await expect(pin('Cantina Sur')).toHaveText('1');await expect(pin('Almacén del Centro')).toHaveText('2');
+ await o.clock.runFor(400);await expect(rm.locator('.rm-resumen')).toContainText('12,3 km');await expect(rm.locator('.rm-resumen')).toContainText('≈ 25 min');
+ expect(pedidosOsrm.at(-1)).toContain('-58.400000,-34.650000;-58.380000,-34.600000');
+ await pin('Bar Norte').click();
+ await expect(pin('Bar Norte')).toHaveText('3');
+ await rm.getByRole('button',{name:'Subir Almacén del Centro'}).click();
+ await expect(rm.locator('.rm-parada b')).toHaveText(['Almacén del Centro','Cantina Sur','Bar Norte']);
+ await expect(pin('Almacén del Centro')).toHaveText('1');await expect(pin('Cantina Sur')).toHaveText('2');
+ await o.clock.runFor(400);await expect.poll(()=>pedidosOsrm.length).toBe(2);expect(pedidosOsrm.at(-1)).toContain('-58.380000,-34.600000;-58.400000,-34.650000;-58.450000,-34.560000');
+ // Arrastrar Bar Norte al principio con el asa.
+ const asa=await rm.locator('.rm-parada').nth(2).locator('.rm-asa').boundingBox(),primero=await rm.locator('.rm-parada').nth(0).boundingBox();
+ await o.mouse.move(asa.x+asa.width/2,asa.y+asa.height/2);await o.mouse.down();
+ await o.mouse.move(asa.x+asa.width/2,primero.y+primero.height/2,{steps:8});await o.mouse.up();
+ await expect(rm.locator('.rm-parada b')).toHaveText(['Bar Norte','Almacén del Centro','Cantina Sur']);
+ await expect(pin('Bar Norte')).toHaveText('1');
+ await rm.getByRole('button',{name:'Quitar Cantina Sur de la ruta'}).click();
+ await expect(rm.locator('.rm-parada')).toHaveCount(2);await expect(pin('Cantina Sur')).toHaveText('');
+ await expect(rm.locator('.rm-estado')).toHaveText('Sin guardar');
+ await o.clock.runFor(400);await expect(rm.locator('.rm-resumen')).toContainText('12,3 km');
+ await rm.getByRole('button',{name:'Guardar ruta'}).click();
+ await expect(rm.locator('.rm-estado')).toHaveText('Guardada por Oscar');
+ expect(s.db.repartos_del_dia[0]).toMatchObject({fecha:'2026-11-16',paradas:[B,A],version:1,distancia_m:12345,duracion_s:1500});
+ expect(s.writes.find(w=>w.name==='ruta_dia_guardar').args.p_version).toBe(0);
+ // Al volver a abrir se carga el orden guardado.
+ await rm.getByRole('button',{name:'Cerrar ruta del día'}).click();await expect(rm).toBeHidden();
+ await o.getByRole('button',{name:'Ruta del día'}).click();
+ await expect(rm.locator('.rm-parada b')).toHaveText(['Bar Norte','Almacén del Centro']);
+ // Otro compañero guardó antes: no se pisa su versión.
+ s.db.repartos_del_dia[0].version=5;s.db.repartos_del_dia[0].paradas=[A];
+ await pin('Cantina Sur').click();await rm.getByRole('button',{name:'Guardar ruta'}).click();
+ await expect(rm.locator('.rm-msg-error')).toContainText('Otro compañero guardó');
+ expect(s.db.repartos_del_dia[0].paradas).toEqual([A]);
+ await rm.getByRole('button',{name:'Recargar ruta'}).click();
+ await expect(rm.locator('.rm-parada b')).toHaveText(['Almacén del Centro']);
+ // Sin conexión al guardar: el orden queda en el equipo y se reintenta.
+ await pin('Bar Norte').click();s.failItem(true);
+ await rm.getByRole('button',{name:'Guardar ruta'}).click();
+ await expect(rm.locator('.rm-msg-error')).toContainText('Tus cambios quedan en este equipo');
+ expect(await o.evaluate(()=>JSON.parse(localStorage.getItem('marcial.ruta.borrador.2026-11-16')).paradas)).toEqual([A,B]);
+ s.failItem(false);await rm.locator('.rm-msg-error').getByRole('button',{name:'Reintentar'}).click();
+ await expect(rm.locator('.rm-estado')).toHaveText('Guardada por Oscar');
+ expect(s.db.repartos_del_dia[0].paradas).toEqual([A,B]);
+ expect(await o.evaluate(()=>localStorage.getItem('marcial.ruta.borrador.2026-11-16'))).toBeNull();
+ // Si OSRM no responde, se unen las paradas en línea recta.
+ await o.unroute('https://router.project-osrm.org/**');
+ await pin('Cantina Sur').click();await o.clock.runFor(400);
+ await expect(rm.locator('.rm-resumen')).toContainText('en línea recta');
+ await expect(rm.locator('path.leaflet-interactive, path[stroke-dasharray="8 8"]')).toHaveCount(1);
+ // Ubicar un cliente sin coordenadas tocando el mapa.
+ await rm.locator('.rm-sin summary').click();
+ await rm.locator('.rm-sin-lista li').filter({hasText:'Despensa Nueva'}).getByRole('button',{name:'Ubicar'}).click();
+ await expect(rm.locator('.rm-ubicando')).toContainText('Despensa Nueva');
+ const caja=await rm.locator('#rm-mapa').boundingBox();
+ await o.mouse.click(caja.x+caja.width*0.3,caja.y+caja.height*0.7);
+ await expect(rm.locator('.rm-pin')).toHaveCount(4);
+ const ubicar=s.writes.find(w=>w.name==='cliente_ubicar');
+ expect(ubicar.args.p_id).toBe(D);expect(Number.isFinite(ubicar.args.p_latitud)&&Number.isFinite(ubicar.args.p_longitud)).toBe(true);
+ await o.keyboard.press('Escape');await expect(rm).toBeHidden();
+ expect(s.errors).toEqual([]);
+ // Celular: mapa arriba y paradas abajo, sin desbordar.
+ const m=await s.open('Joaquin',{width:390,height:844});
+ await m.getByRole('button',{name:'Ruta del día'}).click();
+ const rmm=m.locator('#rm-raiz');await expect(rmm.locator('.rm-parada')).toHaveCount(2);
+ const [mapaM,panelM]=await Promise.all([rmm.locator('#rm-mapa').boundingBox(),rmm.locator('.rm-panel').boundingBox()]);
+ expect(mapaM.height).toBeGreaterThan(220);expect(panelM.y).toBeGreaterThanOrEqual(mapaM.y+mapaM.height-1);expect(panelM.y+panelM.height).toBeLessThanOrEqual(845);
+ expect(await m.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ // Quien no arma rutas no ve el acceso.
+ const ps=await s.open('PASILLO');await expect(ps.getByRole('button',{name:'Ruta del día'})).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });

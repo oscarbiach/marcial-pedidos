@@ -1628,6 +1628,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="precios-editor.css?v=2">
 <link rel="stylesheet" href="auditoria.css?v=149">
 <link rel="stylesheet" href="reparto-control.css?v=165">
+<link rel="stylesheet" href="reparto-mapa.css?v=220">
 <link rel="stylesheet" href="cargar-pedido.css?v=174">
 <script src="marca/marca.js"></script>
 <!-- Cliente de Supabase (UMD -> window.supabase). Guardado en el repo, no
@@ -3310,6 +3311,7 @@ function setTab(tab) {
   if (tab !== 'clientes' && window.SegUI && SegUI.cerrarVentanas) SegUI.cerrarVentanas();   // la ficha de Clientes es una ventana: no queda abierta sobre otra pestaña
   // Stock comprometido: también Juan Marcos; la administración conserva su permiso propio.
   if (tab === 'stock' && !document.body.classList.contains('stock-visible')) tab = 'pedidos';
+  if (tab !== 'reparto') window.RepartoMapa?.cerrar();
   activeTab = tab;
   if (window.RepartoVivo) RepartoVivo.navegacion();
   document.body.classList.toggle('reparto-vivo', tab === 'reparto' && !!window.RepartoVivo && RepartoVivo.activo());
@@ -6921,7 +6923,8 @@ function abrirInstalar() {
 <script src="retiros-express.js?v=193"></script>
 <script src="armado-pedido.js?v=165"></script>
 <script src="reparto-control.js?v=208"></script>
-<script src="reparto-vivo.js?v=208"></script>
+<script src="reparto-mapa.js?v=220"></script>
+<script src="reparto-vivo.js?v=220"></script>
 <script src="navegacion.js?v=173"></script>
 </body>
 </html>
