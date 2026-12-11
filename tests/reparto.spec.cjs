@@ -1290,7 +1290,7 @@ test('Cámaras se ven dentro de la app, cambian y ocultan imágenes sin señal',
   await expect(imagen).toBeVisible();await expect(imagen).toHaveAttribute('src',visible);
   await p.evaluate(()=>{window.__holdFrame=false;window.__releaseFrame();});
   await expect(imagen).not.toHaveAttribute('src',visible);
-  const grande=await d.boundingBox();expect(grande.width).toBeGreaterThan(1250);expect(grande.height).toBeGreaterThan(700);
+  const grande=await d.boundingBox();expect(grande.width).toBeGreaterThan(950);expect(grande.height).toBeGreaterThan(680);
   await d.getByLabel('Elegir cámara').selectOption('deposito');
   await expect(d.getByRole('group',{name:'Mover cámara'})).toBeHidden();
   await expect(estado).toHaveText('En vivo');
@@ -1340,15 +1340,61 @@ test('Cámaras en iPad usan HTTPS y recuperan la conexión sin repetir movimient
   await expect.poll(()=>pasos).toBe(1);
   for(const size of [{width:1024,height:768},{width:768,height:1024}]){
    await p.setViewportSize(size);const box=await d.boundingBox();
-   expect(box.width).toBeGreaterThan(size.width*.9);expect(box.height).toBeGreaterThan(size.height*.9);
+   expect(box.width).toBeGreaterThan(size.width*.9);expect(box.height).toBeLessThanOrEqual(size.height);
    expect(await d.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
-   expect((await d.locator('.camara-video').boundingBox()).height).toBeGreaterThan(400);
+   const video=await d.locator('.camara-video').boundingBox();
+   expect(video.height).toBeGreaterThan(380);expect(video.width/video.height).toBeCloseTo(16/9,2);
   }
   await d.getByRole('button',{name:'Cerrar cámaras'}).click();
   await p.getByRole('button',{name:'Ver cámaras',exact:true}).click();
   await expect(d.locator('img')).toBeVisible();expect(movimientos).toBe(1);
   expect(s.errors).toEqual([]);
  }finally{await s.close();}
+});
+
+test('Cámaras recuerdan la conexión al reabrir y permiten olvidarla sin enviar claves a otro servidor',async({browser})=>{
+ const p=await browser.newPage({serviceWorkers:'block'});
+ const key='marcial.camara.conexion', auth='Basic '+Buffer.from('marcial:clave-prueba-ipad').toString('base64');
+ let jpeg,envios=[];
+ try{
+  await p.route('**/prueba-recordar',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/camara-entrada.css"><span data-camara-entrada></span><script src="/camara-entrada.js"></script>'}));
+  await p.route('**/api/camaras**',r=>{
+   const url=new URL(r.request().url()),authorization=r.request().headers().authorization;
+   envios.push({origin:url.origin,authorization});
+   if(url.origin!=='https://camara.test'||authorization!==auth)return r.fulfill({status:401});
+   if(url.pathname==='/api/camaras')return r.fulfill({json:{camaras:[{id:'frente',nombre:'Frente'}]}});
+   if(url.pathname.endsWith('/abrir'))return r.fulfill({json:{posicion:'sin_cambios'}});
+   if(url.pathname.endsWith('/estado'))return r.fulfill({json:{modo:'rtsp',estado:'en_vivo'}});
+   return r.fulfill({contentType:'image/jpeg',body:jpeg});
+  });
+  await p.goto('http://127.0.0.1:4173/prueba-recordar');jpeg=await p.screenshot({type:'jpeg'});
+  const d=p.locator('#camara-configuracion');
+  await p.getByRole('button',{name:'Ver cámaras',exact:true}).click();
+  await expect(d.locator('details')).toHaveAttribute('open','');
+  await d.getByLabel('Dirección de la PC de cámaras').fill('https://camara.test/');
+  await d.getByLabel('Clave de conexión',{exact:true}).fill('incorrecta');
+  await d.getByRole('button',{name:'Conectar',exact:true}).click();
+  await expect(d.locator('[data-camara-estado]')).toContainText('Ingresá la clave');
+  expect(await p.evaluate(k=>localStorage.getItem(k),key)).toBeNull();
+  await d.getByLabel('Clave de conexión',{exact:true}).fill('clave-prueba-ipad');
+  await d.getByRole('button',{name:'Conectar',exact:true}).click();
+  await expect(d.locator('img')).toBeVisible();
+  await p.reload();
+  await p.getByRole('button',{name:'Ver cámaras',exact:true}).click();
+  await expect(d.locator('img')).toBeVisible();
+  await d.getByText('Configurar conexión',{exact:true}).click();
+  await d.getByLabel('Dirección de la PC de cámaras').fill('https://otro.test/');
+  await expect(d.getByLabel('Clave de conexión',{exact:true})).toHaveValue('');
+  await d.getByRole('button',{name:'Conectar',exact:true}).click();
+  await expect(d.locator('[data-camara-estado]')).toContainText('Ingresá la clave');
+  expect(envios.filter(x=>x.origin==='https://otro.test').every(x=>!x.authorization)).toBe(true);
+  await d.getByLabel('Recordar en este dispositivo').uncheck();
+  expect(await p.evaluate(k=>localStorage.getItem(k),key)).toBeNull();
+  await p.reload();
+  await p.getByRole('button',{name:'Ver cámaras',exact:true}).click();
+  await expect(d.getByLabel('Clave de conexión',{exact:true})).toHaveValue('');
+  await expect(d.getByLabel('Recordar en este dispositivo')).not.toBeChecked();
+ }finally{await p.close();}
 });
 
 test('Productos detecta, vincula, crea y descarta sin modificar pedidos',async({browser})=>{
