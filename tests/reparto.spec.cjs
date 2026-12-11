@@ -1217,6 +1217,33 @@ test('visor de una sola foto oculta navegación y respeta movimiento reducido',a
  s.db.prep_items[0].fotos_extra=['b.jpg'];await s.emit('prep_items');await expect(p.locator('[data-ap="ver-foto"]')).toHaveCount(2);await p.locator('[data-ap="ver-foto"]').first().click();await p.keyboard.press('ArrowRight');await expect(v.locator('.rf-count')).toHaveText('2/2');expect(await v.locator('img').evaluate(i=>i.getAnimations().length)).toBe(0);expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Administración permite renombrar un producto y reintentar conservando lo escrito',async({browser})=>{
+ const s=await setup(browser);
+ try{
+  s.db.productos.forEach((p,i)=>p.id='prod-'+i);
+  for(const [who,width,nombre] of [['Oscar',1360,'Queso mozzarella'],['Joaquin',390,'Mozzarella clásica']]){
+   const p=await s.open(who,{width,height:844});
+   await p.getByRole('button',{name:'Administración',exact:true}).click();
+   await p.locator('#g-buscar').fill(s.db.productos.find(x=>x.id==='prod-0').nombre);
+   await p.locator('#gestion-productos [data-g="editar-producto"][data-id="prod-0"]').first().click();
+   const campo=p.locator('#gestion-modal [name="nombre"]');
+   await expect(campo).toBeEditable();await campo.fill(nombre);
+   s.failItem(true);await p.locator('#gestion-modal [type="submit"]').click();
+   await expect(p.locator('#gestion-modal .g-error')).toContainText('Sin conexión');
+   await expect(campo).toHaveValue(nombre);
+   s.failItem(false);await p.locator('#gestion-modal [type="submit"]').click();
+   await expect(p.locator('#gestion-modal')).toHaveCount(0);
+   await expect(p.locator('#gestion-productos .av-producto[data-id="prod-0"]')).toHaveText(nombre);
+   expect(s.db.productos.filter(x=>x.id==='prod-0')).toHaveLength(1);
+   expect(await p.evaluate(n=>prodInfo(n).n,nombre)).toBe(nombre);
+   await p.locator('#gestion-productos [data-g="editar-producto"][data-id="prod-0"]').first().click();
+   await expect(campo).toHaveValue(nombre);
+   await p.locator('#gestion-modal [data-close]').first().click();
+  }
+  expect(s.errors).toEqual([]);
+ }finally{await s.close();}
+});
+
 test('Productos detecta, vincula, crea y descarta sin modificar pedidos',async({browser})=>{
  const s=await setup(browser);s.db.productos.forEach((p,i)=>p.id='prod-'+i);s.db.pedidos[0].pedido_items.push({id:20,producto:'pasar a visitar',cantidad:1},{id:21,producto:'Muzza suelta',cantidad:1},{id:22,producto:'Pan nuevo',cantidad:2});
  const antes=JSON.stringify(s.db.pedidos),p=await s.open('Oscar');await p.evaluate(()=>goTab('productos'));await p.getByRole('button',{name:'Detectar pendientes',exact:true}).click();await expect(p.locator('#gestion-productos .g-row')).toHaveCount(3);
