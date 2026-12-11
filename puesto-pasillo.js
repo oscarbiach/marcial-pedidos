@@ -44,6 +44,7 @@
     $('ps-titulo').textContent = mostrarIdentidad ? vistas[vista] : 'PASILLO';
     $('ps-identidad').hidden = !mostrarIdentidad;
     $('ps-pantalla').hidden = vista !== 'retiros';
+    $('ps-camara').hidden = vista !== 'retiros';
     for (const boton of menu.querySelectorAll('[data-vista]')) {
       const seleccionada = boton.dataset.vista === vista;
       boton.toggleAttribute('aria-current', seleccionada);

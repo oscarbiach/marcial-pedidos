@@ -1257,6 +1257,41 @@ test('Administración permite renombrar un producto y reintentar conservando lo 
  }finally{await s.close();}
 });
 
+test('Cámara de entrada configura el visor por dispositivo y ofrece demo local',async({browser})=>{
+ const s=await setup(browser);
+ try{
+  const p=await s.open('Oscar',{width:1360,height:768});await irAPedidos(p,s);
+  const enlace=p.getByRole('link',{name:'Ver entrada',exact:true});
+  await expect(p.locator('[data-camara-configurar]')).toBeHidden();
+  await enlace.click();
+  const d=p.locator('#camara-configuracion');
+  await expect(d).toBeVisible();
+  const campo=d.getByLabel('Dirección del visor');
+  for(const direccion of ['http://192.168.1.12:19426/','https://marcial:clave@camara.test/','https://camara.test/?clave=abc']){
+   await campo.fill(direccion);await d.getByRole('button',{name:'Guardar dirección'}).click();
+   await expect(d.locator('[role=alert]')).not.toBeEmpty();await expect(d).toBeVisible();
+  }
+  await campo.fill('https://camara.test:19426/');
+  await d.getByRole('button',{name:'Guardar dirección'}).click();
+  await expect(d).not.toBeVisible();
+  await expect(enlace).toHaveAttribute('href','https://camara.test:19426/');
+  await expect(enlace).toHaveAttribute('rel','noopener noreferrer');
+  expect(await p.evaluate(()=>localStorage.getItem('marcial.camara.entrada.visor'))).toBe('https://camara.test:19426/');
+  await p.getByRole('button',{name:'Configurar cámara de entrada'}).click();
+  await expect(campo).toHaveValue('https://camara.test:19426/');
+  await p.setViewportSize({width:390,height:844});
+  const rect=await d.boundingBox();expect(rect.x).toBeGreaterThanOrEqual(0);expect(rect.x+rect.width).toBeLessThanOrEqual(390);
+  await d.getByText('Probar la demo en esta PC',{exact:true}).click();
+  await expect(d.getByRole('link',{name:'Abrir demo local'})).toHaveAttribute('href','http://127.0.0.1:19426/');
+  await d.getByRole('button',{name:'Quitar dirección'}).click();
+  await expect(p.locator('[data-camara-configurar]')).toBeHidden();await expect(enlace).toBeFocused();await enlace.click();
+  await expect(campo).toHaveValue('');
+  await p.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(enlace).toBeFocused();
+  expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(s.errors).toEqual([]);
+ }finally{await s.close();}
+});
+
 test('Productos detecta, vincula, crea y descarta sin modificar pedidos',async({browser})=>{
  const s=await setup(browser);s.db.productos.forEach((p,i)=>p.id='prod-'+i);s.db.pedidos[0].pedido_items.push({id:20,producto:'pasar a visitar',cantidad:1},{id:21,producto:'Muzza suelta',cantidad:1},{id:22,producto:'Pan nuevo',cantidad:2});
  const antes=JSON.stringify(s.db.pedidos),p=await s.open('Oscar');await p.evaluate(()=>goTab('productos'));await p.getByRole('button',{name:'Detectar pendientes',exact:true}).click();await expect(p.locator('#gestion-productos .g-row')).toHaveCount(3);

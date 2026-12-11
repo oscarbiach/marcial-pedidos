@@ -123,6 +123,12 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
 
   await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Retiros de hoy', exact: true })).toBeVisible();
+  await page.getByRole('link',{name:'Ver entrada',exact:true}).click();
+  const camara=page.locator('#camara-configuracion');
+  await camara.getByLabel('Dirección del visor').fill('https://camara.test:19426/');
+  await camara.getByRole('button',{name:'Guardar dirección'}).click();
+  await expect(page.getByRole('link',{name:'Ver entrada',exact:true})).toHaveAttribute('href','https://camara.test:19426/');
+
   await expect(page.getByText('Actualizado 09:42')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Listos para retirar' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'En preparación' })).toHaveCount(0);
