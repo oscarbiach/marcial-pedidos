@@ -1617,7 +1617,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="proveedores-pagos.css?v=162">
 <link rel="stylesheet" href="stock-pantalla.css?v=185">
 <link rel="stylesheet" href="preparacion.css">
-<link rel="stylesheet" href="reparto-vivo.css?v=184">
+<link rel="stylesheet" href="reparto-vivo.css?v=229">
 <link rel="stylesheet" href="turnos.css?v=157">
 <link rel="stylesheet" href="armado-pedido.css?v=165">
 <link rel="stylesheet" href="reparto-fotos.css?v=165">
@@ -1629,7 +1629,9 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="precios-editor.css?v=2">
 <link rel="stylesheet" href="auditoria.css?v=149">
 <link rel="stylesheet" href="reparto-control.css?v=165">
-<link rel="stylesheet" href="reparto-mapa.css?v=228">
+<link rel="stylesheet" href="reparto-mapa.css?v=229">
+<link rel="stylesheet" href="ubicacion-cliente.css?v=229">
+<link rel="stylesheet" href="ruta-repartidor.css?v=229">
 <link rel="stylesheet" href="cargar-pedido.css?v=174">
 <script src="marca/marca.js"></script>
 <!-- Cliente de Supabase (UMD -> window.supabase). Guardado en el repo, no
@@ -2254,7 +2256,7 @@ function mapPedido_(row) {
     });
   return {
     id: row.id, fecha: row.fecha, fechaPedido: row.fecha_pedido || '', quien: row.quien || '', cliente: row.cliente,
-    fechaEntrega: row.fecha_entrega || '', turno: row.turno || '', direccion: row.direccion || '',
+    fechaEntrega: row.fecha_entrega || '', turno: row.turno || '', direccion: row.direccion || '', direccionId: row.direccion_id || null,
     items: items, notas: row.notas || '',
     estado: row.estado || 'Pendiente', fechaDespacho: row.fecha_despacho || '',
     pagoConfirmado: !!row.pago_confirmado,
@@ -2420,7 +2422,7 @@ async function sbGetAppData() {
 }
 
 // Columnas de pedidos que usa la app. fecha_pedido = fecha real corregida desde Administración (puede faltar en la base).
-const PED_COLS_ = 'id,fecha,quien,cliente,fecha_entrega,turno,direccion,notas,estado,fecha_despacho,retiro,pago_confirmado,remito_hecho,eliminado_en,eliminado_por,pedido_items(id,producto,cantidad,fetear,sin_cuero,en_unidades,medida,orden,cantidad_entregada,motivo_faltante,detalle_faltante)';
+const PED_COLS_ = 'id,fecha,quien,cliente,fecha_entrega,turno,direccion,direccion_id,notas,estado,fecha_despacho,retiro,pago_confirmado,remito_hecho,eliminado_en,eliminado_por,pedido_items(id,producto,cantidad,fetear,sin_cuero,en_unidades,medida,orden,cantidad_entregada,motivo_faltante,detalle_faltante)';
 async function selPedidos_(armar) {
   const r = await armar(PED_COLS_.replace('fecha,quien', 'fecha,fecha_pedido,quien'));
   return r.error ? armar(PED_COLS_) : r;
@@ -2482,13 +2484,13 @@ async function sbSavePedido(data) {
   const p = {
     id: id, fecha: hoyArg(), quien: data.quien || '', cliente: data.cliente,
     fecha_entrega: data.fechaEntrega || '', direccion: data.direccion || '',
-    notas: data.notas || '', retiro: !!data.retiro, turno: data.retiro?'':data.turno || ''
+    notas: data.notas || '', retiro: !!data.retiro, turno: data.retiro?'':data.turno || '', ...(data.destino!==undefined?{destino:data.destino}:{})
   };
   const its = (data.items || []).map((it, i) => ({
     producto: it.prod, cantidad: Number(it.qty) || 1,
     fetear: !!it.fetear, sin_cuero: !!it.sinCuero, en_unidades: !!it.unidades, medida: medidaGuardar(it), orden: i
   }));
-  const { data: res, error } = await sb.rpc('pedido_guardar_turno', { p: p, its: its, p_editar: false });
+  const { data: res, error } = await sb.rpc(data.destino!==undefined?'pedido_guardar_destino':'pedido_guardar_turno', { p: p, its: its, p_editar: false });
   if (error) throw sbError_(error);
   return res;   // {ok:true, id} o {ok:true, id, yaEstaba:true}
 }
@@ -2547,7 +2549,7 @@ async function sbGenerarFijos() {
 async function sbUpdatePedido(data) {
   const p = {
     id: data.id, cliente: data.cliente, fecha_entrega: data.fechaEntrega || '',
-    direccion: data.direccion || '', notas: data.notas || '', retiro: !!data.retiro
+    direccion: data.direccion || '', notas: data.notas || '', retiro: !!data.retiro, ...(data.destino!==undefined?{destino:data.destino}:{})
   };
   const its = (data.items || []).map((it, i) => ({
     id: it.id || null,
@@ -2556,7 +2558,7 @@ async function sbUpdatePedido(data) {
   }));
   if (data.retiro) p.turno='';
   else if (Object.prototype.hasOwnProperty.call(data,'turno')) p.turno=data.turno || '';
-  const { data: res, error } = await sb.rpc('pedido_guardar_turno', { p: p, its: its, p_editar: true });
+  const { data: res, error } = await sb.rpc(data.destino!==undefined?'pedido_guardar_destino':'pedido_guardar_turno', { p: p, its: its, p_editar: true });
   if (error) throw sbError_(error);
   return res;   // {ok:true} o {ok:false, error}
 }
@@ -3313,7 +3315,7 @@ function setTab(tab) {
   if (tab !== 'clientes' && window.SegUI && SegUI.cerrarVentanas) SegUI.cerrarVentanas();   // la ficha de Clientes es una ventana: no queda abierta sobre otra pestaña
   // Stock comprometido: también Juan Marcos; la administración conserva su permiso propio.
   if (tab === 'stock' && !document.body.classList.contains('stock-visible')) tab = 'pedidos';
-  if (tab !== 'reparto') window.RepartoMapa?.cerrar();
+  if (tab !== 'reparto') { window.RepartoMapa?.cerrar();window.RutaRepartidor?.cerrar(); }
   activeTab = tab;
   if (window.RepartoVivo) RepartoVivo.navegacion();
   document.body.classList.toggle('reparto-vivo', tab === 'reparto' && !!window.RepartoVivo && RepartoVivo.activo());
@@ -3388,6 +3390,7 @@ function pickerKeys(e) {
 //  FORM: Cargar Pedido (página principal)
 // ═══════════════════════════════════════════════════════════════
 function resetCargarForm() {
+  window.DireccionesPedido?.reset('n');
   document.getElementById('n_cliente').value = '';
   document.getElementById('n_direccion').value = '';
   document.getElementById('n_direccion').dataset.auto = '';
@@ -3452,9 +3455,9 @@ function toggleExtras(prefix) {
   setExtrasOpen(prefix, !isOpen);
 }
 
-function submitCargarPedido() {
+async function submitCargarPedido() {
   const cliente      = document.getElementById('n_cliente').value.trim();
-  const direccion    = document.getElementById('n_direccion').value.trim();
+  let direccion    = document.getElementById('n_direccion').value.trim();
   const fechaEntrega = document.getElementById('n_fecha').value;
   const notas        = document.getElementById('n_notas').value.trim();
   const retiro       = document.getElementById('n_retiro').checked;
@@ -3466,7 +3469,10 @@ function submitCargarPedido() {
   // No se espera al servidor: el pedido entra en la cola, aparece en la
   // lista al toque y el formulario queda limpio para el siguiente. El
   // envío corre solo, de fondo.
-  const nuevo = { cliente, direccion, fechaEntrega, turno:retiro?'':document.getElementById('n_turno').value, notas, items, retiro, quien: state.who };
+  const destino=await window.DireccionesPedido?.preparar('n',cliente,direccion,retiro);
+  if(destino?.cancelado)return;
+  direccion=document.getElementById('n_direccion').value.trim();
+  const nuevo = { cliente, direccion, destino, fechaEntrega, turno:retiro?'':document.getElementById('n_turno').value, notas, items, retiro, quien: state.who };
   encolarPedido(nuevo);
   // Si venía de «Pedidos para cargar» («Cargar este»), ese pedido queda marcado como cargado.
   if (window.PedidosACargar) PedidosACargar.alGuardar(nuevo.id);
@@ -6149,6 +6155,7 @@ function openPedidoEdit(id, pedidoActual) {
   document.getElementById('p_cliente').value = p.cliente || '';
   document.getElementById('p_direccion').value = p.direccion || '';
   document.getElementById('p_direccion').dataset.auto = '';
+  window.DireccionesPedido?.reset('p');
   document.getElementById('p_notas').value = p.notas || '';
   document.getElementById('p_fecha').value = p.fechaEntrega || '';
   document.getElementById('p_turno').value = p.turno || '';
@@ -6169,9 +6176,9 @@ function openPedidoEdit(id, pedidoActual) {
   document.querySelector('#pedidoModal .modal').scrollTop=0;
 }
 
-function submitEditPedido() {
+async function submitEditPedido() {
   const cliente      = document.getElementById('p_cliente').value.trim();
-  const direccion    = document.getElementById('p_direccion').value.trim();
+  let direccion    = document.getElementById('p_direccion').value.trim();
   const fechaEntrega = document.getElementById('p_fecha').value;
   const notas        = document.getElementById('p_notas').value.trim();
   const retiro       = document.getElementById('p_retiro').checked;
@@ -6182,6 +6189,9 @@ function submitEditPedido() {
 
   const editId = document.getElementById('p_editId').value;
   if (!editId) { closeModal('pedidoModal'); return; }
+  const destino=edicionSoloProductos?undefined:await window.DireccionesPedido?.preparar('p',cliente,direccion,retiro,state.pedidos.find(p=>p.id===editId));
+  if(destino?.cancelado)return;
+  direccion=document.getElementById('p_direccion').value.trim();
   closeModal('pedidoModal');
   google.script.run
     .withSuccessHandler(r => {
@@ -6189,7 +6199,7 @@ function submitEditPedido() {
       else toast('Error: ' + (r.error || 'No se pudo actualizar'));
     })
     .withFailureHandler(e => toast('Error: ' + e.message))
-    .updatePedido({ id: editId, cliente:edicionSoloProductos?.cliente??cliente, direccion:edicionSoloProductos?.direccion??direccion, fechaEntrega:edicionSoloProductos?.fechaEntrega??fechaEntrega, ...(edicionSoloProductos?{}:{turno:document.getElementById('p_turno').value}), notas:edicionSoloProductos?.notas??notas, items, retiro:edicionSoloProductos?.retiro??retiro });
+    .updatePedido({ id: editId, destino, cliente:edicionSoloProductos?.cliente??cliente, direccion:edicionSoloProductos?.direccion??direccion, fechaEntrega:edicionSoloProductos?.fechaEntrega??fechaEntrega, ...(edicionSoloProductos?{}:{turno:document.getElementById('p_turno').value}), notas:edicionSoloProductos?.notas??notas, items, retiro:edicionSoloProductos?.retiro??retiro });
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -6920,13 +6930,16 @@ function abrirInstalar() {
 <script src="bonificaciones-cliente.js?v=194"></script>
 <script src="precios-editor.js?v=3"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="admin.js?v=201"></script>
+<script src="admin.js?v=229"></script>
 <script src="reparto-fotos.js?v=165"></script>
 <script src="retiros-express.js?v=193"></script>
 <script src="armado-pedido.js?v=165"></script>
 <script src="reparto-control.js?v=208"></script>
-<script src="reparto-mapa.js?v=228"></script>
-<script src="reparto-vivo.js?v=220"></script>
+<script src="reparto-mapa.js?v=229"></script>
+<script src="ubicacion-cliente.js?v=229"></script>
+<script src="direcciones-pedido.js?v=229"></script>
+<script src="ruta-repartidor.js?v=229"></script>
+<script src="reparto-vivo.js?v=229"></script>
 <script src="navegacion.js?v=173"></script>
 <script src="camara-entrada.js?v=226"></script>
 </body>

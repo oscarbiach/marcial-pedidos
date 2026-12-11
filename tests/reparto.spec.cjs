@@ -138,6 +138,26 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
    const next={pedido_id:a.p_id,etapa:a.p_etapa,version:(row?.version||0)+1,enviado_en:new Date().toISOString(),actualizado_por:a.p_quien};
    db.prep_cola=db.prep_cola.filter(r=>r.pedido_id!==a.p_id).concat(next);setTimeout(()=>emit('prep_cola'),0);return {data:next};
   }
+  if(q.name==='cliente_direcciones_leer'){
+   const c=(db.clientes||[]).find(c=>c.nombre===q.args.p_cliente);
+   return {data:{habitual:c||null,direcciones:(db.cliente_direcciones||[]).filter(d=>d.cliente_id===c?.id&&d.alias)}};
+  }
+  if(q.name==='ruta_repartidor_leer'){
+   const ruta=(db.repartos_del_dia||[]).find(r=>r.fecha===q.args.p_fecha);
+   return {data:{fecha:q.args.p_fecha,paradas:(ruta?.paradas||[]).map(id=>{
+    const d=(db.cliente_direcciones||[]).find(d=>d.id===id),c=(db.clientes||[]).find(c=>c.id===(d?.cliente_id||id));
+    return {id,nombre:c?.nombre,direccion:d?.direccion||c?.direccion,latitud:d?.latitud||c?.latitud,longitud:d?.longitud||c?.longitud,
+     pedidos:db.pedidos.filter(p=>p.fecha_entrega===q.args.p_fecha&&!p.retiro&&!p.eliminado_en&&(d?p.direccion_id===id:!p.direccion_id&&(p.cliente_id===id||p.cliente===c?.nombre))).map(p=>({...p,productos:p.pedido_items,entrega:(db.ruta_entregas||[]).find(e=>e.pedido_id===p.id)}))};
+   })}};
+  }
+  if(q.name==='ruta_entrega_marcar'){
+   if(failItem)return {error:{message:'Sin conexión'}};
+   const a=q.args;writes.push(q);db.ruta_entregas||=[];let e=db.ruta_entregas.find(e=>e.pedido_id===a.p_pedido);
+   if((e?.version||0)!==a.p_version)return {error:{message:'Otro compañero actualizó la entrega'}};
+   if(!e){e={pedido_id:a.p_pedido};db.ruta_entregas.push(e);}Object.assign(e,{entregado:a.p_entregado,cobro:a.p_cobro,version:a.p_version+1});
+   Object.assign(db.pedidos.find(p=>p.id===a.p_pedido),{pago_confirmado:a.p_cobro!=='no_cobrado',pago_medio:a.p_cobro});
+   setTimeout(()=>emit('ruta_entregas'),0);return {data:e};
+  }
   if(q.name==='ruta_dia_guardar'){
    const a=q.args;writes.push(q);if(failItem)return {error:{message:'Failed to fetch'}};
    db.repartos_del_dia||=[];let r=db.repartos_del_dia.find(r=>r.fecha===a.p_fecha);
@@ -147,10 +167,10 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
    Object.assign(r,{paradas:[...a.p_paradas],distancia_m:a.p_distancia_m,duracion_s:a.p_duracion_s,version:r.version+1,actualizado_por:q.who});
    return {data:structuredClone(r)};
   }
-  if(q.name==='cliente_reubicar'){
+  if(q.name==='cliente_direccion_ubicar'){
    const a=q.args;writes.push(q);const c=(db.clientes||[]).find(c=>c.id===a.p_id);if(!c)return {error:{message:'El cliente ya no está disponible'}};
-   if(c.direccion!==a.p_direccion)return {error:{message:'La dirección cambió'}};
-   c.latitud=a.p_latitud;c.longitud=a.p_longitud;c.ubicacion_pendiente=false;return {data:{id:c.id}};
+   if(c.direccion!==a.p_anterior)return {error:{message:'La dirección cambió'}};
+   c.direccion=a.p_direccion;c.latitud=a.p_latitud;c.longitud=a.p_longitud;c.ubicacion_pendiente=false;return {data:{id:c.id}};
   }
   if(q.name)return {data:[]};
   if(q.value&&q.table==='pedidos'){const p=db.pedidos.find(p=>(q.filters||[]).every(([,k,v])=>p[k]===v));if(p){
@@ -2620,6 +2640,80 @@ test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óp
  expect(await m.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
  expect(s.errors).toEqual([]);await s.close();
 });
+test('ruta del día: búsqueda de dirección, confirmación y dos destinos del mismo cliente',async({browser})=>{
+ const A='40000000-0000-0000-0000-00000000000a',D='40000000-0000-0000-0000-00000000000d';const s=await setup(browser);
+ s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 3299',latitud:-31.63,longitud:-60.70,eliminado_en:null}];
+ s.db.cliente_direcciones=[{id:D,cliente_id:A,alias:'Depósito',direccion:'Belgrano 100, Santo Tomé',latitud:-31.66,longitud:-60.77}];
+ s.db.pedidos.push(pedido('p8','Almacén del Centro',{direccion_id:D}));s.db.repartos_del_dia=[];
+ const o=await s.open('Oscar');let consultas=0;
+ await o.route('https://apis.datos.gob.ar/**',r=>{consultas++;return r.fulfill({contentType:'application/json',body:JSON.stringify({direcciones:[{nomenclatura:'San Martín 3299, Santa Fe',ubicacion:{lat:-31.6379,lon:-60.7041}}]})});});
+ await o.getByRole('button',{name:'Ruta del día'}).click();const rm=o.locator('#rm-raiz');
+ await rm.locator('.leaflet-marker-icon[title="Almacén del Centro"]').click();await rm.locator('.leaflet-marker-icon[title="Almacén del Centro · Depósito"]').click();
+ await expect(rm.locator('.rm-parada')).toHaveCount(2);
+ await rm.locator('.rm-sin summary').click();await rm.getByRole('textbox',{name:'Buscar ubicación de cliente'}).fill('Almacén');
+ await rm.getByRole('button',{name:'Corregir pin'}).click();const uc=o.locator('.uc-dialog');
+ await uc.getByRole('textbox',{name:'Dirección',exact:true}).fill('San Martín 3299');await uc.getByRole('combobox',{name:'Localidad',exact:true}).fill('Santa Fe');
+ await expect(uc.getByRole('button',{name:'Confirmar ubicación'})).toBeDisabled();expect(consultas).toBe(0);
+ await uc.getByRole('button',{name:'Buscar en el mapa'}).click();await expect(uc.getByRole('button',{name:'Confirmar ubicación'})).toBeEnabled();expect(consultas).toBe(1);
+ expect(s.writes.filter(w=>w.name==='cliente_direccion_ubicar')).toHaveLength(0);
+ await uc.getByRole('button',{name:'Confirmar ubicación'}).click();expect(s.db.clientes[0].latitud).toBe(-31.6379);
+ expect(s.db.clientes[0].direccion).toBe('San Martín 3299, Santa Fe');
+ expect(s.errors).toEqual([]);await s.close();
+});
+
+test('direcciones de pedidos: elegir habitual, guardada y excepcional sin alterar al cliente',async({browser})=>{
+ const s=await setup(browser),A='40000000-0000-0000-0000-00000000000a',D='40000000-0000-0000-0000-00000000000d';
+ s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.64,longitud:-60.70}];
+ s.db.cliente_direcciones=[{id:D,cliente_id:A,alias:'Depósito',direccion:'Belgrano 100, Santo Tomé',latitud:-31.66,longitud:-60.77}];
+ const p=await s.open('Oscar');
+ await p.evaluate(row=>{state.pedidos=[mapPedido_(row)];openPedidoEdit('p1');},s.db.pedidos[0]);
+ await p.locator('#pedidoModal').getByRole('button',{name:'Dirección y observación',exact:true}).click();
+ await p.locator('#p_direccion + .dp-elegir').click();
+ await p.locator('.dp-dialog').getByRole('button',{name:/Depósito/}).click();
+ await expect(p.locator('#p_direccion')).toHaveValue('Belgrano 100, Santo Tomé');
+ await p.evaluate(()=>{const orig=sb.rpc;sb.rpc=(n,a)=>{if(n==='pedido_guardar_destino'){window.destinoGuardado=a;return Promise.resolve({data:{ok:true}});}return orig(n,a);};});
+ await p.getByRole('button',{name:'Guardar cambios',exact:true}).click();
+ await expect.poll(()=>p.evaluate(()=>window.destinoGuardado?.p.destino?.id)).toBe(D);
+ expect(s.db.clientes[0].direccion).toBe('San Martín 123');
+ await p.evaluate(row=>openPedidoEdit(row.id),s.db.pedidos[0]);
+ await p.locator('#pedidoModal').getByRole('button',{name:'Dirección y observación',exact:true}).click();
+ await p.locator('#p_direccion + .dp-elegir').click();
+ await p.locator('.dp-dialog').getByRole('button',{name:/Otra dirección/}).click();
+ const uc=p.locator('.uc-dialog');await uc.getByRole('textbox',{name:'Dirección',exact:true}).fill('Córdoba 100');
+ const box=await uc.locator('.uc-mapa').boundingBox();await p.mouse.click(box.x+box.width*.6,box.y+box.height*.6);
+ await uc.getByRole('button',{name:'Confirmar ubicación'}).click();
+ await expect(p.locator('#p_direccion')).toHaveValue('Córdoba 100, Santa Fe');
+ const temporal=await p.evaluate(()=>JSON.parse(document.getElementById('p_direccion').dataset.destino).destino);
+ expect(temporal.alias).toBeUndefined();expect(Number.isFinite(temporal.latitud)).toBe(true);
+ await p.locator('#p_direccion + .dp-elegir').click();await p.locator('.dp-dialog').getByRole('button',{name:/Dirección habitual/}).click();
+ await expect(p.locator('#p_direccion')).toHaveValue('San Martín 123');
+ expect(await p.evaluate(()=>JSON.parse(document.getElementById('p_direccion').dataset.destino).destino)).toBeNull();
+ expect(s.errors).toEqual([]);await s.close();
+});
+
+test('ruta de Mateo: próxima entrega, efectivo, transferencia, no cobrado, deshacer y oficina en vivo',async({browser})=>{
+ const A='50000000-0000-0000-0000-00000000000a',B='50000000-0000-0000-0000-00000000000b';const s=await setup(browser);
+ s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.64,longitud:-60.70,eliminado_en:null},{id:B,nombre:'La Esquina',direccion:'Mitre 50',latitud:-31.65,longitud:-60.72,eliminado_en:null}];
+ s.db.pedidos[0].estado='Despachado';s.db.pedidos[1].estado='Despachado';s.db.repartos_del_dia=[{fecha:'2026-11-16',paradas:[A,B],version:1}];
+ const oficina=await s.open('Oscar');await oficina.getByRole('button',{name:'Ruta del día'}).click();
+ const m=await s.open('Mateo',{width:820,height:1180});await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+ await expect(rr.locator('.rr-actual h2')).toHaveText('Almacén del Centro');await expect(rr.locator('.rr-avance')).toContainText('0/2');
+ expect((await rr.locator('.rr-mapa').boundingBox()).width).toBeGreaterThan(800);
+ await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-alerta')).toContainText('Elegí cómo');
+ await rr.getByRole('button',{name:'Efectivo',exact:true}).click();s.failItem(true);
+ await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-alerta')).toContainText('No se guardó');await expect(rr.locator('.rr-avance')).toContainText('0/2');
+ s.failItem(false);await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-actual h2')).toHaveText('La Esquina');
+ await expect(oficina.locator('.rm-entrega-ok')).toContainText('Efectivo');
+ await rr.getByRole('button',{name:'No cobrado',exact:true}).click();await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-avance')).toContainText('2/2');
+ await rr.locator('.rr-paradas summary').click();await rr.locator('.rr-paradas button').filter({hasText:'La Esquina'}).click();
+ await rr.getByRole('button',{name:'Deshacer entrega'}).click();await expect(rr.locator('.rr-avance')).toContainText('1/2');
+ await rr.getByRole('button',{name:'Transferencia',exact:true}).click();await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-avance')).toContainText('2/2');
+ expect(s.db.pedidos[1].pago_medio).toBe('transferencia');expect(s.db.pedidos[1].pago_confirmado).toBe(true);
+ await m.screenshot({path:'test-results/ruta-mateo-prueba.png',animations:'disabled'});
+ expect(await m.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(820);
+ expect(s.errors).toEqual([]);await s.close();
+});
+
 test('ruta del día: dirección modificada y cliente con entregados y pendientes',async({browser})=>{
  const A='30000000-0000-0000-0000-00000000000a',B='30000000-0000-0000-0000-00000000000b';
  const s=await setup(browser);
@@ -2635,13 +2729,15 @@ test('ruta del día: dirección modificada y cliente con entregados y pendientes
  await pin('Despachado').click();await expect(rm.locator('.rm-parada')).toHaveCount(2);
  await rm.locator('.rm-sin summary').click();
  await rm.locator('.rm-sin-lista li').filter({hasText:'Almacén del Centro'}).getByRole('button',{name:'Ubicar',exact:true}).click();
- const caja=await rm.locator('#rm-mapa').boundingBox();await o.mouse.click(caja.x+caja.width*.4,caja.y+caja.height*.4);
+ const uc=o.locator('.uc-dialog');await expect(uc).toBeVisible();
+ const caja=await uc.locator('.uc-mapa').boundingBox();await o.mouse.click(caja.x+caja.width*.4,caja.y+caja.height*.4);
+ await uc.getByRole('button',{name:'Confirmar ubicación'}).click();
  await expect(pin('Almacén del Centro')).toHaveCount(1);
  expect(s.db.clientes[0].ubicacion_pendiente).toBe(false);
- expect(s.writes.find(w=>w.name==='cliente_reubicar').args.p_direccion).toBe('San Martín 3299');
+ expect(s.writes.find(w=>w.name==='cliente_direccion_ubicar').args.p_direccion).toBe('San Martín 3299, Santa Fe');
  await rm.getByRole('textbox',{name:'Buscar ubicación de cliente'}).fill('Almacén');
- await rm.getByRole('button',{name:'Corregir pin'}).click();await expect(rm.locator('.rm-ubicando')).toContainText('Almacén');
- await rm.getByRole('button',{name:'Cancelar',exact:true}).click();
+ await rm.getByRole('button',{name:'Corregir pin'}).click();await expect(uc).toContainText('Almacén');
+ await uc.getByRole('button',{name:'Cancelar',exact:true}).click();
  expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -2720,11 +2816,12 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
  // Ubicar un cliente sin coordenadas tocando el mapa.
  await rm.locator('.rm-sin summary').click();
  await rm.locator('.rm-sin-lista li').filter({hasText:'Despensa Nueva'}).getByRole('button',{name:'Ubicar'}).click();
- await expect(rm.locator('.rm-ubicando')).toContainText('Despensa Nueva');
- const caja=await rm.locator('#rm-mapa').boundingBox();
+ const uc=o.locator('.uc-dialog');await expect(uc).toContainText('Despensa Nueva');
+ const caja=await uc.locator('.uc-mapa').boundingBox();
  await o.mouse.click(caja.x+caja.width*0.3,caja.y+caja.height*0.7);
+ await uc.getByRole('button',{name:'Confirmar ubicación'}).click();
  await expect(rm.locator('.rm-pin')).toHaveCount(6);
- const ubicar=s.writes.find(w=>w.name==='cliente_reubicar');
+ const ubicar=s.writes.find(w=>w.name==='cliente_direccion_ubicar');
  expect(ubicar.args.p_id).toBe(D);expect(Number.isFinite(ubicar.args.p_latitud)&&Number.isFinite(ubicar.args.p_longitud)).toBe(true);
  await o.keyboard.press('Escape');await expect(rm).toBeHidden();
  expect(s.errors).toEqual([]);

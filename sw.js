@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v228';
+const CACHE = 'dm-pedidos-v229';
 
 const SHELL = [
   './camara-entrada.js?v=226',
@@ -70,19 +70,24 @@ const SHELL = [
   './stock-pantalla.css?v=185',
   './preparacion.js?v=207',
   './preparacion.css',
-  './reparto-vivo.js?v=220',
-  './reparto-mapa.js?v=228',
-  './reparto-mapa.css?v=228',
+  './reparto-vivo.js?v=229',
+  './reparto-mapa.js?v=229',
+  './ubicacion-cliente.js?v=229',
+  './ubicacion-cliente.css?v=229',
+  './direcciones-pedido.js?v=229',
+  './ruta-repartidor.js?v=229',
+  './ruta-repartidor.css?v=229',
+  './reparto-mapa.css?v=229',
   './vendor/leaflet-1.9.4/leaflet.js',
   './vendor/leaflet-1.9.4/leaflet.css',
   './turnos.js?v=170',
   './turnos.css?v=157',
-  './reparto-vivo.css?v=184',
+  './reparto-vivo.css?v=229',
   './reparto-red.js?v=117',
   './gestion.js?v=219',
   './gestion.css?v=159',
   './bonificaciones-cliente.js?v=194',
-  './admin.js?v=201',
+  './admin.js?v=229',
   './precios-editor.js?v=3',
   './precios-editor.css?v=2',
   './auditoria.js?v=194',

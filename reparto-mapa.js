@@ -26,7 +26,13 @@
   const S = { abierto: false, fecha: '', clientes: new Map(), pendientes: new Map(), entregados: new Map(), optimizando: false, anterior: null, paradas: [], guardado: [], version: 0,
     meta: null, cargando: false, guardando: false, aviso: null, conflicto: false, soloPendientes: false, ubicando: null,
     buscar: '', ruta: { key: '', modo: null }, generacion: 0, opener: null, drag: null };
-  let mapa, capa, linea, marcadores = new Map(), leaflet, trazoTimer, trazoCtrl;
+  let mapa, capa, linea, marcadores = new Map(), leaflet, trazoTimer, trazoCtrl, canalEntregas, relojEntregas;
+  let entregas=[];
+  async function cargarEntregas(){
+    const fecha=S.fecha;
+    try{const {data,error}=await sb.rpc('ruta_repartidor_leer',{p_fecha:fecha});
+    if(!error&&S.abierto&&fecha===S.fecha){entregas=data?.paradas||[];pintarLista();}}catch{}
+  }
 
   // state, sb, hoyArg y toast son globales del script principal de index.html.
   const puede = () => typeof state !== 'undefined' && EDITORES.includes(state.who);
@@ -53,6 +59,7 @@
         <div class="rm-controles">
           <label class="rm-fecha">Día <input type="date" data-rm="fecha"></label>
           <label class="rm-check"><input type="checkbox" data-rm="pendientes"> Solo con pedidos</label>
+          <button type="button" data-rm="entregas">Entregas y cobros</button>
           <button type="button" class="rm-cerrar" data-rm="cerrar" aria-label="Cerrar ruta del día">${icono('x')}<span>Cerrar</span></button>
         </div>
       </div>
@@ -102,11 +109,17 @@
     iniciarMapa();
     vistaInicial();
     await cargar();
+    cargarEntregas();
+    if(!S.abierto)return;
+    if(canalEntregas)sb.removeChannel(canalEntregas);
+    canalEntregas=sb.channel('ruta-oficina-'+Date.now()).on('postgres_changes',{event:'*',schema:'public',table:'ruta_entregas'},cargarEntregas).subscribe();
+    clearInterval(relojEntregas);relojEntregas=setInterval(()=>{if(!document.hidden)cargarEntregas();},20000);
   }
 
   function cerrar() {
     if (!S.abierto) return;
     S.abierto = false; S.ubicando = null; S.generacion++;
+    if(canalEntregas)sb.removeChannel(canalEntregas);canalEntregas=null;clearInterval(relojEntregas);entregas=[];
     clearTimeout(trazoTimer); trazoCtrl?.abort(); trazoCtrl = null; S.ruta = { key: '', modo: null };
     const r = $('rm-raiz'); if (r) r.hidden = true;
     document.body.classList.remove('rm-abierto');
@@ -155,20 +168,26 @@
     const gen = ++S.generacion, fecha = S.fecha;
     S.cargando = true; S.aviso = null; S.conflicto = false; pintarPanel();
     try {
-      const [cli, ruta, ped] = await Promise.all([
+      const [cli, ruta, ped, destinos] = await Promise.all([
         sb.from('clientes').select('id,nombre,direccion,latitud,longitud,ubicacion_pendiente').is('eliminado_en', null).order('nombre').range(0, 4999),
         sb.from('repartos_del_dia').select('*').eq('fecha', fecha).maybeSingle(),
-        sb.from('pedidos').select('cliente_id,cliente,estado').eq('fecha_entrega', fecha).in('estado', ['Pendiente', 'Despachado'])
-          .is('eliminado_en', null).not('retiro', 'is', true)
+        sb.from('pedidos').select('cliente_id,cliente,estado,direccion_id').eq('fecha_entrega', fecha).in('estado', ['Pendiente', 'Despachado'])
+          .is('eliminado_en', null).not('retiro', 'is', true),
+        sb.from('cliente_direcciones').select('id,cliente_id,alias,direccion,latitud,longitud').range(0,4999)
       ]);
-      const err = cli.error || ruta.error || ped.error;
+      const err = cli.error || ruta.error || ped.error || destinos.error;
       if (err) throw err;
       if (gen !== S.generacion) return;
       S.clientes = new Map(cli.data.map(c => [c.id, { ...c, latitud: c.latitud == null ? null : Number(c.latitud), longitud: c.longitud == null ? null : Number(c.longitud) }]));
       const porNombre = new Map(cli.data.map(c => [normal(c.nombre), c.id]));
+      const usados=new Set([...(ruta.data?.paradas||[]),...(leerBorrador(fecha)?.paradas||[]),...ped.data.map(p=>p.direccion_id)]);
+      for(const d of destinos.data||[]){
+        const c=S.clientes.get(d.cliente_id);if(!c||(!d.alias&&!usados.has(d.id)))continue;
+        S.clientes.set(d.id,{...d,latitud:Number(d.latitud),longitud:Number(d.longitud),nombre:c.nombre+' · '+(d.alias||'Otra entrega'),destino:true});
+      }
       S.pendientes = new Map(); S.entregados = new Map();
       for (const p of ped.data) {
-        const id = p.cliente_id && S.clientes.has(p.cliente_id) ? p.cliente_id : porNombre.get(normal(p.cliente));
+        const id = p.direccion_id ? (S.clientes.has(p.direccion_id)?p.direccion_id:null) : p.cliente_id && S.clientes.has(p.cliente_id) ? p.cliente_id : porNombre.get(normal(p.cliente));
         const m = p.estado === 'Despachado' ? S.entregados : S.pendientes;
         if (id) m.set(id, (m.get(id) || 0) + 1);
       }
@@ -217,20 +236,28 @@
     }
   }
 
-  async function ubicar(id, latlng) {
+  async function elegirUbicacion(id) {
+    const c=S.clientes.get(id);if(!c)return;
+    const nueva=await window.UbicacionCliente.elegir({nombre:c.nombre,direccion:c.direccion,...(ubicado(c)?{latitud:c.latitud,longitud:c.longitud}:{})});
+    if(nueva)await ubicar(id,{lat:nueva.latitud,lng:nueva.longitud},nueva.direccion);
+    if(S.abierto)$('rm-raiz')?.querySelector('.rm-buscar')?.focus({preventScroll:true});
+  }
+  async function ubicar(id, latlng, direccion) {
     const c = S.clientes.get(id); if (!c) return;
     const lat = Math.round(latlng.lat * 1e6) / 1e6, lng = Math.round(latlng.lng * 1e6) / 1e6;
     S.ubicando = null; pintarUbicando();
-    const antes = { latitud: c.latitud, longitud: c.longitud, ubicacion_pendiente: c.ubicacion_pendiente };
+    const antes = { direccion:c.direccion, latitud: c.latitud, longitud: c.longitud, ubicacion_pendiente: c.ubicacion_pendiente };
+    c.direccion = direccion ?? c.direccion;
     c.latitud = lat; c.longitud = lng; c.ubicacion_pendiente = false; refrescar();
     try {
-      const { error } = await sb.rpc('cliente_reubicar', { p_id: id, p_latitud: lat, p_longitud: lng, p_direccion: c.direccion });
+      const { error } = await sb.rpc('cliente_direccion_ubicar', { p_id: id, p_latitud: lat, p_longitud: lng, p_anterior: antes.direccion, p_direccion: c.direccion });
       if (error) throw error;
     } catch (error) {
       Object.assign(c, antes); refrescar();
       toast(navigator.onLine ? 'No se pudo guardar la ubicación. ' + mensaje(error) : 'Sin conexión: la ubicación no se guardó.');
       return;
     }
+    const local=state.clientes?.find(x=>normal(x.n)===normal(c.nombre));if(local)local.d=c.direccion;
     toast(`Ubicación de ${c.nombre} guardada`);
   }
 
@@ -270,10 +297,11 @@
     const id = b.dataset.id, i = S.paradas.indexOf(id);
     switch (b.dataset.rm) {
       case 'cerrar': cerrar(); break;
+      case 'entregas': window.RutaRepartidor?.abrir(S.fecha); break;
       case 'subir': mover(i, i - 1); enfocar(id, 'subir'); break;
       case 'bajar': mover(i, i + 1); enfocar(id, 'bajar'); break;
       case 'quitar': quitar(id); break;
-      case 'ubicar': S.ubicando = id; verEnMapa(id); pintarUbicando(); break;
+      case 'ubicar': elegirUbicacion(id); break;
       case 'cancelar-ubicar': S.ubicando = null; pintarUbicando(); break;
       case 'ver': verEnMapa(id); break;
       case 'guardar': guardar(); break;
@@ -288,7 +316,7 @@
     if (t.dataset.rm === 'pendientes') { S.soloPendientes = t.checked; refrescar(); }
     if (t.dataset.rm === 'fecha' && t.value && t.value !== S.fecha) {
       if (S.paradas.length && !iguales(S.paradas, S.guardado)) toast('Los cambios sin guardar del otro día quedaron en este equipo.');
-      S.fecha = t.value; S.ubicando = null; pintarUbicando(); cargar();
+      S.fecha = t.value; S.ubicando = null; entregas=[];pintarUbicando(); cargar();cargarEntregas();
     }
   }
   function enfocar(id, accion) {
@@ -569,11 +597,13 @@
     const total = S.paradas.length;
     r.innerHTML = S.paradas.map((id, i) => {
       const c = S.clientes.get(id) || { nombre: 'Cliente', direccion: '' }, p = S.pendientes.get(id), sin = !ubicado(c);
+      const registrados=entregas.find(x=>x.id===id)?.pedidos.filter(x=>x.entrega?.entregado)||[];
+      const cobros=[...new Set(registrados.map(x=>({efectivo:'Efectivo',transferencia:'Transferencia',no_cobrado:'No cobrado',registrado:'Pago registrado'}[x.entrega.cobro])))].join(' · ');
       return `<li class="rm-parada${sin ? ' rm-sin-ubic' : ''}" data-id="${esc(id)}">
         <button type="button" class="rm-asa" data-id="${esc(id)}" aria-label="Arrastrar ${esc(c.nombre)}" title="Arrastrar para reordenar" tabindex="-1">${icono('grip-vertical')}</button>
         <span class="rm-num" aria-hidden="true">${i + 1}</span>
         <button type="button" class="rm-cliente" data-rm="ver" data-id="${esc(id)}" ${sin ? 'disabled' : ''}>
-          <b>${esc(c.nombre)}</b><small>${sin ? 'Sin ubicación' : esc(c.direccion || 'Sin dirección')}${p ? ` · <span class="rm-ped">${p} pedido${p > 1 ? 's' : ''}</span>` : ''}</small></button>
+          <b>${esc(c.nombre)}</b><small>${sin ? 'Sin ubicación' : esc(c.direccion || 'Sin dirección')}${p ? ` · <span class="rm-ped">${p} pedido${p > 1 ? 's' : ''}</span>` : ''}</small>${registrados.length?`<small class="rm-entrega-ok">✓ ${registrados.length} entregado${registrados.length===1?'':'s'} · ${esc(cobros)}</small>`:''}</button>
         <span class="rm-ops">
           ${sin ? `<button type="button" data-rm="ubicar" data-id="${esc(id)}" aria-label="Ubicar ${esc(c.nombre)} en el mapa" title="Ubicar en el mapa">${icono('map-pin')}</button>` : ''}
           <button type="button" data-rm="subir" data-id="${esc(id)}" aria-label="Subir ${esc(c.nombre)}" title="Subir" ${i === 0 ? 'disabled' : ''}>${icono('chevron-up')}</button>
@@ -590,10 +620,10 @@
   }
   function pintarSin() {
     const r = $('rm-raiz')?.querySelector('.rm-sin'); if (!r) return;
-    const todos = [...S.clientes.values()].filter(c => !ubicado(c));
+    const todos = [...S.clientes.values()].filter(c => !c.destino && !ubicado(c));
     r.querySelector('summary').innerHTML = `${icono('map-pin')} Ubicaciones de clientes ${todos.length ? `<b>${todos.length} por ubicar</b>` : ''}`;
     const q = normal(S.buscar);
-    const lista = (q ? [...S.clientes.values()] : todos).filter(c => !q || normal(c.nombre + ' ' + (c.direccion || '')).includes(q))
+    const lista = (q ? [...S.clientes.values()].filter(c=>!c.destino) : todos).filter(c => !q || normal(c.nombre + ' ' + (c.direccion || '')).includes(q))
       .sort((a, b) => (S.pendientes.has(b.id) - S.pendientes.has(a.id)) || a.nombre.localeCompare(b.nombre, 'es'));
     const ul = r.querySelector('.rm-sin-lista');
     ul.innerHTML = !q && !todos.length ? '<li class="rm-suave">Buscá un cliente para corregir su pin.</li>'
@@ -611,5 +641,5 @@
     r.querySelectorAll('.rm-sin-lista [data-rm="ubicar"]').forEach(x => x.toggleAttribute('aria-pressed', x.dataset.id === S.ubicando));
   }
 
-  window.RepartoMapa = Object.freeze({ abrir, cerrar, puede, abierto: () => S.abierto });
+  window.RepartoMapa = Object.freeze({ abrir, cerrar, puede, cargarLeaflet, abierto: () => S.abierto });
 })();

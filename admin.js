@@ -265,20 +265,30 @@
       const ok = await confirmar({ titulo: 'Cambiar el nombre del cliente', boton: 'Cambiar nombre', html: `<p>«${esc(F.orig.nombre)}» pasará a llamarse «${esc(d.nombre)}». Se van a actualizar:</p><ul>${resumenImpacto(imp)}</ul><p>El historial de seguimiento y las hojas de reparto ya armadas conservan el nombre de entonces.</p>` });
       if (!ok || E.cli.F !== F) { const i = document.querySelector('#adm-cli-form [name="nombre"]'); if (i) i.focus(); return; }
     }
-    await enviarCliente(F, d);
+    let ubicacion=null;
+    if(d.direccion!==undefined && d.direccion.trim()){
+      bloquearCli(F,true);
+      try{ubicacion=await window.UbicacionCliente.elegir({nombre:F.borr.nombre,direccion:d.direccion});}
+      catch(e){F.error='No se pudo abrir el mapa. Volvé a intentar.';msgCli(F.error);}
+      finally{bloquearCli(F,false);}
+      if(!ubicacion||E.cli.F!==F)return;
+      d.direccion=ubicacion.direccion;F.borr.direccion=ubicacion.direccion;
+    }
+    await enviarCliente(F, d, ubicacion);
   }
   const NOMBRES_IMPACTO = { pedidos: ['pedido', 'pedidos'], pedidos_fijos: ['pedido fijo', 'pedidos fijos'], app_notas: ['nota', 'notas'], pedidos_a_cargar: ['pedido por cargar', 'pedidos por cargar'], whatsapp_contacts: ['contacto de WhatsApp', 'contactos de WhatsApp'], whatsapp_client_review: ['revisión de vínculo', 'revisiones de vínculo'] };
   function resumenImpacto(imp) {
     const l = Object.keys(NOMBRES_IMPACTO).filter(k => imp && imp[k] > 0).map(k => `<li>${imp[k]} ${NOMBRES_IMPACTO[k][imp[k] === 1 ? 0 : 1]}</li>`);
     return l.join('') || '<li>Ningún registro asociado</li>';
   }
-  async function enviarCliente(F, datos) {
-    const h = JSON.stringify([F.orig.version || null, datos]);
+  async function enviarCliente(F, datos, ubicacion=null) {
+    const h = JSON.stringify([F.orig.version || null, datos, ubicacion]);
     if (!F.op || F.op.h !== h) F.op = { id: nuevoId(), h };      // un op por intento: se reutiliza al reintentar el mismo cambio
     const antesNombre = F.orig.nombre;
     bloquearCli(F, true);
     try {
-      const r = await rpc('admin_cliente_guardar', { p_op: F.op.id, p_id: F.id, p_version: F.nuevo ? null : F.orig.version, p_datos: datos });
+      const r = await rpc(ubicacion?'admin_cliente_guardar_ubicacion':'admin_cliente_guardar', { p_op: F.op.id, p_id: F.id, p_version: F.nuevo ? null : F.orig.version, p_datos: datos,
+        ...(ubicacion?{p_latitud:ubicacion.latitud,p_longitud:ubicacion.longitud}:{}) });
       F.guardando = false; F.op = null; F.error = ''; F.conflicto = false; borrarBorr('clientes', F.id);
       aplicarResultadoCliente(F, r, antesNombre);
       if (E.cli.F === F) { F.recuperado = false; pintarFichaCliente(); msgCli('Guardado.', true); }

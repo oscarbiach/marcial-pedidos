@@ -62,6 +62,7 @@ body.rm-abierto { overflow:hidden; }
 .rm-cliente b { font-size:14px; color:var(--m-tinta,#0F2238); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .rm-cliente small, .rm-sin-lista small { font-size:12px; color:var(--m-tinta-3,#5E6E84); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
 .rm-ped { color:var(--m-aviso-tinta,#87560A); font-weight:700; }
+.rm-cliente small.rm-entrega-ok{color:#167550;font-weight:750;white-space:normal}
 .rm-ops { display:flex; gap:2px; }
 .rm .rm-ops button { width:36px; min-height:36px; padding:0; border-color:transparent; background:transparent; }
 .rm .rm-ops button:hover:not(:disabled) { background:var(--m-superficie-3,#EDF1F6); }
