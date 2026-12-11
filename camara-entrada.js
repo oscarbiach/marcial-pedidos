@@ -140,7 +140,7 @@
       dialogo.innerHTML = `<div class="camara-cab"><h2 id="camara-titulo">Cámaras</h2><button type="button" data-camara-cerrar aria-label="Cerrar cámaras">×</button></div>
         <div class="camara-barra"><select aria-label="Elegir cámara" hidden></select><span data-camara-estado role="status">Cámara sin conectar</span></div>
         <div class="camara-video"><img alt="Imagen en vivo de la cámara seleccionada" hidden><div data-camara-vacio>La imagen aparecerá acá cuando haya señal.</div></div>
-        <p data-camara-aviso role="status"></p>
+        <p data-camara-aviso aria-live="polite"></p>
         <details><summary>Configurar conexión</summary><form>
           <label for="camara-url">Dirección de la PC de cámaras</label>
           <input id="camara-url" name="servidor" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" required>
