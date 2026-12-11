@@ -49,7 +49,7 @@ function setup(opts={}){
    return {data:db.clientes.filter(c=>(a.p_bajas||!c.eliminado_en)&&(!a.p_q||norm(c.nombre).includes(norm(a.p_q)))).map(c=>({...cli(c),fusionado_con:db.clientes.find(x=>x.id===c.fusionado_en)?.nombre||null,pedidos:n(c.nombre).length,ultimo_pedido:n(c.nombre).map(efecha).sort().at(-1)||null,telefonos:db.telefonos[norm(c.nombre)]||[]}))};
   }
   if(q.name==='admin_cliente_impacto'){const c=db.clientes.find(c=>c.id===q.args.p_id);return {data:{pedidos:db.pedidos.filter(p=>norm(p.cliente)===norm(c.nombre)).length,pedidos_fijos:1,app_notas:2,pedidos_a_cargar:0,whatsapp_contacts:1,whatsapp_client_review:0}};}
-  if(q.name==='admin_cliente_guardar'){
+  if(['admin_cliente_guardar','admin_cliente_guardar_ubicacion'].includes(q.name)){
    const a=q.args;db.llamadas.push({f:'cliente',op:a.p_op,datos:a.p_datos});
    if(ctl.colgar)return new Promise(()=>{});
    if(db.ops.has(a.p_op))return {data:db.ops.get(a.p_op)};
@@ -299,8 +299,12 @@ test('Clientes: lista, ficha, renombre con confirmación, baja, restaurar y alta
  await page.locator('#adm-cli-q').fill('alma');await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);
  await page.locator('#adm-cli-lista .adm-fila').click();
  await expect(page.locator('#adm-cli-ficha')).toContainText('5491155550000');await expect(page.locator('#adm-cli-ficha')).toContainText('Teléfono de WhatsApp vinculado');
- // Solo dirección: sin confirmación
+ // Cambiar la dirección exige confirmar el pin antes de guardar.
  await page.locator('#adm-cli-form [name="direccion"]').fill('Belgrano 9');await page.locator('#adm-cli-guardar').click();
+ const ubicacion=page.locator('.uc-dialog');await expect(ubicacion).toBeVisible();
+ expect(s.db.clientes[0].direccion).toBe('San Martín 123');
+ const mapa=await ubicacion.locator('.uc-mapa').boundingBox();await page.mouse.click(mapa.x+mapa.width*.5,mapa.y+mapa.height*.5);
+ await ubicacion.getByRole('button',{name:'Confirmar ubicación'}).click();
  await expect(page.locator('#adm-cli-msg')).toHaveText('Guardado.');await expect(page.locator('#adm-confirm')).toBeHidden();
  // Renombre: confirmación con cuántos registros se actualizan
  await page.locator('#adm-cli-form [name="nombre"]').fill('Almacén Central');await page.locator('#adm-cli-guardar').click();
