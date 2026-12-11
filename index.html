@@ -1622,7 +1622,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="armado-pedido.css?v=165">
 <link rel="stylesheet" href="reparto-fotos.css?v=165">
 <link rel="stylesheet" href="retiros-express.css?v=193">
-<link rel="stylesheet" href="camara-entrada.css?v=222">
+<link rel="stylesheet" href="camara-entrada.css?v=223">
 <link rel="stylesheet" href="puesto-pasillo.css?v=211">
 <link rel="stylesheet" href="gestion.css?v=172">
 <link rel="stylesheet" href="admin.css?v=190">
@@ -1719,6 +1719,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
       -->
     </nav>
     <button id="notas-bell" data-g="bell" aria-haspopup="dialog" aria-expanded="false" aria-controls="notas-popover" aria-label="Notas pendientes"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><b></b></button>
+    <div data-camara-entrada data-camara-compacta></div>
     <button id="adminBtn" type="button" data-adm="abrir" aria-label="Administración" aria-haspopup="dialog" title="Administración"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-settings"/></svg></button>
     <button id="whoBtn" onclick="openWhoModal()" aria-label="Cambiar usuario"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-user"/></svg><span>—</span></button>
     <button id="pasilloKiosco" type="button" onclick="abrirKioscoPasillo()" hidden>Modo kiosco</button>
@@ -1800,7 +1801,6 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
             <svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-store"/></svg><span>Solo retiros</span><span class="rt-n" id="retiroToggleN"></span>
           </button>
           <div class="entrega-switch" id="entregaSwitch" role="group" aria-label="Tipo de entrega" hidden></div>
-          <div data-camara-entrada></div>
           <button class="refresh-btn" id="refreshBtn" onclick="reload(true)">
             <span class="rb-ico"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-refresh-cw"/></svg></span><span class="rb-txt">Actualizar</span>
           </button>
@@ -6928,6 +6928,6 @@ function abrirInstalar() {
 <script src="reparto-mapa.js?v=221"></script>
 <script src="reparto-vivo.js?v=220"></script>
 <script src="navegacion.js?v=173"></script>
-<script src="camara-entrada.js?v=222"></script>
+<script src="camara-entrada.js?v=223"></script>
 </body>
 </html>

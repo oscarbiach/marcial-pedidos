@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es-AR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrada · Marcial</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,"Segoe UI",sans-serif;background:#14201d;color:#fbfaf4}
+*{box-sizing:border-box}body{max-width:1050px;margin:auto;padding:clamp(18px,4vw,48px)}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(1.7rem,4vw,2.6rem);letter-spacing:-.035em;margin:.4em 0}
+.brand{color:#b9c8bf;font-weight:600}#stage{background:#0b1210;aspect-ratio:16/9;display:grid;place-items:center;border-radius:8px;overflow:hidden}
+#stage>*{grid-area:1/1}img{max-width:100%;max-height:100%;object-fit:contain}
+#status{color:#cfe3d7;font-weight:600}#note{margin-top:12px;color:#c7d6cc}
+</style>
+<header><div><div class="brand">Distribuidora Marcial</div><h1>Puerta de entrada</h1></div>
+<div id="status" role="status">Conectando…</div></header>
+<main id="stage"><img id="feed" alt="Vista en vivo de la entrada" hidden><span id="message">Buscando señal…</span></main>
+<div id="note"></div>
+<script>
+const base = "/api/camaras/entrada";
+const image = document.getElementById("feed");
+const statusEl = document.getElementById("status");
+const message = document.getElementById("message");
+const note = document.getElementById("note");
+let playing = false;
+function offline(s) {
+  playing = false;
+  image.hidden = true;
+  image.removeAttribute("src");
+  message.hidden = false;
+  message.textContent = s;
+}
+image.onerror = () => { if (playing) offline("Reconectando…"); };
+async function refresh() {
+  try {
+    const response = await fetch(base + "/estado", {cache:"no-store", signal:AbortSignal.timeout(5000)});
+    if (!response.ok) throw Error();
+    const info = await response.json();
+    note.textContent = info.modo === "ensayo" ? "Ensayo con imagen generada" : "";
+    if (info.estado === "en_vivo") {
+      statusEl.textContent = info.modo === "ensayo" ? "Señal de prueba" : "En vivo";
+      if (!playing) {
+        playing = true;
+        image.src = base + "/vivo.mjpeg?t=" + Date.now();
+        image.hidden = false;
+        message.hidden = true;
+      }
+    } else {
+      statusEl.textContent = "Sin señal";
+      const last = info.ultimo_fotograma_utc ? new Date(info.ultimo_fotograma_utc).toLocaleTimeString("es-AR") : null;
+      offline(last ? "Última imagen recibida a las " + last : "Esperando la cámara…");
+    }
+  } catch {
+    statusEl.textContent = "Sin conexión";
+    offline("No se pudo consultar la cámara.");
+  } finally {
+    setTimeout(refresh, 2000);
+  }
+}
+refresh();
+</script>
+</html>
