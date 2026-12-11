@@ -14,6 +14,8 @@
   const MAPA_BASE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
   const MAPA_RESPALDO = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   const OSM_ATRIB = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+  // Punto de partida de todas las rutas.
+  const DEPOSITO = { nombre: 'Depósito Marcial', direccion: 'Marcial Candioti 2957', latitud: -31.642243, longitud: -60.696985 };
   const EDITORES = ['Oscar', 'Thiago', 'Joaquin'];
   const $ = id => document.getElementById(id);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -134,11 +136,16 @@
     leyenda.onAdd = () => {
       const d = L.DomUtil.create('div', 'rm-leyenda');
       d.innerHTML = `<span><i class="rm-ley rm-ley-libre"></i>Sin pedido</span><span><i class="rm-ley rm-ley-pendiente"></i>Pedido pendiente</span>
-        <span><i class="rm-ley rm-ley-entregado">✓</i>Despachado</span><span><i class="rm-ley rm-ley-orden">1</i>En la ruta</span>`;
+        <span><i class="rm-ley rm-ley-entregado">✓</i>Despachado</span><span><i class="rm-ley rm-ley-orden">1</i>En la ruta</span><span><i class="rm-ley rm-ley-deposito">${icono('house')}</i>Depósito</span>`;
       L.DomEvent.disableClickPropagation(d);
       return d;
     };
     leyenda.addTo(mapa);
+    L.marker([DEPOSITO.latitud, DEPOSITO.longitud], {
+      icon: L.divIcon({ className: 'rm-pin-caja', html: `<span class="rm-pin rm-pin-deposito">${icono('house')}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
+      title: DEPOSITO.nombre, keyboard: false, zIndexOffset: -1000
+    }).bindTooltip(`<div class="rm-tip-cab"><b>${DEPOSITO.nombre}</b></div><div class="rm-tip-dir">${icono('map-pin')}<span>${DEPOSITO.direccion}</span></div><div class="rm-tip-accion">Las rutas salen de acá</div>`,
+      { direction: 'top', offset: [0, -19], className: 'rm-tip', opacity: 1 }).addTo(mapa);
     mapa.on('click', e => { if (S.ubicando) ubicar(S.ubicando, e.latlng); });
     requestAnimationFrame(() => mapa.invalidateSize());
   }
@@ -375,9 +382,9 @@
   function encuadrar() {
     if (!mapa) return;
     const puntos = S.paradas.map(id => S.clientes.get(id)).filter(ubicado);
-    if (puntos.length < 2) return;
-    // Solo mueve el mapa si alguna parada quedó fuera de la vista actual.
-    const b = L.latLngBounds(puntos.map(c => [c.latitud, c.longitud]));
+    if (!puntos.length) return;
+    // Solo mueve el mapa si alguna parada (o el depósito) quedó fuera de la vista actual.
+    const b = L.latLngBounds([DEPOSITO, ...puntos].map(c => [c.latitud, c.longitud]));
     if (!mapa.getBounds().pad(-0.05).contains(b)) mapa.fitBounds(b, { padding: [48, 48], maxZoom: 15 });
   }
 
@@ -388,8 +395,10 @@
     const key = clave();
     if (key === S.ruta.key && S.ruta.modo !== null) return;
     clearTimeout(trazoTimer); trazoCtrl?.abort(); trazoCtrl = null;
-    const puntos = S.paradas.map(id => S.clientes.get(id)).filter(ubicado);
-    if (puntos.length < 2) { quitarLinea(); S.ruta = { key, modo: puntos.length ? 'uno' : null }; pintarResumen(); return; }
+    const paradas = S.paradas.map(id => S.clientes.get(id)).filter(ubicado);
+    // El recorrido sale del depósito.
+    const puntos = paradas.length ? [DEPOSITO, ...paradas] : [];
+    if (puntos.length < 2) { quitarLinea(); S.ruta = { key, modo: null }; pintarResumen(); return; }
     const recta = () => { dibujar(puntos.map(c => [c.latitud, c.longitud]), true); S.ruta = { key, modo: 'recta', dist: distanciaRecta(puntos), dur: null }; pintarResumen(); };
     if (!navigator.onLine || puntos.length > 100) { recta(); return; }
     S.ruta = { key, modo: 'cargando' }; pintarResumen();
@@ -438,21 +447,22 @@
     }
     return { costo: puntos.map(a => puntos.map(b => a === b ? 0 : distanciaRecta([a, b]))), calles: false };
   }
-  // Camino abierto más corto (sin volver al inicio). Exacto hasta 8 paradas; si no, vecino más cercano + 2-opt + or-opt.
+  // Camino abierto más corto que sale del punto 0 (el depósito) y no vuelve.
+  // Exacto hasta 9 puntos; si no, vecino más cercano + 2-opt + or-opt.
   function ordenOptimo(m) {
     const n = m.length, costo = p => { let s = 0; for (let i = 1; i < p.length; i++) s += m[p[i - 1]][p[i]]; return s; };
     if (n <= 2) return [...Array(n).keys()];
-    if (n <= 8) {
+    if (n <= 9) {
       let mejor = null, mejorC = Infinity;
       const permutar = (p, resto) => {
         if (!resto.length) { const c = costo(p); if (c < mejorC) { mejorC = c; mejor = p.slice(); } return; }
         for (let i = 0; i < resto.length; i++) { p.push(resto[i]); permutar(p, resto.filter((_, j) => j !== i)); p.pop(); }
       };
-      permutar([], [...Array(n).keys()]);
+      permutar([0], [...Array(n).keys()].slice(1));
       return mejor;
     }
     let mejor = null, mejorC = Infinity;
-    for (let s = 0; s < n; s++) {
+    for (let s = 0; s < 1; s++) {
       const p = [s], libre = new Set([...Array(n).keys()].filter(x => x !== s));
       while (libre.size) { let b = -1; for (const x of libre) if (b < 0 || m[p.at(-1)][x] < m[p.at(-1)][b]) b = x; p.push(b); libre.delete(b); }
       const c = costo(p); if (c < mejorC) { mejorC = c; mejor = p; }
@@ -460,13 +470,13 @@
     let p = mejor, c = mejorC, mejoro = true, vueltas = 0;
     while (mejoro && vueltas++ < 50) {
       mejoro = false;
-      for (let i = 0; i < n - 1; i++) for (let k = i + 1; k < n; k++) {
+      for (let i = 1; i < n - 1; i++) for (let k = i + 1; k < n; k++) {
         const q = [...p.slice(0, i), ...p.slice(i, k + 1).reverse(), ...p.slice(k + 1)], cq = costo(q);
         if (cq < c - 1e-6) { p = q; c = cq; mejoro = true; }
       }
-      for (let len = 1; len <= 3; len++) for (let i = 0; i + len <= n; i++) {
+      for (let len = 1; len <= 3; len++) for (let i = 1; i + len <= n; i++) {
         const tramo = p.slice(i, i + len), resto = [...p.slice(0, i), ...p.slice(i + len)];
-        for (let j = 0; j <= resto.length; j++) {
+        for (let j = 1; j <= resto.length; j++) {
           if (j === i) continue;
           const q = [...resto.slice(0, j), ...tramo, ...resto.slice(j)], cq = costo(q);
           if (cq < c - 1e-6) { p = q; c = cq; mejoro = true; break; }
@@ -478,14 +488,14 @@
   async function armarOptima() {
     if (S.optimizando || S.cargando) return;
     const { ubicados, sinUbic } = candidatosOptima();
-    if (ubicados.length < 2) return;
+    if (!ubicados.length) return;
     const fecha = S.fecha, gen = S.generacion, antes = S.paradas.slice();
     S.optimizando = true; pintarSugerencia();
     try {
-      const puntos = ubicados.map(id => S.clientes.get(id));
+      const puntos = [DEPOSITO, ...ubicados.map(id => S.clientes.get(id))];
       const { costo, calles } = await matrizViaje(puntos);
       if (fecha !== S.fecha || gen !== S.generacion || !S.abierto) return;
-      const orden = ordenOptimo(costo).map(i => ubicados[i]);
+      const orden = ordenOptimo(costo).slice(1).map(i => ubicados[i - 1]);
       cambiarParadas([...orden, ...sinUbic]);
       S.anterior = antes.length && !iguales(antes, S.paradas) ? antes : null;
       S.aviso = { tipo: 'info', texto: `Ruta óptima armada con ${orden.length} paradas${calles ? '' : ' (estimada en línea recta: no se pudo consultar el recorrido por calles)'}. Revisala y guardala si te sirve.`, volver: !!S.anterior };
@@ -522,7 +532,7 @@
     const pend = S.pendientes.size, enRuta = S.paradas.filter(id => S.pendientes.has(id)).length;
     let trazo = '';
     if (S.ruta.modo === 'cargando') trazo = '<span class="rm-dato rm-suave">Calculando recorrido…</span>';
-    else if (S.ruta.modo === 'calles') trazo = `<span class="rm-dato"><b>${km(S.ruta.dist)}</b></span><span class="rm-dato"><b>≈ ${minutos(S.ruta.dur)}</b> de manejo</span>`;
+    else if (S.ruta.modo === 'calles') trazo = `<span class="rm-dato"><b>${km(S.ruta.dist)}</b> desde el depósito</span><span class="rm-dato"><b>≈ ${minutos(S.ruta.dur)}</b> de manejo</span>`;
     else if (S.ruta.modo === 'recta') trazo = `<span class="rm-dato"><b>${km(S.ruta.dist)}</b> en línea recta</span><span class="rm-dato rm-suave">Sin recorrido por calles</span>`;
     const estado = S.cargando ? 'Cargando…' : S.guardando ? 'Guardando…' : !iguales(S.paradas, S.guardado) ? 'Sin guardar' : S.meta ? `Guardada${S.meta.actualizado_por ? ' por ' + esc(S.meta.actualizado_por) : ''}` : 'Sin ruta guardada';
     r.innerHTML = `<div class="rm-resumen-fila"><b class="rm-total">${n} parada${n === 1 ? '' : 's'}</b><span class="rm-estado ${!iguales(S.paradas, S.guardado) ? 'rm-sucio' : ''}">${estado}</span></div>
@@ -540,11 +550,11 @@
   function pintarSugerencia() {
     const r = $('rm-raiz')?.querySelector('.rm-sugerencia'); if (!r) return;
     const { ubicados, pendSinUbic } = candidatosOptima(), pend = S.pendientes.size;
-    if (S.cargando || !pend || ubicados.length < 2) { r.innerHTML = ''; return; }
+    if (S.cargando || !pend || !ubicados.length) { r.innerHTML = ''; return; }
     const extra = S.paradas.filter(id => !S.pendientes.has(id) && ubicado(S.clientes.get(id))).length;
     r.innerHTML = `<div class="rm-sug">
       <div class="rm-sug-txt"><b>${S.optimizando ? 'Calculando el mejor orden…' : 'Ruta óptima'}</b>
-        <span>Ordena los ${pend} cliente${pend === 1 ? '' : 's'} con pedidos pendientes${extra ? ` y ${extra === 1 ? 'la otra parada' : 'las otras ' + extra + ' paradas'} de la ruta` : ''} por el recorrido más corto. No se guarda hasta que toques Guardar.${pendSinUbic ? ` ${pendSinUbic} sin ubicación queda${pendSinUbic === 1 ? '' : 'n'} afuera.` : ''}</span></div>
+        <span>Ordena los ${pend} cliente${pend === 1 ? '' : 's'} con pedidos pendientes${extra ? ` y ${extra === 1 ? 'la otra parada' : 'las otras ' + extra + ' paradas'} de la ruta` : ''} por el recorrido más corto saliendo del depósito. No se guarda hasta que toques Guardar.${pendSinUbic ? ` ${pendSinUbic} sin ubicación queda${pendSinUbic === 1 ? '' : 'n'} afuera.` : ''}</span></div>
       <button type="button" class="rm-sug-btn" data-rm="optima" ${S.optimizando || S.guardando ? 'disabled' : ''}>${icono('truck')}${S.optimizando ? 'Calculando…' : 'Armar ruta óptima'}</button></div>`;
   }
   function pintarLista() {
