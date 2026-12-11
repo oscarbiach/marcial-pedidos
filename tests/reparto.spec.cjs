@@ -1257,38 +1257,46 @@ test('Administración permite renombrar un producto y reintentar conservando lo 
  }finally{await s.close();}
 });
 
-test('Cámara de entrada configura el visor por dispositivo y ofrece demo local',async({browser})=>{
+test('Cámaras se ven dentro de la app, cambian y ocultan imágenes sin señal',async({browser})=>{
  const s=await setup(browser);
  try{
   const p=await s.open('Oscar',{width:1360,height:768});await irAPedidos(p,s);
-  const enlace=p.getByRole('link',{name:'Ver entrada',exact:true});
-  await expect(p.locator('[data-camara-configurar]')).toBeHidden();
-  await enlace.click();
-  const d=p.locator('#camara-configuracion');
-  await expect(d).toBeVisible();
-  const campo=d.getByLabel('Dirección del visor');
+  const jpeg=await p.screenshot({type:'jpeg'});
+  let modo='rtsp',senal=true,fotos=0;
+  await p.route('**/api/camaras**',r=>{
+   const path=new URL(r.request().url()).pathname;
+   if(path==='/api/camaras')return r.fulfill({json:{camaras:[{id:'entrada',nombre:'Entrada'},{id:'deposito',nombre:'Depósito'}]}});
+   if(path.endsWith('/estado'))return r.fulfill({json:{modo,estado:senal?'en_vivo':'sin_senal'}});
+   fotos++;return r.fulfill({contentType:'image/jpeg',body:jpeg});
+  });
+  const boton=p.getByRole('button',{name:'Ver cámaras',exact:true});
+  await expect(p.locator('#tab-pedidos [data-camara-entrada]')).toHaveCount(0);
+  await expect(p.locator('#notas-bell + [data-camara-entrada] button')).toBeVisible();
+  await boton.click();
+  const d=p.locator('#camara-configuracion'),imagen=d.locator('img'),estado=d.locator('[role=status]');
+  await expect(estado).toHaveText('En vivo');await expect(imagen).toBeVisible();
+  await d.getByLabel('Elegir cámara').selectOption('deposito');
+  await expect(estado).toHaveText('En vivo');
+  expect(await p.evaluate(()=>localStorage.getItem('marcial.camara.seleccionada'))).toBe('deposito');
+  senal=false;await expect(estado).toContainText('sin señal');await expect(imagen).toBeHidden();
+  senal=true;await expect(imagen).toBeVisible();
+  modo='ensayo';await expect(estado).toContainText('modo de prueba');await expect(imagen).toBeHidden();
+  await d.getByText('Configurar conexión',{exact:true}).click();
+  const campo=d.getByLabel('Dirección de la PC de cámaras');
   for(const direccion of ['http://192.168.1.12:19426/','https://marcial:clave@camara.test/','https://camara.test/?clave=abc']){
-   await campo.fill(direccion);await d.getByRole('button',{name:'Guardar dirección'}).click();
-   await expect(d.locator('[role=alert]')).not.toBeEmpty();await expect(d).toBeVisible();
+   await campo.fill(direccion);await d.getByRole('button',{name:'Conectar',exact:true}).click();
+   await expect(estado).not.toHaveText('En vivo');
   }
-  await campo.fill('https://camara.test:19426/');
-  await d.getByRole('button',{name:'Guardar dirección'}).click();
-  await expect(d).not.toBeVisible();
-  await expect(enlace).toHaveAttribute('href','https://camara.test:19426/');
-  await expect(enlace).toHaveAttribute('rel','noopener noreferrer');
+  modo='rtsp';await campo.fill('https://camara.test:19426/');
+  await d.getByRole('button',{name:'Conectar',exact:true}).click();await expect(estado).toHaveText('En vivo');
   expect(await p.evaluate(()=>localStorage.getItem('marcial.camara.entrada.visor'))).toBe('https://camara.test:19426/');
-  await p.getByRole('button',{name:'Configurar cámara de entrada'}).click();
-  await expect(campo).toHaveValue('https://camara.test:19426/');
   await p.setViewportSize({width:390,height:844});
   const rect=await d.boundingBox();expect(rect.x).toBeGreaterThanOrEqual(0);expect(rect.x+rect.width).toBeLessThanOrEqual(390);
-  await d.getByText('Probar la demo en esta PC',{exact:true}).click();
-  await expect(d.getByRole('link',{name:'Abrir demo local'})).toHaveAttribute('href','http://127.0.0.1:19426/');
-  await d.getByRole('button',{name:'Quitar dirección'}).click();
-  await expect(p.locator('[data-camara-configurar]')).toBeHidden();await expect(enlace).toBeFocused();await enlace.click();
-  await expect(campo).toHaveValue('');
-  await p.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(enlace).toBeFocused();
+  await p.keyboard.press('Escape');await expect(d).not.toBeVisible();await expect(imagen).not.toHaveAttribute('src');await expect(boton).toBeFocused();
+  const cerradas=fotos;await p.waitForTimeout(550);expect(fotos).toBe(cerradas);
   expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  expect(s.errors).toEqual([]);
+  await p.evaluate(()=>goTab('reparto'));await expect(boton).toBeVisible();
+  expect(p.context().pages()).toHaveLength(1);expect(s.errors).toEqual([]);
  }finally{await s.close();}
 });
 
