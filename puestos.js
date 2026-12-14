@@ -4,7 +4,7 @@
   const panel=document.getElementById('adm-puestos');
   const estilo=document.createElement('style');
   estilo.textContent=`
-    body.puesto-sin-pago .pago-pedido,body.puesto-sin-papelera #papVaciarBtn,.adm-tabs [role=tab][hidden],[data-puesto-visible="no"]{display:none!important}
+    body.puesto-sin-pago .pago-pedido,body.puesto-sin-papelera #papVaciarBtn,.adm-tabs [role=tab][hidden],#appShell [data-puesto-visible="no"],body #bottomNav [data-puesto-visible="no"]{display:none!important}
     body.puesto-sin-revision .review-start,body.puesto-sin-mover :is([data-rv="mover"],[data-rv="quitar"]),
     body.puesto-sin-camara .camara-acceso,body.puesto-sin-remito :is(.remito-btn,[data-rv="marcar-remito"]),
     body.puesto-sin-crear #cp-new,body.puesto-sin-editar #cp-edit,
@@ -16,7 +16,7 @@
     .puestos-llave input::before{transition:left .14s}
     .puestos-llave input{transition:background .14s}
     .puestos-fila:hover{background:#f7faff}
-    #adm-puestos:not([hidden]){display:block;min-width:0;overflow:auto}
+    #adm-puestos:not([hidden]){display:block;min-width:0;overflow:auto;padding-bottom:0;scroll-padding-bottom:76px}
     #adm-puestos[hidden]{display:none}
     .puestos-cab,.puestos-herramientas,.puestos-pie,.puestos-filtros{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
     .puestos-cab{padding:8px 0 16px;border-bottom:1px solid #dde6e4}
@@ -36,7 +36,7 @@
     .puestos-fila{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:58px;padding:6px 2px;border-bottom:1px solid #e3ebe8}
     .puestos-fila:last-child{border:0}
     #adm-puestos [hidden]{display:none!important}
-    .puestos-pie{position:sticky;bottom:0;z-index:1;justify-content:flex-end;padding:10px 0;background:white;border-top:1px solid #dce5df}
+    .puestos-pie{position:sticky;bottom:0;z-index:1;justify-content:flex-end;padding:10px 0 max(10px,env(safe-area-inset-bottom));background:white;border-top:1px solid #dce5df}
     .puestos-pie p:empty{display:none}
     .puestos-detalle{display:grid;gap:3px}.puestos-detalle strong{font-size:15px;font-weight:600}
     .puestos-detalle small,.puestos-restaurar{font-size:12px;color:#526760}
@@ -125,7 +125,9 @@
     try{
       const resultado=await rpc('marcial_panel_puestos');
       if(boton.hidden || identidad!==usuario || panel.hidden)return;
-      datos=resultado;modo='puesto';elegido=datos.puestos[0]?.id;pintar();
+      datos=resultado;modo='puesto';
+      elegido=datos.usuarios.find(u=>u.nombre===usuario)?.puesto || datos.puestos[0]?.id;
+      pintar();
     }catch(e){panel.replaceChildren(aviso);mostrarError(e);}
   }
   function pintar(copia){
@@ -142,7 +144,11 @@
     panel.append(cab);
     const barra=el('section',null,{className:'puestos-herramientas'});
     for(const [tipo,titulo] of [['puesto','Puestos'],['usuario','Usuarios']]){
-      const b=accion(titulo,()=>{modo=tipo;elegido=(tipo==='puesto'?datos.puestos:datos.usuarios)[0].id;pintar();});
+      const b=accion(titulo,()=>{
+        if(modo===tipo)return;
+        elegido=persona ? puestoId||datos.puestos[0].id : (datos.usuarios.find(u=>u.puesto===elegido)||datos.usuarios[0]).id;
+        modo=tipo;pintar();
+      });
       b.setAttribute('aria-pressed',String(modo===tipo));cab.append(b);
     }
     cab.append(barra);
@@ -250,7 +256,8 @@
       try{
         await rpc('marcial_guardar_puesto',{p_version:datos.version,p_tipo:modo,p_id:elegido||null,p_nombre:persona?null:nombre.value.trim(),p_puesto:puestoId,p_reglas:reglasForm});
         await actualizar();
-        if(!panel.hidden && !boton.hidden){datos=await rpc('marcial_panel_puestos');
+        if(!panel.hidden && !boton.hidden && form.isConnected){datos=await rpc('marcial_panel_puestos');
+          if(!form.isConnected || boton.hidden)return;
           if(nuevo)elegido=datos.puestos.find(p=>p.nombre===nombre.value.trim())?.id;
           pintar();aviso.textContent='Cambios guardados.';}
       }catch(err){mostrarError(err);}finally{guardar.disabled=false;}
