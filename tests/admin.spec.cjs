@@ -523,3 +523,40 @@ test('Puestos de Pedidos: duplicar, asignar, heredar y revocar',async({browser})
  expect(await p.evaluate(()=>activeTab)).not.toBe('comprobantes');
  expect(p.errors).toEqual([]);await p.close();
 });
+test('Juan Marcos abre Mapa, Llegadas y Comprobantes por excepción sin administrar ni armar rutas',async({browser})=>{
+ const s=setup(),base=s.request;
+ let permisos={},mapas=0;
+ s.request=async q=>{
+   if(q.name==='marcial_mi_puesto')return {data:permisos};
+   if(q.name==='marcial_mapa_cartera'){mapas++;return {data:[{id:'c1',nombre:'Local propio',latitud:-31.64,longitud:-60.69}]}};
+   return base(q);
+ };
+ const p=await abrir(browser,s,'Juan Marcos',{width:1360,height:768});
+ await p.evaluate(()=>{const from=sb.from;sb.from=t=>{const q=from(t);q.not=()=>q;return q}});
+ const nav=t=>p.locator('#pcNav [data-tab="'+t+'"]');
+ const mas=p.locator('#pcNav .nav-mas');
+ await mas.click();
+ const tabs=['mapa','llegadas','comprobantes'];
+ for(const t of tabs)await expect(nav(t)).toBeHidden();
+ permisos=Object.fromEntries(tabs.map(t=>['menu.'+t,true]));
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ for(const t of tabs){
+   if(await mas.getAttribute('aria-expanded')!=='true')await mas.click();
+   await expect(nav(t)).toBeVisible();await nav(t).click();
+   await expect(p.locator('#tab-'+t)).toBeVisible();
+   if(t==='mapa'){
+     await expect.poll(()=>mapas).toBeGreaterThan(0);
+     await expect(p.locator('.rm-filtro-reparto')).toBeHidden();
+     await expect(p.locator('.rm-acciones button')).toHaveCount(0);
+   }
+   if(t==='llegadas')await expect(p.locator('#cal-proveedores')).not.toBeEmpty();
+   if(t==='comprobantes')await expect(p.locator('#cp-new')).toBeEnabled();
+ }
+ await expect(p.locator('#adminBtn')).toBeHidden();
+ permisos={};await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(p.locator('#tab-pedidos')).toBeVisible();
+ await expect(p.locator('#cp-panel')).toBeEmpty();
+ await mas.click();
+ for(const t of tabs)await expect(nav(t)).toBeHidden();
+ expect(p.errors).toEqual([]);await p.close();
+});
