@@ -1626,7 +1626,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="puesto-pasillo.css?v=211">
 <link rel="stylesheet" href="gestion.css?v=172">
 <link rel="stylesheet" href="admin.css?v=190">
-<link rel="stylesheet" href="comprobantes.css?v=1">
+<link rel="stylesheet" href="comprobantes.css?v=2">
 <link rel="stylesheet" href="precios-editor.css?v=2">
 <link rel="stylesheet" href="auditoria.css?v=149">
 <link rel="stylesheet" href="reparto-control.css?v=165">
@@ -1711,6 +1711,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
       <button data-tab="stock" onclick="goTab('stock')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-boxes"/></svg>Stock</button>
       <button data-tab="bitacora" onclick="goTab('bitacora')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-clock"/></svg>Bitácora</button>
       <button data-tab="llegadas" onclick="goTab('llegadas')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-calendar-days"/></svg>Llegadas</button>
+      <button data-tab="comprobantes" onclick="goTab('comprobantes')"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-file-text"/></svg>Comprobantes</button>
       <button data-tab="pagos" onclick="goTab('pagos')">Pagos</button>
       <button data-tab="notas" onclick="goTab('notas')">Notas</button>
       <!-- Feteo, Fijos, Muestras y Visitar ocultos hasta nuevo
@@ -1869,6 +1870,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
     <div id="tab-stock" class="tab-panel"><div id="st-raiz"></div></div>
     <div id="tab-bitacora" class="tab-panel"><div id="bt-raiz"></div></div>
     <div id="tab-llegadas" class="tab-panel"><section id="cal-proveedores"></section></div>
+    <div id="tab-comprobantes" class="tab-panel"><div class="cp" id="cp-panel"></div></div>
     <div id="tab-pagos" class="tab-panel"><div id="pgv-raiz"></div></div>
     <div id="tab-notas" class="tab-panel"><div id="gestion-notas" class="gestion"></div></div>
 
@@ -1902,7 +1904,6 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
     <div class="modal-handle"></div>
     <div class="modal-header">
       <div class="adm-titular"><span>Administración</span><h2 id="adm-t">Productos</h2></div>
-      <button type="button" id="cp-open">Comprobantes</button>
       <button type="button" class="close-btn" data-adm="cerrar" aria-label="Cerrar">✕</button>
     </div>
     <aside class="adm-rail">
@@ -3299,12 +3300,13 @@ window.addEventListener('online', () => refrescarSiCorresponde(20000));
 // ═══════════════════════════════════════════════════════════════
 //  TABS
 // ═══════════════════════════════════════════════════════════════
-const TAB_TITLES = { cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', pagos:'Pagos a proveedores', llegadas:'Llegadas de proveedores' };
+const TAB_TITLES = { cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Comprobantes', pagos:'Pagos a proveedores', llegadas:'Llegadas de proveedores' };
 
 function setTab(tab) {
   window.cerrarMenuSecciones?.();
   if (tab === 'whatsapp' && state.who === 'Thiago') tab = 'pedidos';
   if(tab==='llegadas'&&!window.CalendarioProveedores?.permitido())tab='pedidos';
+  if(tab==='comprobantes'&&!window.GestionUI?.admin())tab='pedidos';
   if(tab==='pagos'&&!window.ProveedoresPagos?.permitido())tab='pedidos';
   if(tab==='bitacora'&&!window.Bitacora?.permitido())tab='pedidos';
   if(tab==='mapa'&&!window.RepartoMapa?.puede())tab='pedidos';
@@ -3323,6 +3325,7 @@ function setTab(tab) {
   if (tab === 'stock' && !document.body.classList.contains('stock-visible')) tab = 'pedidos';
   if (tab !== 'mapa') window.RepartoMapa?.cerrar();
   if (!['reparto','mapa'].includes(tab)) window.RutaRepartidor?.cerrar();
+  if(activeTab==='comprobantes'&&tab!=='comprobantes')window.Comprobantes?.cerrar();
   activeTab = tab;
   if (window.RepartoVivo) RepartoVivo.navegacion();
   document.body.classList.toggle('reparto-vivo', tab === 'reparto' && !!window.RepartoVivo && RepartoVivo.activo());
@@ -3365,6 +3368,7 @@ function setTab(tab) {
   if(tab==='bitacora')Bitacora.abrir();
   if(tab==='llegadas')CalendarioProveedores.abrir();
   if(tab==='pagos')ProveedoresPagos.abrir();
+  if(tab==='comprobantes')window.Comprobantes?.abrir();
   if(tab==='mapa')RepartoMapa.abrir();
   // La barra verde flotante es de la hoja de reparto: en las otras
   // pestañas no pinta nada.
@@ -6940,7 +6944,7 @@ function abrirInstalar() {
 <script src="precios-editor.js?v=3"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
 <script src="admin.js?v=229"></script>
-<script src="comprobantes.js?v=1"></script>
+<script src="comprobantes.js?v=2"></script>
 <script src="reparto-fotos.js?v=165"></script>
 <script src="retiros-express.js?v=193"></script>
 <script src="armado-pedido.js?v=165"></script>

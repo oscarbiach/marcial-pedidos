@@ -133,17 +133,36 @@ test('Comprobantes separa pendientes y protege el ID aunque se cambie la escritu
  const page=await abrir(browser,setup(),'Oscar',{width:1360,height:768});
  await page.evaluate(()=>{
   const orig=sb.from, rows=['Almacén del Centro','La Esquina','Casa Norte','Panadería del Sol'].map((cliente,i)=>({registro:crypto.randomUUID(),cliente,importe:[185000,97200,126500,38900][i],moneda:'ARS',fecha:'2026-11-20',recibido:'2026-11-20',hora:'10:20',ordenante:['Martina Pérez','Lucas Sosa','Ana Silva','Pablo Díaz'][i],destinatario:'Distribuidora Marcial',transaccion:i===1?null:'001AB'+i,origen:'Banco Nación',destino:'Banco Santa Fe',chat:cliente,archivos:['ejemplo.pdf'],revisar:i===1}));
-  sb.from=t=>t!=='marcial_comprobantes'?orig(t):{select(){return this},order(){return this},range(){return {data:rows}}};
+  sb.from=t=>t!=='marcial_comprobantes'?orig(t):{select(){return this},order(){return this},range(){return {data:rows.slice()}},update(values){this.values=values;return this},eq(k,v){if(k==='registro')this.id=v;return this},single(){const item=rows.find(r=>r.registro===this.id);Object.assign(item,this.values);return {data:item}}};
+  sb.storage.from=()=>({download:async()=>({error:true})});
  });
- await page.locator('#adminBtn').click();await page.locator('#cp-open').click();
- const d=page.locator('dialog.cp');
+ await page.locator('#pcNav .nav-mas').click();await page.locator('#pcNav [data-tab=comprobantes]').click();
+ const d=page.locator('#cp-panel');
  await expect(d.locator('.row')).toHaveCount(4);
  await expect(d.locator('.stats')).toContainText('350.400,00');
  await shot(page,'comprobantes');
  await d.locator('[data-f=rev]').click();await expect(d.locator('.row')).toHaveCount(1);
- await d.locator('#cp-edit').click();await d.locator('[name=transaccion]').fill('001 ab0');
- await d.getByText('Guardar comprobante').click();await expect(d.locator('[role=alert]')).toContainText('ID ya registrado');
- await d.locator('#cp-x').click();await expect(d).toBeHidden();
+ await d.locator('#cp-confirm').click();await d.locator('[name=transaccion]').fill('001 ab0');
+ await d.getByText('Guardar y confirmar').click();await expect(d.locator('[role=alert]')).toContainText('ID ya registrado');
+ await d.locator('[name=transaccion]').fill('001AB1');await d.getByText('Guardar y confirmar').click();
+ await expect(d.locator('.stats')).toContainText('447.600,00');
+ await d.locator('#cp-delete').click();await d.getByText('Mover a papelera',{exact:true}).click();
+ await expect(d.locator('.stats')).toContainText('350.400,00');
+ await d.locator('[data-f=trash]').click();await d.locator('#cp-restore').click();
+ await expect(d.locator('.stats')).toContainText('447.600,00');
+ await d.locator('#cp-new').click();await shot(page,'comprobantes-alta');
+ await d.locator('#cp-cancel').click();
+ await d.locator('[data-f=ok]').click();await d.locator('#cp-edit').click();
+ await d.getByText('Guardar por revisar').click();
+ await expect(d.locator('.row').first()).toContainText('Por revisar');
+ await d.locator('#cp-confirm').click();
+ await expect(d.locator('.row').first()).toContainText('Confirmado');
+ for(const width of [1440,1536,1920]){
+  await page.setViewportSize({width,height:900});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect((await page.locator('#pcNav').boundingBox()).height).toBeLessThan(65);
+ }
+ await page.locator('#pcNav [data-tab=pedidos]').click();await expect(d).toBeHidden();
  expect(page.errors).toEqual([]);await page.close();
 });
 
