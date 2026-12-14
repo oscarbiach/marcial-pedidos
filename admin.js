@@ -40,6 +40,7 @@
   // ── Abrir, cerrar y pestañas ──
   function abrir(sec) {
     if (!admin()) return;
+    if(sec==='puestos'&&!window.PuestosMarcial?.permitido())sec='productos';
     const ov = $('adminPanel'); if (!ov) return;
     if (!E.abierto) { E.origen = document.activeElement; E.abierto = true; ov.classList.add('open'); }
     irA(sec || E.sec, true);
@@ -63,15 +64,17 @@
   })();
 
   function irA(sec, foco) {
+    if(sec==='puestos'&&!window.PuestosMarcial?.permitido())return;
     if(E.sec==='auditoria'&&sec!=='auditoria')window.Auditoria?.cerrar();
     if (E.sec === 'pasillo' && sec !== 'pasillo') window.PuestoPasilloPersonal?.cerrar();
     E.sec = sec;
     $('adm-t').textContent = $('adm-tab-' + sec).textContent.trim();
     $('admin-modal').dataset.seccion = sec;
-    ['productos', 'clientes', 'historial', 'auditoria', 'precios', 'pasillo'].forEach(s => {
+    ['productos', 'clientes', 'historial', 'auditoria', 'precios', 'pasillo', 'puestos'].forEach(s => {
       const t = $('adm-tab-' + s), p = $('adm-' + s), on = s === sec;
       t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; p.hidden = !on;
     });
+    if(sec==='puestos')window.PuestosMarcial.abrir();
     if (sec === 'auditoria') window.Auditoria?.abrir();
     if (sec === 'precios') window.PreciosEditor?.abrir();
     if (sec === 'pasillo') window.PuestoPasilloPersonal?.administrar();
@@ -700,7 +703,7 @@
       if (e.key === 'Escape') { e.stopPropagation(); if (E.fu) cerrarFusion(); else if (E.confirmar) cerrarConfirmacion(false); else cerrar(); return; }
       if (['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.key)) {
         const t = e.target.closest('[role="tab"]'); if (!t) return;
-        const l = [...panel.querySelectorAll('.adm-tabs [role="tab"]')], i = l.indexOf(t), n = l[(i + (['ArrowRight','ArrowDown'].includes(e.key) ? 1 : l.length - 1)) % l.length];
+        const l = [...panel.querySelectorAll('.adm-tabs [role="tab"]:not([hidden])')], i = l.indexOf(t), n = l[(i + (['ArrowRight','ArrowDown'].includes(e.key) ? 1 : l.length - 1)) % l.length];
         e.preventDefault(); irA(n.dataset.s, true); return;
       }
       if (e.key !== 'Tab') return;

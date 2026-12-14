@@ -330,6 +330,7 @@
     card?.focus({preventScroll:true});card?.scrollIntoView({block:'nearest'});
   }
   async function mover(id, to, despacho=false) {
+    if(window.PuestosMarcial?.permite('reparto.mover')===false){toast('Tu puesto no permite mover pedidos.');return;}
     const de = etapa(id), fila = S.filas.get(id);
     const generation = S.generation;
     const permitido=despacho ? envia()&&((de==='pendiente'&&to==='preparando')||(de!=='pendiente'&&to==='pendiente')) : permiso(de,to);
