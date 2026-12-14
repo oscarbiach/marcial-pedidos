@@ -157,7 +157,11 @@ test('Comprobantes separa pendientes y protege el ID aunque se cambie la escritu
  await expect(d.locator('.row').first()).toContainText('Por revisar');
  await d.locator('#cp-confirm').click();
  await expect(d.locator('.row').first()).toContainText('Confirmado');
- for(const width of [1440,1536,1920]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)}
+ for(const width of [1440,1536,1920]){
+  await page.setViewportSize({width,height:900});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect((await page.locator('#pcNav').boundingBox()).height).toBeLessThan(65);
+ }
  await page.locator('#pcNav [data-tab=pedidos]').click();await expect(d).toBeHidden();
  expect(page.errors).toEqual([]);await page.close();
 });

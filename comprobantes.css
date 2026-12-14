@@ -101,3 +101,7 @@ body:has(#tab-comprobantes.active) #appShell>main{max-width:1560px;width:100%;pa
 @media(min-width:1440px) and (max-width:1750px){body.gestion-admin #appShell>header #appTitle{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}body.gestion-admin #pcNav [data-tab]{padding-inline:7px}}
 body:has(#tab-comprobantes.active) #installBar{display:none}
 .cp .stats button[aria-pressed=true]{outline:2px solid #325979;outline-offset:2px}
+@media(min-width:1440px) and (max-width:1630px){
+ body.gestion-admin #pcNav .nav-secciones button svg{display:none}
+ body.gestion-admin #pcNav .nav-secciones button{padding-inline:8px}
+}
