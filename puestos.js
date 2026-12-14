@@ -288,7 +288,7 @@ function aplicarControles(){
     const form=el('form',null),info=el('div',null,{className:'per-info'}),resumen=el('div',null);
     const destino=persona?ficha.nombre:(nuevo?'Nuevo puesto':ficha.nombre);
     resumen.append(el('strong',destino),el('small',persona?'Las excepciones individuales prevalecen sobre el puesto.':
-      miembros.length?'Afecta a '+miembros.map(u=>u.nombre).join(', '):'Sin usuarios asignados'));
+      miembros.length?'Afecta a '+miembros.map(u=>u.nombre).join(', ')+'. Revisá excepciones y límites en Usuarios.':'Sin usuarios asignados'));
     const etiqueta=el('label',persona?'Puesto asignado ':'Nombre del puesto ');
     if(persona){
       const asignado=selector(datos.puestos.map(p=>[p.id,p.nombre]),puestoId||'',v=>{puestoId=v||null;actualizarFilas()});
@@ -318,6 +318,9 @@ function aplicarControles(){
       if(base==='admin')return u?u.admin&&resolver('puestos.administrar',u):undefined;
       if(base)return resolver(base,u);
       if(!u||!k.startsWith('menu.'))return undefined;
+      return resolverInicial(k,u);
+    };
+    function resolverInicial(k,u){
       const quien=u.nombre;
       if(k==='menu.comprobantes')return u.admin;
       if(k==='menu.mapa'||k==='menu.pagos')return ['Oscar','Joaquin','Thiago'].includes(quien);
@@ -325,7 +328,7 @@ function aplicarControles(){
       if(k==='menu.bitacora')return ['Oscar','Joaquin','Juan Marcos'].includes(quien);
       if(k==='menu.reparto')return quien!=='Juan Marcos';
       if(k==='menu.stock')return ['Oscar','Joaquin','Juan Marcos','PASILLO'].includes(quien);
-      if(['menu.clientes','menu.whatsapp'].includes(k))return ['Oscar','Joaquin','Juan Marcos'].includes(quien);
+      if(['menu.clientes','menu.whatsapp'].includes(k))return ['Oscar','Joaquin','Juan Marcos','Charly','PASILLO','Thiago'].includes(quien)&&!(k==='menu.whatsapp'&&quien==='Thiago');
       return k!=='menu.cargar'||quien!=='Mateo';
     };
     function valor(k){
@@ -336,6 +339,18 @@ function aplicarControles(){
     }
     const claves=Object.keys(catalogo);
     const tipo=k=>categorias.find(([_,__,pat])=>pat.split(' ').some(p=>k===p||k.split('.')[0]===p))?.[0]||'Otros';
+    // Los módulos con un segundo control propio no se habilitan con el menú.
+    function limite(k,u){
+      if(!u||!datos.detalle)return '';
+      const quien=u.nombre;
+      if(!u.admin&&(/^(admin\.|puestos\.|productos\.|precios\.(editar|historial))/.test(k)||['pedido.remito','pedido.desmarcar_remito','pedidos.vaciar_papelera'].includes(k)||(k.startsWith('stock.')&&k!=='stock.monitor')))return 'Requiere cuenta administradora';
+      if(k.startsWith('bitacora.')&&!['bitacora.fichar','bitacora.pausa','bitacora.horarios','bitacora.dia'].includes(k)&&quien!=='Joaquin')return 'Requiere supervisión en Bitácora';
+      if(['reparto.enviar','reparto.retirar'].includes(k)&&!['Oscar','Joaquin','Thiago','PASILLO'].includes(quien))return 'Requiere acceso de despacho';
+      const menu={'Pagos':'pagos','Bitácora':'bitacora','Stock':'stock','Notas':'notas','Clientes':'clientes','Reparto':'reparto','Precios y WhatsApp':'whatsapp'}[tipo(k)];
+      if(menu&&!k.startsWith('precios.')&&!k.startsWith('clientes.')&&!resolverInicial('menu.'+menu,u))return 'Requiere acceso de origen a '+tipo(k);
+      if(k==='menu.cargar'&&quien==='Mateo')return 'Requiere perfil de carga';
+      return '';
+    }
     const secciones=[...categorias,['Otros','settings','']].filter(([t])=>claves.some(k=>tipo(k)===t));
     if(!secciones.some(([t])=>seccion===t))seccion=secciones[0]?.[0];
     for(const [titulo,icono] of secciones){
@@ -368,12 +383,12 @@ function aplicarControles(){
           const padre=key=>dependencias[key]||(!key.startsWith('menu.')&&claves.find(x=>x.startsWith('menu.')&&tipo(x)===tipo(key)&&tipo(key)!=='Pedidos'));
           let dep=padre(k);
           while(dep&&valor(dep)!==false)dep=padre(dep);
-          const admin=/^(admin\.|puestos\.|productos\.|precios\.(editar|historial))/.test(k);
-          const restringido=persona&&(admin||['pedido.remito','pedido.desmarcar_remito'].includes(k))&&!ficha.admin;
+          const restriccion=persona?limite(k,ficha):'';
+          const restringido=v&&!!restriccion;
           const falta=v&&dep&&valor(dep)===false;
           if(restringido||falta)estado.textContent='Limitado';
           origen.textContent=(persona?(propio?'Excepción individual':'Heredado del puesto'):(propio?'Configurado en el puesto':'Valor inicial'))+
-            (restringido?' · Requiere cuenta administradora':falta?' · Requiere '+catalogo[dep]:'');
+            (restringido?' · '+restriccion:falta?' · Requiere '+catalogo[dep]:'');
           origen.classList.toggle('per-limite',!!(restringido||falta));
           restaurar.hidden=soloLectura||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
           fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=restringido||falta?false:v;

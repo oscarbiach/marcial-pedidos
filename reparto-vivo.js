@@ -387,6 +387,7 @@
     if (b.dataset.rv === 'mi-ruta') window.RutaRepartidor?.abrir();
   }
   async function abrirArmado(id) {
+    if(window.PuestosMarcial?.permite('reparto.armado')===false)return;
     const p = S.pedidos.find(x => x.id === id);
     if(p && mateo() && etapa(id)==='por_preparar'){
       if(!await mover(id,'preparando') || !mateo() || activeTab!=='reparto')return;
