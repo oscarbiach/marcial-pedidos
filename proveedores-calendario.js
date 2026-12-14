@@ -289,6 +289,7 @@
     async activarFija(f,activo){const {error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_fija_activar',{p_id:f.id,p_activo:activo,p_anterior:f.hasta||null}));if(error)throw error;},
     productos:()=>[...new Set((state.products||[]).filter(p=>p.act!==false).map(p=>p.n))].sort((a,b)=>a.localeCompare(b,'es')),
     async proveedores(){
+      if(window.PuestosMarcial?.permite('llegadas.proveedor')===false)return [];
       const {data,error}=await RepartoRed.pedir(sb.from('llegadas_proveedores').select('nombre').order('nombre').limit(1000));
       if(error)throw error;return (data||[]).map(p=>p.nombre);
     },

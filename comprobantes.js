@@ -29,6 +29,7 @@ function filesHTML(r){
  return '<div class="line">'+r.archivos.map((path,i)=>'<button type="button" data-file="'+i+'">Ver '+(path.endsWith('.pdf')?'PDF':'foto')+' '+(i+1)+'</button>').join('')+'</div><div class="preview"></div>';
 }
 function bindFiles(r,root){
+ if(window.PuestosMarcial?.permite('comprobantes.archivos')===false)return;
  root.querySelectorAll('[data-file]').forEach(b=>b.onclick=async()=>{
   const dest=root.querySelector('.preview'),path=r.archivos[b.dataset.file];
   const ticket=crypto.randomUUID();dest.dataset.ticket=ticket;dest.textContent='Abriendo…';
@@ -85,7 +86,7 @@ async function load(){
   if(error){notice('No se pudo consultar Supabase. Revisá la sesión y actualizá.');return}
   all=all.concat(data);if(data.length<500)break;
  }
- rows=all;$('#cp-new').disabled=false;$('#cp-history').disabled=false;
+ rows=window.PuestosMarcial?.permite('comprobantes.papelera')===false?all.filter(x=>!x.eliminado_en):all;$('#cp-new').disabled=false;$('#cp-history').disabled=false;
  if(rows.find(r=>r.registro===selected)?.eliminado_en)$('select').value='trash';
  const shown=draw();detail(shown.find(r=>r.registro===selected)||shown[0]);
 }
@@ -122,7 +123,8 @@ function edit(r,complete=false){
  const form=$('form'),alert=form.querySelector('[role=alert]');
  function exit(){release();pane.replaceChildren();pane.hidden=true;$('.workspace').hidden=false;$('header').hidden=false}
  $('#cp-cancel').onclick=()=>{if(!busy){exit();detail(r||draw()[0])}};
- if(r){bindFiles(r,pane);pane.querySelector('[data-file]').click()}
+ if(r&&!r.revisar)form.dataset.confirmado='si';
+ if(r&&window.PuestosMarcial?.permite('comprobantes.archivos')!==false){bindFiles(r,pane);pane.querySelector('[data-file]')?.click()}
  else{
   const picker=form.querySelector('[type=file]'),drop=$('.drop');
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
@@ -147,8 +149,8 @@ function edit(r,complete=false){
   const data=Object.fromEntries(Object.keys(fields).map(k=>[k,form.elements[k].value.trim()||null]));
   data.moneda=data.moneda?.toUpperCase()||null;
   data.revisar=e.submitter?.value==='rev';
-  if(window.PuestosMarcial?.permite('comprobantes.confirmar')===false){
-    if(r && !r.revisar){alert.textContent='Tu puesto no permite cambiar el estado de un comprobante confirmado.';return}
+  if(r&&!r.revisar&&data.revisar&&window.PuestosMarcial?.permite('comprobantes.reabrir')===false){alert.textContent='Tu puesto no permite reabrir comprobantes.';return}
+  if((!r||r.revisar)&&window.PuestosMarcial?.permite('comprobantes.confirmar')===false){
     data.revisar=true;
   }
   const dup=data.transaccion&&rows.find(x=>x.registro!==r?.registro&&key(x.transaccion)===key(data.transaccion));

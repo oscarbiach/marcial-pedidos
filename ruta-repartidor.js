@@ -47,7 +47,7 @@
   document.body.classList.remove('rr-abierto');if(previo?.isConnected)previo.focus({preventScroll:true});previo=null;
  }
  async function abrir(dia,turnoElegido){
-  if(!['Mateo','Oscar','Joaquin','Thiago'].includes(state.who))return;
+  if(!['Mateo','Oscar','Joaquin','Thiago'].includes(state.who)&&!['menu.mapa','mapa.entregas','mapa.ruta','mapa.ver_todos'].every(k=>window.PuestosMarcial?.valor(k)===true))return;
   cerrar();previo=document.activeElement;fecha=dia||hoyArg();turno=['manana','tarde',''].includes(turnoElegido)?turnoElegido:(horarioReparto().tarde?'tarde':'manana');vista='entrega';
   root=document.createElement('section');root.className='rr';root.dataset.vista=vista;root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Mi ruta');
   root.innerHTML=`<header class="rr-cab"><div class="rr-marca">${icono('truck')}<h2>Mi ruta</h2></div><div class="rr-avance"></div><button class="rr-icono" data-rr="actualizar" aria-label="Actualizar ruta">${icono('refresh-cw')}</button><button class="rr-icono" data-rr="cerrar" aria-label="Cerrar mi ruta">${icono('x')}</button></header>
@@ -55,7 +55,7 @@
    <div class="rr-vistas" aria-label="Vista de ruta"><button data-rr="vista" data-vista="entrega" aria-pressed="true">${icono('package')}Entrega</button><button data-rr="vista" data-vista="mapa" aria-pressed="false">${icono('map-pin')}Mapa</button></div>
    <div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
    <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-mapa-destino"></div></div><div class="rr-panel"><div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
-  document.body.classList.add('rr-abierto');document.body.append(root);root.querySelector('[data-rr="cerrar"]').focus({preventScroll:true});
+  document.body.classList.add('rr-abierto');document.body.append(root);if(!puedeOperar())root.classList.add('rr-consulta');root.querySelector('[data-rr="cerrar"]').focus({preventScroll:true});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();cerrar();}});
   root.addEventListener('click',e=>{
    const b=e.target.closest('[data-rr]');if(!b||b.disabled)return;
@@ -94,7 +94,9 @@
   }catch(e){if(root===actual&&token===cargaToken&&rev===revision)root.querySelector('.rr-alerta').textContent='Sin sincronizar. Tocá ↻ para reintentar. '+(e.message||'');}
   finally{if(root===actual&&token===cargaToken){cargando=false;root.querySelector('[data-rr="actualizar"]').classList.remove('rr-actualizando');}}
  }
+ const puedeOperar=()=>['Oscar','Joaquin','Thiago','Mateo'].includes(state.who)||window.PuestosMarcial?.valor('mapa.operar_entregas')===true;
  async function llegar(){
+  if(!puedeOperar()||window.PuestosMarcial?.permite('reparto.llegar')===false)return;
   const p=datos.find(p=>p.id===seleccion);if(!p||llegando||guardando)return;const actual=root;
   revision++;llegando=true;mensaje('');pintar();
   try{
@@ -103,6 +105,7 @@
   }catch(e){if(root===actual){llegando=false;mensaje('No se guardó la llegada. '+(e.message||'Reintentá.'));pintar();}}
  }
  async function marcar(id,entregado){
+  if(!puedeOperar()||window.PuestosMarcial?.permite('reparto.ruta')===false||window.PuestosMarcial?.permite(entregado?'reparto.entregar':'reparto.deshacer')===false)return;
   if(guardando)return;const p=datos.find(p=>p.pedidos.some(x=>x.id===id)),x=pedido(id);if(!p||!x)return;
   const cobro=cobroDe(x);
   if(!cobro){root.querySelector('.rr-alerta').textContent='Elegí cómo se cobró, o No cobrado.';return;}

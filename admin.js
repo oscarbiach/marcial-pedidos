@@ -38,9 +38,11 @@
   const limpiarBorr = () => { try { Object.keys(localStorage).filter(k => k.startsWith('adm_borr_')).forEach(k => localStorage.removeItem(k)); } catch (_) { /* nada */ } };
 
   // ── Abrir, cerrar y pestañas ──
+  const seccionVisible=s=>s==='puestos'?window.PuestosMarcial?.permitido():window.PuestosMarcial?.permite('admin.'+s)!==false;
   function abrir(sec) {
     if (!admin()) return;
-    if(sec==='puestos'&&!window.PuestosMarcial?.permitido())sec='productos';
+    if(!seccionVisible(sec||E.sec))sec=['productos','clientes','historial','auditoria','precios','pasillo','puestos'].find(seccionVisible);
+    if(!sec&&!seccionVisible(E.sec))return;
     const ov = $('adminPanel'); if (!ov) return;
     if (!E.abierto) { E.origen = document.activeElement; E.abierto = true; ov.classList.add('open'); }
     irA(sec || E.sec, true);
@@ -64,7 +66,7 @@
   })();
 
   function irA(sec, foco) {
-    if(sec==='puestos'&&!window.PuestosMarcial?.permitido())return;
+    if(!seccionVisible(sec))return;
     if(E.sec==='auditoria'&&sec!=='auditoria')window.Auditoria?.cerrar();
     if (E.sec === 'pasillo' && sec !== 'pasillo') window.PuestoPasilloPersonal?.cerrar();
     E.sec = sec;

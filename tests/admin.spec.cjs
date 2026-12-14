@@ -483,6 +483,39 @@ test('Clientes: observación visible en la ficha del seguimiento y fusión con v
  await page.locator('#adm-cli-lista .adm-fila',{hasText:'Fusionado con'}).click();await expect(page.locator('#adm-cli-form [name="nombre"]')).toBeDisabled();await expect(page.locator('[data-adm="cli-restaurar"]')).toHaveCount(0);
  expect(page.errors).toEqual([]);await page.close();
 });
+test('Permisos detallados y doble confirmación',async({browser})=>{
+ const s=setup(),base=s.request;
+ const catalogo={},detalle={};
+ for(const sufijo of ['','_opciones']){
+  const sql=fs.readFileSync('supabase/migrations/20261214_puestos'+sufijo+'.sql','utf8');
+  for(const [,k,t,b,ayuda] of sql.matchAll(/\('([a-z_]+\.[a-z_]+)','([^']+)'(?:,'([^']*)','([^']*)')?\)/g)){
+    catalogo[k]=t;detalle[k]={base:b,ayuda,sensible:k==='puestos.administrar'};
+  }
+ }
+ const modelo={version:1,catalogo,detalle,puestos:[{id:'a',nombre:'Administrador',reglas:{'puestos.administrar':true}}],
+ usuarios:[{id:'m',nombre:'Oscar',admin:true,puesto:'a',excepciones:{}}]};
+ let guardado;
+ s.request=async q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'puestos.administrar':true}};
+  if(q.name==='marcial_panel_puestos')return {data:modelo};
+  if(q.name==='marcial_revisar_accesos')return {data:{token:'prueba',cambios:[{titulo:catalogo['puestos.administrar'],valor:false}]}};
+  if(q.name==='marcial_guardar_puesto'){guardado=q.args;return {data:2}}
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
+ await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ const root=p.locator('#adm-puestos');
+ await expect(root.getByRole('switch',{name:'Ubicaciones de clientes'})).toBeVisible();
+ await shot(p,'permisos');
+ await root.getByRole('searchbox').fill('administrar puestos');
+ await root.getByRole('switch',{name:catalogo['puestos.administrar']}).click();
+ await root.getByRole('button',{name:'Guardar cambios'}).click();
+ await p.getByText('Revisé los cambios').click();
+ const ok=p.getByText('Confirmar y guardar');await expect(ok).toBeDisabled();expect(guardado).toBeUndefined();
+ await p.getByPlaceholder('CONFIRMAR').fill('CONFIRMAR');await ok.click();
+ await expect.poll(()=>guardado?.p_revision).toBe('prueba');expect(guardado.p_confirmacion).toBe('CONFIRMAR');
+ expect(p.errors).toEqual([]);await p.close();
+});
 test('Puestos de Pedidos: duplicar, asignar, heredar y revocar',async({browser})=>{
  const s=setup(),base=s.request;
  const modelo={version:1,catalogo:{'menu.pedidos':'Pedidos','menu.comprobantes':'Comprobantes de transferencia','pedidos.confirmar_pago':'Confirmar pago','puestos.administrar':'Administrar puestos'},
@@ -548,6 +581,11 @@ test('Juan Marcos abre Mapa, Llegadas y Comprobantes por excepción sin administ
      await expect.poll(()=>mapas).toBeGreaterThan(0);
      await expect(p.locator('.rm-filtro-reparto')).toBeHidden();
      await expect(p.locator('.rm-acciones button')).toHaveCount(0);
+     await expect(p.locator('.rm-sin')).toBeHidden();
+     permisos['mapa.ubicaciones']=true;
+     await p.evaluate(()=>PuestosMarcial.actualizar());
+     await expect(p.locator('.rm-sin')).toBeVisible();
+     await expect(p.locator('.rm-filtro-reparto')).toBeHidden();
    }
    if(t==='llegadas')await expect(p.locator('#cal-proveedores')).not.toBeEmpty();
    if(t==='comprobantes')await expect(p.locator('#cp-new')).toBeEnabled();

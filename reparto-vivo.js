@@ -297,7 +297,7 @@
   }
   function botonPedido(p){
     if(!envia()||!elegible(p)||despActivo)return '';
-    return `<button type="button" class="remito-btn rv-enviar" data-envio-pedido="${esc(p.id)}" onclick="event.stopPropagation();RepartoVivo.accionPedido(this)" ${S.busy.has(p.id)||(!S.ready&&!S.error)?'disabled':''}>${textoEnvio(p.id)}</button>`;
+    return `<button type="button" class="remito-btn rv-enviar" data-envio-pedido="${esc(p.id)}" data-accion="${etapa(p.id)==='pendiente'?'enviar':'ver'}"  onclick="event.stopPropagation();RepartoVivo.accionPedido(this)" ${S.busy.has(p.id)||(!S.ready&&!S.error)?'disabled':''}>${textoEnvio(p.id)}</button>`;
   }
   function textoEnvio(id){
     if(S.busy.has(id))return 'Guardando…';
@@ -312,6 +312,7 @@
       const id=b.dataset.envioPedido,html=textoEnvio(id);
       if(b._textoEnvio!==html){b.innerHTML=html;b._textoEnvio=html;}
       const enReparto=etapa(id)!=='pendiente';
+      b.dataset.accion=enReparto?'ver':'enviar';
       b.closest('[data-pid]')?.classList.toggle('cal-enviado',enReparto);
       b.setAttribute('aria-label',enReparto?'En reparto · '+etapas[etapa(id)]:'Enviar a reparto');
       b.disabled=S.busy.has(id)||(!S.ready&&!S.error);
@@ -330,7 +331,8 @@
     card?.focus({preventScroll:true});card?.scrollIntoView({block:'nearest'});
   }
   async function mover(id, to, despacho=false) {
-    if(window.PuestosMarcial?.permite('reparto.mover')===false){toast('Tu puesto no permite mover pedidos.');return;}
+    const accion=to==='pendiente'?'retirar':to==='listo'?'listo':etapa(id)==='pendiente'?'enviar':etapa(id)==='listo'?'volver':'mover';
+    if(window.PuestosMarcial?.permite('reparto.'+accion)===false){toast('Tu puesto no permite mover pedidos.');return;}
     const de = etapa(id), fila = S.filas.get(id);
     const generation = S.generation;
     const permitido=despacho ? envia()&&((de==='pendiente'&&to==='preparando')||(de!=='pendiente'&&to==='pendiente')) : permiso(de,to);
@@ -385,6 +387,7 @@
     if (b.dataset.rv === 'mi-ruta') window.RutaRepartidor?.abrir();
   }
   async function abrirArmado(id) {
+    if(window.PuestosMarcial?.permite('reparto.armado')===false)return;
     const p = S.pedidos.find(x => x.id === id);
     if(p && mateo() && etapa(id)==='por_preparar'){
       if(!await mover(id,'preparando') || !mateo() || activeTab!=='reparto')return;
