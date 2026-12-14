@@ -483,3 +483,43 @@ test('Clientes: observación visible en la ficha del seguimiento y fusión con v
  await page.locator('#adm-cli-lista .adm-fila',{hasText:'Fusionado con'}).click();await expect(page.locator('#adm-cli-form [name="nombre"]')).toBeDisabled();await expect(page.locator('[data-adm="cli-restaurar"]')).toHaveCount(0);
  expect(page.errors).toEqual([]);await page.close();
 });
+test('Puestos de Pedidos: duplicar, asignar, heredar y revocar',async({browser})=>{
+ const s=setup(),base=s.request;
+ const modelo={version:1,catalogo:{'menu.pedidos':'Pedidos','menu.comprobantes':'Comprobantes de transferencia','pedidos.confirmar_pago':'Confirmar pago','puestos.administrar':'Administrar puestos'},
+ puestos:[{id:'a',nombre:'Administrador',reglas:{'puestos.administrar':true,'pedidos.confirmar_pago':true}},{id:'r',nombre:'Repartidor',reglas:{'pedidos.confirmar_pago':false}}],
+ usuarios:[{id:'m',nombre:'Mateo',puesto:'r',excepciones:{}}]};
+ let ocultar=false;
+ s.request=async q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'puestos.administrar':q.who==='Oscar','menu.comprobantes':!ocultar}};
+  if(q.name==='marcial_panel_puestos')return {data:modelo};
+  if(q.name==='marcial_guardar_puesto'){
+   const a=q.args;modelo.version++;
+   if(a.p_tipo==='puesto')modelo.puestos.push({id:'n',nombre:a.p_nombre,reglas:a.p_reglas});
+   else Object.assign(modelo.usuarios[0],{puesto:a.p_puesto,excepciones:a.p_reglas});
+   return {data:modelo.version};
+  }
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
+ await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ const root=p.locator('#adm-puestos');
+ await root.getByRole('button',{name:'Duplicar'}).click();
+ await root.getByLabel('Nombre del puesto').fill('Caja');
+ await root.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(root.getByText('Cambios guardados.')).toBeVisible();
+ await root.getByText('Usuarios',{exact:true}).click();
+ const pago=root.getByRole('switch',{name:'Confirmar pago'});
+ await expect(pago).not.toBeChecked();
+ await root.getByLabel('Puesto asignado').selectOption('n');
+ await expect(pago).toBeChecked();
+ await pago.click();await root.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(root.getByText('Cambios guardados.')).toBeVisible();
+ expect(modelo.usuarios[0].excepciones).toEqual({'pedidos.confirmar_pago':false});
+ await root.getByText('Heredar del puesto').filter({visible:true}).first().click();
+ await expect(pago).toBeChecked();
+ await p.setViewportSize({width:390,height:780});
+ expect(await root.evaluate(r=>r.scrollWidth<=r.clientWidth+2)).toBe(true);
+ ocultar=true;await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('comprobantes')});
+ expect(await p.evaluate(()=>activeTab)).not.toBe('comprobantes');
+ expect(p.errors).toEqual([]);await p.close();
+});

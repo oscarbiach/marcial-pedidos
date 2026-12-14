@@ -147,6 +147,10 @@ function edit(r,complete=false){
   const data=Object.fromEntries(Object.keys(fields).map(k=>[k,form.elements[k].value.trim()||null]));
   data.moneda=data.moneda?.toUpperCase()||null;
   data.revisar=e.submitter?.value==='rev';
+  if(window.PuestosMarcial?.permite('comprobantes.confirmar')===false){
+    if(r && !r.revisar){alert.textContent='Tu puesto no permite cambiar el estado de un comprobante confirmado.';return}
+    data.revisar=true;
+  }
   const dup=data.transaccion&&rows.find(x=>x.registro!==r?.registro&&key(x.transaccion)===key(data.transaccion));
   if(dup){alert.textContent=dup.eliminado_en?'El ID está en Papelera. Restaurá el comprobante.':'ID ya registrado. Compará los datos antes de continuar.';return}
   if(!data.revisar){const m=missing(data);mark(m);if(m.length)return}
