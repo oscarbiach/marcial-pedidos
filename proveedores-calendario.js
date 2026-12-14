@@ -278,7 +278,10 @@
     return {cargar,cerrar(){vivo=false;++lectura;cancelarDrag();eventos.abort();editor?.close();editor=null;root.onclick=null;root.replaceChildren();}};
   }
 
-  const permitido=()=>['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who) && !!state.pin;
+  const permitido=()=>{
+    const base=['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who) && !!state.pin;
+    return window.PuestosMarcial?.habilitado('llegadas',base) ?? base;
+  };
   const datos={
     async eliminar(p,eliminar){const {data,error}=await RepartoRed.pedir(sb.rpc('proveedores_llegadas_eliminar',{p_id:p.id,p_version:p.version,p_fija:p.fija_id||null,p_original:p.fecha_original||null,p_eliminar:eliminar}));if(error)throw error;return data;},
     medida:n=>(state.products||[]).find(p=>clave(p.n)===clave(n))?.u,

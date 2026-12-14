@@ -63,7 +63,10 @@
   window.PuestosMarcial={
     permitido:()=>reglas['puestos.administrar']===true,
     abrir,
-    visibleTab:t=>reglas[tabKey(t)],
+    visibleTab:t=>identidad===state.who && state.pin ? reglas[tabKey(t)] : undefined,
+    habilitado(t,automatico){
+      return !!state.pin && (this.visibleTab(t) ?? automatico);
+    },
     actualizar,
     permite:k=>reglas[k]!==false,
     destino(t){
@@ -100,7 +103,14 @@
       if(valor===undefined)delete b.dataset.puestoVisible;
       else b.dataset.puestoVisible=valor?'si':'no';
     });
-    if(typeof activeTab!=='undefined' && state.pin && (reglas[tabKey(activeTab)]===false || activeTab==='sin-acceso'))setTab('pedidos');
+    window.RepartoMapa?.acceso();
+    window.CalendarioProveedores?.iniciar();
+    if(typeof activeTab!=='undefined' && state.pin){
+      const delegado=['mapa','llegadas','comprobantes'].includes(activeTab);
+      const sinAcceso=delegado && !(activeTab==='mapa'?window.RepartoMapa?.puede():
+        activeTab==='llegadas'?window.CalendarioProveedores?.permitido():window.Comprobantes?.permitido());
+      if(sinAcceso || reglas[tabKey(activeTab)]===false || activeTab==='sin-acceso')setTab('pedidos');
+    }
   }
   async function actualizar(){
     const id=typeof state==='undefined' || !state.pin ? null : state.who;
@@ -200,7 +210,7 @@
       const miembros=datos.usuarios.filter(u=>u.puesto===elegido).map(u=>u.nombre);
       ayuda.textContent=(persona?'Solo cambia '+ficha.nombre+'. Las excepciones se mantienen al cambiar de puesto. ':
         miembros.length?'Afecta a '+miembros.join(', ')+'. ':'Sin usuarios asignados. ')+
-        'Automático conserva la vista actual. El menú solo controla la navegación. Las acciones siguen sujetas a los accesos de cada módulo. Solo los administradores pueden gestionar puestos.';
+        'Automático conserva la vista actual. Mapa, Llegadas y Comprobantes admiten acceso por puesto. Los demás módulos mantienen sus requisitos de acceso. Solo los administradores pueden gestionar puestos.';
       for(const actualizar of controles)actualizar();
     }
     const secciones=[

@@ -39,9 +39,10 @@
   }
 
   // state, sb, hoyArg y toast son globales del script principal de index.html.
-  const puede = () => typeof state !== 'undefined' && EDITORES.includes(state.who);
+  const editor=()=>EDITORES.includes(state.who);
+  const puede = () => typeof state !== 'undefined' && (window.PuestosMarcial?.habilitado('mapa',editor()) ?? editor());
   function acceso(){document.querySelectorAll('[data-tab="mapa"]').forEach(b=>b.hidden=!puede());}
-  const armaRuta=()=>S.enReparto&&S.turno!=='todos';
+  const armaRuta=()=>editor()&&S.enReparto&&S.turno!=='todos';
 
   function cargarLeaflet() {
     if (window.L) return Promise.resolve();
@@ -95,7 +96,7 @@
     r.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
-      if (S.ubicando) { S.ubicando = null; pintarUbicando(); } else goTab('reparto');
+      if (S.ubicando) { S.ubicando = null; pintarUbicando(); } else goTab(editor()?'reparto':'pedidos');
     });
     const lista = r.querySelector('.rm-lista');
     lista.addEventListener('pointerdown', arrastreInicio);
@@ -108,6 +109,15 @@
   async function abrir(opener) {
     if (!puede()) return;
     const r = montar();
+    r.querySelector('.rm-filtro-reparto').hidden=!editor();
+    r.querySelector('.rm-sin').hidden=!editor();
+    r.querySelector('.rm-cerrar').setAttribute('aria-label',editor()?'Volver a Reparto':'Volver a Pedidos');
+    if(!editor()){
+      S.enReparto=false; r.querySelector('[data-rm="en-reparto"]').checked=false;
+      S.clientes.clear();S.pedidosMapa.clear();S.pendientes.clear();S.entregados.clear();
+      S.paradas=[];S.guardado=[];S.ubicando=null;S.aviso=null;
+      actualizarMarcadores();trazar();
+    }
     S.opener = opener || null; S.abierto = true; S.fecha = S.paraHoy?hoyArg():(S.fecha || hoyArg());
     r.hidden = false;
     r.querySelector('[data-rm="fecha"]').value = S.fecha;
@@ -186,7 +196,7 @@
     S.cargando = true; S.aviso = null; S.conflicto = false; pintarPanel();
     try {
       const [cli, ruta, ped, destinos, cola] = await Promise.all([
-        sb.from('clientes').select('id,nombre,direccion,latitud,longitud,ubicacion_pendiente').is('eliminado_en', null).order('nombre').range(0, 4999),
+        !editor()?sb.rpc('marcial_mapa_cartera'):sb.from('clientes').select('id,nombre,direccion,latitud,longitud,ubicacion_pendiente').is('eliminado_en', null).order('nombre').range(0, 4999),
         armaRuta()?sb.from('rutas_turno').select('*').eq('fecha', fecha).eq('turno',turno).maybeSingle():Promise.resolve({data:null}),
         pedidosConsulta(fecha),
         sb.from('cliente_direcciones').select('id,cliente_id,alias,direccion,latitud,longitud').range(0,4999),
@@ -205,6 +215,7 @@
       S.pendientes = new Map(); S.entregados = new Map();S.pedidosMapa=new Map();
       const enReparto=new Set((cola.data||[]).map(x=>x.pedido_id));
       for (const p of ped.data) {
+        if(!editor() && p.cliente_id && !S.clientes.has(p.cliente_id))continue;
         if(turno!=='todos'&&(p.turno||'')!==turno)continue;
         const id = p.direccion_id ? (S.clientes.has(p.direccion_id)?p.direccion_id:null) : p.cliente_id && S.clientes.has(p.cliente_id) ? p.cliente_id : porNombre.get(normal(p.cliente));
         if(!id)continue;
@@ -318,12 +329,12 @@
     const b = e.target.closest('[data-rm]'); if (!b || b.disabled) return;
     const id = b.dataset.id, i = S.paradas.indexOf(id);
     switch (b.dataset.rm) {
-      case 'cerrar': goTab('reparto'); break;
+      case 'cerrar': goTab(editor()?'reparto':'pedidos'); break;
       case 'entregas': if(armaRuta())window.RutaRepartidor?.abrir(S.fecha,S.turno); break;
       case 'subir': mover(i, i - 1); enfocar(id, 'subir'); break;
       case 'bajar': mover(i, i + 1); enfocar(id, 'bajar'); break;
       case 'quitar': quitar(id); break;
-      case 'ubicar': elegirUbicacion(id); break;
+      case 'ubicar': if(editor())elegirUbicacion(id); break;
       case 'cancelar-ubicar': S.ubicando = null; pintarUbicando(); break;
       case 'ver': verEnMapa(id); break;
       case 'guardar': guardar(); break;
@@ -600,7 +611,7 @@
   function pintarResumen() {
     const r = $('rm-raiz')?.querySelector('.rm-resumen'); if (!r) return;
     if(!armaRuta()){
-      r.innerHTML=`<div class="rm-resumen-fila"><b class="rm-total">${S.pedidosMapa.size} destinos con pedido</b></div><p class="rm-nota">${S.paraHoy?'Para hoy':'Pedidos pendientes de todas las fechas'} · ${S.turno==='todos'?'Todos los turnos':S.turno==='manana'?'Turno mañana':S.turno==='tarde'?'Turno tarde':'Sin turno'}</p><div class="rm-ayuda">${icono('truck')}Activá <b>En reparto</b> para armar y guardar la ruta.</div>`;
+      r.innerHTML=`<div class="rm-resumen-fila"><b class="rm-total">${S.pedidosMapa.size} destinos con pedido</b></div><p class="rm-nota">${S.paraHoy?'Para hoy':'Pedidos pendientes de todas las fechas'} · ${S.turno==='todos'?'Todos los turnos':S.turno==='manana'?'Turno mañana':S.turno==='tarde'?'Turno tarde':'Sin turno'}</p><div class="rm-ayuda">${icono('truck')}${editor()?'Activá <b>En reparto</b> para armar y guardar la ruta.':'Vista de consulta · Clientes de tu cartera'}</div>`;
       return;
     }
     const n = S.paradas.length, sinUbic = S.paradas.filter(id => !ubicado(S.clientes.get(id))).length;

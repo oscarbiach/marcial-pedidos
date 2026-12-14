@@ -8,12 +8,12 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v234-puestos-seg2';
+const CACHE = 'dm-pedidos-v235-accesos';
 
 const SHELL = [
   './comprobantes-revisiones.js?v=1',
-  './comprobantes.js?v=234',
-  './comprobantes.css?v=3',
+  './comprobantes.js?v=235',
+  './comprobantes.css?v=235',
   './camara-entrada.js?v=226',
   './camara-entrada.css?v=226',
   './precios-mensaje.js?v=197',
@@ -64,7 +64,7 @@ const SHELL = [
   './stock.css',
   './bitacora-asistencia.js?v=190',
   './bitacora.js?v=190',
-  './proveedores-calendario.js?v=217',
+  './proveedores-calendario.js?v=235',
   './proveedores-calendario.css?v=217',
   './proveedores-pagos.js?v=162',
   './proveedores-pagos.css?v=162',
@@ -74,7 +74,7 @@ const SHELL = [
   './preparacion.js?v=207',
   './preparacion.css',
   './reparto-vivo.js?v=234',
-  './reparto-mapa.js?v=230',
+  './reparto-mapa.js?v=235',
   './ubicacion-cliente.js?v=229',
   './ubicacion-cliente.css?v=230',
   './direcciones-pedido.js?v=230',
@@ -90,7 +90,7 @@ const SHELL = [
   './gestion.js?v=219',
   './gestion.css?v=159',
   './bonificaciones-cliente.js?v=194',
-  './puestos.js?v=234',
+  './puestos.js?v=235',
   './admin.js?v=234',
   './precios-editor.js?v=3',
   './precios-editor.css?v=2',

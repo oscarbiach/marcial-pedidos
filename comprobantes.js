@@ -175,8 +175,11 @@ function edit(r,complete=false){
 function close(){
  session++;release();rows=[];selected=null;d.replaceChildren();
 }
+function permitido(){
+ return window.PuestosMarcial?.habilitado('comprobantes',!!window.GestionUI?.admin()) ?? !!window.GestionUI?.admin();
+}
 function start(){
- if(!window.GestionUI?.admin())return;
+ if(!permitido())return;
  const id=location.hash.match(/^#comprobante=([0-9a-f-]{36})$/i)?.[1];
  if(id)history.replaceState(null,'',location.pathname+location.search);
  if(d.children.length&&!id)return;
@@ -196,9 +199,9 @@ function start(){
  $('.rows').onclick=e=>{const b=e.target.closest('button');if(b&&!busy){notice('');detail(rows.find(r=>r.registro===b.dataset.r))}};
  load();
 }
-window.Comprobantes={abrir:start,cerrar:close};
+window.Comprobantes={abrir:start,cerrar:close,permitido};
 function check(){
- if(!window.GestionUI?.admin()){if(d.children.length)close();return}
+ if(!permitido()){if(d.children.length)close();return}
  if(/^#comprobante=[0-9a-f-]{36}$/i.test(location.hash))goTab('comprobantes');
 }
 new MutationObserver(check).observe(document.body,{attributes:true,attributeFilter:['class']});
