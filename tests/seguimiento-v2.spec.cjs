@@ -566,3 +566,23 @@ test('Etapas 3 y 4: contexto, reposición pendiente y guía interactiva',async({
  await page.screenshot({path:'test-results/guia-seguimiento-movil.png',fullPage:true});
  await page.context().close();
 });
+
+test('Seguimiento selecciona solo pendientes elegidos sin registrar contactos',async({browser})=>{
+ const s=setup(), page=await entrar(browser,s,'Joaquin',{viewport:{width:390,height:844}});
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copia=text}}));
+ await page.locator('[data-sc="sg-preparar"]').click();
+ const dlg=page.locator('dialog[open]'), checks=dlg.getByRole('checkbox'), copy=dlg.locator('#sg-copy');
+ await expect(copy).toBeDisabled();
+ const nombre=(await checks.first().locator('..').innerText()).split(' · ')[0].trim();
+ await checks.first().check();
+ await dlg.getByRole('searchbox').fill('ZZZZZZZ');
+ await dlg.locator('textarea').first().fill('Hola, ¿cómo va?');
+ await copy.click();
+ const texto=await page.evaluate(()=>window.copia);
+ expect(texto.startsWith('@Seguimiento Marcial')).toBeTruthy();
+ expect(JSON.parse(texto.slice(texto.indexOf('{')))).toEqual({fecha:HOY,clientes:[nombre],mensaje:'Hola, ¿cómo va?'});
+ await dlg.locator('#sg-clear').click();
+ await expect(copy).toBeDisabled();
+ expect(page.errors).toEqual([]);
+ await page.close();
+});
