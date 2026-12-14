@@ -1,0 +1,57 @@
+#cp-open,.cp button,.cp a{font:600 14px var(--m-fuente,system-ui);border:1px solid #ccdbe7;border-radius:10px;padding:10px 14px;background:white;color:#173754;cursor:pointer;transition:background .18s,transform .18s;text-decoration:none}
+#cp-open{margin-left:auto;margin-right:12px}
+@media(max-width:760px){#cp-open{display:none}}
+.cp{color:#102943;background:#f3f7fa;border:0;border-radius:20px;width:min(1440px,96vw);max-width:96vw;height:94dvh;max-height:94dvh;padding:0;box-shadow:0 20px 90px #10294340;font:14px var(--m-fuente,system-ui);margin:auto}
+.cp[open],.cp article,.cp form{animation:cpin .26s ease-out}
+.cp::backdrop{background:#0b203c88;backdrop-filter:blur(4px)}
+.cp *{box-sizing:border-box}
+.cp header,.cp nav,.cp footer,.cp .line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cp header{background:white;padding:20px 26px;border-bottom:1px solid #dde7ee}
+.cp h1,.cp h2,.cp h3{margin:0;letter-spacing:-.035em;color:#102943}
+.cp h1{font-size:25px}.cp h2{font-size:22px}.cp h3{font-size:16px}
+.cp small,.cp label{color:#50677d;font-size:12px;display:block;font-weight:550}
+.cp small{margin:4px 0}
+.cp .push{margin-right:auto}
+.cp button:hover,.cp a:hover,#cp-open:hover{transform:translateY(-1px);background:#e2eff8}
+.cp .primary,.cp .primary:hover{background:#133655;color:white}
+.cp button:disabled{opacity:.55;cursor:wait}
+.cp main{padding:20px 26px;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(350px,1fr);gap:20px;align-items:start}
+.cp section,.cp article{min-width:0;overflow-wrap:anywhere}
+.cp article,.cp .card{background:white;border:1px solid #dce6ef;border-radius:16px;padding:20px}
+.cp .stats{display:flex;gap:12px;margin-bottom:18px}
+.cp .stats button{flex:1;text-align:left;padding:16px;border-radius:14px}
+.cp .stats b{font-size:21px;display:block;margin-top:6px;font-variant-numeric:tabular-nums}
+.cp .stats button:first-child{flex:1.6;background:#123452;color:#fff}
+.cp .stats button:last-child{color:#995508;background:#fff6e3}
+.cp input,.cp select,.cp textarea{width:100%;min-width:0;padding:11px;border:1px solid #cad9e6;border-radius:9px;color:#122e47;background:white;font:14px system-ui;margin:5px 0}
+.cp nav input[type=search]{flex:2;min-width:150px}.cp nav input[type=date],.cp nav select{width:auto}
+.cp .rows{display:grid;gap:6px;margin-top:12px;max-height:calc(94dvh - 290px);overflow:auto;padding:2px}
+.cp .row{display:grid;grid-template-columns:38px 1fr auto;align-items:center;gap:12px;text-align:left;padding:15px;border-color:#e1eaf1;animation:cpin .25s both}
+.cp .row[aria-pressed=true]{background:#eefaf6;border-color:#21947b;box-shadow:inset 3px 0 #21947b}
+.cp .avatar{display:grid;place-items:center;border-radius:12px;background:#e6edf8;color:#2f5992;height:38px}
+.cp .right{text-align:right;font-variant-numeric:tabular-nums}
+.cp .ok,.cp .pending{display:inline-block;font-size:12px;font-weight:650;border-radius:20px;padding:5px 10px;background:#dcf5eb;color:#08705b}
+.cp .pending{color:#925207;background:#fff0ce}
+.cp .amount{font-size:30px;margin:13px 0;letter-spacing:-1px}
+.cp .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:15px 0}
+.cp .grid>*{min-width:0}.cp .wide{grid-column:1/-1}
+.cp footer{margin-top:18px;border-top:1px solid #e4ebf2;padding-top:14px}
+.cp .notice{color:#93440a;background:#fff1d8;padding:12px;border-radius:10px;margin:10px 0}
+.cp .notice:empty{display:none}.cp img,.cp iframe{width:100%;max-height:55vh;object-fit:contain;border:0}.cp iframe{height:55vh}
+.cp input[type=checkbox]{width:auto;accent-color:#167863}
+.cp textarea{height:85px}
+@keyframes cpin{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+@media(max-width:1100px){.cp main{grid-template-columns:1fr}.cp .rows{max-height:34vh}}
+@media(prefers-reduced-motion:reduce){.cp[open],.cp *{animation:none!important;transition:none!important}}
+.cp main{max-width:none;width:100%}
+.cp header{position:static;height:auto}
+.cp header h1{border:0;padding:0}
+.cp .row{width:100%;margin:0;min-width:0}
+.cp .rows{grid-template-columns:minmax(0,1fr)}
+.cp .row span{overflow-wrap:anywhere}
+.cp article{max-height:calc(94dvh - 140px);overflow:auto}
+.cp .grid div{white-space:pre-wrap}
+.cp [role=alert]{color:#984316}
+.cp article>footer{position:sticky;bottom:-20px;background:white;padding:10px 0;margin-bottom:-14px}
+.cp article>footer small{flex:1;min-width:150px;font-size:10px}
+.cp article>.grid{gap:8px}
