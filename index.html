@@ -5480,6 +5480,7 @@ function renderChecklistPaso() {
 }
 
 function chkSetCompleto(itemId, val) {
+  if(!val&&window.PuestosMarcial?.permite('pedido.faltantes')===false)return;
   const p = pedidoActualChecklist();
   const r = respItemChecklist(p.id, itemId);
   r.completo = val;

@@ -4,6 +4,10 @@
   const panel=document.getElementById('adm-puestos');
 // Acciones de interfaz. Las mutaciones de negocio conservan sus controles en Supabase.
 const controles={
+ 'menu.camara':'.camara-acceso',
+ 'pedido.faltantes':'#despChkBody .chk-opt.warn',
+ 'reparto.mover':'[data-rv=mover][data-to=preparando]',
+ 'reparto.ruta':'[data-rr=entregar],[data-rr=deshacer],[data-rr=cobro]',
  'pedido.crear':'#cargarSubmitBtn',
  'pedido.editar':'[data-rv="editar"],[data-rc="editar"],[onclick*="openPedidoEdit"]',
  'pedido.multiple':'#despBtn,[onclick*="entrarDespacho"]',
@@ -155,7 +159,8 @@ function aplicarControles(){
       if(valor===undefined)delete b.dataset.puestoVisible;
       else b.dataset.puestoVisible=valor?'si':'no';
     });
-    window.RepartoMapa?.acceso();
+    window.RepartoMapa?.acceso(true);
+    if(reglas['seguimiento.ficha']===false)document.getElementById('scModal')?.classList.remove('open');
     window.CalendarioProveedores?.iniciar();
     if(typeof activeTab!=='undefined' && state.pin){
       const delegado=['mapa','llegadas','comprobantes'].includes(activeTab);
@@ -212,7 +217,7 @@ function aplicarControles(){
   const dependencias={
    'mapa.destinos':'mapa.ubicaciones','mapa.ubicar':'mapa.ubicaciones','mapa.corregir':'mapa.ubicaciones',
    'mapa.cambiar_direccion':'mapa.ubicaciones','mapa.ruta':'mapa.ver_todos','mapa.guardar':'mapa.ruta',
-   'mapa.optimizar':'mapa.orden','mapa.entregas':'mapa.ruta','mapa.agregar':'mapa.ruta',
+   'mapa.optimizar':'mapa.orden','mapa.entregas':'mapa.ruta','mapa.operar_entregas':'mapa.entregas','mapa.agregar':'mapa.ruta',
    'mapa.quitar':'mapa.ruta','mapa.orden':'mapa.ruta','mapa.descartar':'mapa.ruta',
    'comprobantes.revisar':'comprobantes.historial','comprobantes.restaurar':'comprobantes.papelera',
    'reparto.entregar':'reparto.ruta','reparto.deshacer':'reparto.ruta','reparto.cobrar':'reparto.ruta',
@@ -360,16 +365,18 @@ function aplicarControles(){
           const propio=Object.hasOwn(reglasForm,k),v=valor(k);
           check.checked=v===true;check.indeterminate=v===undefined;
           estado.textContent=v===undefined?'Automático':v?'Permitido':'Bloqueado';
-          const dep=dependencias[k]||(!k.startsWith('menu.')&&claves.find(x=>x.startsWith('menu.')&&tipo(x)===titulo&&titulo!=='Pedidos'));
+          const padre=key=>dependencias[key]||(!key.startsWith('menu.')&&claves.find(x=>x.startsWith('menu.')&&tipo(x)===tipo(key)&&tipo(key)!=='Pedidos'));
+          let dep=padre(k);
+          while(dep&&valor(dep)!==false)dep=padre(dep);
           const admin=/^(admin\.|puestos\.|productos\.|precios\.(editar|historial))/.test(k);
-          const restringido=persona&&admin&&!ficha.admin;
+          const restringido=persona&&(admin||['pedido.remito','pedido.desmarcar_remito'].includes(k))&&!ficha.admin;
           const falta=v&&dep&&valor(dep)===false;
           if(restringido||falta)estado.textContent='Limitado';
           origen.textContent=(persona?(propio?'Excepción individual':'Heredado del puesto'):(propio?'Configurado en el puesto':'Valor inicial'))+
             (restringido?' · Requiere cuenta administradora':falta?' · Requiere '+catalogo[dep]:'');
           origen.classList.toggle('per-limite',!!(restringido||falta));
           restaurar.hidden=soloLectura||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
-          fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=v;
+          fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=restringido||falta?false:v;
         });
       }
       grupos.append(grupo);items.push({b,grupo,filas,n,badge,titulo});

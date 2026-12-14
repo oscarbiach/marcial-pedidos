@@ -44,9 +44,9 @@
   const permisoMapa=(k,base=editor())=>window.PuestosMarcial?.valor('mapa.'+k)??base;
   const verTodos=()=>permisoMapa('ver_todos'), planifica=()=>verTodos()&&permisoMapa('ruta');
   const puedePin=c=>c&&permisoMapa('ubicaciones')&&permisoMapa(c.destino?'destinos':ubicado(c)?'corregir':'ubicar');
-  function acceso(){
+  function acceso(cambio=false){
     document.querySelectorAll('[data-tab="mapa"]').forEach(b=>b.hidden=!puede());
-    if(S.abierto){
+    if(cambio&&S.abierto){
       const opener=S.opener;
       cerrar();
       if(puede())abrir(opener);

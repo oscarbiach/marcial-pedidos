@@ -1,4 +1,5 @@
 /* Ajustes por puesto y usuario */
+.rr-consulta :is([data-rr=llegue],[data-rr=entregar],[data-rr=deshacer],[data-rr=cobro]){display:none!important}
 .adm-tabs [role=tab][hidden],#appShell [data-puesto-visible=no],body #bottomNav [data-puesto-visible=no],#adm-puestos [hidden],#adm-puestos[hidden]{display:none!important}
 #admin-modal #adm-puestos:not([hidden]){--tinta:#152e43;--suave:#596e7c;--linea:#dfe7ec;--verde:#11634e;--rojo:#ae2839;display:flex;flex-direction:column;overflow:hidden;padding:0;min-height:0;color:var(--tinta);background:white;line-height:1.35}
 #adm-puestos form{display:flex;flex-direction:column;min-height:0;flex:1;margin:0;padding:0}

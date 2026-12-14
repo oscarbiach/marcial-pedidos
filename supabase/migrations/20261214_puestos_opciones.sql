@@ -10,6 +10,7 @@ insert into marcial_roles.catalogo(clave,titulo,base,ayuda) values
  ('mapa.optimizar','Optimizar el recorrido','ruta',''),
  ('mapa.guardar','Guardar la ruta del turno','ruta','Reemplaza el recorrido compartido del turno.'),
  ('mapa.descartar','Deshacer el orden de paradas','ruta',''),
+ ('mapa.operar_entregas','Registrar entregas desde el mapa','ruta','Para usuarios sin reparto propio. También se aplican los permisos de llegada, entrega y cobro de Reparto.'),
  ('mapa.entregas','Ver entregas y cobros de la ruta','ruta',''),
  ('mapa.filtros','Filtrar por fecha, turno o pedido','todos',''),
  ('mapa.agregar','Agregar paradas','ruta',''),
@@ -151,7 +152,7 @@ insert into marcial_roles.catalogo(clave,titulo,base,ayuda) values
  ('clientes.historial','Ver auditoría de fichas','todos',''),
  ('admin.bonificaciones','Ver bonificaciones y acuerdos','todos',''),
  ('admin.puestos_ver','Consultar puestos y excepciones','admin','Permite revisar los accesos sin modificarlos.');
-update marcial_roles.catalogo set sensible=true where clave=any(string_to_array('puestos.administrar pedidos.vaciar_papelera clientes.fusion clientes.baja clientes.vendedor clientes.bonif productos.eliminar admin.auditoria admin.pin admin.pasillo admin.historial_editar precios.editar stock.anular_importacion stock.anular stock.borrar bitacora.personal bitacora.pagos bitacora.anular bitacora.eliminar pagos.transferir pagos.reabrir pagos.eliminar menu.pagos menu.bitacora menu.comprobantes menu.camara comprobantes.confirmar comprobantes.eliminar comprobantes.reabrir comprobantes.archivos reparto.hoja_eliminar reparto.deshacer mapa.guardar mapa.entregas camara.configurar whatsapp.agenda mapa.ver_todos mapa.ruta admin.puestos_ver admin.bonificaciones',' '));
+update marcial_roles.catalogo set sensible=true where clave=any(string_to_array('puestos.administrar pedidos.vaciar_papelera clientes.fusion clientes.baja clientes.vendedor clientes.bonif productos.eliminar admin.auditoria admin.pin admin.pasillo admin.historial_editar precios.editar stock.anular_importacion stock.anular stock.borrar bitacora.personal bitacora.pagos bitacora.anular bitacora.eliminar pagos.transferir pagos.reabrir pagos.eliminar menu.pagos menu.bitacora menu.comprobantes menu.camara comprobantes.confirmar comprobantes.eliminar comprobantes.reabrir comprobantes.archivos reparto.hoja_eliminar reparto.deshacer mapa.guardar mapa.entregas mapa.operar_entregas camara.configurar whatsapp.agenda mapa.ver_todos mapa.ruta admin.puestos_ver admin.bonificaciones',' '));
 update marcial_roles.catalogo c set titulo=x.t from (values
  ('puestos.administrar','Administrar puestos y permisos'),('pedidos.confirmar_pago','Confirmar un pago'),
  ('comprobantes.eliminar','Enviar a papelera'),('comprobantes.confirmar','Confirmar comprobante'),
@@ -284,6 +285,10 @@ begin
     if strpos(src,'p_turno text')=0 then continue; end if;
     cambio:=replace(src,$from$coalesce(ruta_usuario(),'') not in ('Oscar','Joaquin','Thiago','Mateo')$from$,
      $to$(coalesce(ruta_usuario(),'') not in ('Oscar','Joaquin','Thiago','Mateo') and not (public.marcial_armar_ruta() and public.marcial_puede('mapa.entregas')))$to$);
+    if f.proname<>'ruta_repartidor_leer' then
+      cambio:=replace(cambio,$from$public.marcial_puede('mapa.entregas')$from$,
+        $to$public.marcial_puede('mapa.entregas') and public.marcial_puede('mapa.operar_entregas')$to$);
+    end if;
   elsif f.proname='ruta_turno_guardar' then
     cambio:=replace(src,'not ruta_puede_editar()', $to$not (public.marcial_armar_ruta() and public.marcial_puede('mapa.guardar'))$to$);
   elsif f.proname='cliente_destino_ubicar' then
@@ -351,9 +356,13 @@ declare a jsonb:=coalesce(to_jsonb(old),'{}'); b jsonb:=to_jsonb(new); k text;
 begin
  if auth.uid() is null then return new;end if;
  case tg_table_name
+ when 'pedido_items' then
+  if b->>'motivo_faltante' is not null and (a->>'motivo_faltante' is distinct from b->>'motivo_faltante'
+    or a->>'detalle_faltante' is distinct from b->>'detalle_faltante' or a->>'cantidad_entregada' is distinct from b->>'cantidad_entregada')
+    then k:='pedido.faltantes';end if;
  when 'pedidos_fijos' then
   k:=case when tg_op='INSERT' then 'pedido.fijo_crear' when b->>'eliminado_en' is not null or b->>'activo'='false' then 'pedido.fijo_quitar'
-   when (a - array['ultima_semana','ultimo_error','actualizado_en']) is distinct from (b - array['ultima_semana','ultimo_error','actualizado_en']) then 'pedido.fijo_editar' end;
+   when (a - array['ultima_semana','ultimo_pedido','ultimo_error','actualizado_en']) is distinct from (b - array['ultima_semana','ultimo_pedido','ultimo_error','actualizado_en']) then 'pedido.fijo_editar' end;
  when 'hojas_reparto' then k:=case when tg_op='INSERT' then 'reparto.hoja_guardar' else 'reparto.hoja_eliminar' end;
  when 'ruta_llegadas' then k:='reparto.llegar';
  when 'ruta_entregas' then
@@ -388,7 +397,7 @@ begin
  return new;
 end $$;
 do $$ declare t text;begin
- foreach t in array string_to_array('pedidos_fijos hojas_reparto ruta_llegadas ruta_entregas rutas_turno stock_recuentos stock_recuento_items stock_importaciones stock_alias stock_productos prep_productos prep_pedidos prep_items',' ') loop
+ foreach t in array string_to_array('pedido_items pedidos_fijos hojas_reparto ruta_llegadas ruta_entregas rutas_turno stock_recuentos stock_recuento_items stock_importaciones stock_alias stock_productos prep_productos prep_pedidos prep_items',' ') loop
    execute format('create trigger permisos_accion after insert or update on public.%I for each row execute function marcial_roles.validar_accion()',t);
  end loop;
 end $$;
