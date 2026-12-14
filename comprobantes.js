@@ -85,7 +85,7 @@ async function load(){
   if(error){notice('No se pudo consultar Supabase. Revisá la sesión y actualizá.');return}
   all=all.concat(data);if(data.length<500)break;
  }
- rows=all;$('#cp-new').disabled=false;
+ rows=all;$('#cp-new').disabled=false;$('#cp-history').disabled=false;
  if(rows.find(r=>r.registro===selected)?.eliminado_en)$('select').value='trash';
  const shown=draw();detail(shown.find(r=>r.registro===selected)||shown[0]);
 }
@@ -177,10 +177,16 @@ function start(){
  if(id)history.replaceState(null,'',location.pathname+location.search);
  if(d.children.length&&!id)return;
  close();selected=id;
- d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
+ d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
  <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, titular o ID…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div></section><article></article></div></div><div class="editor" hidden></div>`;
  $('#cp-refresh').onclick=()=>{if(!busy){notice('');load()}};
  $('#cp-new').onclick=()=>edit();
+ $('#cp-history').onclick=()=>{
+  if(busy)return;
+  release();$('.workspace').hidden=true;$('header').hidden=true;
+  const root=document.createElement('div');root.className='reviews';d.append(root);
+  RevisionesMarcial.show(root,rows,()=>{root.remove();$('.workspace').hidden=false;$('header').hidden=false;load()});
+ };
  $('nav').oninput=()=>{notice('');detail(draw()[0])};
  $('.stats').onclick=e=>{const b=e.target.closest('button');if(b){$('select').value=b.dataset.f;$('nav').oninput()}};
  $('.rows').onclick=e=>{const b=e.target.closest('button');if(b&&!busy){notice('');detail(rows.find(r=>r.registro===b.dataset.r))}};
