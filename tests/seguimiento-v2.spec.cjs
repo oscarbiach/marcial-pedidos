@@ -576,7 +576,16 @@ test('Seguimiento selecciona solo pendientes elegidos sin registrar contactos',a
  const nombre=(await checks.first().locator('..').innerText()).split(' · ')[0].trim();
  await checks.first().check();
  await dlg.getByRole('searchbox').fill('ZZZZZZZ');
- await dlg.locator('textarea').first().fill('Hola, ¿cómo va?');
+ const campo=dlg.locator('textarea').first(), opciones=dlg.locator('#sg-modelo');
+ await expect(campo).toHaveValue('Buen día! Todo en orden? Te anoto algo para esta semana?');
+ await opciones.selectOption({label:'Próximo reparto'});
+ await copy.click();
+ expect(await page.evaluate(()=>window.copia)).toContain('Hola! Todo bien? Te sumo algo al próximo reparto?');
+ await campo.fill('Hola, ¿cómo va?');
+ await opciones.selectOption({label:'Habitual'});
+ await expect(campo).toHaveValue('Buen día! Todo en orden? Te anoto algo para esta semana?');
+ await opciones.selectOption({label:'Próximo reparto'});
+ await expect(campo).toHaveValue('Hola, ¿cómo va?');
  await copy.click();
  const texto=await page.evaluate(()=>window.copia);
  expect(texto.startsWith('@Seguimiento Marcial')).toBeTruthy();
