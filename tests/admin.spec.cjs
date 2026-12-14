@@ -129,6 +129,28 @@ async function abrir(browser,s,who,viewport={width:1440,height:1000}){
  return page;
 }
 const panel=p=>p.locator('#admin-modal');
+test('Historial de revisiones recupera huecos, bloquea hoy y conserva el punto de corte',async({browser})=>{
+ const p=await abrir(browser,setup(),'Oscar',{width:1360,height:768});
+ await p.evaluate(()=>{
+  const orig=sb.from,log=[{id:'inicio',dia:'2026-10-31',estado:'Incompleto',creado:'2026-11-01T12:00:00Z',nota:'Reanudar en chat A',incidencias:1,chats:2,hallados:0}];
+  sb.from=t=>!t.startsWith('marcial_comprobantes')&&t!=='comprobantes_revisiones'?orig(t):{select(){return this},order(){return this},range(){return {data:t==='comprobantes_revisiones'?log.slice():[]}},insert(r){log.unshift({...r,id:crypto.randomUUID(),creado:new Date().toISOString()});return this},single(){return {data:log[0]}}};
+ });
+ await p.evaluate(()=>goTab('comprobantes'));
+ await p.locator('#cp-history').click();
+ const h=p.locator('.reviews');
+ await expect(h.locator('.review-days button')).toHaveCount(21);
+ await expect(h.locator('article')).toContainText('Reanudar en chat A');
+ await expect(h.locator('[data-day="2026-11-15"]')).toContainText('Control semanal');
+ await shot(p,'historial-revisiones');
+ await h.locator('[data-day="2026-11-20"]').click();await h.locator('.review-start').click();
+ await expect(h.locator('option:has-text("Completo")').last()).toBeDisabled();
+ await h.locator('select').selectOption({label:'Pendiente'});await h.locator('textarea').fill('Corte 12:00');
+ await h.getByText('Guardar revisión').click();
+ await expect(h.locator('.review-info')).toContainText('Guardado');
+ await h.locator('[data-day="2026-11-20"]').click();await expect(h.locator('article')).toContainText('Corte 12:00');
+ await h.locator('#rv-back').click();await expect(p.locator('#cp-new')).toBeVisible();
+ expect(p.errors).toEqual([]);await p.close();
+});
 test('Comprobantes separa pendientes y protege el ID aunque se cambie la escritura',async({browser})=>{
  const page=await abrir(browser,setup(),'Oscar',{width:1360,height:768});
  await page.evaluate(()=>{

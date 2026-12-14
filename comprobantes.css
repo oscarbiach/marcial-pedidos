@@ -105,3 +105,17 @@ body:has(#tab-comprobantes.active) #installBar{display:none}
  body.gestion-admin #pcNav .nav-secciones button svg{display:none}
  body.gestion-admin #pcNav .nav-secciones button{padding-inline:8px}
 }
+.cp .review-info{background:#e3eef9;border-radius:14px;padding:16px 20px;margin:18px 0;line-height:1.45}
+.cp .review-info p{margin:4px 0 0}
+.cp .reviews input[type=date]{width:auto;flex:1}
+.cp .reviews article,.cp .review-days{max-height:calc(100dvh - 300px);overflow:auto}
+.cp .review-days{display:grid;gap:8px;padding:3px;margin-top:12px}
+.cp .review-days button{display:flex;align-items:center;justify-content:space-between;text-align:left;padding:14px 18px}
+.cp .review-days [aria-pressed=true]{background:#edf7ff;border-color:#386e9d;box-shadow:inset 4px 0 #386e9d}
+.cp .review-badge{background:#edf2f7;color:#4e677f;border-radius:30px;padding:7px 12px;font-size:14px;font-weight:650}
+.cp .review-badge[data-state=Completo]{background:#dcf5eb;color:#08705b}
+.cp .review-badge[data-state=Pendiente]{background:#fff0ce;color:#925207}
+.cp .review-badge[data-state=Incompleto]{background:#ffe5e3;color:#ad3338}
+.cp .review-start,.cp .reviews form label{margin-top:10px}
+.cp .reviews input[type=checkbox]{min-height:0;width:18px;height:18px;vertical-align:middle}
+.cp .reviews .hint{white-space:pre-wrap;overflow-wrap:anywhere}
