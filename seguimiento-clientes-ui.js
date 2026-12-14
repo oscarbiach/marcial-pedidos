@@ -409,6 +409,12 @@
     const pendientes = () => (E.ag?.dias.find(d => d.fecha === fecha)?.tarjetas || [])
       .filter(t => t.estado === 'pendiente' && pasa(t) && !E.guardando.has(t.clave));
     const lista = [...new Map(pendientes().map(t => [t.clave, t])).values()];
+    const mensajes = [
+      'Buen día! Todo en orden? Te anoto algo para esta semana?',
+      'Buen día! Cómo andás? Necesitás reponer algo esta semana?',
+      'Hola! Todo bien? Te sumo algo al próximo reparto?',
+      'Buenas! Cómo va? Te hace falta algo para esta semana?'
+    ];
     const dlg = document.createElement('dialog');
     dlg.setAttribute('aria-labelledby', 'sg-titulo');
     dlg.style.cssText = 'width:min(500px,94vw);max-height:90dvh;box-sizing:border-box;padding:20px;border:0;border-radius:18px;color:#102842;background:white;box-shadow:0 16px 60px #10284244;font:15px/1.4 system-ui';
@@ -428,7 +434,10 @@
           <span>${esc(t.nombre)}${t.atrasado ? ' · Atrasado' : ''}</span></label>`).join('')}
         <span id="sg-empty" hidden>Sin coincidencias</span>
       </div>
-      <label>Mensaje de WhatsApp<textarea rows="3" maxlength="1000" style="display:block;box-sizing:border-box;width:100%;font:inherit;padding:8px;border:1px solid #bccada;border-radius:8px">¡Hola! ¿Cómo andás? Somos de Marcial. ¿Necesitás que te llevemos algo en el próximo reparto?</textarea></label>
+      <label>Elegí un mensaje<select id="sg-modelo" style="display:block;box-sizing:border-box;width:100%;min-width:0;font:inherit;padding:8px;border:1px solid #bccada;border-radius:8px;background:white;color:inherit">
+        <option>Habitual</option><option>Reposición</option><option>Próximo reparto</option><option>Informal</option>
+      </select></label>
+      <label>Mensaje de WhatsApp<textarea rows="3" maxlength="1000" style="display:block;box-sizing:border-box;width:100%;font:inherit;padding:8px;border:1px solid #bccada;border-radius:8px">${esc(mensajes[0])}</textarea></label>
       <button type="button" id="sg-copy" style="padding:13px;border:0;border-radius:10px;background:#102842;color:white;font:inherit;cursor:pointer">Copiar para ChatGPT</button>
       <div role="status"></div><textarea hidden readonly rows="6" aria-label="Pedido para copiar"></textarea>
     </form>`;
@@ -445,6 +454,14 @@
       manual.hidden = true;
       aviso.textContent = '';
     }
+    const modelo = el('#sg-modelo');
+    let actual = 0;
+    modelo.onchange = () => {
+      mensajes[actual] = msg.value;
+      actual = modelo.selectedIndex;
+      msg.value = mensajes[actual];
+      actualizar();
+    };
     dlg.oninput = actualizar;
     el('#sg-clear').onclick = () => { checks.forEach(x => x.checked = false); actualizar(); };
     btn.onclick = async () => {
