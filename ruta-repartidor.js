@@ -47,7 +47,7 @@
   document.body.classList.remove('rr-abierto');if(previo?.isConnected)previo.focus({preventScroll:true});previo=null;
  }
  async function abrir(dia,turnoElegido){
-  if(!['Mateo','Oscar','Joaquin','Thiago'].includes(state.who))return;
+  if(!['Mateo','Oscar','Joaquin','Thiago'].includes(state.who)&&!['menu.mapa','mapa.entregas','mapa.ruta','mapa.ver_todos'].every(k=>window.PuestosMarcial?.valor(k)===true))return;
   cerrar();previo=document.activeElement;fecha=dia||hoyArg();turno=['manana','tarde',''].includes(turnoElegido)?turnoElegido:(horarioReparto().tarde?'tarde':'manana');vista='entrega';
   root=document.createElement('section');root.className='rr';root.dataset.vista=vista;root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Mi ruta');
   root.innerHTML=`<header class="rr-cab"><div class="rr-marca">${icono('truck')}<h2>Mi ruta</h2></div><div class="rr-avance"></div><button class="rr-icono" data-rr="actualizar" aria-label="Actualizar ruta">${icono('refresh-cw')}</button><button class="rr-icono" data-rr="cerrar" aria-label="Cerrar mi ruta">${icono('x')}</button></header>

@@ -860,7 +860,7 @@
   }
   function pintarFicha(calc) {
     const ov = $('scModal'), f = $('sc-ficha'); if (!ov || !f) return;
-    if (!E.fichaAbierta || !E.sel) { if (ov.classList.contains('open')) { E.fichaAbierta = false; ov.classList.remove('open'); } return; }
+    if (!E.fichaAbierta || !E.sel || window.PuestosMarcial?.permite('seguimiento.ficha')===false) { if (ov.classList.contains('open')) { E.fichaAbierta = false; ov.classList.remove('open'); } return; }
     const c = calc.clientes.find(x => x.clave === E.sel);
     if (!c) {   // el cliente elegido ya no figura (se actualizó la lista): se cierra y se dice
       E.sel = null; E.fichaAbierta = false; E.origen = null; ov.classList.remove('open'); f.innerHTML = '';
