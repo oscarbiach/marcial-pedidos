@@ -404,6 +404,71 @@
   }
 
   // ── Panel principal ──
+  function prepararSeguimiento() {
+    const fecha = hoy(), usuario = estadoApp()?.who;
+    const pendientes = () => (E.ag?.dias.find(d => d.fecha === fecha)?.tarjetas || [])
+      .filter(t => t.estado === 'pendiente' && pasa(t) && !E.guardando.has(t.clave));
+    const lista = [...new Map(pendientes().map(t => [t.clave, t])).values()];
+    const dlg = document.createElement('dialog');
+    dlg.setAttribute('aria-labelledby', 'sg-titulo');
+    dlg.style.cssText = 'width:min(500px,94vw);max-height:90dvh;box-sizing:border-box;padding:20px;border:0;border-radius:18px;color:#102842;background:white;box-shadow:0 16px 60px #10284244;font:15px/1.4 system-ui';
+    dlg.innerHTML = `<form method="dialog" style="display:grid;gap:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <strong id="sg-titulo" style="font-size:19px">Seguimiento de hoy</strong>
+        <button class="sv-btn small" type="submit">Cerrar</button>
+      </div>
+      <div>Elegí a quiénes escribirles. Copiar la lista no envía mensajes ni marca contactos.</div>
+      <input type="search" class="sv-field" placeholder="Buscar cliente" aria-label="Buscar cliente" style="width:100%;padding:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b id="sg-total" aria-live="polite"></b><button type="button" class="sv-btn small" id="sg-clear">Limpiar selección</button>
+      </div>
+      <div style="overflow:auto;max-height:32dvh">${lista.map(t =>
+        `<label style="display:flex;align-items:center;gap:12px;padding:11px 4px;border-bottom:1px solid #e3e8ef;cursor:pointer">
+          <input style="width:19px;height:19px;accent-color:#102842" type="checkbox">
+          <span>${esc(t.nombre)}${t.atrasado ? ' · Atrasado' : ''}</span></label>`).join('')}
+        <span id="sg-empty" hidden>Sin coincidencias</span>
+      </div>
+      <label>Mensaje de WhatsApp<textarea rows="3" maxlength="1000" style="display:block;box-sizing:border-box;width:100%;font:inherit;padding:8px;border:1px solid #bccada;border-radius:8px">¡Hola! ¿Cómo andás? Somos de Marcial. ¿Necesitás que te llevemos algo en el próximo reparto?</textarea></label>
+      <button type="button" id="sg-copy" style="padding:13px;border:0;border-radius:10px;background:#102842;color:white;font:inherit;cursor:pointer">Copiar para ChatGPT</button>
+      <div role="status"></div><textarea hidden readonly rows="6" aria-label="Pedido para copiar"></textarea>
+    </form>`;
+    const el = s => dlg.querySelector(s), checks = [...dlg.querySelectorAll('[type=checkbox]')];
+    const seleccion = () => lista.filter((_, i) => checks[i].checked);
+    const msg = el('textarea'), btn = el('#sg-copy'), aviso = el('[role=status]'), manual = el('[readonly]');
+    function actualizar() {
+      const q = S.norm(el('[type=search]').value), n = seleccion().length;
+      checks.forEach((x,i) => x.parentElement.style.display = S.norm(lista[i].nombre).includes(q) ? 'flex' : 'none');
+      el('#sg-empty').hidden = checks.some(x => x.parentElement.style.display !== 'none');
+      el('#sg-total').textContent = n + ' de ' + lista.length + ' seleccionados';
+      btn.disabled = !n || !msg.value.trim();
+      btn.style.opacity = btn.disabled ? '.5' : '1';
+      manual.hidden = true;
+      aviso.textContent = '';
+    }
+    dlg.oninput = actualizar;
+    el('#sg-clear').onclick = () => { checks.forEach(x => x.checked = false); actualizar(); };
+    btn.onclick = async () => {
+      const elegidos = seleccion(), vigentes = pendientes();
+      const hoyAR = new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Argentina/Buenos_Aires'}).format(new Date());
+      if (!puedeAgendar() || E.datos.error || fecha !== hoyAR || hoy() !== fecha || estadoApp()?.who !== usuario ||
+          elegidos.some(t => !vigentes.some(v => v.clave === t.clave && v.nombre === t.nombre))) {
+        aviso.textContent = 'La agenda cambió o está desactualizada. Cerrá y actualizá antes de copiar.';
+        return;
+      }
+      const pedido = '@Seguimiento Marcial\nRevisá estos destinatarios de hoy y pedime confirmación antes de enviar por WhatsApp.\n' +
+        JSON.stringify({fecha, clientes:elegidos.map(t => t.nombre), mensaje:msg.value.trim()}, null, 2);
+      try {
+        await navigator.clipboard.writeText(pedido);
+        aviso.textContent = 'Copiado. Pegalo en ChatGPT. Si no se activa el complemento, elegí @Seguimiento Marcial.';
+      } catch {
+        manual.value = pedido; manual.hidden = false; manual.select();
+        aviso.textContent = 'Copiá el texto seleccionado y pegalo en ChatGPT.';
+      }
+    };
+    dlg.onclose = () => dlg.remove();
+    document.body.appendChild(dlg); actualizar(); dlg.showModal();
+  }
+
   function filaTarea(t) {
     const c = t.c, k = at(c.clave), esp = t.estado === 'escribi', ocup = E.guardando.has(c.clave), nv = veTodo() ? '' : ' sv-task--nv';
     const chk = puedeAgendar() ? `<input type="checkbox" class="sv-chk" data-sc="escribi" data-k="${k}"${esp ? ' checked' : ''}${ocup ? ' disabled aria-busy="true"' : ''} aria-label="${at((esp ? 'Desmarcar «Le escribí»: ' : 'Marcar «Le escribí»: ') + c.nombre)}">` : '<span></span>';
@@ -443,6 +508,7 @@
       <ul class="sv-kpis" aria-label="Resumen de hoy">${kpi('red', 'clock', 'Atrasados', pend.filter(t => t.atrasado).length)}${kpi('amber', 'trending-down', 'Dejaron de comprar', dejaron)}${kpi('blue', 'message-circle', 'Esperando respuesta', esp.length)}${kpi('green', 'check', 'Contactados / pidieron hoy', hechos.size)}</ul>
       <div class="sv-two">
         <section class="sv-card sv-sec" aria-labelledby="sv-hoy-t"><div class="sv-ch"><h2 id="sv-hoy-t">${ico('calendar-days')}Agenda de hoy</h2><span class="sv-actions">${pend.length ? `<button type="button" class="sv-linkbtn" data-sc="copiar" data-b="hoy">${ico('copy', 'ico-sm')}Copiar lista</button>` : ''}<span class="sv-count">${tareas.length} ${tareas.length === 1 ? 'tarea' : 'tareas'}</span></span></div>
+          ${porHablar.length && puedeAgendar() && hoyEf() === hoy() ? `<button type="button" class="sv-btn" style="margin:10px 0" data-sc="sg-preparar">${ico("message-circle","ico-sm")}Elegir para WhatsApp</button>` : ""}
           ${tareas.length ? `<ul class="sv-list sv-list--tareas">${grupo(porHablar,'Para hablar hoy','sv-agenda-hablar')}${grupo(esperando,'Ya contactados · en espera','sv-agenda-espera')}</ul>` : `<p class="sv-vacio">${ico('circle-check')}${pend.length ? 'Ningún pendiente coincide con el filtro.' : 'No hay nadie para escribirle hoy. Buen momento para repasar la agenda semanal.'}</p>`}</section>
         <section class="sv-card sv-sec" aria-labelledby="sv-al-t"><div class="sv-ch"><h2 id="sv-al-t">${ico('triangle-alert')}Alertas comerciales</h2><span class="sv-count">${al.n} ${al.n === 1 ? 'alerta' : 'alertas'}</span></div>${al.html}</section>
       </div>
@@ -1451,6 +1517,7 @@
     else if (a === 'etiquetas') abrirEtiquetas();
     else if (a === 'et-toggle') cambiarEtiqueta(k, b.dataset.e);
     else if (a === 'contactos-reintentar') cargarContactos(k, true);
+    else if (a === 'sg-preparar') prepararSeguimiento();
     else if (a === 'copiar') copiar();
     else if (a === 'reintentar') pedirHistorial();
     else if (a === 'reintentar-datos') cargarDatos();
