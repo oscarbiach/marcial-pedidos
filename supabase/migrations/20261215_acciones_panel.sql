@@ -88,9 +88,12 @@ select pg_temp.ajuste_panel('public.catalogo_guardar',$antes$insert into prep_pr
  insert into prep_productos(nombre,frio,se_pesa)$nuevo$);
 select pg_temp.ajuste_panel('public.catalogo_guardar',$antes$if nullif(trim(p_origen),'') is not null then perform catalogo_resolver$antes$,$nuevo$delete from marcial_roles.efecto_panel where transaccion=pg_current_xact_id() and usuario=auth.uid() and operacion='preparacion_catalogo';
  if nullif(trim(p_origen),'') is not null then perform catalogo_resolver$nuevo$);
-select pg_temp.ajuste_panel('public.catalogo_guardar',$antes$update prep_productos m set frio=$antes$,$nuevo$if public.marcial_puede('productos.preparacion') then
- update prep_productos m set frio=$nuevo$);
-select pg_temp.ajuste_panel('public.catalogo_guardar',$antes$and d.clave=gestion_key(m.nombre);$antes$,$nuevo$and d.clave=gestion_key(m.nombre);
+select pg_temp.ajuste_panel('public.catalogo_guardar',$antes$update prep_productos m set frio=coalesce((p_datos->>'frio')::boolean,true),
+  se_pesa=coalesce((p_datos->>'se_pesa')::boolean,false),actualizado_en=now()
+ from catalogo_decisiones d where d.producto_id=pid and d.estado='vinculado' and d.clave=gestion_key(m.nombre);$antes$,$nuevo$if public.marcial_puede('productos.preparacion') then
+ update prep_productos m set frio=coalesce((p_datos->>'frio')::boolean,true),
+  se_pesa=coalesce((p_datos->>'se_pesa')::boolean,false),actualizado_en=now()
+ from catalogo_decisiones d where d.producto_id=pid and d.estado='vinculado' and d.clave=gestion_key(m.nombre);
  end if;$nuevo$);
 select pg_temp.ajuste_panel('marcial_roles.validar_accion',$antes$when 'prep_productos' then k:='reparto.productos';$antes$,$nuevo$when 'prep_productos' then if not marcial_roles.en_panel('preparacion_catalogo') then k:='reparto.productos';end if;$nuevo$);
 select pg_temp.ajuste_panel('marcial_roles.validar_accion',$antes$when 'pedidos_fijos' then$antes$,$nuevo$when 'pedidos_fijos' then
@@ -104,7 +107,7 @@ select pg_temp.ajuste_panel('marcial_roles.exigir_detalle',$antes$if k='pedido.r
   if k='pedido.remito' and$nuevo$);
 select pg_temp.ajuste_panel('marcial_roles.controlar_operacion',$antes$if tg_table_name='prep_cola'$antes$,$nuevo$if tg_op='UPDATE' and tg_table_name in ('productos','clientes')
  and to_jsonb(old)->'eliminado_en' is distinct from to_jsonb(new)->'eliminado_en'
- and (to_jsonb(old)-array['eliminado_en','eliminado_por','actualizado_en','activo'])=(to_jsonb(new)-array['eliminado_en','eliminado_por','actualizado_en','activo']) then
+ and (to_jsonb(old)-array['eliminado_en','eliminado_por','actualizado_en','activo','nombre_key'])=(to_jsonb(new)-array['eliminado_en','eliminado_por','actualizado_en','activo','nombre_key']) then
     k:=case when to_jsonb(new)->>'eliminado_en' is null then tg_table_name||'.restaurar' when tg_table_name='clientes' then 'clientes.baja' else 'productos.eliminar' end;
  elsif tg_table_name='prep_cola'$nuevo$);
 select pg_temp.ajuste_panel('public.marcial_mi_puesto',$antes$'_panel_v2',true$antes$,$nuevo$'_panel_v2',true,'_acciones_v3',true$nuevo$);
