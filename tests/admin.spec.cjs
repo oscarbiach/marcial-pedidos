@@ -622,3 +622,27 @@ for(const width of [1360,390])test('Juan Marcos consulta Reparto solo mientras t
  await expect(p.locator('#tab-reparto')).toBeHidden();
  await p.close();
 });
+
+test('Tuerca por sección y envío desde Pedidos sin otorgar administración ni despacho',async({browser})=>{
+ const s=setup({reparto:true}),base=s.request;
+ let reglas={_panel_v2:true};
+ s.request=async q=>q.name==='marcial_mi_puesto'?{data:reglas}:base(q);
+ const p=await abrir(browser,s,'Juan Marcos');
+ const actualizar=async cambios=>{reglas={_panel_v2:true,...cambios};await p.evaluate(()=>PuestosMarcial.actualizar())};
+ const llave=p.locator('#adminBtn');
+ await expect(llave).toBeHidden();
+ await actualizar({'admin.clientes':true,'menu.clientes':false});
+ await llave.click();
+ await expect(p.locator('#adm-clientes')).toBeVisible();
+ await expect(p.locator('#adm-tab-productos')).toBeHidden();
+ await expect(p.locator('#adm-tab-puestos')).toBeHidden();
+ await expect(p.locator('[data-adm=cli-nuevo]')).toBeHidden();
+ await actualizar({'menu.reparto':false,'reparto.enviar':true});
+ await expect(llave).toBeHidden();await expect(p.locator('#adminPanel')).toBeHidden();
+ const boton=()=>p.evaluate(()=>RepartoVivo.botonPedido({id:'x',estado:'Pendiente'}));
+ expect(await boton()).toContain('data-envio-pedido');
+ expect(await p.evaluate(()=>GestionUI.admin()||RepartoVivo.envia())).toBe(false);
+ await actualizar({'menu.reparto':true,'reparto.enviar':false});
+ expect(await boton()).toBe('');
+ await p.close();
+});

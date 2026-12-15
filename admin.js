@@ -1,5 +1,4 @@
-/* Panel de administración (solo Oscar y Joaquín): Productos (gestion.js), Clientes (padrón) e Historial de pedidos.
-   El botón del header solo se muestra a quien corresponde; el permiso real lo valida la base (admin_* con stock_es_admin()).
+/* Panel por secciones. Las funciones del servidor validan cada acceso.
    Escrituras: cada intento de guardado genera UN op_id (uuid) que se reutiliza en los reintentos hasta que sale bien (la base lo reconoce y no repite el cambio).
    Los borradores de las fichas se guardan por registro en localStorage mientras el panel está abierto. */
 (function () {
@@ -38,9 +37,8 @@
   const limpiarBorr = () => { try { Object.keys(localStorage).filter(k => k.startsWith('adm_borr_')).forEach(k => localStorage.removeItem(k)); } catch (_) { /* nada */ } };
 
   // ── Abrir, cerrar y pestañas ──
-  const seccionVisible=s=>s==='puestos'?window.PuestosMarcial?.permitido():window.PuestosMarcial?.permite('admin.'+s)!==false;
+  const seccionVisible=s=>window.PuestosMarcial?.seccion(s)??admin();
   function abrir(sec) {
-    if (!admin()) return;
     if(!seccionVisible(sec||E.sec))sec=['productos','clientes','historial','auditoria','precios','pasillo','puestos'].find(seccionVisible);
     if(!sec&&!seccionVisible(E.sec))return;
     const ov = $('adminPanel'); if (!ov) return;
@@ -79,7 +77,16 @@
     if(sec==='puestos')window.PuestosMarcial.abrir();
     if (sec === 'auditoria') window.Auditoria?.abrir();
     if (sec === 'precios') window.PreciosEditor?.abrir();
-    if (sec === 'pasillo') window.PuestoPasilloPersonal?.administrar();
+    if (sec === 'pasillo') {
+      const zona=$('adm-pasillo');
+      if(window.PuestosMarcial?.permite('admin.pin')===false){
+        zona.replaceChildren();const nota=document.createElement('p');nota.dataset.sinPin='1';
+        nota.textContent='Para cambiar el PIN habilitá también “Cambiar PIN de PASILLO” en Puestos y permisos.';zona.append(nota);
+      }else{
+        if(zona.querySelector('[data-sin-pin]'))zona.replaceChildren();
+        window.PuestoPasilloPersonal?.administrar();
+      }
+    }
     if (sec === 'productos' && window.GestionUI) GestionUI.abrir('productos');
     if (sec === 'clientes') { montarClientes(); if (!E.cli.cargada) cargarClientes(); }
     if (sec === 'historial') { montarHistorial(); if (!E.his.cargada) buscarHistorial(false); }
@@ -116,10 +123,10 @@
     pintarListaClientes(); pintarFichaCliente();
   }
   async function cargarClientes() {
-    const C = E.cli, tok = ++C.tok; C.cargando = true; C.error = ''; pintarListaClientes();
+    const C = E.cli, tok = ++C.tok; if(!admin())C.conBonif=false; C.cargando = true; C.error = ''; pintarListaClientes();
     try {
       const [r, ids] = await Promise.all([rpc('admin_clientes_listar', { p_q: C.q, p_bajas: C.bajas }),
-        C.conBonif ? rpc('admin_clientes_con_bonif', {}) : null]);
+        admin()&&C.conBonif ? rpc('admin_clientes_con_bonif', {}) : null]);
       if (tok !== C.tok) return;
       const incluidos = ids && new Set(ids);
       C.lista = (r || []).filter(c => !incluidos || incluidos.has(c.id));
@@ -142,13 +149,14 @@
     if (!row) return;
     const F = { id, nuevo: false, orig: { ...row }, borr: { nombre: row.nombre, direccion: row.direccion || '', observaciones: row.observaciones || '' }, op: null, opBaja: null, guardando: false, error: '', conflicto: false, cambios: null, recuperado: false };
     aplicarBorrador('clientes', F); E.cli.F = F; pintarListaClientes(); pintarFichaCliente(foco);
-    cargarCambios('clientes', id).then(c => { if (E.cli.F === F) { F.cambios = c; pintarHistorialCliente(); } }).catch(() => { if (E.cli.F === F) { F.cambios = []; pintarHistorialCliente(); } });
+    if(admin())cargarCambios('clientes', id).then(c => { if (E.cli.F === F) { F.cambios = c; pintarHistorialCliente(); } }).catch(() => { if (E.cli.F === F) { F.cambios = []; pintarHistorialCliente(); } });
   }
   function nuevoCliente() {
     const F = { id: nuevoId(), nuevo: true, orig: { nombre: '', direccion: '', observaciones: '' }, borr: { nombre: '', direccion: '', observaciones: '' }, op: null, guardando: false, error: '', conflicto: false, cambios: [] };
     E.cli.F = F; pintarListaClientes(); pintarFichaCliente(true);
   }
   function aplicarBorrador(t, F) {
+    if(!admin())return;
     const b = leerBorr(t, F.id); if (!b) return;
     const orig = t === 'clientes' ? { nombre: F.orig.nombre, direccion: F.orig.direccion || '', observaciones: F.orig.observaciones || '' } : F.borr;
     if (JSON.stringify(b) !== JSON.stringify(orig)) { F.borr = { ...F.borr, ...b }; F.recuperado = true; }
@@ -164,6 +172,13 @@
     const F = C.F;
     dos.classList.toggle('ver-ficha', !!F);
     if (!F) { cont.innerHTML = '<p class="adm-vacio">Elegí un cliente de la lista o creá uno nuevo.</p>'; return; }
+    if(!admin()){
+      const o=F.orig;
+      cont.innerHTML='<div class="adm-ficha"><button type="button" class="adm-btn chico adm-volver" data-adm="cli-volver">← Volver a la lista</button>'+
+        '<h3 id="adm-ficha-h" tabindex="-1">'+esc(o.nombre)+'</h3><p class="adm-nota">Solo consulta</p>'+
+        [['Dirección',o.direccion],['Observaciones',o.observaciones],['Teléfono',(o.telefonos||[]).join(' · ')],['Pedidos',o.pedidos],['Último pedido',o.ultimo_pedido]].map(([k,v])=>'<p><b>'+k+'</b><br>'+esc(v??'—')+'</p>').join('')+'</div>';
+      if(foco)$('adm-ficha-h').focus();return;
+    }
     const o = F.orig, fus = !!o.fusionado_en, dis = F.guardando || fus ? 'disabled' : '';
     cont.innerHTML = `<form class="adm-ficha" id="adm-cli-form" novalidate>
       <button type="button" class="adm-btn chico adm-volver" data-adm="cli-volver">← Volver a la lista</button>
@@ -503,7 +518,7 @@
       cargarDatosPedido(F, r); F.cargando = false; aplicarBorrador('pedidos', F);
     } catch (e) { if (H.F !== F) return; F.cargando = false; F.error = msg(e); F.sinDatos = true; }
     pintarFichaPedido(foco);
-    if (!F.sinDatos) cargarCambios('pedidos', id).then(c => { F.cambios = c; if (H.F === F) pintarHistorialPedido(); }).catch(() => { F.cambios = []; if (H.F === F) pintarHistorialPedido(); });
+    if (admin()&&!F.sinDatos) cargarCambios('pedidos', id).then(c => { F.cambios = c; if (H.F === F) pintarHistorialPedido(); }).catch(() => { F.cambios = []; if (H.F === F) pintarHistorialPedido(); });
   }
   function cargarDatosPedido(F, r) {
     F.dat = r; F.orig = r.pedido;
@@ -533,7 +548,7 @@
     const volver = '<button type="button" class="adm-btn chico adm-volver" data-adm="his-volver">← Volver a la lista</button>';
     if (F.cargando) { cont.innerHTML = `<div class="adm-ficha">${volver}<h3 id="adm-ficha-h" tabindex="-1">Cargando pedido…</h3></div>`; if (foco) $('adm-ficha-h').focus({ preventScroll: true }); return; }
     if (F.sinDatos) { cont.innerHTML = `<div class="adm-ficha">${volver}<h3 id="adm-ficha-h" tabindex="-1">No se pudo abrir el pedido</h3><div class="adm-msg" role="alert">${esc(F.error)}</div><div class="adm-acciones"><button type="button" class="adm-btn primario" data-adm="his-reabrir" data-id="${esc(F.id)}">Reintentar</button></div></div>`; if (foco) $('adm-ficha-h').focus({ preventScroll: true }); return; }
-    const o = F.orig, b = F.borr, ed = editable(F), fe = fechaEditable(F), dis = F.guardando ? 'disabled' : '', est = o.eliminado_en ? 'Eliminado' : o.estado;
+    const o = F.orig, b = F.borr, ed = admin()&&editable(F), fe = admin()&&fechaEditable(F), dis = F.guardando ? 'disabled' : '', est = o.eliminado_en ? 'Eliminado' : o.estado;
     const max = [hoy(), dia(o.fecha)].sort()[0];
     const nota = o.eliminado_en ? 'Pedido eliminado: no se puede modificar.' : !ed ? `Pedido ${o.estado.toLowerCase()}: solo se puede corregir la fecha del pedido.` : '';
     cont.innerHTML = `<form class="adm-ficha" id="adm-ped-form" novalidate>

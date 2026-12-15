@@ -17,7 +17,7 @@
   if(oficina()){loadNotes();S.channel=sb.channel('notas-oficina').on('postgres_changes',{event:'*',schema:'public',table:'app_notas'},()=>loadNotes()).subscribe();}
  }
  async function loadCat(){
-  if(!admin())return;if(S.catLoading){S.catAgain=true;return;}const epoch=S.epoch;S.catLoading=true;S.catError='';renderCat();
+  if(!(window.PuestosMarcial?.seccion('productos')??admin()))return;if(S.catLoading){S.catAgain=true;return;}const epoch=S.epoch;S.catLoading=true;S.catError='';renderCat();
   try{const data=await rpc('catalogo_leer');if(epoch!==S.epoch)return;if(!data?.productos)throw Error('No llegó el catálogo. Reintentá.');S.cat=data;
    const pop=new Map(state.products.map(p=>[p.n,p.pop]));state.products=data.productos.map(p=>({...productoDeFila_(p),pop:pop.get(p.nombre)||0}));await aliases();
   }catch(e){if(epoch===S.epoch)S.catError=error(e);}finally{if(epoch===S.epoch){S.catLoading=false;renderCat();if(S.catAgain){S.catAgain=false;loadCat();}}}
@@ -29,7 +29,7 @@
  }
  function badge(){const b=$('notas-bell');if(!b)return;const n=S.notes.filter(n=>n.estado==='pendiente'&&(!n.fecha||n.fecha<=hoyArg())).length;b.querySelector('b').textContent=n||'';b.title=S.nError?'Notas: no se pudo actualizar':n+' notas pendientes para hoy';b.setAttribute('aria-label',b.title);}
  function renderCat(){
-  const root=$('gestion-productos');if(!root||!admin())return;
+  const root=$('gestion-productos');if(!root||!(window.PuestosMarcial?.seccion('productos')??admin()))return;
   if(!root.querySelector('.g-tools'))root.innerHTML=`<div class="g-head"><h2>Catálogo de productos</h2><button data-g="nuevo-producto" class="g-primary">+ Nuevo producto</button></div><div class="g-tools"><input id="g-buscar" type="search" placeholder="Buscar producto…" aria-label="Buscar producto"><button data-g="detectar">Detectar pendientes</button></div><div class="g-tabs"></div><div class="g-error" role="alert"></div><div class="av-listado"><div class="av-columnas"><span>Producto</span><span>Medida</span><span>Acciones</span></div><div class="g-list"></div></div>`;
   const data=S.cat||{productos:[],pendientes:[],decisiones:[]};
   root.querySelector('.g-tabs').innerHTML=[['catalogo','Todos',data.productos.filter(p=>!p.eliminado_en).length],['pendientes','Pendientes',data.pendientes.length],['descartados','Descartados',data.decisiones.filter(d=>d.estado==='descartado').length],['vinculados','Vinculados',data.decisiones.filter(d=>d.estado==='vinculado').length],['eliminados','Eliminados',data.productos.filter(p=>p.eliminado_en).length]].map(([m,t,n])=>`<button data-g="cat-modo" data-mode="${m}" aria-pressed="${S.mode===m}">${t} <b>${n}</b></button>`).join('');
@@ -107,7 +107,7 @@
   }
   if(a==='restaurar-producto'&&admin())quick(async()=>{await rpc('catalogo_eliminar',{p_id:b.dataset.id,p_restaurar:true});await loadCat();});
   if(a==='detectar'&&admin()){S.mode='pendientes';loadCat();}
-  if(a==='cat-modo'&&admin()){S.mode=b.dataset.mode;renderCat();}
+  if(a==='cat-modo'&&(window.PuestosMarcial?.seccion('productos')??admin())){S.mode=b.dataset.mode;renderCat();}
   if(['crear-pendiente','vincular','descartar','restaurar'].includes(a)&&admin()){
    const p=[...S.cat.pendientes,...S.cat.decisiones].find(p=>p.clave===b.dataset.key);if(!p)return;
    if(a==='crear-pendiente')productForm({},p.texto);

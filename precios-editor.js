@@ -139,7 +139,7 @@
     row.classList.toggle('pe-invalid', Boolean(d?.error));
     row.querySelectorAll('[data-pe-field]').forEach(input => {
       const field = input.dataset.peField;
-      input.disabled = Boolean(state.loading || state.busy || p.motivo || p.bloqueados[field] || d?.uncertain || d?.conflict);
+      input.disabled = window.PuestosMarcial?.permite("precios.editar")===false || Boolean(state.loading || state.busy || p.motivo || p.bloqueados[field] || d?.uncertain || d?.conflict);
       if (resetValues) {
         const value = (d?.values || draftOf(p))[field];
         if (field === 'publicar') input.checked = value; else input.value = value;
@@ -294,10 +294,10 @@
     const root = $('adm-precios'); if (root) root.replaceChildren();
   }
   async function open() {
-    if (!window.GestionUI?.admin()) return;
+    if (!(window.PuestosMarcial?.seccion('precios')??window.GestionUI?.admin())) return;
     const visit = ++state.visit;
     const session = await sb.auth.getSession();
-    if (visit !== state.visit || !window.GestionUI?.admin()) return;
+    if (visit !== state.visit || !(window.PuestosMarcial?.seccion('precios')??window.GestionUI?.admin())) return;
     const owner = session.data?.session?.user?.id;
     if (!owner) return;
     if (owner !== state.owner) {

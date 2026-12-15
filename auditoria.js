@@ -11,9 +11,9 @@
   $('au-mas').hidden=!E.mas;$('au-mas').disabled=E.busy;
  }
  async function cargar(mas=false){
-  if(!GestionUI.admin()||E.busy)return;const token=++E.token,who=state.who;E.busy=true;$('au-info').textContent='Cargando movimientos…';$('au-mas').disabled=true;
+  if(!(window.PuestosMarcial?.seccion('auditoria')??GestionUI.admin())||E.busy)return;const token=++E.token,who=state.who;E.busy=true;$('au-info').textContent='Cargando movimientos…';$('au-mas').disabled=true;
   const args={p_usuario:$('au-usuario').value,p_q:$('au-q').value.trim(),p_desde:$('au-desde').value||null,p_hasta:$('au-hasta').value||null,p_cursor:mas?E.cursor:null};
-  try{const {data,error}=await RepartoRed.pedir(sb.rpc('admin_auditoria_leer',args));if(error)throw error;if(token!==E.token||who!==state.who||!GestionUI.admin())return;
+  try{const {data,error}=await RepartoRed.pedir(sb.rpc('admin_auditoria_leer',args));if(error)throw error;if(token!==E.token||who!==state.who||!(window.PuestosMarcial?.seccion('auditoria')??GestionUI.admin()))return;
    const rows=data.filas||[];E.mas=rows.length>50;const pagina=rows.slice(0,50);E.filas=mas?E.filas.concat(pagina):pagina;const ultimo=pagina.at(-1);E.cursor=ultimo?{id:ultimo.id,en:ultimo.en}:null;
    const select=$('au-usuario'),actual=select.value;select.innerHTML='<option value="">Todos los usuarios</option>'+(data.usuarios||[]).map(u=>`<option value="${esc(u)}">${esc(u)}</option>`).join('');select.value=actual;
    pintar();$('au-info').textContent=`${E.filas.length} movimientos · más recientes primero`;
@@ -21,7 +21,7 @@
   finally{if(token===E.token){E.busy=false;$('au-mas').disabled=false;$('au-form').querySelectorAll('input,select,button').forEach(x=>x.disabled=false);}}
  }
  function abrir(){
-  if(!GestionUI.admin())return;E.token++;E.busy=false;E.filas=[];E.cursor=null;E.mas=false;
+  if(!(window.PuestosMarcial?.seccion('auditoria')??GestionUI.admin()))return;E.token++;E.busy=false;E.filas=[];E.cursor=null;E.mas=false;
   $('adm-auditoria').innerHTML=`<form id="au-form" class="au-filtros"><label>Usuario<select id="au-usuario"><option value="">Todos los usuarios</option></select></label><label>Buscar<input id="au-q" type="search" placeholder="Cliente, pedido o sección"></label><label>Desde<input id="au-desde" type="date"></label><label>Hasta<input id="au-hasta" type="date"></label><button type="submit" class="adm-btn primario">Actualizar</button></form><p id="au-info" role="status"></p><div id="au-lista"></div><button type="button" class="adm-btn" id="au-mas" hidden>Ver más movimientos</button><p class="au-aclaracion">Registra cambios guardados desde su activación y los historiales previos disponibles. No registra navegación ni intentos que no se guardaron.</p>`;
   $('au-lista').onclick=e=>{const b=e.target.closest('[data-autor]');if(b&&!E.busy){$('au-usuario').value=b.dataset.autor;cargar();}};
   $('au-form').onsubmit=e=>{e.preventDefault();if(E.busy)return;$('au-form').querySelectorAll('input,select,button').forEach(x=>x.disabled=true);cargar();};$('au-mas').onclick=()=>cargar(true);cargar();

@@ -102,6 +102,42 @@ const {readFileSync}=require('node:fs');
  await assert.rejects(confirmar(solicitud.p_reglas,'ERROR'),/confirm/);
  await confirmar(solicitud.p_reglas,'CONFIRMAR');
  await assert.rejects(confirmar(solicitud.p_reglas,'CONFIRMAR'));
+ // Servidores de prueba con el mismo control de entrada que las consultas reales.
+ await db.exec(`
+ alter table pedidos add column id text;
+ alter table prep_cola add column pedido_id text unique,add column version integer,
+ add column enviado_en timestamptz,add column actualizado_en timestamptz,add column actualizado_por text,add column usuario_id uuid;
+ create function public.admin_exigir() returns void language plpgsql as $$begin if not public.stock_es_admin() then raise insufficient_privilege;end if;end$$;
+ ${['admin_clientes_listar','admin_pedidos_buscar','admin_pedido_leer','admin_auditoria_leer'].map(n=>'create function public.'+n+'() returns boolean language plpgsql as $$begin perform admin_exigir();return true;end$$;').join('')}
+ create function public.catalogo_leer() returns boolean language plpgsql as $$begin if not stock_es_admin() then raise insufficient_privilege;end if;return true;end$$;
+ create function public.puesto_pasillo_pin_guardar(text) returns boolean language plpgsql as $$begin if not public.stock_es_admin() then raise insufficient_privilege;end if;return true;end$$;
+ `);
+ await db.exec(readFileSync('supabase/migrations/20261215_panel_por_permisos.sql','utf8'));
+ await db.exec("insert into pedidos(id,estado,retiro) values ('envio','Pendiente',false),('retiro','Pendiente',true)");
+ await login('Juan Marcos');
+ const sinPermiso=e=>e.code==='42501';
+ assert.equal(await one("select marcial_puede('admin.clientes')"),false);
+ await assert.rejects(one('select admin_clientes_listar()'),sinPermiso);
+ await assert.rejects(one("select marcial_enviar_reparto('envio',0)"),sinPermiso);
+ await login('Joaquin');
+ const delegar=async reglas=>{
+   const v=await one('select version from marcial_roles.control');
+   const req={...solicitud,p_version:v,p_reglas:reglas};
+   const rev=await one("select marcial_revisar_accesos('"+JSON.stringify(req)+"')");
+   await one(`select marcial_guardar_puesto(${v},'usuario','${jm.id}',null,'${jm.puesto}','${JSON.stringify(reglas)}','${rev.token}','CONFIRMAR')`);
+ };
+ await delegar({'admin.clientes':true,'reparto.enviar':true,'menu.reparto':false});
+ await login('Juan Marcos');
+ assert.equal(await one('select admin_clientes_listar()'),true);
+ assert.equal(await one('select stock_es_admin()'),false);
+ await assert.rejects(one('select marcial_panel_puestos()'),sinPermiso);
+ await assert.rejects(one('select admin_auditoria_leer()'),sinPermiso);
+ await assert.rejects(one("select marcial_enviar_reparto('retiro',0)"),/disponible/);
+ assert.equal(await one("select (marcial_enviar_reparto('envio',0)).usuario_id"),jm.id);
+ await assert.rejects(one("select marcial_enviar_reparto('envio',0)"),e=>e.code==='40001');
+ await login('Joaquin');await delegar({'admin.clientes':false,'reparto.enviar':false});
+ await login('Juan Marcos');await assert.rejects(one('select admin_clientes_listar()'),sinPermiso);
+ await assert.rejects(one("select marcial_enviar_reparto('envio',0)"),sinPermiso);
  console.log('OK',Object.keys(datos.catalogo).length,'reglas, cartera, excepciones y confirmación');
  }finally{await db.close()}
 })().catch(e=>{console.error(e.message,e.position,e.detail);process.exitCode=1});

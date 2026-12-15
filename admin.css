@@ -2,7 +2,10 @@
 #adminBtn { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; padding: 0; background: var(--m-superficie); border: 1px solid var(--m-linea-2); color: var(--m-marino-800); border-radius: 50%; cursor: pointer; }
 #adminBtn .ico { width: 20px; height: 20px; }
 #adminBtn:hover { border-color: var(--m-tinta-3); }
-body.gestion-admin #adminBtn { display: inline-flex; }
+body.gestion-admin #adminBtn:not([data-acceso="no"]),#adminBtn[data-acceso="si"] { display: inline-flex; }
+body:not(.gestion-admin) #adm-clientes :is([data-adm=cli-nuevo],label:has(#adm-cli-con-bonif)),
+body:not(.gestion-admin) #gestion-productos [data-g]:not([data-g=cat-modo]),
+body:not(.gestion-admin) #adm-historial :is(#adm-ped-guardar,[data-adm=ayer]) { display:none!important; }
 
 /* PC: ventana centrada y grande. Celular: pantalla completa. */
 #adminPanel { align-items: stretch; padding: 0; }

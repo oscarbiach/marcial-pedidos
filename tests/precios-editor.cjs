@@ -25,7 +25,7 @@ function fixture() {
     UrlFetchApp:{fetch(url,options){
       const result=(status,body)=>({getResponseCode:()=>status,getContentText:()=>JSON.stringify(body)});
       if(url.endsWith('/auth/v1/user'))return result(200,{id:'u1',email:'admin@example.test'});
-      if(url.endsWith('/rpc/stock_es_admin'))return result(200,!data.denied);
+      if(url.endsWith('/rpc/marcial_mi_puesto'))return result(200,{_panel_v2:true,'admin.precios':!data.denied,'precios.editar':!data.denied,'precios.historial':!data.denied});
       if(!url.endsWith(':batchUpdate'))throw new Error('Unexpected URL');
       data.batches++;
       if(data.failBefore){data.failBefore=false;return result(500,{});}

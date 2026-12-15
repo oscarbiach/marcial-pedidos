@@ -115,8 +115,18 @@ function aplicarControles(){
   };
   const tabKey=t=>'menu.'+t;
   let reglas={}, identidad=null, carga=0, datos, modo, elegido;
+  const seccionesAdmin=['productos','clientes','historial','auditoria','precios','pasillo'];
+  function accesoPanel(s){
+    if(!state.pin||identidad!==state.who)return false;
+    if(s==='puestos')return window.PuestosMarcial.permitido();
+    if(!seccionesAdmin.includes(s))return false;
+    return reglas._panel_v2===true ? reglas['admin.'+s]===true :
+      !!window.GestionUI?.admin() && reglas['admin.'+s]!==false;
+  }
   window.PuestosMarcial={
-    permitido:()=>reglas['puestos.administrar']===true || (reglas['admin.puestos_ver']===true && !!window.GestionUI?.admin()),
+    seccion:accesoPanel,
+    envio:()=>identidad===state.who && !!state.pin && reglas._panel_v2===true && reglas['reparto.enviar']===true && reglas['menu.pedidos']!==false,
+    permitido:()=>!!state.pin && identidad===state.who && (reglas['puestos.administrar']===true || (reglas['admin.puestos_ver']===true && (reglas._panel_v2===true||!!window.GestionUI?.admin()))),
     valor:k=>reglas[k],
     abrir,
     visibleTab:t=>identidad===state.who && state.pin ? reglas[tabKey(t)] : undefined,
@@ -146,13 +156,19 @@ function aplicarControles(){
       Object.entries(args.p_reglas).every(([k,v])=>u.excepciones[k]===v);
   }
   function aplicar(reglasNuevas){
+    const enviaba=window.PuestosMarcial.envio();
+    const anterior=reglas;
     reglas=reglasNuevas;
+    const llave=document.getElementById('adminBtn');
+    if(llave)llave.dataset.acceso=[...seccionesAdmin,'puestos'].some(accesoPanel)?'si':'no';
+    if(window.AdminUI?.abierto() && Object.keys({...anterior,...reglas}).some(k=>
+      /^(admin\.|puestos\.|precios\.|_panel)/.test(k)&&anterior[k]!==reglas[k]))window.AdminUI.cerrar();
     boton.hidden=!window.PuestosMarcial.permitido();
     aplicarControles();
     for(const sec of ['productos','clientes','historial','auditoria','precios','pasillo']){
       const tab=document.getElementById('adm-tab-'+sec);
       if(tab){
-        tab.hidden=reglas['admin.'+sec]===false;
+        tab.hidden=!accesoPanel(sec);
         if(tab.hidden&&tab.getAttribute('aria-selected')==='true')document.getElementById('adminPanel')?.classList.remove('open');
       }
     }
@@ -165,6 +181,10 @@ function aplicarControles(){
       if(valor===undefined)delete b.dataset.puestoVisible;
       else b.dataset.puestoVisible=valor?'si':'no';
     });
+    if((enviaba!==window.PuestosMarcial.envio()||anterior['reparto.enviar']!==reglas['reparto.enviar']||anterior._panel_v2!==reglas._panel_v2)&&state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'){
+      window.RepartoVivo?.navegacion();
+      if(typeof renderPedidos==='function')renderPedidos();
+    }
     window.RepartoMapa?.acceso(true);
     if(reglas['seguimiento.ficha']===false)document.getElementById('scModal')?.classList.remove('open');
     window.CalendarioProveedores?.iniciar();
@@ -222,7 +242,7 @@ function aplicarControles(){
     ['Administración','settings','admin puestos']
   ];
   const dependencias={
-   'mapa.destinos':'mapa.ubicaciones','mapa.ubicar':'mapa.ubicaciones','mapa.corregir':'mapa.ubicaciones',
+   'reparto.enviar':'menu.pedidos','mapa.destinos':'mapa.ubicaciones','mapa.ubicar':'mapa.ubicaciones','mapa.corregir':'mapa.ubicaciones',
    'mapa.cambiar_direccion':'mapa.ubicaciones','mapa.ruta':'mapa.ver_todos','mapa.guardar':'mapa.ruta',
    'mapa.optimizar':'mapa.orden','mapa.entregas':'mapa.ruta','mapa.operar_entregas':'mapa.entregas','mapa.agregar':'mapa.ruta',
    'mapa.quitar':'mapa.ruta','mapa.orden':'mapa.ruta','mapa.descartar':'mapa.ruta',
@@ -320,6 +340,8 @@ function aplicarControles(){
       const valor=reglasForm[k]??p?.[k];
       if(valor!==undefined)return valor;
       const base=datos.detalle?.[k]?.base;
+      if(base==='panel_original')return u?!!u.admin:undefined;
+      if(base==='envio_original')return u?['Oscar','Thiago','Joaquin','PASILLO'].includes(u.nombre)&&resolver('reparto.mover',u)===true:undefined;
       if(base==='todos')return true;
       if(base==='ruta')return u?['Oscar','Thiago','Joaquin'].includes(u.nombre):undefined;
       if(base==='admin')return u?u.admin&&resolver('puestos.administrar',u):undefined;
@@ -350,6 +372,9 @@ function aplicarControles(){
     function limite(k,u){
       if(!u||!datos.detalle)return '';
       const quien=u.nombre;
+      if(k==='admin.puestos_ver'&&datos.detalle?.['admin.clientes']?.base==='panel_original')return '';
+      if(['panel_original','envio_original'].includes(datos.detalle[k]?.base))return '';
+      if(!u.admin&&/^(clientes\.(baja|restaurar|fusion|bonif|historial))$/.test(k))return 'La tuerca permite consultar. Esta acción requiere administración';
       if(!u.admin&&(/^(admin\.|puestos\.|productos\.|precios\.(editar|historial))/.test(k)||['pedido.remito','pedido.desmarcar_remito','pedidos.vaciar_papelera'].includes(k)||(k.startsWith('stock.')&&k!=='stock.monitor')))return 'Requiere cuenta administradora';
       if(k.startsWith('bitacora.')&&!['bitacora.fichar','bitacora.pausa','bitacora.horarios','bitacora.dia'].includes(k)&&quien!=='Joaquin')return 'Requiere supervisión en Bitácora';
       if(['reparto.enviar','reparto.retirar'].includes(k)&&!['Oscar','Joaquin','Thiago','PASILLO'].includes(quien))return 'Requiere acceso de despacho';
@@ -398,7 +423,7 @@ function aplicarControles(){
           if(restringido||falta)estado.textContent='Limitado';
           origen.textContent=(persona?(propio?'Excepción individual':'Heredado del puesto'):(propio?'Configurado en el puesto':'Valor inicial'))+
             (restringido?' · '+restriccion:falta?' · Requiere '+catalogo[dep]:
-              persona&&ficha.nombre==='Juan Marcos'&&k==='menu.reparto'&&v?' · Solo consulta, sin despacho':'');
+              persona&&ficha.nombre==='Juan Marcos'&&k==='menu.reparto'&&v?' · Vista del tablero. El envío se configura aparte':'');
           origen.classList.toggle('per-limite',!!(restringido||falta));
           restaurar.hidden=soloLectura||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
           fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=restringido||falta?false:v;
@@ -424,6 +449,12 @@ function aplicarControles(){
     }
     function actualizarFilas(){
       controles.forEach(fn=>fn());filtrar();
+      if(persona&&datos.detalle?.['admin.clientes']?.base==='panel_original'){
+        const visibles=seccionesAdmin.filter(s=>valor('admin.'+s)===true);
+        if(valor('admin.puestos_ver')||ficha.admin&&valor('puestos.administrar'))visibles.push('puestos');
+        resumen.querySelector('small').textContent=(visibles.length?'Tuerca visible · '+visibles.map(s=>({productos:'Productos',clientes:'Clientes',historial:'Historial',auditoria:'Auditoría',precios:'Precios',pasillo:'PASILLO',puestos:'Puestos'}[s])).join(', '):'Tuerca oculta · activá una sección en Administración')+
+          ' · Enviar a Reparto '+(valor('reparto.enviar')&&valor('menu.pedidos')!==false?'habilitado':'deshabilitado');
+      }
       const n=cambios().length;
       contador.textContent=soloLectura?'Solo lectura':n?n+' cambio'+(n===1?'':'s'):modificado()?'Sin guardar':'Sin cambios';
       guardar.disabled=ocupado||!modificado();deshacer.disabled=guardar.disabled;

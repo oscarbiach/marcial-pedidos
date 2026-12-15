@@ -27,6 +27,9 @@
   }
   const mateo = () => state.who === 'Mateo';
   const envia = () => ['Oscar','Thiago','Joaquin','PASILLO'].includes(state.who);
+  // Solo enviar desde Pedidos. No convierte a quien envía en operador del tablero.
+  const puedeEnviar = () => window.PuestosMarcial?.valor('_panel_v2')===true
+    ? window.PuestosMarcial.envio() : envia()&&window.PuestosMarcial?.permite('reparto.enviar')!==false;
   const opera = () => envia() || mateo();
   const etapa = id => S.filas.get(id)?.etapa || 'pendiente';
   const elegible = p => p.estado === 'Pendiente' && !p.retiro && !p.enCola && !p.errorCola && !p.eliminado_en;
@@ -56,7 +59,7 @@
     navegacion();
   }
   function navegacion() {
-    if(envia() && state.pin && ['pedidos','reparto'].includes(activeTab)){
+    if((envia()||puedeEnviar()) && state.pin && ['pedidos','reparto'].includes(activeTab)){
       if(!S.canal) iniciar();
       else if(activeTab==='reparto' && S.tabAnterior!=='reparto') programar();
     }
@@ -95,7 +98,7 @@
       pintar();
     });
     // Recuperación ante cortes/eventos perdidos; no es la vía principal de actualización.
-    S.timer = setInterval(() => { if (!document.hidden && (activeTab === 'reparto'||(envia()&&activeTab==='pedidos'))) cargar(); }, 15000);
+    S.timer = setInterval(() => { if (!document.hidden && (activeTab === 'reparto'||((envia()||puedeEnviar())&&activeTab==='pedidos'))) cargar(); }, 15000);
     cargar();
   }
   async function cargar() {
@@ -106,7 +109,7 @@
     try {
       // Paginar evita el límite de 1000 de PostgREST. La cola se consulta solo para pedidos vigentes.
       const pedidos = [];
-      const resumen = envia() && activeTab==='pedidos';
+      const resumen = (envia()||puedeEnviar()) && activeTab==='pedidos';
       const campos = resumen ? 'id' : 'id,fecha,quien,cliente,fecha_entrega,turno,direccion,notas,estado,fecha_despacho,retiro,remito_hecho,remito_hecho_en,eliminado_en,pedido_items(id,producto,cantidad,fetear,sin_cuero,en_unidades,medida,orden,cantidad_entregada,motivo_faltante,detalle_faltante)';
       for (let desde = 0; ; desde += 500) {
         const {data,error} = await pedir(sb.from('pedidos').select(campos).eq('estado','Pendiente').is('eliminado_en',null).or('retiro.eq.false,retiro.is.null').order('id').range(desde,desde+499));
@@ -296,7 +299,7 @@
     });
   }
   function botonPedido(p){
-    if(!envia()||!elegible(p)||despActivo)return '';
+    if(!puedeEnviar()||!elegible(p)||despActivo)return '';
     return `<button type="button" class="remito-btn rv-enviar" data-envio-pedido="${esc(p.id)}" data-accion="${etapa(p.id)==='pendiente'?'enviar':'ver'}"  onclick="event.stopPropagation();RepartoVivo.accionPedido(this)" ${S.busy.has(p.id)||(!S.ready&&!S.error)?'disabled':''}>${textoEnvio(p.id)}</button>`;
   }
   function textoEnvio(id){
@@ -307,7 +310,7 @@
     return icono(e==='pendiente'?'truck':'circle-check')+(e==='pendiente'?'ENVIAR A REPARTO':'EN REPARTO');
   }
   function actualizarAccionesPedidos(){
-    if(!envia())return;
+    if(!puedeEnviar())return;
     $('pedidosList')?.querySelectorAll('[data-envio-pedido]').forEach(b=>{
       const id=b.dataset.envioPedido,html=textoEnvio(id);
       if(b._textoEnvio!==html){b.innerHTML=html;b._textoEnvio=html;}
@@ -320,9 +323,10 @@
   }
   function accionPedido(b){
     const id=b.dataset.envioPedido;
-    if(!envia()||activeTab!=='pedidos'||despActivo)return;
+    if(!puedeEnviar()||activeTab!=='pedidos'||despActivo)return;
     if(S.error || !S.ready){cargar();return;}
     if(etapa(id)==='pendiente'){mover(id,'preparando',true);return;}
+    if(window.PuestosMarcial?.visibleTab('reparto')===false||(!envia()&&window.PuestosMarcial?.visibleTab('reparto')!==true)){toast('El pedido ya está en reparto.');return;}
     const p=state.pedidos.find(p=>p.id===id);
     if(p && !repTurnoVisible(p,horarioReparto().tarde)){toast('En reparto · Visible desde las 13:00');return;}
     if(p && !S.pedidos.some(p=>p.id===id))S.pedidos.push(p);
@@ -335,12 +339,12 @@
     if(window.PuestosMarcial?.permite('reparto.'+accion)===false){toast('Tu puesto no permite mover pedidos.');return;}
     const de = etapa(id), fila = S.filas.get(id);
     const generation = S.generation;
-    const permitido=despacho ? envia()&&((de==='pendiente'&&to==='preparando')||(de!=='pendiente'&&to==='pendiente')) : permiso(de,to);
+    const permitido=despacho ? ((puedeEnviar()&&de==='pendiente'&&to==='preparando')||(envia()&&de!=='pendiente'&&to==='pendiente')) : permiso(de,to);
     if (!permitido || S.busy.has(id) || !S.ready || S.error) return;
     if (!navigator.onLine) { toast('Sin conexión. El pedido no se movió.'); return; }
     S.revision++; S.busy.add(id); actualizarAccionesPedidos();pintar();
     try {
-      const {data,error} = await pedir(sb.rpc('prep_mover',{p_id:id,p_etapa:to,p_version:fila?.version || 0,p_quien:state.who}));
+      const {data,error} = await pedir(accion==='enviar'&&window.PuestosMarcial?.valor('_panel_v2')===true ? sb.rpc('marcial_enviar_reparto',{p_id:id,p_version:fila?.version||0}) : sb.rpc('prep_mover',{p_id:id,p_etapa:to,p_version:fila?.version || 0,p_quien:state.who}));
       if (error) throw error;
       if (generation !== S.generation) return;
       const row = Array.isArray(data) ? data[0] : data;

@@ -21,7 +21,7 @@ function doPost(evento) {
     const texto = evento && evento.postData && evento.postData.contents;
     if (!texto || texto.length > 16000) fallo_('SOLICITUD', 'Solicitud inválida.');
     const solicitud = JSON.parse(texto);
-    const usuario = autenticar_(solicitud.token);
+    const usuario = autenticar_(solicitud.token,solicitud.accion);
     let resultado;
     switch (solicitud.accion) {
       case 'listar': resultado = listar_(); break;
@@ -45,7 +45,7 @@ function fallo_(codigo, mensaje) {
   error.codigo = codigo;
   throw error;
 }
-function autenticar_(token) {
+function autenticar_(token,accion) {
   if (typeof token !== 'string' || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
     fallo_('SESION', 'Volvé a ingresar a la aplicación.');
   }
@@ -55,10 +55,13 @@ function autenticar_(token) {
   const auth = UrlFetchApp.fetch(PRECIOS.supabase + '/auth/v1/user', {headers: headers, muteHttpExceptions: true});
   if (auth.getResponseCode() !== 200) fallo_('SESION', 'Tu sesión venció. Volvé a ingresar.');
   const usuario = JSON.parse(auth.getContentText());
-  const permiso = UrlFetchApp.fetch(PRECIOS.supabase + '/rest/v1/rpc/stock_es_admin', {
+  const permiso = UrlFetchApp.fetch(PRECIOS.supabase + '/rest/v1/rpc/marcial_mi_puesto', {
     method: 'post', headers: headers, contentType: 'application/json', payload: '{}', muteHttpExceptions: true
   });
-  if (permiso.getResponseCode() !== 200 || permiso.getContentText().trim() !== 'true') {
+  const reglas = permiso.getResponseCode()===200 ? JSON.parse(permiso.getContentText()) : {};
+  if (reglas._panel_v2!==true || reglas['admin.precios']!==true ||
+      (accion==='guardar' && reglas['precios.editar']!==true) ||
+      (accion==='historial' && reglas['precios.historial']!==true)) {
     fallo_('PERMISO', 'Tu cuenta no tiene permiso para editar la lista.');
   }
   return {id: usuario.id, nombre: usuario.user_metadata && usuario.user_metadata.nombre || usuario.email || usuario.id};
