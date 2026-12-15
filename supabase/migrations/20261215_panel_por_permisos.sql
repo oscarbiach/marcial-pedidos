@@ -26,7 +26,7 @@ language sql stable set search_path='' as $$
    when 'ruta' then coalesce(nombre in ('Oscar','Joaquin','Thiago'),false)
    when 'admin' then coalesce((r->>'puestos.administrar')::boolean,false) and admin
    when 'panel_original' then admin
-   when 'envio_original' then coalesce(nombre in ('Oscar','Joaquin','Thiago','PASILLO'),false)
+   when 'envio_original' then coalesce(nombre in ('Oscar','Joaquin','Thiago'),false)
      and coalesce((r->>'reparto.mover')::boolean,false)
    else coalesce((r->>base)::boolean,false) end)
  from marcial_roles.catalogo,perfil where base is not null and not (r ? clave)),'{}') || r
@@ -67,7 +67,7 @@ begin
 end $panel$;
 
 -- No acepta nombre, estado de destino ni identidad enviados por la pantalla.
-create function public.marcial_enviar_reparto(p_id text,p_version integer)
+create function marcial_roles.enviar_reparto(p_id text,p_version integer)
 returns public.prep_cola language plpgsql security definer set search_path='' as $$
 declare fila public.prep_cola; autor text:=public.auditoria_usuario(auth.uid());
 begin
@@ -88,8 +88,28 @@ begin
  if not found then raise exception 'El pedido cambió.' using errcode='40001'; end if;
  return fila;
 end $$;
+revoke all on function marcial_roles.enviar_reparto(text,integer) from public,anon;
+grant execute on function marcial_roles.enviar_reparto(text,integer) to authenticated;
+-- Referencia resuelta al crear la función. No se abre el esquema privado.
+create function public.marcial_enviar_reparto(p_id text,p_version integer)
+returns public.prep_cola language sql security invoker set search_path=''
+begin atomic
+ select marcial_roles.enviar_reparto(p_id,p_version);
+end;
 revoke all on function public.marcial_enviar_reparto(text,integer) from public,anon;
 grant execute on function public.marcial_enviar_reparto(text,integer) to authenticated;
+-- Verificar con reglas sintéticas, sin modificar fichas ni pedidos.
+do $verificar$
+declare r jsonb;
+begin
+ r:=marcial_roles.resolver(null,'{"admin.clientes":true,"menu.reparto":false,"reparto.mover":false,"reparto.enviar":true}'::jsonb);
+ if not (r @> '{"admin.clientes":true,"admin.productos":false,"admin.historial":false,"admin.pasillo":false,"admin.auditoria":false,"admin.precios":false,"reparto.enviar":true,"reparto.mover":false,"reparto.retirar":false,"menu.reparto":false}'::jsonb)
+ or not (marcial_roles.resolver(null,'{"admin.clientes":false,"reparto.enviar":false,"reparto.mover":true}') @> '{"admin.clientes":false,"reparto.enviar":false}'::jsonb)
+ then raise exception 'Revisar aislamiento de permisos';end if;
+ if has_function_privilege('anon','public.marcial_enviar_reparto(text,integer)','execute')
+ or not has_function_privilege('authenticated','public.marcial_enviar_reparto(text,integer)','execute')
+ then raise exception 'Revisar permisos de ejecución';end if;
+end $verificar$;
 update marcial_roles.control set version=version+1 where id;
 notify pgrst,'reload schema';
 commit;

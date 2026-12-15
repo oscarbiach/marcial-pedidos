@@ -341,7 +341,7 @@ function aplicarControles(){
       if(valor!==undefined)return valor;
       const base=datos.detalle?.[k]?.base;
       if(base==='panel_original')return u?!!u.admin:undefined;
-      if(base==='envio_original')return u?['Oscar','Thiago','Joaquin','PASILLO'].includes(u.nombre)&&resolver('reparto.mover',u)===true:undefined;
+      if(base==='envio_original')return u?['Oscar','Thiago','Joaquin'].includes(u.nombre)&&resolver('reparto.mover',u)===true:undefined;
       if(base==='todos')return true;
       if(base==='ruta')return u?['Oscar','Thiago','Joaquin'].includes(u.nombre):undefined;
       if(base==='admin')return u?u.admin&&resolver('puestos.administrar',u):undefined;
@@ -373,6 +373,7 @@ function aplicarControles(){
       if(!u||!datos.detalle)return '';
       const quien=u.nombre;
       if(k==='admin.puestos_ver'&&datos.detalle?.['admin.clientes']?.base==='panel_original')return '';
+      if(!u.admin&&['admin.precios','precios.editar','precios.historial'].includes(k))return 'El servicio externo de precios todavía requiere administración';
       if(['panel_original','envio_original'].includes(datos.detalle[k]?.base))return '';
       if(!u.admin&&/^(clientes\.(baja|restaurar|fusion|bonif|historial))$/.test(k))return 'La tuerca permite consultar. Esta acción requiere administración';
       if(!u.admin&&(/^(admin\.|puestos\.|productos\.|precios\.(editar|historial))/.test(k)||['pedido.remito','pedido.desmarcar_remito','pedidos.vaciar_papelera'].includes(k)||(k.startsWith('stock.')&&k!=='stock.monitor')))return 'Requiere cuenta administradora';
