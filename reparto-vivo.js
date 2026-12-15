@@ -184,13 +184,13 @@
   function tarjeta(p) {
     const e = etapa(p.id), busy = S.busy.has(p.id), next = siguiente[e];
     const fecha = etiquetaFecha(p.fechaEntrega);
-    const abre=['preparando','listo'].includes(e) || (mateo()&&e==='por_preparar');
+    const abre=opera()&&['preparando','listo'].includes(e) || (mateo()&&e==='por_preparar');
     const remitoEditable=abre&&['Oscar','Joaquin'].includes(state.who);
     return `<article class="rv-card${!navigator.onLine||S.error||busy?' rv-no-drag':''}" tabindex="0" data-id="${esc(p.id)}" data-etapa="${e}" aria-label="${esc(p.cliente)} · ${etapas[e]}${abre?' · Tocar para ver el pedido':''}" aria-keyshortcuts="ArrowLeft ArrowRight${abre?' Enter Space':''}" aria-busy="${busy}">
       ${envia()?`<button type="button" class="rv-quitar" data-rv="quitar" data-id="${esc(p.id)}" title="Sacar del reparto" aria-label="Sacar del reparto a ${esc(p.cliente)}" ${busy||!S.ready||S.error?'disabled':''}>${icono('x')}</button>`:''}
       ${!mateo()?`<div class="rv-card-top"><span>${esc(fecha)}</span><span>${esc(p.quien || '')}</span></div>`:''}
       <h3>${esc(p.cliente)}</h3>${e==='listo'&&p.remitoHecho&&!remitoEditable?'<div class="rv-remito-done">✓ Remito hecho</div>':''}
-      ${mateo()||(envia()&&e==='listo')?'':Turnos.selector(p,busy||!S.ready||!!S.error)}
+      ${!envia()||e==='listo'?'':Turnos.selector(p,busy||!S.ready||!!S.error)}
       <p class="rv-dir">${esc(p.direccion || 'Sin dirección')}</p>
       <ul>${p.items.map(it=>productoTarjeta(it,e)).join('')}</ul>
       ${p.notas ? `<p class="rv-note ${esReposicion(p)?'nota-reposicion':''}">${esc(p.notas)}</p>` : ''}
@@ -243,14 +243,14 @@
     const total = visibles.filter(p => etapa(p.id) !== 'pendiente').length;
     const listos = visibles.filter(p => etapa(p.id) === 'listo').length;
     const conexion=`<span class="rv-connection ${S.live && !S.error && navigator.onLine ? 'online' : ''}" role="status">${!navigator.onLine ? 'Sin conexión' : S.error ? 'Sin sincronizar' : S.live ? 'En vivo' : 'Reconectando…'}</span>`;
-    const resumen=`<div class="rv-summary"><b aria-label="${listos} de ${total} pedidos listos">${mateo()?`${listos}/${total}`:`${listos} de ${total} listos`}</b><div class="rv-progress" role="progressbar" aria-label="Pedidos listos" aria-valuemin="0" aria-valuemax="${total || 1}" aria-valuenow="${listos}"><i style="width:${total ? listos/total*100 : 0}%"></i></div><button class="rv-truck" data-rv="camioneta" aria-label="Camioneta: controlar y cargar" title="Controlar y cargar" ${!total||listos!==total||!S.ready||S.error?'disabled':''}>${mateo()?icono('truck'):'Camioneta · Controlar y cargar →'}</button></div>`;
+    const resumen=`<div class="rv-summary"><b aria-label="${listos} de ${total} pedidos listos">${mateo()?`${listos}/${total}`:`${listos} de ${total} listos`}</b><div class="rv-progress" role="progressbar" aria-label="Pedidos listos" aria-valuemin="0" aria-valuemax="${total || 1}" aria-valuenow="${listos}"><i style="width:${total ? listos/total*100 : 0}%"></i></div>${opera()?`<button class="rv-truck" data-rv="camioneta" aria-label="Camioneta: controlar y cargar" title="Controlar y cargar" ${!total||listos!==total||!S.ready||S.error?'disabled':''}>${mateo()?icono('truck'):'Camioneta · Controlar y cargar →'}</button>`:''}</div>`;
     if(mateo()){
       const barra=$('rv-mateo-progress'),contenido=resumen.replace(/<\/div>$/,`<button class="rv-ruta" data-rv="mi-ruta" aria-label="Mi ruta" title="Mi ruta">${icono('map-pin')}</button></div>`)+conexion;
       if(barra&&barra._html!==contenido){barra._html=contenido;barra.innerHTML=contenido;}
     }
     const html = `${mateo()?'':`<header class="rv-header"><div><span class="rv-eyebrow">DEPÓSITO · REPARTO</span><h2>Preparación en vivo</h2></div>
       <div class="rv-status">${conexion}
-      <button data-rv="refresh" aria-label="Actualizar preparación">↻ Actualizar</button><button data-rv="hojas">Hojas de reparto</button></div></header>${resumen}`}
+      <button data-rv="refresh" aria-label="Actualizar preparación">↻ Actualizar</button>${opera()?'<button data-rv="hojas">Hojas de reparto</button>':''}</div></header>${resumen}`}
       ${S.error ? `<div class="rv-error" role="alert">${esc(S.error)} <button data-rv="refresh">Reintentar</button></div>` : ''}
       ${mateo()||envia()?'':Turnos.filtros(S.turno,'data-rv-turno')}
       <div class="rv-board ${mateo() ? 'rv-mateo' : envia()?'rv-oficina':''}">${cols.map(e => {
@@ -373,7 +373,7 @@
       if (card && !e.target.closest('a,input,select,label')) abrirArmado(card.dataset.id);
       return;
     }
-    if (b.disabled) return;
+    if (b.disabled || (!opera()&&!['refresh','dia'].includes(b.dataset.rv))) return;
     if (b.dataset.rv==='abrir-armado') abrirArmado(b.dataset.id);
     if (b.dataset.rv === 'marcar-remito') marcarRemito(b.dataset.id);
     if (b.dataset.rv === 'dia') { S.dias.set(b.dataset.day,b.getAttribute('aria-expanded') !== 'true'); pintar(); }
@@ -387,7 +387,7 @@
     if (b.dataset.rv === 'mi-ruta') window.RutaRepartidor?.abrir();
   }
   async function abrirArmado(id) {
-    if(window.PuestosMarcial?.permite('reparto.armado')===false)return;
+    if(!opera()||window.PuestosMarcial?.permite('reparto.armado')===false)return;
     const p = S.pedidos.find(x => x.id === id);
     if(p && mateo() && etapa(id)==='por_preparar'){
       if(!await mover(id,'preparando') || !mateo() || activeTab!=='reparto')return;

@@ -1624,7 +1624,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="retiros-express.css?v=193">
 <link rel="stylesheet" href="camara-entrada.css?v=226">
 <link rel="stylesheet" href="puesto-pasillo.css?v=211">
-<link rel="stylesheet" href="gestion.css?v=172">
+<link rel="stylesheet" href="gestion.css?v=238">
 <link rel="stylesheet" href="admin.css?v=190">
 <link rel="stylesheet" href="puestos.css?v=236">
 <link rel="stylesheet" href="comprobantes.css?v=235">
@@ -3316,7 +3316,7 @@ function setTab(tab) {
   if(tab==='pagos'&&!window.ProveedoresPagos?.permitido())tab='pedidos';
   if(tab==='bitacora'&&!window.Bitacora?.permitido())tab='pedidos';
   if(tab==='mapa'&&!window.RepartoMapa?.puede())tab='pedidos';
-  const delegado=['mapa','llegadas','comprobantes'].includes(tab) && window.PuestosMarcial?.visibleTab(tab)===true;
+  const delegado=['reparto','mapa','llegadas','comprobantes'].includes(tab) && window.PuestosMarcial?.visibleTab(tab)===true;
   if (!delegado && state.who === 'Juan Marcos' && !['cargar','pedidos','whatsapp','clientes','bitacora','stock'].includes(tab)) tab = 'pedidos';
   // Productos ya no es una pestaña: vive en el panel de Administración (admin.js).
   if (tab === 'productos') { if (window.AdminUI && window.GestionUI && GestionUI.admin()) { AdminUI.abrir('productos'); return; } tab = 'pedidos'; }
@@ -6956,7 +6956,7 @@ function abrirInstalar() {
 <script src="bonificaciones-cliente.js?v=194"></script>
 <script src="precios-editor.js?v=3"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=236"></script>
+<script src="puestos.js?v=238"></script>
 <script src="admin.js?v=236"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=236"></script>
@@ -6968,7 +6968,7 @@ function abrirInstalar() {
 <script src="ubicacion-cliente.js?v=229"></script>
 <script src="direcciones-pedido.js?v=230"></script>
 <script src="ruta-repartidor.js?v=236"></script>
-<script src="reparto-vivo.js?v=236"></script>
+<script src="reparto-vivo.js?v=238"></script>
 <script src="navegacion.js?v=173"></script>
 <script src="camara-entrada.js?v=226"></script>
 </body>

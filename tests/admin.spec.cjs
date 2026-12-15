@@ -598,3 +598,27 @@ test('Juan Marcos abre Mapa, Llegadas y Comprobantes por excepción sin administ
  for(const t of tabs)await expect(nav(t)).toBeHidden();
  expect(p.errors).toEqual([]);await p.close();
 });
+
+for(const width of [1360,390])test('Juan Marcos consulta Reparto solo mientras tiene permiso a '+width+'px',async({browser})=>{
+ const s=setup({reparto:true}),base=s.request;
+ let reglas={};
+ s.request=async q=>q.name==='marcial_mi_puesto'?{data:reglas}:base(q);
+ const p=await abrir(browser,s,'Juan Marcos',{width,height:844});
+ const boton=p.locator((width===390?'#bottomNav':'#pcNav')+' [data-tab="reparto"]');
+ await expect(boton).toBeHidden();
+ reglas={'menu.reparto':true};
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(boton).toBeVisible();
+ await boton.click();
+ await expect(p.locator('#tab-reparto')).toBeVisible();
+ expect(await p.evaluate(()=>RepartoVivo.envia())).toBe(false);
+ await expect(p.locator('#tab-reparto [data-rv]:is([data-rv="quitar"],[data-rv="mover"],[data-rv="camioneta"],[data-rv="hojas"])')).toHaveCount(0);
+ reglas={};
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(boton).toBeHidden();
+ await expect(p.locator('#tab-pedidos')).toBeVisible();
+ reglas={'menu.reparto':false};
+ await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+ await expect(p.locator('#tab-reparto')).toBeHidden();
+ await p.close();
+});

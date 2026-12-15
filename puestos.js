@@ -114,7 +114,7 @@ function aplicarControles(){
     const n=el('button',texto,{type:'button',className:'adm-btn'});n.onclick=fn;return n;
   };
   const tabKey=t=>'menu.'+t;
-  let reglas={}, identidad=null, carga=0, datos, modo, elegido, disponible=true;
+  let reglas={}, identidad=null, carga=0, datos, modo, elegido;
   window.PuestosMarcial={
     permitido:()=>reglas['puestos.administrar']===true || (reglas['admin.puestos_ver']===true && !!window.GestionUI?.admin()),
     valor:k=>reglas[k],
@@ -136,8 +136,14 @@ function aplicarControles(){
   };
   async function rpc(nombre,args={}) {
     const {data,error}=await sb.rpc(nombre,args);
-    if(error){if(nombre==='marcial_mi_puesto' && error.code==='PGRST202')disponible=false;throw Error(error.message);}
+    if(error)throw Error(error.message);
     return data;
+  }
+  function coincideUsuario(usuarios,args){
+    const u=usuarios.find(x=>x.id===args.p_id);
+    if(!u || u.puesto!==args.p_puesto || !u.excepciones)return false;
+    return Object.keys(u.excepciones).length===Object.keys(args.p_reglas).length &&
+      Object.entries(args.p_reglas).every(([k,v])=>u.excepciones[k]===v);
   }
   function aplicar(reglasNuevas){
     reglas=reglasNuevas;
@@ -166,14 +172,15 @@ function aplicarControles(){
       const delegado=['mapa','llegadas','comprobantes'].includes(activeTab);
       const sinAcceso=delegado && !(activeTab==='mapa'?window.RepartoMapa?.puede():
         activeTab==='llegadas'?window.CalendarioProveedores?.permitido():window.Comprobantes?.permitido());
-      if(sinAcceso || reglas[tabKey(activeTab)]===false || activeTab==='sin-acceso')setTab('pedidos');
+      const sinReparto=activeTab==='reparto' && state.who==='Juan Marcos' && reglas['menu.reparto']!==true;
+      if(sinReparto || sinAcceso || reglas[tabKey(activeTab)]===false || activeTab==='sin-acceso')setTab('pedidos');
     }
   }
   async function actualizar(){
     const id=typeof state==='undefined' || !state.pin ? null : state.who;
     const numero=++carga;
     if(id!==identidad){identidad=id;datos=null;aplicar({});}
-    if(!id || !disponible)return;
+    if(!id)return;
     try{
       const nuevas=await rpc('marcial_mi_puesto');
       if(numero===carga && state.pin && state.who===id && nuevas && !Array.isArray(nuevas) && typeof nuevas==='object' && (JSON.stringify(reglas)!==JSON.stringify(nuevas)))aplicar(nuevas);
@@ -347,6 +354,8 @@ function aplicarControles(){
       if(k.startsWith('bitacora.')&&!['bitacora.fichar','bitacora.pausa','bitacora.horarios','bitacora.dia'].includes(k)&&quien!=='Joaquin')return 'Requiere supervisión en Bitácora';
       if(['reparto.enviar','reparto.retirar'].includes(k)&&!['Oscar','Joaquin','Thiago','PASILLO'].includes(quien))return 'Requiere acceso de despacho';
       const menu={'Pagos':'pagos','Bitácora':'bitacora','Stock':'stock','Notas':'notas','Clientes':'clientes','Reparto':'reparto','Precios y WhatsApp':'whatsapp'}[tipo(k)];
+      if(k==='menu.reparto')return '';
+      if(quien==='Juan Marcos'&&k.startsWith('reparto.'))return 'Reparto disponible solo para consulta';
       if(menu&&!k.startsWith('precios.')&&!k.startsWith('clientes.')&&!resolverInicial('menu.'+menu,u))return 'Requiere acceso de origen a '+tipo(k);
       if(k==='menu.cargar'&&quien==='Mateo')return 'Requiere perfil de carga';
       return '';
@@ -388,7 +397,8 @@ function aplicarControles(){
           const falta=v&&dep&&valor(dep)===false;
           if(restringido||falta)estado.textContent='Limitado';
           origen.textContent=(persona?(propio?'Excepción individual':'Heredado del puesto'):(propio?'Configurado en el puesto':'Valor inicial'))+
-            (restringido?' · '+restriccion:falta?' · Requiere '+catalogo[dep]:'');
+            (restringido?' · '+restriccion:falta?' · Requiere '+catalogo[dep]:
+              persona&&ficha.nombre==='Juan Marcos'&&k==='menu.reparto'&&v?' · Solo consulta, sin despacho':'');
           origen.classList.toggle('per-limite',!!(restringido||falta));
           restaurar.hidden=soloLectura||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
           fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=restringido||falta?false:v;
@@ -441,6 +451,7 @@ function aplicarControles(){
         if(!panel.hidden&&!boton.hidden&&form.isConnected&&identidad===usuario){
           const actualizado=await rpc('marcial_panel_puestos');
           if(!form.isConnected||boton.hidden||identidad!==usuario)return;
+          if(persona&&!coincideUsuario(actualizado.usuarios,args))throw Error('La ficha guardada no coincide con tus cambios. Volvé a abrirla para revisar los permisos.');
           datos=actualizado;if(nuevo)elegido=datos.puestos.find(p=>p.nombre===nombre.value.trim())?.id;
           pintar();aviso.textContent='Cambios guardados.';
         }
@@ -450,6 +461,8 @@ function aplicarControles(){
     };
   }
   window.addEventListener('focus',actualizar);
+  window.addEventListener('online',actualizar);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)actualizar()});
   setInterval(()=>{if(!document.hidden)actualizar()},30000);
   actualizar();
 })();
