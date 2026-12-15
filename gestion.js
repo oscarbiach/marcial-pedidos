@@ -16,11 +16,17 @@
   badge();aliases();
   if(oficina()){loadNotes();S.channel=sb.channel('notas-oficina').on('postgres_changes',{event:'*',schema:'public',table:'app_notas'},()=>loadNotes()).subscribe();}
  }
+ const permisoCat=k=>window.PuestosMarcial?.accionPanel?.('productos.'+k)??admin();
+ const accionesCat={'nuevo-producto':['crear'],'editar-producto':['editar'],'eliminar-producto':['eliminar'],'restaurar-producto':['restaurar'],'crear-pendiente':['crear','alias'],vincular:['alias'],descartar:['alias'],restaurar:['alias'],detectar:['detectar']};
+ const camposCat={nombre:'nombre',unidad:'medidas',medidas:'medidas',alterna_unidad:'medidas',caja_en:'medidas',unidades_por_caja:'caja',activo:'activar',se_fetea:'feteado',frio:'preparacion',se_pesa:'preparacion'};
+ const accionCat=a=>(accionesCat[a]||[]).every(permisoCat);
+ let visitaCat=0;
+ function invalidarCatalogo(){visitaCat++;S.cat=null;S.catLoading=S.catAgain=false;S.mode='catalogo';S.q='';$('gestion-productos')?.replaceChildren();}
  async function loadCat(){
-  if(!(window.PuestosMarcial?.seccion('productos')??admin()))return;if(S.catLoading){S.catAgain=true;return;}const epoch=S.epoch;S.catLoading=true;S.catError='';renderCat();
-  try{const data=await rpc('catalogo_leer');if(epoch!==S.epoch)return;if(!data?.productos)throw Error('No llegó el catálogo. Reintentá.');S.cat=data;
+  if(!(window.PuestosMarcial?.seccion('productos')??admin()))return;if(S.catLoading){S.catAgain=true;return;}const epoch=S.epoch,visita=visitaCat;S.catLoading=true;S.catError='';renderCat();
+  try{const data=await rpc('catalogo_leer');if(epoch!==S.epoch||visita!==visitaCat)return;if(!data?.productos)throw Error('No llegó el catálogo. Reintentá.');S.cat=data;
    const pop=new Map(state.products.map(p=>[p.n,p.pop]));state.products=data.productos.map(p=>({...productoDeFila_(p),pop:pop.get(p.nombre)||0}));await aliases();
-  }catch(e){if(epoch===S.epoch)S.catError=error(e);}finally{if(epoch===S.epoch){S.catLoading=false;renderCat();if(S.catAgain){S.catAgain=false;loadCat();}}}
+  }catch(e){if(epoch===S.epoch&&visita===visitaCat)S.catError=error(e);}finally{if(epoch===S.epoch&&visita===visitaCat){S.catLoading=false;renderCat();if(S.catAgain){S.catAgain=false;loadCat();}}}
  }
  async function loadNotes(){
   if(!oficina())return;if(S.nLoading){S.nAgain=true;return;}const epoch=S.epoch;S.nLoading=true;
@@ -36,8 +42,8 @@
   root.querySelector('.g-error').textContent=S.catError;
   const list=S.mode==='catalogo'?data.productos.filter(p=>!p.eliminado_en):S.mode==='eliminados'?data.productos.filter(p=>p.eliminado_en):S.mode==='pendientes'?data.pendientes:data.decisiones.filter(d=>d.estado===(S.mode==='descartados'?'descartado':'vinculado'));
   root.querySelector('.av-columnas span:nth-child(2)').textContent=['catalogo','eliminados'].includes(S.mode)?'Medida':'Referencia';
-  root.querySelector('.g-list').innerHTML=list.filter(p=>key(p.nombre||p.texto).includes(key(S.q))).map(p=>['catalogo','eliminados'].includes(S.mode)?`<article class="g-row"><div>${p.eliminado_en?'<b>'+esc(p.nombre)+'</b>':'<button class="av-producto" data-g="editar-producto" data-id="'+esc(p.id)+'">'+esc(p.nombre)+'</button>'}<span>${esc(p.unidad||'Sin medida')} ${p.se_pesa?'· Se pesa':''} ${p.activo===false?'· Inactivo':''}</span></div><div class="g-actions">${p.eliminado_en?`<button data-g="restaurar-producto" data-id="${esc(p.id)}">Restaurar</button>`:`<button data-g="editar-producto" data-id="${esc(p.id)}" aria-label="Editar ${esc(p.nombre)}" title="Editar"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-pencil"/></svg></button><button class="g-danger" data-g="eliminar-producto" data-id="${esc(p.id)}" aria-label="Eliminar ${esc(p.nombre)}" title="Eliminar"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-trash-2"/></svg></button>`}</div></article>`:`<article class="g-row"><div><b>${esc(p.texto)}</b><span>${S.mode==='pendientes'?`${p.usos} pedido${p.usos===1?'':'s'}${p.cliente?' · '+esc(p.cliente):''}`:p.producto?'→ '+esc(p.producto):'Descartado de pendientes'}</span></div><div class="g-actions">${S.mode==='pendientes'?`<button data-g="crear-pendiente" data-key="${esc(p.clave)}">Agregar</button><button data-g="vincular" data-key="${esc(p.clave)}">Vincular</button><button data-g="descartar" data-key="${esc(p.clave)}">Descartar</button>`:`<button data-g="restaurar" data-key="${esc(p.clave)}">Volver a pendientes</button>`}</div></article>`).join('')||`<p class="g-empty">${S.catLoading&&!S.cat?'Cargando catálogo…':S.catError&&!S.cat?'No se pudo cargar el catálogo.':'No hay productos en esta vista.'}</p>`;
-  root.querySelector('[data-g="detectar"]').textContent=S.catLoading?'Buscando…':'Detectar pendientes';root.querySelectorAll('button').forEach(b=>b.disabled=S.busy||S.catLoading);
+  root.querySelector('.g-list').innerHTML=list.filter(p=>key(p.nombre||p.texto).includes(key(S.q))).map(p=>['catalogo','eliminados'].includes(S.mode)?`<article class="g-row"><div>${p.eliminado_en||!permisoCat('editar')?'<b>'+esc(p.nombre)+'</b>':'<button class="av-producto" data-g="editar-producto" data-id="'+esc(p.id)+'">'+esc(p.nombre)+'</button>'}<span>${esc(p.unidad||'Sin medida')} ${p.se_pesa?'· Se pesa':''} ${p.activo===false?'· Inactivo':''}</span></div><div class="g-actions">${p.eliminado_en?`<button data-g="restaurar-producto" data-id="${esc(p.id)}">Restaurar</button>`:`<button data-g="editar-producto" data-id="${esc(p.id)}" aria-label="Editar ${esc(p.nombre)}" title="Editar"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-pencil"/></svg></button><button class="g-danger" data-g="eliminar-producto" data-id="${esc(p.id)}" aria-label="Eliminar ${esc(p.nombre)}" title="Eliminar"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-trash-2"/></svg></button>`}</div></article>`:`<article class="g-row"><div><b>${esc(p.texto)}</b><span>${S.mode==='pendientes'?`${p.usos} pedido${p.usos===1?'':'s'}${p.cliente?' · '+esc(p.cliente):''}`:p.producto?'→ '+esc(p.producto):'Descartado de pendientes'}</span></div><div class="g-actions">${S.mode==='pendientes'?`<button data-g="crear-pendiente" data-key="${esc(p.clave)}">Agregar</button><button data-g="vincular" data-key="${esc(p.clave)}">Vincular</button><button data-g="descartar" data-key="${esc(p.clave)}">Descartar</button>`:`<button data-g="restaurar" data-key="${esc(p.clave)}">Volver a pendientes</button>`}</div></article>`).join('')||`<p class="g-empty">${S.catLoading&&!S.cat?'Cargando catálogo…':S.catError&&!S.cat?'No se pudo cargar el catálogo.':'No hay productos en esta vista.'}</p>`;
+  root.querySelector('[data-g="detectar"]').textContent=S.catLoading?'Buscando…':'Detectar pendientes';root.querySelectorAll('button').forEach(b=>{b.disabled=S.busy||S.catLoading;if(accionesCat[b.dataset.g])b.hidden=!accionCat(b.dataset.g);});
  }
  function noteCards(list){return list.map(n=>`<article class="g-note"><div class="g-note-top"><b>${esc(n.cliente||'Nota general')}</b>${n.fecha?`<span class="${n.fecha<hoyArg()&&n.estado==='pendiente'?'g-due':''}">${esc(fmtDate(n.fecha))}</span>`:''}</div><p>${esc(n.texto)}</p><div class="g-note-bottom"><span>${esc(n.autor)}</span><div class="g-actions"><button data-g="editar-nota" data-id="${n.id}">Editar</button><button data-g="estado-nota" data-id="${n.id}" data-state="${n.estado==='pendiente'?'resuelta':'pendiente'}">${n.estado==='pendiente'?'✓ Resolver':'Reabrir'}</button>${n.estado!=='archivada'?`<button data-g="estado-nota" data-id="${n.id}" data-state="archivada">Archivar</button>`:''}</div></div></article>`).join('');}
  function closeBell(focus=false){$('notas-popover')?.remove();$('notas-bell')?.setAttribute('aria-expanded','false');if(focus)$('notas-bell')?.focus();}
@@ -75,40 +81,50 @@
   v.querySelector('form').addEventListener('submit',async e=>{e.preventDefault();if(S.busy)return;const epoch=S.epoch,form=e.currentTarget,data=new FormData(form),submitLabel=form.querySelector('[type="submit"]').textContent;S.busy=true;form.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=true);form.querySelector('[type="submit"]').textContent='Guardando…';
    try{await save(data);if(epoch===S.epoch){v.remove();toast('Guardado');}}
    catch(e){if(epoch===S.epoch)v.querySelector('.g-error').textContent=error(e);}
-   finally{if(epoch===S.epoch){S.busy=false;form.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=false);form.querySelector('[type="submit"]').textContent=submitLabel;renderCat();renderNotes();}}
-  });document.body.appendChild(v);v.querySelector('input:not([readonly]),textarea,select,button').focus();return v;
+   finally{if(epoch===S.epoch){S.busy=false;form.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=x.dataset.bloqueado==='1');form.querySelector('[type="submit"]').textContent=submitLabel;renderCat();renderNotes();}}
+  });if(window.AdminUI?.abierto('productos'))v.dataset.catalogo='1';document.body.appendChild(v);v.querySelector('input:not([readonly]),textarea,select,button').focus();return v;
  }
  function productForm(p={},origen=null){
   const units=['unidad','caja','kg','tira'];
-  modal(p.id?'Editar producto':'Nuevo producto',`<label>Nombre<input name="nombre" value="${esc(p.nombre||origen||'')}" maxlength="200" required></label><div class="g-grid"><label>Medida principal<select name="unidad">${units.map(u=>`<option ${u===(p.unidad||'unidad')?'selected':''}>${u}</option>`).join('')}</select></label><label>Contenido por caja o tira<input name="unidades_por_caja" inputmode="numeric" type="number" min="0" step="1" value="${p.unidades_por_caja||0}"></label><label>Contenido expresado en<select name="caja_en"><option value="u">Unidades</option><option value="kg" ${p.caja_en==='kg'?'selected':''}>Kg</option></select></label></div><fieldset><legend>Medidas disponibles al pedir</legend><div class="g-checks">${units.map(u=>`<label><input type="checkbox" name="medidas" value="${u}" ${(p.medidas||[p.unidad||'unidad']).includes(u)?'checked':''}>${u}</label>`).join('')}</div></fieldset><div class="g-checks">${[['activo','Activo',p.activo!==false],['se_fetea','Se puede fetear',p.se_fetea],['se_pesa','Se pesa',p.se_pesa],['frio','Con frío',p.frio!==false],['alterna_unidad','Alternar unidad / kg',p.alterna_unidad]].map(([k,t,c])=>`<label><input name="${k}" type="checkbox" ${c?'checked':''}>${t}</label>`).join('')}</div>`,async f=>{
+  const edita=k=>!p.id? (camposCat[k]!=='preparacion'||(window.PuestosMarcial?.permite('productos.preparacion')??admin())):permisoCat(camposCat[k]);
+  const v=modal(p.id?'Editar producto':'Nuevo producto',`<label>Nombre<input name="nombre" value="${esc(p.nombre||origen||'')}" maxlength="200" required></label><div class="g-grid"><label>Medida principal<select name="unidad">${units.map(u=>`<option ${u===(p.unidad||'unidad')?'selected':''}>${u}</option>`).join('')}</select></label><label>Contenido por caja o tira<input name="unidades_por_caja" inputmode="numeric" type="number" min="0" step="1" value="${p.unidades_por_caja||0}"></label><label>Contenido expresado en<select name="caja_en"><option value="u">Unidades</option><option value="kg" ${p.caja_en==='kg'?'selected':''}>Kg</option></select></label></div><fieldset><legend>Medidas disponibles al pedir</legend><div class="g-checks">${units.map(u=>`<label><input type="checkbox" name="medidas" value="${u}" ${(p.medidas||[p.unidad||'unidad']).includes(u)?'checked':''}>${u}</label>`).join('')}</div></fieldset><div class="g-checks">${[['activo','Activo',p.activo!==false],['se_fetea','Se puede fetear',p.se_fetea],['se_pesa','Se pesa',p.se_pesa],['frio','Con frío',p.frio!==false],['alterna_unidad','Alternar unidad / kg',p.alterna_unidad]].map(([k,t,c])=>`<label><input name="${k}" type="checkbox" ${c?'checked':''}>${t}</label>`).join('')}</div>`,async f=>{
    const data=Object.fromEntries(f);data.medidas=f.getAll('medidas');for(const k of ['activo','se_fetea','se_pesa','frio','alterna_unidad'])data[k]=f.has(k);
-   data.nombre=data.nombre.trim();
-   if(p.id)data.nombre_anterior=p.nombre;
+   for(const k of Object.keys(camposCat))if(!edita(k)){
+     if(p.id)data[k]=p[k];else delete data[k];
+   }
+   data.nombre=edita('nombre')?data.nombre.trim():data.nombre;
+   if(p.id){
+    data.nombre_anterior=p.nombre;
+    const prev=p.medidas||[p.unidad];
+    if(Array.isArray(data.medidas)&&prev.length===data.medidas.length&&prev.every(m=>data.medidas.includes(m))&&p.unidad===data.unidad)data.medidas=p.medidas;
+   }
    await rpc('catalogo_guardar',{p_id:p.id||null,p_datos:data,p_origen:origen});
    if(p.id && p.nombre!==data.nombre && !key(data.nombre).includes(key(S.q))){
     S.q=data.nombre;const buscador=$('g-buscar');if(buscador)buscador.value=S.q;
    }
    await loadCat();
   });
+  v.dataset.catalogo='1';
+  for(const el of v.querySelectorAll('[name]'))if(!edita(el.name)){el.disabled=true;el.dataset.bloqueado='1';}
  }
  function noteForm(n={}){const id=n.id||crypto.randomUUID();modal(n.id?'Editar nota':'Nueva nota',`<label>Cliente<input name="cliente" list="g-clientes" value="${esc(n.cliente||'')}" placeholder="Opcional"><datalist id="g-clientes">${(state.clientes||[]).map(c=>`<option value="${esc(c.n)}">`).join('')}</datalist></label><label>Nota<textarea name="texto" rows="4" maxlength="2000" required placeholder="Pasar a visitar, retirar un pago…">${esc(n.texto||'')}</textarea></label><label>Fecha<input name="fecha" type="date" value="${esc(n.fecha||'')}"></label>`,async f=>{await rpc('notas_guardar',{p_id:id,p_version:n.version||0,p_cliente:f.get('cliente'),p_texto:f.get('texto'),p_fecha:f.get('fecha')||null,p_estado:n.estado||'pendiente'});await loadNotes();});}
  async function quick(fn){if(S.busy)return;S.busy=true;renderCat();renderNotes();try{await fn();}catch(e){toast(error(e));}finally{S.busy=false;renderCat();renderNotes();}}
  document.addEventListener('input',e=>{if(e.target.id==='g-buscar'){S.q=e.target.value;renderCat();}if(e.target.id==='g-notas-buscar'){S.nq=e.target.value;renderNotes();}});
  document.addEventListener('click',e=>{
-  const b=e.target.closest('[data-g]');if(!b||b.disabled)return;const a=b.dataset.g;
+  const b=e.target.closest('[data-g]');if(!b||b.disabled)return;const a=b.dataset.g;if(!accionCat(a))return;
   if(a==='bell'){toggleBell();return;}
   if(a==='cerrar-bell'){closeBell(true);return;}
-  if(a==='nuevo-producto'&&admin())productForm();
-  if(a==='editar-producto'&&admin()){const p=S.cat?.productos.find(p=>p.id===b.dataset.id);if(p)productForm(p);}
-  if(a==='eliminar-producto'&&admin()){
+  if(a==='nuevo-producto'&&accionCat(a))productForm();
+  if(a==='editar-producto'&&accionCat(a)){const p=S.cat?.productos.find(p=>p.id===b.dataset.id);if(p)productForm(p);}
+  if(a==='eliminar-producto'&&accionCat(a)){
    const p=S.cat?.productos.find(p=>p.id===b.dataset.id);if(!p)return;
    const v=modal('Eliminar producto',`<p>¿Eliminar <b>${esc(p.nombre)}</b> del catálogo?</p><p>Los pedidos anteriores se conservan. Podés recuperarlo desde Eliminados.</p>`,async()=>{await rpc('catalogo_eliminar',{p_id:p.id,p_restaurar:false});await loadCat();});
    v.querySelector('[type="submit"]').textContent='Eliminar producto';v.querySelector('[type="submit"]').classList.add('g-danger');
   }
-  if(a==='restaurar-producto'&&admin())quick(async()=>{await rpc('catalogo_eliminar',{p_id:b.dataset.id,p_restaurar:true});await loadCat();});
-  if(a==='detectar'&&admin()){S.mode='pendientes';loadCat();}
+  if(a==='restaurar-producto'&&accionCat(a))quick(async()=>{await rpc('catalogo_eliminar',{p_id:b.dataset.id,p_restaurar:true});await loadCat();});
+  if(a==='detectar'&&accionCat(a)){S.mode='pendientes';loadCat();}
   if(a==='cat-modo'&&(window.PuestosMarcial?.seccion('productos')??admin())){S.mode=b.dataset.mode;renderCat();}
-  if(['crear-pendiente','vincular','descartar','restaurar'].includes(a)&&admin()){
+  if(['crear-pendiente','vincular','descartar','restaurar'].includes(a)&&accionCat(a)){
    const p=[...S.cat.pendientes,...S.cat.decisiones].find(p=>p.clave===b.dataset.key);if(!p)return;
    if(a==='crear-pendiente')productForm({},p.texto);
    if(a==='vincular'){
@@ -124,5 +140,5 @@
  });
  setInterval(()=>{if(!document.hidden&&state.pin){aliases();if(oficina())loadNotes();if(window.AdminUI?.abierto('productos'))loadCat();}},45000);
  window.addEventListener('online',()=>{if(oficina())loadNotes();});
- window.GestionUI={iniciar,admin,oficina,key,alias:name=>S.aliases[key(name)]||name,abrir:tab=>{if(tab==='productos'){renderCat();loadCat();}if(tab==='notas'){renderNotes();loadNotes();}}};
+ window.GestionUI={iniciar,admin,invalidarCatalogo,oficina,key,alias:name=>S.aliases[key(name)]||name,abrir:tab=>{if(tab==='productos'){renderCat();loadCat();}if(tab==='notas'){renderNotes();loadNotes();}}};
 })();

@@ -646,3 +646,42 @@ test('Tuerca por sección y envío desde Pedidos sin otorgar administración ni 
  expect(await boton()).toBe('');
  await p.close();
 });
+
+for(const width of [390,1360])test('Cada acción en la tuerca respeta los permisos del empleado a '+width+'px',async({browser})=>{
+ const s=setup(),base=s.request;
+ const permisos={_panel_v2:true,_acciones_v3:true,'admin.clientes':true,'admin.productos':true,
+  'clientes.crear':true,'clientes.editar':true,'clientes.nombre':true,'clientes.restaurar':true,
+  'clientes.baja':false,'clientes.fusion':false,'clientes.observaciones':false,'clientes.direccion':false,
+  'productos.editar':true,'productos.nombre':true,'productos.crear':true,'productos.eliminar':false,
+  'productos.restaurar':true,'productos.caja':false,'productos.preparacion':false};
+ s.request=async q=>{
+  if(q.name==='marcial_mi_puesto')return {data:permisos};
+  if(q.name==='catalogo_leer')return {data:{productos:[{id:'p1',nombre:'Pan',unidad:'unidad',activo:true,medidas:null},{id:'p2',nombre:'Pan anterior',unidad:'unidad',eliminado_en:'2026-10-01'}],pendientes:[],decisiones:[]}};
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Juan Marcos',{width,height:844});
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ await p.locator('#adminBtn').click();
+ await p.locator('#adm-tab-clientes').click();
+ await p.locator('#adm-cli-lista .adm-fila').first().click();
+ await expect(p.locator('#adm-cli-form [name=nombre]')).toBeEditable();
+ await expect(p.locator('#adm-cli-form [name=observaciones]')).not.toBeEditable();
+ await expect(p.locator('[data-adm=cli-baja]')).toBeHidden();
+ await expect(p.locator('[data-adm=cli-fusionar]')).toBeHidden();
+ await p.locator('#adm-cli-form [name=nombre]').fill('Prueba de nombre');
+ await p.locator('#adm-cli-guardar').click();
+ await p.locator('[data-adm=c-ok]').click();
+ await expect(p.locator('#adm-cli-msg')).toHaveText('Guardado.');
+ await p.locator('#adm-tab-productos').click();
+ await expect(p.locator('[data-g=eliminar-producto]')).toBeHidden();
+ await p.locator('[data-g=editar-producto]').first().click();
+ await expect(p.locator('#gestion-modal [name=nombre]')).toBeEditable();
+ await expect(p.locator('#gestion-modal [name=unidades_por_caja]')).toBeDisabled();
+ await expect(p.locator('#gestion-modal [name=frio]')).toBeDisabled();
+ permisos['admin.productos']=false;
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(p.locator('#gestion-modal')).toHaveCount(0);
+ await expect(p.locator('#adminPanel')).toBeHidden();
+ expect(await p.evaluate(()=>GestionUI.admin())).toBe(false);
+ await p.close();
+});

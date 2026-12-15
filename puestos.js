@@ -85,7 +85,7 @@ const controles={
  'precios.mensaje':'#pm-panel,[data-pm-add]','precios.copiar':'#pm-copiar','precios.editar':'[data-pe=save]','precios.historial':'[data-pe=history]',
  'whatsapp.leer':'[data-wa=chat]','whatsapp.vincular':'[data-wa=vincular]','whatsapp.reclamo':'[data-wa=reclamo-guardar]',
  'admin.clientes':'[data-ficha-nombre]','admin.pin':'#adm-pasillo form','admin.kiosco':'#pasilloKiosco',
- 'admin.historial_editar':'[data-adm=his-reabrir]',
+ 'admin.historial_editar':'[data-adm=his-reabrir],#adm-ped-guardar,[data-adm=ayer]',
  'camara.mover':'[data-camara-controles]','camara.elegir':'#camara-configuracion select','camara.configurar':'#camara-configuracion details',
  'pagos.editar':'[data-pgv=editar]','pagos.config':'[data-pgv=config]','pagos.crear':'[data-pgv=nuevo]',
  'pagos.eliminar':'[data-pgv=eliminar]','pagos.restaurar':'[data-pgv=restaurar]','pagos.transferir':'[data-pgv=transferir]','pagos.reabrir':'[data-pgv=reabrir]',
@@ -123,7 +123,35 @@ function aplicarControles(){
     return reglas._panel_v2===true ? reglas['admin.'+s]===true :
       !!window.GestionUI?.admin() && reglas['admin.'+s]!==false;
   }
+  // La pantalla y la ficha del usuario comparten los mismos requisitos.
+  const requisitos={
+    'clientes.crear':['admin.clientes'],'clientes.editar':['admin.clientes'],
+    'clientes.nombre':['clientes.editar'],'clientes.direccion':['clientes.editar'],'clientes.observaciones':['clientes.editar'],
+    'clientes.baja':['admin.clientes'],'clientes.restaurar':['admin.clientes'],'clientes.fusion':['admin.clientes'],
+    'clientes.vendedor':['clientes.editar'],'clientes.historial':['admin.clientes'],
+    'admin.bonificaciones':['admin.clientes'],'clientes.bonif':['admin.bonificaciones'],
+    'productos.crear':['admin.productos'],'productos.editar':['admin.productos'],
+    'productos.eliminar':['admin.productos'],'productos.restaurar':['admin.productos'],
+    'productos.alias':['admin.productos'],'productos.detectar':['admin.productos'],
+    'productos.nombre':['productos.editar'],'productos.medidas':['productos.editar'],
+    'productos.caja':['productos.editar'],'productos.feteado':['productos.editar'],'productos.activar':['productos.editar'],
+    'productos.preparacion':['admin.productos'],'admin.historial_editar':['admin.historial']
+  };
+  function faltaPanel(k,leer){
+    for(const padre of requisitos[k]||[]){
+      if(leer(padre)===false)return padre;
+      const superior=faltaPanel(padre,leer);if(superior)return superior;
+    }
+    return '';
+  }
+  function accionPanel(k){
+    if(!state.pin||identidad!==state.who)return false;
+    const leer=key=>seccionesAdmin.some(s=>'admin.'+s===key)?accesoPanel(key.slice(6)):
+      reglas._acciones_v3===true ? reglas[key]===true : !!window.GestionUI?.admin()&&reglas[key]!==false;
+    return leer(k)&&!faltaPanel(k,leer);
+  }
   window.PuestosMarcial={
+    accionPanel,
     seccion:accesoPanel,
     envio:()=>identidad===state.who && !!state.pin && reglas._panel_v2===true && reglas['reparto.enviar']===true && reglas['menu.pedidos']!==false,
     permitido:()=>!!state.pin && identidad===state.who && (reglas['puestos.administrar']===true || (reglas['admin.puestos_ver']===true && (reglas._panel_v2===true||!!window.GestionUI?.admin()))),
@@ -161,8 +189,13 @@ function aplicarControles(){
     reglas=reglasNuevas;
     const llave=document.getElementById('adminBtn');
     if(llave)llave.dataset.acceso=[...seccionesAdmin,'puestos'].some(accesoPanel)?'si':'no';
-    if(window.AdminUI?.abierto() && Object.keys({...anterior,...reglas}).some(k=>
-      /^(admin\.|puestos\.|precios\.|_panel)/.test(k)&&anterior[k]!==reglas[k]))window.AdminUI.cerrar();
+    const afectado=Object.keys({...anterior,...reglas}).some(k=>
+      /^(admin\.|puestos\.|precios\.|clientes\.|productos\.|seguimiento\.|_panel|_acciones)/.test(k)&&anterior[k]!==reglas[k]);
+    if(afectado){
+      if(window.AdminUI?.abierto())window.AdminUI.cerrar();
+      document.querySelector?.('#gestion-modal[data-catalogo]')?.remove();
+      window.GestionUI?.invalidarCatalogo?.();
+    }
     boton.hidden=!window.PuestosMarcial.permitido();
     aplicarControles();
     for(const sec of ['productos','clientes','historial','auditoria','precios','pasillo']){
@@ -375,7 +408,8 @@ function aplicarControles(){
       if(k==='admin.puestos_ver'&&datos.detalle?.['admin.clientes']?.base==='panel_original')return '';
       if(!u.admin&&['admin.precios','precios.editar','precios.historial'].includes(k))return 'El servicio externo de precios todavía requiere administración';
       if(['panel_original','envio_original'].includes(datos.detalle[k]?.base))return '';
-      if(!u.admin&&/^(clientes\.(baja|restaurar|fusion|bonif|historial))$/.test(k))return 'La tuerca permite consultar. Esta acción requiere administración';
+      if(datos.detalle?.['productos.preparacion']&&Object.hasOwn(requisitos,k))return '';
+      if(!datos.detalle?.['productos.preparacion']&&!u.admin&&/^(clientes\.(baja|restaurar|fusion|bonif|historial))$/.test(k))return 'Actualización de permisos pendiente';
       if(!u.admin&&(/^(admin\.|puestos\.|productos\.|precios\.(editar|historial))/.test(k)||['pedido.remito','pedido.desmarcar_remito','pedidos.vaciar_papelera'].includes(k)||(k.startsWith('stock.')&&k!=='stock.monitor')))return 'Requiere cuenta administradora';
       if(k.startsWith('bitacora.')&&!['bitacora.fichar','bitacora.pausa','bitacora.horarios','bitacora.dia'].includes(k)&&quien!=='Joaquin')return 'Requiere supervisión en Bitácora';
       if(['reparto.enviar','reparto.retirar'].includes(k)&&!['Oscar','Joaquin','Thiago','PASILLO'].includes(quien))return 'Requiere acceso de despacho';
@@ -416,13 +450,14 @@ function aplicarControles(){
           check.checked=v===true;check.indeterminate=v===undefined;
           estado.textContent=v===undefined?'Automático':v?'Permitido':'Bloqueado';
           const padre=key=>dependencias[key]||(!key.startsWith('menu.')&&claves.find(x=>x.startsWith('menu.')&&tipo(x)===tipo(key)&&tipo(key)!=='Pedidos'));
-          let dep=padre(k);
-          while(dep&&valor(dep)!==false)dep=padre(dep);
+          let dep;
+          if(Object.hasOwn(requisitos,k))dep=faltaPanel(k,valor);
+          else {dep=padre(k);while(dep&&valor(dep)!==false)dep=padre(dep);}
           const restriccion=persona?limite(k,ficha):'';
           const restringido=v&&!!restriccion;
           const falta=v&&dep&&valor(dep)===false;
           if(restringido||falta)estado.textContent='Limitado';
-          origen.textContent=(persona?(propio?'Excepción individual':'Heredado del puesto'):(propio?'Configurado en el puesto':'Valor inicial'))+
+          origen.textContent=(persona?(propio?'Excepción individual':Object.hasOwn(datos.puestos.find(p=>p.id===puestoId)?.reglas||{},k)?'Heredado del puesto':'Valor automático'):(propio?'Configurado en el puesto':'Valor inicial'))+
             (restringido?' · '+restriccion:falta?' · Requiere '+catalogo[dep]:
               persona&&ficha.nombre==='Juan Marcos'&&k==='menu.reparto'&&v?' · Vista del tablero. El envío se configura aparte':'');
           origen.classList.toggle('per-limite',!!(restringido||falta));

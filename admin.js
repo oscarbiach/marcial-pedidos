@@ -6,6 +6,8 @@
   const $ = id => document.getElementById(id);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const admin = () => !!(window.GestionUI && GestionUI.admin());
+  const puede=k=>window.PuestosMarcial?.accionPanel?.(k)??admin();
+  const puedeEditarCampo=(F,campo)=>puede(F.nuevo?'clientes.crear':'clientes.'+campo);
   const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
   const fmt = d => (typeof fmtDate === 'function' ? fmtDate(d) : String(d || ''));
   const fmtTs = ts => { try { return new Date(ts).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { return String(ts || ''); } };
@@ -112,9 +114,9 @@
     r.innerHTML = `<div class="adm-dos" id="adm-cli-dos">
       <div class="adm-col adm-lista-col">
         <div class="adm-barra">
-          <div class="adm-fila-barra"><input id="adm-cli-q" type="search" placeholder="Buscar cliente…" aria-label="Buscar cliente" autocomplete="off" value="${esc(E.cli.q)}"><button type="button" class="adm-btn primario" data-adm="cli-nuevo">+ Nuevo cliente</button></div>
+          <div class="adm-fila-barra"><input id="adm-cli-q" type="search" placeholder="Buscar cliente…" aria-label="Buscar cliente" autocomplete="off" value="${esc(E.cli.q)}"><button type="button" class="adm-btn primario" data-adm="cli-nuevo" ${puede("clientes.crear")?"":"hidden"}>+ Nuevo cliente</button></div>
           <label><input type="checkbox" id="adm-cli-bajas" ${E.cli.bajas ? 'checked' : ''}> Ver dados de baja</label>
-          <label><input type="checkbox" id="adm-cli-con-bonif" ${E.cli.conBonif ? 'checked' : ''}> Con bonificación por cliente</label>
+          <label ${puede("admin.bonificaciones")?"":"hidden"}><input type="checkbox" id="adm-cli-con-bonif" ${E.cli.conBonif ? 'checked' : ''}> Con bonificación por cliente</label>
         </div>
         <div class="adm-estado" id="adm-cli-info" role="status" aria-live="polite"></div>
         <div class="adm-lista" id="adm-cli-lista"></div>
@@ -123,10 +125,10 @@
     pintarListaClientes(); pintarFichaCliente();
   }
   async function cargarClientes() {
-    const C = E.cli, tok = ++C.tok; if(!admin())C.conBonif=false; C.cargando = true; C.error = ''; pintarListaClientes();
+    const C = E.cli, tok = ++C.tok; if(!puede('admin.bonificaciones'))C.conBonif=false; C.cargando = true; C.error = ''; pintarListaClientes();
     try {
       const [r, ids] = await Promise.all([rpc('admin_clientes_listar', { p_q: C.q, p_bajas: C.bajas }),
-        admin()&&C.conBonif ? rpc('admin_clientes_con_bonif', {}) : null]);
+        puede('admin.bonificaciones')&&C.conBonif ? rpc('admin_clientes_con_bonif', {}) : null]);
       if (tok !== C.tok) return;
       const incluidos = ids && new Set(ids);
       C.lista = (r || []).filter(c => !incluidos || incluidos.has(c.id));
@@ -149,16 +151,17 @@
     if (!row) return;
     const F = { id, nuevo: false, orig: { ...row }, borr: { nombre: row.nombre, direccion: row.direccion || '', observaciones: row.observaciones || '' }, op: null, opBaja: null, guardando: false, error: '', conflicto: false, cambios: null, recuperado: false };
     aplicarBorrador('clientes', F); E.cli.F = F; pintarListaClientes(); pintarFichaCliente(foco);
-    if(admin())cargarCambios('clientes', id).then(c => { if (E.cli.F === F) { F.cambios = c; pintarHistorialCliente(); } }).catch(() => { if (E.cli.F === F) { F.cambios = []; pintarHistorialCliente(); } });
+    if(puede('clientes.historial'))cargarCambios('clientes', id).then(c => { if (E.cli.F === F) { F.cambios = c; pintarHistorialCliente(); } }).catch(() => { if (E.cli.F === F) { F.cambios = []; pintarHistorialCliente(); } });
   }
   function nuevoCliente() {
     const F = { id: nuevoId(), nuevo: true, orig: { nombre: '', direccion: '', observaciones: '' }, borr: { nombre: '', direccion: '', observaciones: '' }, op: null, guardando: false, error: '', conflicto: false, cambios: [] };
     E.cli.F = F; pintarListaClientes(); pintarFichaCliente(true);
   }
   function aplicarBorrador(t, F) {
-    if(!admin())return;
+    if(!puede(t==='clientes'?'clientes.editar':'admin.historial_editar'))return;
     const b = leerBorr(t, F.id); if (!b) return;
     const orig = t === 'clientes' ? { nombre: F.orig.nombre, direccion: F.orig.direccion || '', observaciones: F.orig.observaciones || '' } : F.borr;
+    if(t==='clientes')for(const k of Object.keys(b))if(!puedeEditarCampo(F,k))delete b[k];
     if (JSON.stringify(b) !== JSON.stringify(orig)) { F.borr = { ...F.borr, ...b }; F.recuperado = true; }
   }
   const cambiosCli = F => {
@@ -172,20 +175,16 @@
     const F = C.F;
     dos.classList.toggle('ver-ficha', !!F);
     if (!F) { cont.innerHTML = '<p class="adm-vacio">Elegí un cliente de la lista o creá uno nuevo.</p>'; return; }
-    if(!admin()){
-      const o=F.orig;
-      cont.innerHTML='<div class="adm-ficha"><button type="button" class="adm-btn chico adm-volver" data-adm="cli-volver">← Volver a la lista</button>'+
-        '<h3 id="adm-ficha-h" tabindex="-1">'+esc(o.nombre)+'</h3><p class="adm-nota">Solo consulta</p>'+
-        [['Dirección',o.direccion],['Observaciones',o.observaciones],['Teléfono',(o.telefonos||[]).join(' · ')],['Pedidos',o.pedidos],['Último pedido',o.ultimo_pedido]].map(([k,v])=>'<p><b>'+k+'</b><br>'+esc(v??'—')+'</p>').join('')+'</div>';
-      if(foco)$('adm-ficha-h').focus();return;
-    }
+    const editables=['nombre','direccion','observaciones'].filter(k=>puedeEditarCampo(F,k));
+    const fichaEditable=editables.length>0;
+    const seguimiento=puede('clientes.vendedor')||puede('seguimiento.etiquetar');
     const o = F.orig, fus = !!o.fusionado_en, dis = F.guardando || fus ? 'disabled' : '';
     cont.innerHTML = `<form class="adm-ficha" id="adm-cli-form" novalidate>
       <button type="button" class="adm-btn chico adm-volver" data-adm="cli-volver">← Volver a la lista</button>
       <h3 id="adm-ficha-h" tabindex="-1">${F.nuevo ? 'Nuevo cliente' : esc(o.nombre)}</h3>
       <div class="adm-sub">${F.nuevo ? '' : `${o.fusionado_en ? `<span class="adm-chip baja">Fusionado con ${esc(o.fusionado_con || 'otro cliente')}</span>` : o.eliminado_en ? '<span class="adm-chip baja">De baja</span>' : ''}<span>${o.pedidos ?? 0} pedidos${o.ultimo_pedido ? ' · último ' + esc(fmt(o.ultimo_pedido)) : ''}</span>`}</div>
       ${F.recuperado ? '<p class="adm-nota">Recuperamos los cambios que no se habían guardado.</p>' : ''}
-      ${F.nuevo?'':'<div class="av-ficha-nav" role="group" aria-label="Contenido de la ficha">'+[['datos','Datos'],...(fus?[]:[['seguimiento','Seguimiento'],['acuerdos','Bonificaciones']]),['cambios','Cambios']].map(([k,n])=>'<button type="button" data-vista-ficha="'+k+'" aria-pressed="'+(k===(F.vista||'datos'))+'">'+n+'</button>').join('')+'</div>'}
+      ${F.nuevo?'':'<div class="av-ficha-nav" role="group" aria-label="Contenido de la ficha">'+[['datos','Datos'],...(!fus&&seguimiento?[['seguimiento','Seguimiento']]:[]),...(!fus&&puede('admin.bonificaciones')?[['acuerdos','Bonificaciones']]:[]),...(puede('clientes.historial')?[['cambios','Cambios']]:[])].map(([k,n])=>'<button type="button" data-vista-ficha="'+k+'" aria-pressed="'+(k===(F.vista||'datos'))+'">'+n+'</button>').join('')+'</div>'}
       <div class="adm-grid">
         <label class="adm-campo ancho">Nombre<input name="nombre" data-f="nombre" maxlength="200" autocomplete="off" value="${esc(F.borr.nombre)}" ${dis} required></label>
         <label class="adm-campo ancho">Dirección<input name="direccion" data-f="direccion" maxlength="300" autocomplete="off" value="${esc(F.borr.direccion)}" ${dis}></label>
@@ -205,10 +204,17 @@
       </div></form>
       ${F.nuevo || fus ? '' : '<section class="adm-bloque" id="adm-cli-bonificaciones" aria-label="Bonificaciones por producto"></section>'}
       ${F.nuevo ? '' : '<div class="adm-bloque"><h4>Historial de cambios</h4><ul class="adm-hist" id="adm-cli-hist"></ul></div>'}`;
+    for(const campo of cont.querySelectorAll('[data-f]'))campo.readOnly=!editables.includes(campo.dataset.f);
+    for(const [accion,clave] of [['cli-baja','clientes.baja'],['cli-restaurar','clientes.restaurar'],['cli-fusionar','clientes.fusion']]){
+      const b=cont.querySelector('[data-adm="'+accion+'"]');if(b)b.hidden=!puede(clave);
+    }
+    const guardar=cont.querySelector('#adm-cli-guardar');
+    if(guardar)guardar.hidden=!fichaEditable||fus;
+    if(!fichaEditable&&!fus)cont.querySelector('.adm-sub')?.append(' · Datos de solo lectura');
     cont.dataset.vista=F.vista||'datos';
     function cargarAcuerdos(){
       const el=$('adm-cli-bonificaciones');
-      if(F.vista==='acuerdos'&&el&&!el.hasChildNodes())window.BonificacionesCliente?.montar(el,F.id);
+      if(puede('admin.bonificaciones')&&F.vista==='acuerdos'&&el&&!el.hasChildNodes())window.BonificacionesCliente?.montar(el,F.id);
     }
     cont.querySelector('.av-ficha-nav')?.addEventListener('click',e=>{
       const b=e.target.closest('[data-vista-ficha]');if(!b)return;
@@ -217,7 +223,7 @@
       cargarAcuerdos();
     });
     cargarAcuerdos();
-    pintarHistorialCliente(); avisoCliente(); pintarSeg(); cargarSeg();
+    pintarHistorialCliente(); avisoCliente(); if(seguimiento){pintarSeg(); cargarSeg();}
     if (foco) { const h = $('adm-ficha-h'); if (h) h.focus({ preventScroll: true }); }
   }
   // ── Seguimiento: vendedor y etiquetas del cliente (las mismas funciones seg_* de la pestaña Clientes; cada cambio se guarda al momento, es idempotente por naturaleza) ──
@@ -228,7 +234,7 @@
     if (SEG.estado === 'cargando' || (!forzar && (SEG.estado === 'ok' || SEG.estado === 'noInstalado'))) return;
     SEG.estado = 'cargando'; SEG.error = '';
     try {
-      const m = await rpc('seg_clientes_meta') || {};
+      const m = await rpc(window.PuestosMarcial?.valor('_acciones_v3')===true&&!admin()?'marcial_panel_seguimiento':'seg_clientes_meta') || {};
       SEG.usuarios = m.usuarios || []; SEG.etiquetas = m.etiquetas || []; SEG.porId = new Map((m.clientes || []).map(c => [c.cliente_id, c])); SEG.estado = 'ok';
     } catch (e) { SEG.estado = segNoInstalada(e) ? 'noInstalado' : 'error'; SEG.error = segNoInstalada(e) ? '' : msg(e); }
     pintarSeg();
@@ -239,12 +245,13 @@
     if (SEG.estado === 'cargando') { c.innerHTML = '<p class="adm-nota">Cargando vendedor y etiquetas…</p>'; return; }
     if (SEG.estado === 'error') { c.innerHTML = `<p class="adm-nota">No se pudieron leer el vendedor y las etiquetas (${esc(SEG.error)}). <button type="button" class="adm-btn chico" data-adm="seg-reintentar">Reintentar</button></p>`; return; }
     const m = SEG.porId.get(F.id) || { vendedor: null, etiquetas: [] }, act = new Set(m.etiquetas || []), dis = SEG.guardando ? 'disabled' : '';
-    c.innerHTML = `<div class="adm-campo">Vendedor del seguimiento<select id="adm-seg-v" data-adm-seg="vendedor" aria-label="Vendedor del seguimiento" ${dis}><option value="">Atención general (sin vendedor)</option>${SEG.usuarios.map(u => `<option value="${esc(u.nombre)}"${key(u.nombre) === key(m.vendedor) ? ' selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select><small>Quién ve y atiende a este cliente en la pestaña Clientes. Se guarda al elegir.</small></div>
-      <div class="adm-campo">Etiquetas de grupo${SEG.etiquetas.length ? `<div class="adm-etqs" role="group" aria-label="Etiquetas del cliente">${SEG.etiquetas.map(t => `<button type="button" class="adm-etq" data-adm="seg-et" data-e="${esc(t.id)}" aria-pressed="${act.has(t.id)}" ${dis}>${esc(t.nombre)}</button>`).join('')}</div>` : '<div class="adm-valor">Todavía no hay etiquetas (se crean en la pestaña Clientes).</div>'}</div>
+    c.innerHTML = `<div class="adm-campo">Vendedor del seguimiento<select id="adm-seg-v" data-adm-seg="vendedor" aria-label="Vendedor del seguimiento" ${puede('clientes.vendedor')?dis:'disabled'}><option value="">Atención general (sin vendedor)</option>${SEG.usuarios.map(u => `<option value="${esc(u.nombre)}"${key(u.nombre) === key(m.vendedor) ? ' selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select><small>Quién ve y atiende a este cliente en la pestaña Clientes. Se guarda al elegir.</small></div>
+      <div class="adm-campo">Etiquetas de grupo${SEG.etiquetas.length ? `<div class="adm-etqs" role="group" aria-label="Etiquetas del cliente">${SEG.etiquetas.map(t => `<button type="button" class="adm-etq" data-adm="seg-et" ${puede('seguimiento.etiquetar')?'':'disabled'} data-e="${esc(t.id)}" aria-pressed="${act.has(t.id)}" ${dis}>${esc(t.nombre)}</button>`).join('')}</div>` : '<div class="adm-valor">Todavía no hay etiquetas (se crean en la pestaña Clientes).</div>'}</div>
       <div class="adm-msg" id="adm-seg-msg" role="alert">${esc(SEG.error)}</div>`;
   }
   async function guardarSeg(que, valorNuevo) {
-    const F = E.cli.F; if (!F || SEG.guardando) return;
+    const F = E.cli.F; if (!F || SEG.guardando||!seccionVisible('clientes')) return;
+    if(!puede(que==='vendedor'?'clientes.vendedor':'seguimiento.etiquetar'))return;
     const previo = SEG.porId.get(F.id) || { cliente_id: F.id, vendedor: null, etiquetas: [] }, nuevo = { ...previo };
     let llamada;
     if (que === 'vendedor') { if ((previo.vendedor || '') === valorNuevo) return; nuevo.vendedor = valorNuevo || null; llamada = () => rpc('seg_cliente_vendedor', { p_cliente_id: F.id, p_vendedor: valorNuevo || null }); }
@@ -273,6 +280,7 @@
   async function guardarCliente() {
     const F = E.cli.F; if (!F || F.guardando) return;
     const d = cambiosCli(F);
+    if(!puede(F.nuevo?'clientes.crear':'clientes.editar')||Object.keys(d).some(k=>!puedeEditarCampo(F,k))){msgCli('Tu puesto no permite guardar estos datos.');return;}
     if (!d.nombre && (F.nuevo || d.nombre !== undefined)) { F.error = 'Escribí el nombre del cliente.'; msgCli(F.error); return; }
     if (!F.nuevo && !Object.keys(d).length) { F.error = ''; msgCli('No hay cambios para guardar.', true); return; }
     F.error = ''; F.conflicto = false; msgCli('');
@@ -329,6 +337,7 @@
     clienteEnApp(antesNombre, r);
   }
   async function bajaCliente(baja) {
+    if(!puede(baja?'clientes.baja':'clientes.restaurar'))return;
     const F = E.cli.F; if (!F || F.guardando || F.nuevo) return;
     if (baja) {
       const ok = await confirmar({ titulo: 'Dar de baja al cliente', boton: 'Dar de baja', peligro: true, html: `<p>«${esc(F.orig.nombre)}» dejará de ofrecerse al cargar pedidos y de aparecer en Clientes (seguimiento), salvo que vuelva a pedir.</p><p>No se borra nada: sus pedidos se conservan y lo podés restaurar cuando quieras.</p>` });
@@ -368,6 +377,7 @@
   const NOM_FUSION = { pedidos: ['pedido', 'pedidos'], pedidos_fijos: ['pedido fijo', 'pedidos fijos'], app_notas: ['nota', 'notas'], pedidos_a_cargar: ['pedido por cargar', 'pedidos por cargar'], whatsapp_contacts: ['contacto de WhatsApp', 'contactos de WhatsApp'], whatsapp_client_review: ['revisión de vínculo de WhatsApp', 'revisiones de vínculo de WhatsApp'] };
   const TIPOS_DEC = { atender: 'Atender', recuperacion: 'Recuperación', pausa: 'Sin seguimiento' };
   function abrirFusion() {
+    if(!puede('clientes.fusion'))return;
     const F = E.cli.F; if (!F || F.nuevo || F.guardando) return;
     if (Object.keys(cambiosCli(F)).length) { F.error = 'Guardá o descartá los cambios de la ficha antes de fusionar.'; msgCli(F.error); return; }
     E.fu = { F, q: '', lista: [], otro: null, quien: 'actual', impacto: null, cargando: false, error: '', guardando: false, op: null, entiendo: false, tok: 0, tokI: 0, timer: null, origen: document.activeElement };
@@ -432,6 +442,7 @@
     l.innerHTML = f.lista.map(c => `<button type="button" class="adm-fila" data-adm="fu-elegir" data-id="${esc(c.id)}" ${f.otro && f.otro.id === c.id ? 'aria-current="true"' : ''} ${f.guardando ? 'disabled' : ''}><b>${esc(c.nombre)}</b><span>${esc(c.direccion || 'Sin dirección')} · ${c.pedidos} ${c.pedidos === 1 ? 'pedido' : 'pedidos'}</span></button>`).join('') || '<p class="adm-vacio">No hay clientes con ese criterio.</p>';
   }
   async function ejecutarFusion() {
+    if(!puede('clientes.fusion'))return;
     const f = E.fu; if (!f || f.guardando || !f.otro || !f.impacto || !f.entiendo) return;
     const { origen, destino } = sentido(f), h = JSON.stringify([origen.id, destino.id, origen.version, destino.version]);
     if (!f.op || f.op.h !== h) f.op = { id: nuevoId(), h };       // un op por intento: el reintento reutiliza el mismo
@@ -548,7 +559,7 @@
     const volver = '<button type="button" class="adm-btn chico adm-volver" data-adm="his-volver">← Volver a la lista</button>';
     if (F.cargando) { cont.innerHTML = `<div class="adm-ficha">${volver}<h3 id="adm-ficha-h" tabindex="-1">Cargando pedido…</h3></div>`; if (foco) $('adm-ficha-h').focus({ preventScroll: true }); return; }
     if (F.sinDatos) { cont.innerHTML = `<div class="adm-ficha">${volver}<h3 id="adm-ficha-h" tabindex="-1">No se pudo abrir el pedido</h3><div class="adm-msg" role="alert">${esc(F.error)}</div><div class="adm-acciones"><button type="button" class="adm-btn primario" data-adm="his-reabrir" data-id="${esc(F.id)}">Reintentar</button></div></div>`; if (foco) $('adm-ficha-h').focus({ preventScroll: true }); return; }
-    const o = F.orig, b = F.borr, ed = admin()&&editable(F), fe = admin()&&fechaEditable(F), dis = F.guardando ? 'disabled' : '', est = o.eliminado_en ? 'Eliminado' : o.estado;
+    const o = F.orig, b = F.borr, ed = puede('admin.historial_editar')&&editable(F), fe = puede('admin.historial_editar')&&fechaEditable(F), dis = F.guardando ? 'disabled' : '', est = o.eliminado_en ? 'Eliminado' : o.estado;
     const max = [hoy(), dia(o.fecha)].sort()[0];
     const nota = o.eliminado_en ? 'Pedido eliminado: no se puede modificar.' : !ed ? `Pedido ${o.estado.toLowerCase()}: solo se puede corregir la fecha del pedido.` : '';
     cont.innerHTML = `<form class="adm-ficha" id="adm-ped-form" novalidate>
@@ -574,7 +585,7 @@
       <div class="adm-aviso" id="adm-ped-aviso" hidden></div>
       <div class="adm-msg" id="adm-ped-msg" role="alert">${esc(F.error)}</div>
       <div class="adm-acciones">
-        <button type="submit" class="adm-btn primario" id="adm-ped-guardar" ${fe ? dis : 'disabled'}>${F.guardando ? 'Guardando…' : F.error && !F.conflicto ? 'Reintentar' : 'Guardar cambios'}</button>
+        <button type="submit" class="adm-btn primario" id="adm-ped-guardar" ${puede('admin.historial_editar')?'':'hidden'} ${fe ? dis : 'disabled'}>${F.guardando ? 'Guardando…' : F.error && !F.conflicto ? 'Reintentar' : 'Guardar cambios'}</button>
         ${F.conflicto ? '<button type="button" class="adm-btn" data-adm="ped-recargar">Recargar pedido</button>' : ''}
       </div>
       <div class="adm-bloque"><h4>Productos (${(F.dat.items || []).length})</h4>
@@ -594,6 +605,7 @@
   function msgPed(t, ok) { const m = $('adm-ped-msg'); if (m) { m.textContent = t || ''; m.classList.toggle('ok', !!ok); } }
 
   async function guardarPedido() {
+    if(!puede('admin.historial_editar'))return;
     const F = E.his.F; if (!F || F.guardando || !F.orig) return;
     const d = cambiosPed(F);
     if (!Object.keys(d).length) { F.error = ''; msgPed('No hay cambios para guardar.', true); return; }
@@ -640,7 +652,7 @@
   // ── Historial de cambios (ficha) ──
   const CAMPOS = { observaciones: 'Observación', fecha_pedido: 'Fecha del pedido', cliente: 'Cliente', direccion: 'Dirección', notas: 'Observación', fecha_entrega: 'Entrega', retiro: 'Retiro', nombre: 'Nombre', vendedor: 'Vendedor' };
   const valor = (k, v) => v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : /^\d{4}-\d\d-\d\d/.test(String(v)) && /fecha/.test(k) ? fmt(dia(v)) : String(v);
-  async function cargarCambios(tabla, id) { const r = await rpc('admin_cambios_leer', { p_tabla: tabla, p_registro: String(id) }); return Array.isArray(r) ? r : []; }
+  async function cargarCambios(tabla, id) { if(tabla==="clientes"?!puede("clientes.historial"):!admin())return [];const r = await rpc('admin_cambios_leer', { p_tabla: tabla, p_registro: String(id) }); return Array.isArray(r) ? r : []; }
   function listaCambios(c) {
     if (c === null || c === undefined) return '<li>Cargando…</li>';
     if (!c.length) return '<li>Todavía sin cambios hechos desde Administración.</li>';
@@ -667,7 +679,7 @@
       else if (a === 'pestana') irA(b.dataset.s, false);
       else if (a === 'c-ok') cerrarConfirmacion(true);
       else if (a === 'c-no') cerrarConfirmacion(false);
-      else if (a === 'cli-nuevo') nuevoCliente();
+      else if (a === 'cli-nuevo'&&puede('clientes.crear')) nuevoCliente();
       else if (a === 'cli-abrir') abrirCliente(b.dataset.id);
       else if (a === 'cli-volver') { E.cli.F = null; pintarListaClientes(); pintarFichaCliente(); const s = document.querySelector('#adm-cli-lista .adm-fila,#adm-cli-q'); if (s) s.focus({ preventScroll: true }); }
       else if (a === 'cli-recargar') cargarClientes();
@@ -737,13 +749,13 @@
     if (E.abierto && E.cli.conBonif) cargarClientes();
   });
   function enlaceFicha(nombre) {
-    if (!admin() || !nombre) return '';
+    if (!seccionVisible('clientes') || !nombre) return '';
     return ` <button type="button" class="adm-atajo" data-ficha-nombre="${esc(nombre)}" aria-label="Ver ficha de ${esc(nombre)}" title="Ver ficha del cliente">Ficha ↗</button>`;
   }
   let solicitudFicha = 0;
   document.addEventListener('click', async e => {
     const boton = e.target.closest('[data-ficha-nombre]');
-    if (!boton || !admin()) return;
+    if (!boton || !seccionVisible('clientes')) return;
     e.stopPropagation();
     const nombre = boton.dataset.fichaNombre;
     const turno = ++solicitudFicha;
