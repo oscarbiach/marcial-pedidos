@@ -3139,6 +3139,9 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
  await expect(rr.locator('.rr-mapa')).toBeVisible();
  await expect(rr.locator('.rr-mapa path[stroke="#1769d6"]')).toBeVisible();
  await expect(rr.locator('.rr-mapa path[fill="#125be0"]')).toBeVisible();
+ const trazo=rr.locator('.rr-mapa path[stroke="#1769d6"]');
+ await expect.poll(async()=> (await trazo.boundingBox())?.width||0).toBeGreaterThan(90);
+ await expect(rr.locator('.rr-mapa path[fill="#125be0"]')).toBeInViewport();
  await expect(rr.locator('.rr-guia,.rr-giro,[data-rr=voz],[data-rr=recalcular]')).toHaveCount(0);
  await expect(rr).not.toContainText('Doblá a la derecha');
  await rr.locator('.rr-centrar').click();
