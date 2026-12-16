@@ -556,6 +556,50 @@ test('Puestos de Pedidos: duplicar, asignar, heredar y revocar',async({browser})
  expect(await p.evaluate(()=>activeTab)).not.toBe('comprobantes');
  expect(p.errors).toEqual([]);await p.close();
 });
+test('Permisos efectivos · leer entregas sin editar la ruta, revocar y alternar remito',async({browser})=>{
+ const s=setup(),base=s.request;
+ let reglas={_permisos_v4:true,'menu.mapa':true,'mapa.ruta':false,'mapa.entregas':true,
+   'mapa.operar_entregas':false,'pedido.remito':true,'pedido.desmarcar_remito':false};
+ s.request=async q=>{
+   if(q.name==='marcial_mi_puesto')return {data:{...reglas}};
+   if(q.name==='ruta_repartidor_leer')return {data:{paradas:[]}};
+   if(q.name==='marcial_mapa_cartera')return {data:[]};
+   return base(q);
+ };
+ const p=await abrir(browser,s,'Juan Marcos');
+ await p.evaluate(async()=>{const from=sb.from;sb.from=t=>{const q=from(t);q.not=()=>q;return q};await PuestosMarcial.actualizar();goTab('mapa')});
+ expect(await p.evaluate(()=>[puedeMarcarRemito(false),puedeMarcarRemito(true)])).toEqual([true,false]);
+ await expect(p.locator('.rm-filtro-reparto')).toBeHidden();
+ await p.locator('[data-rm=entregas]').click();
+ await expect(p.locator('.rr.rr-consulta')).toBeVisible();
+ await p.locator('[data-rr=cerrar]').click();
+ reglas['mapa.entregas']=false;reglas['pedido.remito']=false;
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(p.locator('[data-rm=entregas]')).toBeHidden();
+ expect(await p.evaluate(()=>puedeMarcarRemito(false))).toBe(false);
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+for(const width of [390,1360])test('Permisos efectivos · resolver requisitos en la tuerca a '+width+'px',async({browser})=>{
+ const s=setup(),base=s.request;
+ const modelo={version:1,catalogo:{'menu.mapa':'Abrir Mapa','mapa.entregas':'Ver entregas','mapa.operar_entregas':'Registrar entregas'},
+  detalle:{},requisitos:{'mapa.entregas':['menu.mapa'],'mapa.operar_entregas':['mapa.entregas']},
+  puestos:[{id:'r',nombre:'Ventas',reglas:{'menu.mapa':false,'mapa.entregas':true,'mapa.operar_entregas':true}}],
+  usuarios:[{id:'u',nombre:'Thiago',puesto:'r',excepciones:{}}]};
+ s.request=async q=>q.name==='marcial_mi_puesto'?{data:{'puestos.administrar':true}}:q.name==='marcial_panel_puestos'?{data:modelo}:base(q);
+ const p=await abrir(browser,s,'Oscar',{width,height:844});
+ await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ const panel=p.locator('#adm-puestos');
+ await expect(panel.locator('.per-incompleto')).toHaveCount(2);
+ await panel.locator('.per-ver-limites').click();
+ await expect(panel.locator('.per-fila:visible')).toHaveCount(2);
+ await shot(p,'requisitos-'+width);
+ await panel.locator('.per-ir:visible').first().click();
+ await panel.getByRole('switch',{name:'Abrir Mapa'}).click();
+ await expect(panel.locator('.per-incompleto')).toHaveCount(0);
+ expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ expect(p.errors).toEqual([]);await p.close();
+});
 test('Juan Marcos abre Mapa, Llegadas y Comprobantes por excepción sin administrar ni armar rutas',async({browser})=>{
  const s=setup(),base=s.request;
  let permisos={},mapas=0;

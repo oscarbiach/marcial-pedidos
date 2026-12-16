@@ -102,7 +102,11 @@
   const v2Activo = () => datosOk() && v2().instalado && !!v2().yo;
   const sinAsignar = () => datosOk() && v2().instalado && !v2().yo;
   const esGestor = () => v2Activo() && !!v2().yo.gestor;         // administrador o ve_todo: asigna vendedor y etiquetas
-  const puedeEtiquetar = () => esGestor() || (v2Activo() && !!v2().yo.puede_etiquetar);
+  const gestionaEtiquetas = (clave) => window.PuestosMarcial?.valor('_permisos_v4')
+    ? v2Activo() && PuestosMarcial.accion('seguimiento.'+clave) : esGestor();
+  const abreEtiquetas = () => gestionaEtiquetas('etiquetas') || gestionaEtiquetas('borrar_etiqueta');
+  const puedeEtiquetar = () => window.PuestosMarcial?.valor('_permisos_v4')
+    ? gestionaEtiquetas('etiquetar') : esGestor() || (v2Activo() && !!v2().yo.puede_etiquetar);
   const veTodo = () => v2Activo() && !!v2().yo.ve_todo;          // ve la columna y el filtro de vendedor
   const usuarioMotor = () => (v2Activo() ? { nombre: v2().yo.nombre, ve_todo: !!v2().yo.ve_todo, ve_sin_vendedor: !!v2().yo.ve_sin_vendedor } : sinAsignar() ? { nombre: '', ve_todo: false } : undefined);   // sin clientes asignados no se ve ninguno (ni en el buscador)
   function metaMapa() {
@@ -606,7 +610,7 @@
     const enSeg = calc.clientes.filter(c => !['pausa', 'inactivo'].includes(estadoClave(c, ag)));
     const sel = (campo, etiqueta, opciones) => `<label class="sv-sel"><span class="sv-muted">${etiqueta}</span><select class="sv-field" data-cf="${campo}">${opciones.map(([v, t]) => `<option value="${at(v)}"${f[campo] === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
     const vendedores = [...new Set(calc.clientes.map(c => c.vendedor).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), al = filasAlertas(calc, ag, 8);
-    return `${cabecera('users', 'Clientes', 'Seguimiento comercial, recompra y alertas por negocio.', esGestor() ? `<button type="button" class="sv-btn primary" data-sc="etiquetas" aria-haspopup="dialog">${ico('tag', 'ico-sm')}Etiquetas</button>` : '')}
+    return `${cabecera('users', 'Clientes', 'Seguimiento comercial, recompra y alertas por negocio.', abreEtiquetas() ? `<button type="button" class="sv-btn primary" data-sc="etiquetas" aria-haspopup="dialog">${ico('tag', 'ico-sm')}Etiquetas</button>` : '')}
       <ul class="sv-kpis" aria-label="Resumen de clientes">${kpi('blue', 'users', 'Total clientes', calc.clientes.length)}${kpi('green', 'check', 'En seguimiento', enSeg.length)}${kpi('red', '!', 'Dejaron de comprar', enSeg.filter(c => S.tipoDe(c) === 'recupero').length)}${kpi('blue', 'plus', 'Única compra', calc.clientes.filter(c => c.n === 1).length)}</ul>
       <section class="sv-card sv-sec sv-filtros" aria-label="Filtros"><div class="sv-tools"><label class="sv-search sv-search--cli">${ico('search', 'ico-sm')}<input type="search" id="sc-cq" class="sv-field" placeholder="Buscar cliente…" aria-label="Buscar en la lista de clientes" autocomplete="off" value="${at(E.cq)}"></label>
         ${sel('tipo', 'Tipo', [['', 'Todos'], ['habitual', 'Habitual'], ['unica', 'Única compra'], ['recupero', 'Dejó de comprar']])}
@@ -1320,11 +1324,12 @@
     }
   }
   function abrirEtiquetas() {
-    if (!esGestor()) return;
+    if (!abreEtiquetas()) return;
     E.foco = { etq: true }; E.dlg = { paso: 'etiquetas', modo: 'lista' };
     pasoEtiquetas();
   }
   async function guardarEtiqueta(form) {
+    if(!gestionaEtiquetas('etiquetas'))return;
     const d = E.dlg; if (!d || d.modo !== 'form' || E.ocupado) return;
     const nombre = form.querySelector('[name="nombre"]').value.trim(), dia = form.querySelector('[name="dia"]').value, siempre = form.querySelector('[name="siempre"]').checked;
     if (!nombre) return errorDlg('Escribí el nombre de la etiqueta.');
@@ -1336,6 +1341,7 @@
     errorDlg(`No se pudo guardar${r && r.error ? ': ' + r.error : ''}.`);
   }
   async function borrarEtiqueta() {
+    if(!gestionaEtiquetas('borrar_etiqueta'))return;
     const d = E.dlg; if (!d || d.modo !== 'borrar' || E.ocupado) return;
     errorDlg(''); ocupar(true);
     let r; try { r = await conPlazo(almacenActual().etiquetaBorrar(d.borrando)); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }

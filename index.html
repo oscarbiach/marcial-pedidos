@@ -1626,7 +1626,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <link rel="stylesheet" href="puesto-pasillo.css?v=211">
 <link rel="stylesheet" href="gestion.css?v=238">
 <link rel="stylesheet" href="admin.css?v=240">
-<link rel="stylesheet" href="puestos.css?v=242">
+<link rel="stylesheet" href="puestos.css?v=249">
 <link rel="stylesheet" href="comprobantes.css?v=235">
 <link rel="stylesheet" href="precios-editor.css?v=2">
 <link rel="stylesheet" href="auditoria.css?v=149">
@@ -1860,7 +1860,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
       </div>
     </div>
 
-    <!-- CLIENTES (seguimiento): cada cuánto pide cada cliente, qué días, qué productos y qué observaciones. Solo lectura. Ver seguimiento-clientes-ui.js?v=236 -->
+    <!-- CLIENTES (seguimiento): cada cuánto pide cada cliente, qué días, qué productos y qué observaciones. Solo lectura. Ver seguimiento-clientes-ui.js?v=249 -->
     <div id="tab-clientes" class="tab-panel">
       <div id="sc-raiz" class="sc"></div>
     </div>
@@ -1932,7 +1932,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
   </div>
 </div>
 
-<!-- ── MODAL: ficha del cliente de Clientes (seguimiento). El contenido lo arma seguimiento-clientes-ui.js?v=236 (pintarFicha) ── -->
+<!-- ── MODAL: ficha del cliente de Clientes (seguimiento). El contenido lo arma seguimiento-clientes-ui.js?v=249 (pintarFicha) ── -->
 <div class="overlay" id="scModal">
   <div class="modal" id="sc-ficha" role="dialog" aria-modal="true" aria-labelledby="sc-f-nom"></div>
 </div>
@@ -2182,7 +2182,7 @@ body.modo-desp #tab-pedidos.active { padding-bottom:86px; }
 <script src="seguimiento-clientes.js?v=208"></script>
 <script src="seguimiento-datos.js"></script>
 <script src="seguimiento-contexto.js?v=155"></script>
-<script src="seguimiento-clientes-ui.js?v=236"></script>
+<script src="seguimiento-clientes-ui.js?v=249"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════
 //  API — habla con Supabase
@@ -4589,7 +4589,8 @@ async function cambiarPagoPedido(evento, boton) {
 // Solo lo ven Joaquín y Oscar (con o sin tilde). Actualización optimista: cambia en pantalla al instante, se guarda,
 // y si falla vuelve atrás con el aviso de siempre. Mientras se guarda, el botón no acepta otro toque.
 const remitoEnVuelo = new Set();
-function puedeMarcarRemito() {
+function puedeMarcarRemito(hecho=false) {
+  if(window.PuestosMarcial?.valor('_permisos_v4'))return PuestosMarcial.accion(hecho?'pedido.desmarcar_remito':'pedido.remito');
 
   const w = (state.who || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return ['joaquin', 'oscar'].includes(w);
@@ -4597,16 +4598,16 @@ function puedeMarcarRemito() {
 function remitoBtnHtml(p) {
   // Solo en Pendientes (pedido del usuario): en Despachados/Cancelados no se muestra.
   // Un pedido que todavía no llegó al servidor no tiene fila para marcar.
-  if (!puedeMarcarRemito() || p.estado !== 'Pendiente' || p.enCola || p.errorCola) return '';
+  if (!puedeMarcarRemito(p.remitoHecho) || p.estado !== 'Pendiente' || p.enCola || p.errorCola) return '';
   const hecho = !!p.remitoHecho, ocupado = remitoEnVuelo.has(p.id);
   return `<button type="button" class="remito-btn${hecho ? ' hecho' : ''}" aria-pressed="${hecho}"${ocupado ? ' disabled aria-busy="true"' : ''}
     onclick="toggleRemito(event,'${p.id}')" title="${hecho ? 'Remito hecho. Tocá para desmarcarlo' : 'Marcar que el remito ya está hecho'}">${mIco(hecho ? 'check' : 'file-text', 'ico-sm')}Remito hecho</button>`;
 }
 function toggleRemito(ev, id) {
   if (ev) ev.stopPropagation();   // la tarjeta abre el detalle (o la elige, despachando varios)
-  if (remitoEnVuelo.has(id) || !puedeMarcarRemito()) return;
+  if (remitoEnVuelo.has(id)) return;
   const p = state.pedidos.find(x => x.id === id);
-  if (!p || p.estado !== 'Pendiente') return;
+  if (!p || p.estado !== 'Pendiente' || !puedeMarcarRemito(p.remitoHecho)) return;
   const valor = !p.remitoHecho;
   p.remitoHecho = valor;
   remitoEnVuelo.add(id);
@@ -6956,19 +6957,19 @@ function abrirInstalar() {
 <script src="bonificaciones-cliente.js?v=194"></script>
 <script src="precios-editor.js?v=239"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=242"></script>
+<script src="puestos.js?v=249"></script>
 <script src="admin.js?v=240"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=236"></script>
 <script src="reparto-fotos.js?v=165"></script>
 <script src="retiros-express.js?v=193"></script>
-<script src="armado-pedido.js?v=165"></script>
-<script src="reparto-control.js?v=241"></script>
-<script src="reparto-mapa.js?v=246"></script>
+<script src="armado-pedido.js?v=249"></script>
+<script src="reparto-control.js?v=249"></script>
+<script src="reparto-mapa.js?v=249"></script>
 <script src="ubicacion-cliente.js?v=242"></script>
 <script src="direcciones-pedido.js?v=230"></script>
-<script src="ruta-repartidor.js?v=248"></script>
-<script src="reparto-vivo.js?v=241"></script>
+<script src="ruta-repartidor.js?v=249"></script>
+<script src="reparto-vivo.js?v=249"></script>
 <script src="navegacion.js?v=173"></script>
 <script src="camara-entrada.js?v=243"></script>
 </body>

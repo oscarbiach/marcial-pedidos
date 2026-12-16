@@ -272,10 +272,13 @@
   document.body.classList.remove('rr-abierto');if(previo?.isConnected)previo.focus({preventScroll:true});previo=null;
  }
  async function abrir(dia,turnoElegido){
-  if(!['Mateo','Oscar','Joaquin','Thiago'].includes(state.who)&&!['menu.mapa','mapa.entregas','mapa.ruta','mapa.ver_todos'].every(k=>window.PuestosMarcial?.valor(k)===true))return;
+  const per=window.PuestosMarcial;
+  if(per?.valor('_permisos_v4')){
+    if(!per.accion('reparto.mi_ruta')&&!(window.RepartoMapa?.puede()&&per.accion('mapa.entregas')))return;
+  }else if(!['Mateo','Oscar','Joaquin','Thiago'].includes(state.who)&&!['menu.mapa','mapa.entregas','mapa.ruta','mapa.ver_todos'].every(k=>per?.valor(k)===true))return;
   cerrar();previo=document.activeElement;fecha=dia||hoyArg();turno=['manana','tarde',''].includes(turnoElegido)?turnoElegido:(horarioReparto().tarde?'tarde':'manana');vista='entrega';
   root=document.createElement('section');root.className='rr';root.dataset.vista=vista;root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Mi ruta');
-  root.innerHTML=`<header class="rr-cab"><div class="rr-marca">${icono('truck')}<h2>Mi ruta</h2></div><div class="rr-avance"></div><button class="rr-icono" data-rr="actualizar" aria-label="Actualizar ruta">${icono('refresh-cw')}</button><button class="rr-icono" data-rr="cerrar" aria-label="Cerrar mi ruta">${icono('x')}</button></header>
+  root.innerHTML=`<header class="rr-cab"><div class="rr-marca">${icono('truck')}<h2>${puedeOperar()?'Mi ruta':'Entregas y cobros'}</h2></div><div class="rr-avance"></div><button class="rr-icono" data-rr="actualizar" aria-label="Actualizar ruta">${icono('refresh-cw')}</button><button class="rr-icono" data-rr="cerrar" aria-label="Cerrar mi ruta">${icono('x')}</button></header>
    <div class="rr-turnos" role="group" aria-label="Turno de la ruta">${[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno']].map(([v,t])=>`<button data-rr="turno" data-turno="${v}" aria-pressed="${turno===v}">${t}</button>`).join('')}</div>
    <div class="rr-vistas" aria-label="Vista de ruta"><button data-rr="vista" data-vista="entrega" aria-pressed="true">${icono('package')}Entrega</button><button data-rr="vista" data-vista="mapa" aria-pressed="false">${icono('map-pin')}Mapa</button></div>
    <div class="rr-gps-bar" role="status" hidden></div><div class="rr-origen" hidden></div><div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
@@ -307,10 +310,10 @@
    if(a==='entregar'||a==='deshacer')marcar(b.dataset.pedido,a==='entregar');
   });
   const abierta=root;await cargar(turnoElegido===undefined);if(root!==abierta)return;
-  pintarGPS();gpsTurno('estado');
+  pintarGPS();if(state.who==='Mateo')gpsTurno('estado');
   canal=sb.channel('mi-ruta-'+Date.now());
   for(const t of ['ruta_entregas','ruta_llegadas','rutas_turno','pedidos','prep_cola','prep_items','pedido_items'])canal.on('postgres_changes',{event:'*',schema:'public',table:t},()=>cargar());
-  canal.subscribe();timer=setInterval(()=>{if(!document.hidden){cargar();gpsTurno('estado');}},20000);
+  canal.subscribe();timer=setInterval(()=>{if(!document.hidden){cargar();if(state.who==='Mateo')gpsTurno('estado');}},20000);
   try{
    await RepartoMapa.cargarLeaflet();if(root!==abierta)return;
    mapa=L.map(root.querySelector('.rr-mapa')).setView([-31.64,-60.70],12);
@@ -344,7 +347,9 @@
   }catch(e){if(root===actual&&token===cargaToken&&rev===revision)root.querySelector('.rr-alerta').textContent='Sin sincronizar. Tocá ↻ para reintentar. '+(e.message||'');}
   finally{if(root===actual&&token===cargaToken){cargando=false;root.querySelector('[data-rr="actualizar"]').classList.remove('rr-actualizando');}}
  }
- const puedeOperar=()=>['Oscar','Joaquin','Thiago','Mateo'].includes(state.who)||window.PuestosMarcial?.valor('mapa.operar_entregas')===true;
+ const puedeOperar=()=>window.PuestosMarcial?.valor('_permisos_v4')
+   ? PuestosMarcial.accion('reparto.ruta')&&(PuestosMarcial.accion('reparto.mi_ruta')||PuestosMarcial.accion('mapa.operar_entregas'))
+   : ['Oscar','Joaquin','Thiago','Mateo'].includes(state.who)||window.PuestosMarcial?.valor('mapa.operar_entregas')===true;
  async function llegar(){
   if(!puedeOperar()||window.PuestosMarcial?.permite('reparto.llegar')===false)return;
   const p=datos.find(p=>p.id===seleccion);if(!p||llegando||guardando)return;const actual=root;

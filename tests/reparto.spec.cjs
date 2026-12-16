@@ -554,6 +554,35 @@ test('retiros express: error recuperable, iPad y retiro despachado solo consulta
  await expect(input).toHaveAttribute('readonly','');await expect(d.locator('[data-rx-add]')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
+test('Permisos efectivos · foto independiente del armado y del remito en Reparto',async({browser})=>{
+ const s=await setup(browser);
+ s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1}];
+ s.db.prep_items=[{item_id:1,peso:1.25,separado:false}];
+ const p=await s.open('Juan Marcos');
+ await p.evaluate(async()=>{
+   const rpc=sb.rpc;window.perfilPrueba={_permisos_v4:true,_panel_v2:true,'menu.reparto':true,
+    'reparto.armado':false,'reparto.foto':true,'reparto.ver_foto':true,'reparto.quitar_foto':false,
+    'pedido.remito':true,'pedido.desmarcar_remito':false};
+   sb.rpc=(nombre,args)=>nombre==='marcial_mi_puesto'?Promise.resolve({data:{...perfilPrueba}}):rpc(nombre,args);
+   await PuestosMarcial.actualizar();goTab('reparto');
+ });
+ const tarjeta=p.locator('.rv-card[data-id=p1]');
+ await expect(tarjeta.locator('[data-rv=marcar-remito]')).toBeVisible();
+ await expect(tarjeta.locator('[data-rv=mover]')).toHaveCount(0);
+ await tarjeta.locator('[data-rv=fotos]').click();
+ await p.locator('[data-ap=abrir]').first().click();
+ await expect(p.locator('#ap-finalizar')).toBeHidden();
+ await expect(p.locator('[data-ap=peso],[data-ap=guardar]')).toHaveCount(0);
+ await subirFotoPrueba(p);
+ await expect.poll(()=>s.db.prep_items[0].foto).toBeTruthy();
+ expect(s.db.prep_items[0]).toMatchObject({peso:1.25,separado:false});
+ expect(s.moves).toHaveLength(0);
+ await expect(p.locator('[data-ap=quitar-foto]')).toBeHidden();
+ await p.locator('[data-ap=cerrar]').click();
+ await p.evaluate(async()=>{perfilPrueba['pedido.remito']=false;await PuestosMarcial.actualizar()});
+ await expect(tarjeta.locator('[data-rv=marcar-remito]')).toBeHidden();
+ expect(s.errors).toEqual([]);await s.close();
+});
 async function subirFotoPrueba(page){
  const chooser=page.waitForEvent('filechooser');await page.locator('[data-ap="foto"]').click();
  await (await chooser).setFiles(fotoPrueba);
@@ -978,6 +1007,26 @@ test('Reposición muestra fecha de origen solo en el detalle, también para pedi
  expect(s.errors).toEqual([]);await s.close();
 });
 
+test('Permisos efectivos · Mateo mantiene su tablero y solo ve el remito en Listos',async({browser})=>{
+ const s=await setup(browser);enCola(s,'preparando');
+ const mateo=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});
+ await mateo.evaluate(async()=>{
+   const rpc=sb.rpc;
+   sb.rpc=(nombre,args)=>nombre==='marcial_mi_puesto'?Promise.resolve({data:{
+    _permisos_v4:true,_panel_v2:true,'reparto.armado':true,'reparto.listo':true,'reparto.mi_ruta':true,
+    'reparto.control_ver':true,'pedido.remito':false,'pedido.desmarcar_remito':false
+   }}):rpc(nombre,args);
+   await PuestosMarcial.actualizar();
+ });
+ s.db.pedidos.find(p=>p.id==='p1').remito_hecho=true;
+ await s.emit('pedidos');
+ await expect(mateo.locator('[data-rv=mi-ruta]')).toBeVisible();
+ await expect(mateo.locator('.rv-remito-done,[data-rv=marcar-remito]')).toHaveCount(0);
+ await mateo.locator('.rv-preparando [data-rv=mover]').click();
+ await expect(mateo.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
+ await expect(mateo.locator('[data-rv=marcar-remito]')).toHaveCount(0);
+ expect(s.errors).toEqual([]);await s.close();
+});
 test('remito anticipado solo para Oscar y Joaquin; Mateo lo ve al pasar a Listos',async({browser})=>{
  const s=await setup(browser);enCola(s,'preparando');
  const oscar=await s.open('Oscar'),joaquin=await s.open('Joaquin'),mateo=await s.open('Mateo'),thiago=await s.open('Thiago');
