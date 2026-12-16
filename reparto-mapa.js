@@ -34,6 +34,7 @@
     try{const {data,error}=await sb.rpc('ruta_repartidor_leer',{p_fecha:fecha,p_turno:turno});
     if(!error&&S.abierto&&armaRuta()&&permisoMapa('entregas')&&fecha===S.fecha&&turno===S.turno){entregas=data?.paradas||[];pintarLista();}}catch{}
   }
+  const verEntregas=()=>puede()&&permisoMapa('entregas')&&(window.PuestosMarcial?.valor('_permisos_v4')||armaRuta());
   function actualizarDatos(){
     if(S.abierto&&!S.cargando&&!S.guardando&&!S.drag&&!S.optimizando&&!S.aviso?.volver&&iguales(S.paradas,S.guardado))cargar();
   }
@@ -426,7 +427,7 @@
     switch (b.dataset.rm) {
       case 'cerrar': goTab(editor()?'reparto':'pedidos'); break;
       case 'gps': if(autoGPS)mapa.setView(autoGPS.getLatLng(),16);break;
-      case 'entregas': if(armaRuta()&&permisoMapa('entregas'))window.RutaRepartidor?.abrir(S.fecha,S.turno); break;
+      case 'entregas': if(verEntregas())window.RutaRepartidor?.abrir(S.fecha,S.turno); break;
       case 'subir': mover(i, i - 1); enfocar(id, 'subir'); break;
       case 'bajar': mover(i, i + 1); enfocar(id, 'bajar'); break;
       case 'agregar': agregar(id); break;
@@ -766,7 +767,7 @@
   function pintarPanel() {
     const r=$('rm-raiz');if(!r)return;
     r.querySelector('.rm-fecha').hidden=!S.enReparto||S.paraHoy;
-    r.querySelector('[data-rm="entregas"]').hidden=!armaRuta()||!permisoMapa('entregas');
+    r.querySelector('[data-rm="entregas"]').hidden=!verEntregas();
     r.querySelector('[data-rm="turno"] option[value="todos"]').disabled=S.enReparto;
     pintarResumen(); pintarAviso(); pintarSugerencia(); pintarPendientesPin(); pintarLista(); pintarAcciones(); pintarSin(); pintarUbicando();
   }

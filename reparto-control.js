@@ -115,10 +115,10 @@
    ${expanded?tabla(r)+RepartoFotos.retirados(r.retirados,S.fotos,esc):''}
    ${!available&&p.estado==='Pendiente'?'<p class="rc-notes">Cantidades pedidas. Si cambia la preparación, habrá que revisar el remito.</p>':''}
    ${p.estado==='Despachado'?control.reposicion_id?'<p class="rc-missing">Pedido violeta de reposición creado.</p>':'':`<div class="rc-actions">
-    ${state.who!=='Mateo'?`<button data-rc="remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" ${remitoOff?'disabled':''}>${p.remitoHecho?'✓ Remito hecho':'Marcar remito hecho'}</button>`:''}
+    ${(window.PuestosMarcial?.valor('_permisos_v4')?puedeMarcarRemito(p.remitoHecho):state.who!=='Mateo')?`<button data-rc="remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" ${remitoOff?'disabled':''}>${p.remitoHecho?'✓ Remito hecho':'Marcar remito hecho'}</button>`:''}
 
     ${S.modo==='camioneta'?`<button class="rc-primary" data-rc="cargar" data-id="${esc(p.id)}" ${off?'disabled':''}>Cargar y despachar →</button>`:''}
-    <button class="rc-edit" data-rc="editar" data-id="${esc(p.id)}" ${S.busy||p.estado!=='Pendiente'?'disabled':''}>Revisar armado</button>
+    ${window.PuestosMarcial?.permite('reparto.armado')===false?'':`<button class="rc-edit" data-rc="editar" data-id="${esc(p.id)}" ${S.busy||p.estado!=='Pendiente'?'disabled':''}>Revisar armado</button>`}
    </div>`}</article>`;
  }
  function accesoRuta(rows){
@@ -149,6 +149,7 @@
  }
  async function accion(id,a){
   const r=S.rows.find(x=>x.pedido.id===id);if(!r||S.busy||S.error)return;
+  if(a==='remito'&&window.PuestosMarcial?.valor('_permisos_v4')&&!puedeMarcarRemito(r.pedido.remito_hecho))return;
   const epoch=S.epoch;S.revision++;S.busy=true;S.actionError='';pintar();
   try{
    const args={p_id:id,p_firma:r.firma,p_quien:state.who};

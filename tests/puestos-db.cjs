@@ -191,6 +191,17 @@ const {readFileSync}=require('node:fs');
  await fichar('salida');await assert.rejects(despacho(),/Marcar pedido despachado/);
  await login('Joaquin');await delegar({...permisos,'bitacora.fichar':false});
  await login('Juan Marcos');await assert.rejects(fichar('entrada'),/Fichar entrada/);
+ // Ejecutar el grafo real de dependencias, incluso sin desplegar los módulos del mapa.
+ const v4=migracion('20261216172257_permisos_efectivos');
+ await db.exec(v4.slice(v4.indexOf('create function marcial_roles.requisitos'),v4.indexOf('-- Detener la migración'))+
+   v4.slice(v4.indexOf('create function marcial_roles.aplicar_requisitos'),v4.indexOf('-- Cambios puntuales')));
+ const aplicar=reglas=>one(`select marcial_roles.aplicar_requisitos('${JSON.stringify(reglas)}'::jsonb)`);
+ const base={'menu.mapa':true,'mapa.ruta':false,'mapa.entregas':true,'mapa.operar_entregas':true,'reparto.ruta':false,
+   'reparto.armado':false,'reparto.foto':true,'reparto.cargar':false,'pedido.despachar':true,'pedido.peso_retiro':true,'reparto.peso':false};
+ assert.deepEqual(await aplicar(base),{...base,'mapa.operar_entregas':false});
+ const corte=await aplicar({...base,'menu.reparto':false,'menu.mapa':false,'reparto.ruta':true});
+ for(const k of ['mapa.entregas','mapa.operar_entregas','reparto.foto'])assert.equal(corte[k],false);
+ assert.equal((await aplicar({...base,'reparto.ruta':true}))['mapa.operar_entregas'],true);
  console.log('OK',Object.keys(datos.catalogo).length,'reglas, cartera, excepciones y confirmación');
  }finally{await db.close()}
 })().catch(e=>{console.error(e.message,e.position,e.detail);process.exitCode=1});

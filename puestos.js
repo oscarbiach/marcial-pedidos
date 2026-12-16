@@ -156,6 +156,8 @@ function aplicarControles(){
     envio:()=>identidad===state.who && !!state.pin && reglas._panel_v2===true && reglas['reparto.enviar']===true && reglas['menu.pedidos']!==false,
     permitido:()=>!!state.pin && identidad===state.who && (reglas['puestos.administrar']===true || (reglas['admin.puestos_ver']===true && (reglas._panel_v2===true||!!window.GestionUI?.admin()))),
     valor:k=>reglas[k],
+    // Las reglas v4 ya llegan con los requisitos aplicados por el servidor.
+    accion:k=>!!state.pin && identidad===state.who && reglas[k]===true,
     abrir,
     visibleTab:t=>identidad===state.who && state.pin ? reglas[tabKey(t)] : undefined,
     habilitado(t,automatico){
@@ -214,10 +216,15 @@ function aplicarControles(){
       if(valor===undefined)delete b.dataset.puestoVisible;
       else b.dataset.puestoVisible=valor?'si':'no';
     });
-    if((enviaba!==window.PuestosMarcial.envio()||anterior['reparto.enviar']!==reglas['reparto.enviar']||anterior._panel_v2!==reglas._panel_v2)&&state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'){
+    const cambia=k=>anterior[k]!==reglas[k];
+    const cambiaRemito=cambia('pedido.remito')||cambia('pedido.desmarcar_remito')||cambia('_permisos_v4');
+    if((cambiaRemito||enviaba!==window.PuestosMarcial.envio()||anterior['reparto.enviar']!==reglas['reparto.enviar']||anterior._panel_v2!==reglas._panel_v2)&&state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'){
       window.RepartoVivo?.navegacion();
       if(typeof renderPedidos==='function')renderPedidos();
     }
+    if(state.pin && typeof activeTab!=='undefined' && activeTab==='reparto' &&
+       (cambiaRemito||Object.keys(reglas).some(k=>k.startsWith('reparto.')&&cambia(k))))window.RepartoVivo?.refrescar();
+    if(anterior._permisos_v4 && ['mapa.entregas','mapa.operar_entregas','reparto.mi_ruta','menu.mapa','reparto.ruta'].some(cambia))window.RutaRepartidor?.cerrar?.();
     window.RepartoMapa?.acceso(true);
     if(reglas['seguimiento.ficha']===false)document.getElementById('scModal')?.classList.remove('open');
     window.CalendarioProveedores?.iniciar();
@@ -277,7 +284,7 @@ function aplicarControles(){
   const dependencias={
    'reparto.enviar':'menu.pedidos','mapa.destinos':'mapa.ubicaciones','mapa.ubicar':'mapa.ubicaciones','mapa.corregir':'mapa.ubicaciones',
    'mapa.cambiar_direccion':'mapa.ubicaciones','mapa.ruta':'mapa.ver_todos','mapa.guardar':'mapa.ruta',
-   'mapa.optimizar':'mapa.orden','mapa.entregas':'mapa.ruta','mapa.operar_entregas':'mapa.entregas','mapa.agregar':'mapa.ruta','mapa.extra':'mapa.agregar','mapa.limpiar':'mapa.quitar',
+   'mapa.optimizar':'mapa.orden','mapa.operar_entregas':'mapa.entregas','mapa.agregar':'mapa.ruta','mapa.extra':'mapa.agregar','mapa.limpiar':'mapa.quitar',
    'mapa.quitar':'mapa.ruta','mapa.orden':'mapa.ruta','mapa.descartar':'mapa.ruta',
    'comprobantes.revisar':'comprobantes.historial','comprobantes.restaurar':'comprobantes.papelera',
    'reparto.entregar':'reparto.ruta','reparto.deshacer':'reparto.ruta','reparto.cobrar':'reparto.ruta',
@@ -358,9 +365,14 @@ function aplicarControles(){
     const busqueda=el('div',null,{className:'per-busqueda'});
     const buscar=el('input',null,{type:'search',placeholder:'Buscar módulo o permiso'});
     buscar.setAttribute('aria-label',buscar.placeholder);buscar.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
-    const filtroSelect=selector([['todo','Todos los permisos'],['activos','Permitidos'],['bloqueados','Bloqueados'],['riesgo','Sensibles'],['propio',persona?'Excepciones':'Personalizados'],['cambios','Cambios sin guardar']],filtro,v=>{filtro=v;actualizarFilas()});
+    const filtroSelect=selector([['todo','Todos los permisos'],['limitados','Con requisitos pendientes'],['activos','Permitidos'],['bloqueados','Bloqueados'],['riesgo','Sensibles'],['propio',persona?'Excepciones':'Personalizados'],['cambios','Cambios sin guardar']],filtro,v=>{filtro=v;actualizarFilas()});
     filtroSelect.setAttribute('aria-label','Filtrar permisos');
-    busqueda.append(buscar,filtroSelect);
+    const limitados=accion('',()=>{
+      buscar.value='';filtro=filtroSelect.value=filtro==='limitados'?'todo':'limitados';
+      actualizarFilas();grupos.scrollTop=0;
+    });
+    limitados.className='per-ver-limites';
+    busqueda.append(buscar,filtroSelect,limitados);
     const cuerpo=el('div',null,{className:'per-cuerpo'}),menu=el('div',null,{className:'per-menu'}),grupos=el('div',null,{className:'per-grupos'});
     const pie=el('div',null,{className:'per-pie'}),guardar=el('button','Guardar cambios',{type:'submit',className:'adm-btn primario'});
     const contador=el('span',''),deshacer=accion('Descartar',()=>{if(!ocupado){if(nuevo)elegido=datos.puestos[0].id;pintar()}});
@@ -404,6 +416,7 @@ function aplicarControles(){
     // Los módulos con un segundo control propio no se habilitan con el menú.
     function limite(k,u){
       if(!u||!datos.detalle)return '';
+      if(datos.requisitos && (datos.requisitos[k]||['pedido.remito','pedido.desmarcar_remito','pedidos.vaciar_papelera','reparto.enviar','reparto.retiros','reparto.ver_foto','bitacora.diaria','bitacora.semanal'].includes(k)))return '';
       const quien=u.nombre;
       if(k==='admin.puestos_ver'&&datos.detalle?.['admin.clientes']?.base==='panel_original')return '';
       if(!u.admin&&['admin.precios','precios.editar','precios.historial'].includes(k))return 'El servicio externo de precios todavía requiere administración';
@@ -415,7 +428,7 @@ function aplicarControles(){
       if(['reparto.enviar','reparto.retirar'].includes(k)&&!['Oscar','Joaquin','Thiago','PASILLO'].includes(quien))return 'Requiere acceso de despacho';
       const menu={'Pagos':'pagos','Bitácora':'bitacora','Stock':'stock','Notas':'notas','Clientes':'clientes','Reparto':'reparto','Precios y WhatsApp':'whatsapp'}[tipo(k)];
       if(k==='menu.reparto')return '';
-      if(quien==='Juan Marcos'&&k.startsWith('reparto.'))return 'Reparto disponible solo para consulta';
+      if(!datos.requisitos&&quien==='Juan Marcos'&&k.startsWith('reparto.'))return 'Reparto disponible solo para consulta';
       if(menu&&!k.startsWith('precios.')&&!k.startsWith('clientes.')&&!resolverInicial('menu.'+menu,u))return 'Requiere acceso de origen a '+tipo(k);
       if(k==='menu.cargar'&&quien==='Mateo')return 'Requiere perfil de carga';
       return '';
@@ -437,6 +450,8 @@ function aplicarControles(){
         detalle.append(tituloFila,origen);
         const ayuda=datos.detalle?.[k]?.ayuda;
         if(ayuda)detalle.append(el('small',ayuda,{className:'per-ayuda'}));
+        const vinculo=el('div',null,{className:'per-requisitos'});
+        detalle.append(vinculo);
         const restaurar=accion(persona?'Heredar del puesto':'Usar valor original',()=>{delete reglasForm[k];actualizarFilas();check.focus()});
         restaurar.className='per-heredar';
         const llave=el('label',null,{className:'per-llave'}),check=el('input',null,{type:'checkbox',disabled:soloLectura});
@@ -449,20 +464,40 @@ function aplicarControles(){
           const propio=Object.hasOwn(reglasForm,k),v=valor(k);
           check.checked=v===true;check.indeterminate=v===undefined;
           estado.textContent=v===undefined?'Automático':v?'Permitido':'Bloqueado';
-          const padre=key=>dependencias[key]||(!key.startsWith('menu.')&&claves.find(x=>x.startsWith('menu.')&&tipo(x)===tipo(key)&&tipo(key)!=='Pedidos'));
-          let dep;
-          if(Object.hasOwn(requisitos,k))dep=faltaPanel(k,valor);
-          else {dep=padre(k);while(dep&&valor(dep)!==false)dep=padre(dep);}
-          const restriccion=persona?limite(k,ficha):'';
-          const restringido=v&&!!restriccion;
-          const falta=v&&dep&&valor(dep)===false;
-          if(restringido||falta)estado.textContent='Limitado';
-          origen.textContent=(persona?(propio?'Excepción individual':Object.hasOwn(datos.puestos.find(p=>p.id===puestoId)?.reglas||{},k)?'Heredado del puesto':'Valor automático'):(propio?'Configurado en el puesto':'Valor inicial'))+
-            (restringido?' · '+restriccion:falta?' · Requiere '+catalogo[dep]:
-              persona&&ficha.nombre==='Juan Marcos'&&k==='menu.reparto'&&v?' · Vista del tablero. El envío se configura aparte':'');
-          origen.classList.toggle('per-limite',!!(restringido||falta));
+          const padres=key=>datos.requisitos?.[key]||requisitos[key]||(dependencias[key]?[dependencias[key]]:[]);
+          const pendientes=new Set(),visitados=new Set();
+          function revisar(key){
+            if(visitados.has(key))return;
+            visitados.add(key);
+            for(const dep of padres(key)){
+              if(valor(dep)===false)pendientes.add(dep);
+              revisar(dep);
+            }
+          }
+          revisar(k);
+          const restriccion=persona && v ?limite(k,ficha):'';
+          const limitado=v===true&&(!!restriccion||pendientes.size>0);
+          if(limitado)estado.textContent='Limitado';
+          origen.textContent=(persona?(propio?'Excepción individual':Object.hasOwn(datos.puestos.find(p=>p.id===puestoId)?.reglas||{},k)?'Heredado del puesto':'Valor automático'):(propio?'Configurado en el puesto':'Valor inicial'));
+          fila.classList.toggle('per-incompleto',limitado);
+          vinculo.replaceChildren();vinculo.hidden=true;
+          if((padres(k).length&&(!v||limitado||padres(k).some(x=>!x.startsWith('menu.'))))||limitado){
+            vinculo.hidden=false;
+            vinculo.append(el('span',pendientes.size?'Requiere':padres(k).length?'Depende de':'Acceso limitado'));
+            for(const dep of (pendientes.size?pendientes:padres(k))){
+              const saltar=accion((catalogo[dep]||dep)+' →',()=>{
+                buscar.value='';filtro=filtroSelect.value='todo';seccion=tipo(dep);filtrar();
+                const destino=grupos.querySelector('[data-permiso="'+dep+'"]');
+                destino?.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
+                destino?.querySelector('input')?.focus({preventScroll:true});
+              });
+              saltar.className='per-ir';vinculo.append(saltar);
+            }
+            if(restriccion&&limitado)vinculo.append(el('span',restriccion));
+          }
+          item.limitado=limitado;
           restaurar.hidden=soloLectura||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
-          fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=restringido||falta?false:v;
+          fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=limitado?false:v;
         });
       }
       grupos.append(grupo);items.push({b,grupo,filas,n,badge,titulo});
@@ -472,8 +507,8 @@ function aplicarControles(){
       const q=normalizar(buscar.value),general=!!q||filtro!=='todo';let total=0;
       for(const {b,grupo,filas,n,badge,titulo} of items){
         let visibles=0,activos=0;
-        for(const {fila,k,valor:v,texto} of filas){
-          fila.hidden=!texto.includes(q)||!({todo:true,activos:v===true,bloqueados:v===false,riesgo:critico(k),propio:Object.hasOwn(reglasForm,k),cambios:reglasForm[k]!==inicial?.[k]})[filtro];
+        for(const {fila,k,valor:v,texto,limitado} of filas){
+          fila.hidden=!texto.includes(q)||!({todo:true,limitados:limitado,activos:v===true,bloqueados:v===false&&!limitado,riesgo:critico(k),propio:Object.hasOwn(reglasForm,k),cambios:reglasForm[k]!==inicial?.[k]})[filtro];
           if(!fila.hidden){visibles++;if(v)activos++}
         }
         grupo.hidden=!visibles||(!general&&titulo!==seccion);
@@ -485,6 +520,10 @@ function aplicarControles(){
     }
     function actualizarFilas(){
       controles.forEach(fn=>fn());filtrar();
+      const nLim=items.flatMap(i=>i.filas).filter(i=>i.limitado).length;
+      limitados.hidden=!nLim&&filtro!=='limitados';
+      limitados.setAttribute('aria-pressed',String(filtro==='limitados'));
+      limitados.textContent=filtro==='limitados'?'Ver todos':'⚠ '+nLim+(nLim===1?' limitado':' limitados');
       if(persona&&datos.detalle?.['admin.clientes']?.base==='panel_original'){
         const visibles=seccionesAdmin.filter(s=>valor('admin.'+s)===true);
         if(valor('admin.puestos_ver')||ficha.admin&&valor('puestos.administrar'))visibles.push('puestos');

@@ -19,7 +19,27 @@
 .per-info small,.per-detalle small{display:block;font-size:12.5px;color:var(--suave);margin-top:3px}
 .per-info label{font-size:13px;font-weight:600;color:var(--suave)}
 .per-info label :is(select,input){margin-left:7px;width:200px}
-.per-busqueda input{flex:1}
+.per-busqueda input{flex:1;min-width:0}
+#adm-puestos .per-ver-limites{background:#fff3d8;border:1px solid #edd19b;color:#824504;border-radius:20px;font-size:13px;white-space:nowrap;padding:6px 12px}
+#adm-puestos .per-ver-limites[aria-pressed=true]{color:white;background:#97510b}
+.per-requisitos:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;margin-top:5px;color:#506479;font-size:12px}
+#adm-puestos .per-ir{min-height:26px;max-width:100%;line-height:1.35;text-align:left;border:0;border-radius:8px;background:#ebf3fa;color:#23597d;padding:4px 9px;font-size:12.5px;box-shadow:none;white-space:normal}
+#adm-puestos .per-ir:hover{background:#dbeafa}
+#adm-puestos .per-incompleto{background:#fffbef;border:1px solid #f2d799;border-left:4px solid #d58b16;border-radius:12px;margin:5px 0}
+#adm-puestos .per-incompleto :is(.per-llave,.per-requisitos){color:#884608;font-weight:700}
+#adm-puestos .per-incompleto :is(.per-ir,.per-llave input:checked){background:#ffebbc;color:#703b00}
+#adm-puestos .per-incompleto .per-llave input:checked{background:#c37b0a}
+#adm-puestos .per-fila:focus-within{outline:2px solid #479eaa;outline-offset:-2px;border-radius:10px}
+#rv-raiz .rv-card [data-rv=fotos]{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:40px;font:inherit;font-weight:650;cursor:pointer;background:#eef6fa;color:#164d71;border:1px solid #c5dbe8;border-radius:10px}
+#ap-raiz .ap-evidencia{min-width:0;display:grid;gap:12px;border:none;margin:0;padding:0}
+#ap-raiz .ap-footer[hidden]{display:none}
+@media(max-width:680px){
+ #adm-puestos .per-busqueda{flex-wrap:wrap;gap:5px}
+ #adm-puestos .per-busqueda input{flex-basis:100%}
+ #adm-puestos .per-busqueda select{flex:1;min-width:0}
+ #adm-puestos .per-requisitos{align-items:flex-start}
+ #adm-puestos .per-ir{min-height:34px}
+}
 .per-cuerpo{display:grid;grid-template-columns:clamp(172px,17vw,243px) minmax(0,1fr);flex:1;min-height:0}
 .per-menu,.per-grupos{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#bdd0d7 transparent}
 .per-menu{background:#f6f9fa;border-right:1px solid var(--linea);padding:9px}
