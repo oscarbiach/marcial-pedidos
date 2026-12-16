@@ -3115,7 +3115,10 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
  s.db.clientes=['Almacén del Centro','La Esquina'].map((nombre,i)=>({id:'50000000-0000-0000-0000-00000000000'+(i?'b':'a'),nombre,direccion:'San Martín 123',latitud:-31.64-i*.01,longitud:-60.70-i*.02,eliminado_en:null}));
  s.db.rutas_turno=[];prepararRuta(s);
  const o=await s.open('Oscar',{width:1360,height:768});
- const mock=()=>{window.llamadas=[];sb.functions={invoke:async(n,{body})=>{
+ const mock=()=>{
+  const rpc=sb.rpc.bind(sb);window.enviosGPS=[];
+  sb.rpc=(n,a)=>{if(n.startsWith('gps_'))window.enviosGPS.push(n);return rpc(n,a)};
+  window.llamadas=[];sb.functions={invoke:async(n,{body})=>{
   window.llamadas.push(body);
   return {data:window.sinCupo?{estado:'sin_cupo'}:{hora:Date.now(),tiempos:[[0,100,10],[10,0,100],[100,10,0]],giros:[[140,'Doblá a la derecha']],linea:body.puntos,dur:600,dist:4000}};
  }}};
@@ -3132,67 +3135,17 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
  await m.evaluate(()=>Object.defineProperty(navigator,'geolocation',{value:{watchPosition(ok){queueMicrotask(()=>ok({coords:{latitude:-31.635,longitude:-60.69}}));return 5},clearWatch(n){window.fin=n}}}));
  await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
  await expect(rr.locator('.rr-pin')).toHaveCount(2);
- await m.evaluate(()=>{const prev=sb.rpc;window.posiciones=[];sb.rpc=(n,args)=>{if(n==='gps_tramo_enviar'){posiciones.push(args);return Promise.resolve({data:true})}return prev(n,args)}});
  await rr.getByText('Cómo llegar').click();await expect(rr.locator('.rr-guia')).toContainText('TomTom');
  await expect(rr.locator('.rr-mapa')).toBeVisible();
  await expect(rr.locator('.rr-giro')).toContainText('Doblá a la derecha');
- expect(await m.evaluate(()=>posiciones.length)).toBe(0);
- m.once('dialog',d=>d.accept());await rr.getByText('Compartir con oficina').click();
- await expect(rr.locator('[data-rr=compartir]')).toContainText('Compartiendo');
- await o.evaluate(()=>{const prev=sb.rpc;sb.rpc=(n,a)=>n==='gps_tramo_ver'?Promise.resolve({data:{lat:-31.635,lng:-60.69,edad:0,turno:'manana'}}):prev(n,a)});
- await o.clock.runFor(5200);await expect(rm.locator('.rm-auto')).toBeVisible();
+ await expect(rr.locator('[data-rr=recalcular]')).toBeVisible();
+ await expect(rr.locator('.rr-mapa .leaflet-interactive').first()).toBeVisible();
  expect(await m.evaluate(()=>llamadas[0].puntos[0])).toEqual([-31.635,-60.69]);
- await rr.getByRole('button',{name:'Entrega',exact:true}).click();expect(await m.evaluate(()=>window.fin)).toBe(5);expect(await m.evaluate(()=>posiciones.at(-1).p_lat)).toBeNull();
+ await rr.getByRole('button',{name:'Entrega',exact:true}).click();expect(await m.evaluate(()=>window.fin)).toBe(5);
+ await o.clock.runFor(5500);
+ await expect(rr.locator('[data-rr=compartir],[data-gps],.rr-turnogps')).toHaveCount(0);
+ await expect(rm.locator('.rm-gps,.rm-auto')).toHaveCount(0);
+ for(const p of [m,o])expect(await p.evaluate(()=>window.enviosGPS)).toEqual([]);
  await expect(rr.locator('a[target=_blank].rr-navegar')).toHaveCount(0);
- expect(s.errors).toEqual([]);await s.close();
-});
-
-test('GPS del turno: vínculo privado, señal, cierre y revocación de Overland',async({browser})=>{
- const s=await setup(browser),m=await s.open('Mateo',{width:390,height:844});
- await m.evaluate(()=>{
-  Object.defineProperty(navigator,'userAgent',{value:'iPhone'});
-  window.atajos=[];
-  document.addEventListener('click',e=>{
-   const a=e.target.closest('a[data-atajo]');
-   if(a){e.preventDefault();window.atajos.push(a.href)}
-  },true);
-  const prev=sb.rpc;let vinculado=false,hasta=null;
-  sb.rpc=async(n,a)=>{
-   if(n!=='gps_turno')return prev(n,a);
-   const ac=a.p_accion;
-   if(ac==='vincular')vinculado=true;
-   if(ac==='desvincular')vinculado=false;
-   if(ac==='iniciar')hasta=new Date(Date.now()+3600000).toISOString();
-   if(ac==='detener'&&window.sinRed)return {error:true};
-   if(ac==='detener')hasta=null;
-   return {data:{vinculado,hasta,turno:a.p_turno,senal:!!hasta,clave:ac==='vincular'?'a'.repeat(64):null}};
-  };
- });
- const abrir=()=>m.getByRole('button',{name:'Mi ruta',exact:true}).click();
- await abrir();const panel=m.locator('.rr-turnogps');
- await panel.getByText('GPS del turno').click();
- await panel.getByText('Generar clave del iPhone').click();
- await panel.getByText('Copiar dirección',{exact:true}).first().click();
- await expect(panel.getByLabel('Endpoint')).toHaveValue(/functions\/v1\/gps-overland$/);
- await panel.getByText('Copiar clave').click();await expect(panel.getByLabel('Access Token')).toHaveValue('a'.repeat(64));
- m.once('dialog',d=>d.accept());await panel.getByText(/Iniciar GPS/).click();
- await expect(panel).toContainText('Compartiendo');await expect(panel.locator('input')).toHaveCount(0);
- await m.getByRole('button',{name:'Cerrar mi ruta'}).click();await abrir();
- const inicio='shortcuts://run-shortcut?name=Marcial%20Iniciar',fin='shortcuts://run-shortcut?name=Marcial%20Terminar';
- const barra=m.locator('.rr-gps-bar'),stop=barra.getByText('Terminar GPS');
- await expect(stop).toBeVisible();
- await m.locator('.rr-vistas [data-vista=mapa]').click();
- await expect(stop).toBeVisible();
- expect(await m.evaluate(()=>window.atajos)).toEqual([inicio]);
- await m.evaluate(()=>window.sinRed=true);
- await stop.click();await expect(barra).toContainText('Sin confirmar');
- await m.evaluate(()=>window.sinRed=false);
- await stop.click();await expect(barra).toContainText('Oficina desconectada');
- expect(await m.evaluate(()=>window.atajos)).toEqual([inicio,fin,fin]);
- await m.locator('.rr-vistas [data-vista=entrega]').click();
- await panel.getByText('GPS del turno').click();
- await panel.getByText('Configurar iPhone').click();
- m.once('dialog',d=>d.accept());await panel.getByText('Desvincular iPhone').click();
- await expect(panel).toContainText('Generar clave del iPhone');
  expect(s.errors).toEqual([]);await s.close();
 });

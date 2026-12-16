@@ -9,7 +9,3 @@ verify_jwt = true
 # Lee fotos de facturas de proveedor para Stock (solo stock_acceso). Usa ANTHROPIC_API_KEY.
 [functions.stock-factura]
 verify_jwt = true
-
-# Overland usa un token de dispositivo de solo envío verificado por la función.
-[functions.gps-overland]
-verify_jwt = false

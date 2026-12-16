@@ -12,122 +12,6 @@
  const completa=p=>p.extra?!!p.hecha:p.pedidos.length>0&&p.pedidos.every(x=>x.entrega?.entregado);
  const siguiente=()=>datos.find(p=>!completa(p));
  let guia=null,watch=null,gps=null;
- let dispositivo=null,claveGPS='',revisionGPS=0,operandoGPS=false,relojClave;
- let cierreGPS='',terminando=false;
- const enlaceGPS=(a,t)=>'<a data-atajo="'+a+'" href="shortcuts://run-shortcut?name=Marcial%20'+(a==='iniciar'?'Iniciar':'Terminar')+'">'+t+'</a>';
- function ejecutarGPS(a){
-  if(!/iPhone/i.test(navigator.userAgent))return;
-  try{root.querySelector('[data-atajo="'+a+'"]')?.click()}catch{}
- }
- function resetGPS(){
-  cierreGPS='';terminando=false;
-  revisionGPS++;clearTimeout(relojClave);claveGPS='';dispositivo=null;operandoGPS=false;
- }
- function pintarGPS(){
-  const panel=root?.querySelector('.rr-turnogps');if(!panel)return;
-  const d=dispositivo,activo=d?.hasta&&Date.parse(d.hasta)>Date.now();
-  const turnoNombre=t=>t==='manana'?'Mañana':t==='tarde'?'Tarde':'Sin turno';
-  const estado=activo?(d.senal?'Compartiendo':'Esperando GPS')+' · '+turnoNombre(d.turno):'GPS del turno';
-  panel.querySelector('summary').textContent=estado;
-  panel.classList.toggle('rr-gps-on',!!activo);
-  const boton=root.querySelector('[data-rr=compartir]');
-  if(boton)boton.hidden=!!activo||state.who!=='Mateo'||fecha!==hoyArg();
-  const accion=(a,t)=>'<button type="button" data-gps="'+a+'">'+t+'</button>';
-  const barra=root.querySelector('.rr-gps-bar');
-  barra.hidden=!activo&&!cierreGPS;
-  const aviso=cierreGPS==='error'?'Sin confirmar el cierre. Reintentá con conexión.':activo?estado:'Oficina desconectada';
-  const fin=enlaceGPS('detener','Detener en iPhone');
-  const contenido='<div><strong>'+aviso+'</strong>'+(!activo||cierreGPS?fin:!d.senal?enlaceGPS('iniciar','Reintentar inicio en iPhone'):'')+'</div>'+
-   (terminando?'<span>Cerrando…</span>':activo||cierreGPS==='error'?accion('detener','Terminar GPS'):accion('ocultar','Cerrar aviso'));
-  if(barra.hidden)barra.replaceChildren();else if(barra.innerHTML!==contenido)barra.innerHTML=contenido;
-  const copiar=accion('url','Copiar dirección');
-  const configurar='<p>En <a href="https://apps.apple.com/ar/app/overland-gps-tracker/id1292426766" target="_blank" rel="noopener">Overland</a> abrí Settings → Server. Pegá la dirección en Endpoint y la clave en Access Token. No compartas la clave.</p>'+
-   '<p>Dejá Tracking Enabled apagado fuera del viaje. En Atajos del iPhone (iOS 17 o posterior) creá estos dos atajos con acciones de Overland y estos nombres exactos.</p><p><b>Marcial Iniciar</b> → Start Trip (Auto)<br><b>Marcial Terminar</b> → End Trip</p>';
-  const html=!d?accion('estado','Consultar estado'):activo?
-   '<p>Oficina puede ver tu ubicación con la pantalla bloqueada hasta las '+esc(RepartoMapa.horaTransito(new Date(d.hasta).getTime()))+'. Al volver, tocá Terminar GPS. Si Atajos no se abre, usá el enlace del iPhone.</p>'+enlaceGPS('iniciar','Ejecutar inicio en iPhone')+accion('estado','Actualizar GPS'):
-   '<p>Compartí tu ubicación con oficina durante el reparto de hoy, incluso con el iPhone bloqueado.</p>'+
-   (!d.vinculado?configurar+copiar+accion('vincular','Generar clave del iPhone'):
-   (claveGPS?configurar+copiar+accion('clave','Copiar clave')+'<p>Disponible 10 minutos o hasta que cierres Mi ruta. Pegala sin agregar “Bearer”.</p>':'')+
-   accion('iniciar','Iniciar GPS · '+turnoNombre(turno))+
-   '<p>Configurá Atajos una sola vez. Al volver, tocá Terminar GPS. Si quedó un viaje abierto, usá este enlace.</p>'+enlaceGPS('detener','Detener en iPhone')+
-   '<details><summary>Configurar iPhone</summary>'+configurar+copiar+accion('vincular','Renovar clave')+accion('desvincular','Desvincular iPhone')+'</details>');
-  const cuerpo=panel.querySelector('.rr-gps-contenido');if(cuerpo.innerHTML!==html)cuerpo.innerHTML=html;
- }
- async function gpsTurno(a){
-  const panel=root?.querySelector('.rr-turnogps');if(!panel||terminando)return;
-  if(a==='ocultar'){cierreGPS='';pintarGPS();return}
-  if(operandoGPS&&a!=='detener')return;
-  if(a==='detener'){terminando=true;if(envio)apagar();pintarGPS()}
-  const nota=panel.querySelector('[role=status]');
-  if(a==='url'||a==='clave'){
-   const valor=a==='url'?SB_URL.replace(/\/$/,'')+'/functions/v1/gps-overland':claveGPS;
-   if(!valor)return;
-   const campo=document.createElement('input');campo.type='text';campo.readOnly=true;
-   campo.value=valor;campo.setAttribute('aria-label',a==='url'?'Endpoint':'Access Token');
-   nota.textContent='Mantené presionado, copiá y pegá en '+(a==='url'?'Endpoint':'Access Token')+'.';
-   nota.append(campo);campo.focus();campo.select();
-   return;
-  }
-  if(a==='iniciar'&&!confirm('¿Compartir la ubicación con oficina durante este turno, incluso en segundo plano? Termina al finalizar el GPS, como máximo en 8 horas o a medianoche.'))return;
-  if((a==='desvincular'||a==='vincular'&&dispositivo?.vinculado)&&!confirm('¿Anular la clave anterior del iPhone?'))return;
-  const rev=++revisionGPS;operandoGPS=true;
-  if(a!=='estado')nota.textContent='Guardando…';
-  try{
-   if(a==='detener'&&navigator.onLine===false)throw Error();
-   const {data,error}=await rpc('gps_turno',{p_accion:a,p_turno:turno});
-   if(rev!==revisionGPS)return;
-   if(error||typeof data?.vinculado!=='boolean')throw Error();
-   if(a!=='estado')claveGPS='';
-   if(data.clave){
-    claveGPS=data.clave;delete data.clave;clearTimeout(relojClave);
-    relojClave=setTimeout(()=>{claveGPS='';nota.textContent='';pintarGPS()},600000);
-   }
-   if(data.hasta&&envio)apagar();
-   if(a==='detener'&&data.hasta)throw Error();
-   if(a==='detener'||(a==='estado'&&dispositivo?.hasta&&!data.hasta))cierreGPS='fin';
-   if(a==='iniciar'||a==='desvincular')cierreGPS='';
-   terminando=false;dispositivo=data;pintarGPS();
-   if(a==='detener'||(a==='iniciar'&&data.hasta))ejecutarGPS(a);
-   if(a!=='estado'||nota.dataset.error)nota.textContent=a==='detener'?'Oficina desconectada. Si Atajos no se abrió, tocá Detener en iPhone.':'';
-   delete nota.dataset.error;
-  }catch{
-   if(rev===revisionGPS&&a==='detener'){
-    terminando=false;cierreGPS='error';pintarGPS();ejecutarGPS(a);
-   }
-   if(rev===revisionGPS){nota.dataset.error='1';nota.textContent='No se pudo verificar el GPS. Revisá tu conexión y volvé a intentar.'}
-  }finally{if(rev===revisionGPS)operandoGPS=false}
- }
- let envio=null;
- function compartir(){
-  if(envio){apagar();return}
-  if(!guia||state.who!=='Mateo'||fecha!==hoyArg())return;
-  if(!confirm('¿Compartir tu ubicación con los administradores de Marcial durante este tramo? Se corta al salir de la guía. Podés detenerla en cualquier momento.'))return;
-  envio={sesion:crypto.randomUUID(),turno,ultimo:0};
-  compartirTexto('Esperando GPS');
-  publicar();
- }
- function compartirTexto(t){
-  const b=root?.querySelector('[data-rr=compartir]');if(!b)return;
-  b.textContent=envio?t+' · Detener':'Compartir con oficina';
-  b.setAttribute('aria-pressed',String(!!envio));
- }
- function apagar(){
-  const e=envio;envio=null;compartirTexto();
-  if(e)rpc('gps_tramo_enviar',{p_sesion:e.sesion,p_turno:e.turno,p_lat:null,p_lng:null}).catch(()=>{});
- }
- async function publicar(){
-  const e=envio;
-  if(!e||document.hidden||e.ocupado||!guia?.pos||Date.now()-guia.instante>12000||Date.now()-e.ultimo<4000)return;
-  e.ocupado=true;e.ultimo=Date.now();
-  const args={p_sesion:e.sesion,p_turno:e.turno,p_lat:guia.pos[0],p_lng:guia.pos[1]};
-  try{
-   const {data,error}=await rpc('gps_tramo_enviar',args);
-   if(envio!==e){await rpc('gps_tramo_enviar',{...args,p_lat:null,p_lng:null});return}
-   compartirTexto(data&&!error?'Compartiendo':'Sin conexión');
-  }catch{if(envio===e)compartirTexto('Sin conexión')}finally{e.ocupado=false}
- }
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&envio)apagar()});
- window.addEventListener('pagehide',()=>{if(envio)apagar()});
  const metros=n=>n>=1000?(n/1000).toFixed(1).replace('.',',')+' km':Math.round(n/10)*10+' m';
  function indicaciones(calles){
   let avance=0;const pasos=[];
@@ -186,7 +70,6 @@
   mapa._rutaKey=null;pintar();pintarMapa(true);
  }
  function finGuia(){
-  if(envio)apagar();
   if(guia?.voz)window.speechSynthesis?.cancel();
   clearInterval(guia?.reloj);
   if(watch!=null)navigator.geolocation.clearWatch(watch);
@@ -199,15 +82,12 @@
   finGuia();
   const g=guia={id,nota:'Buscando ubicación…',detalle:'',inicio:Date.now(),desvios:0};
   root.querySelector('.rr-giro').textContent='';
-  root.querySelector('[data-rr=compartir]').hidden=state.who!=='Mateo'||fecha!==hoyArg()||Date.parse(dispositivo?.hasta)>Date.now();
-  compartirTexto();
   const audio=root.querySelector('[data-rr=voz]');
   audio.hidden=!window.speechSynthesis;audio.setAttribute('aria-pressed','false');audio.textContent='Voz';
   g.reloj=setInterval(()=>{
    if(g.pos&&Date.now()-g.instante>15000){
     root.querySelector('.rr-giro').textContent='GPS sin actualizar';
-    if(envio)compartirTexto('Sin GPS');
-   }else publicar();
+   }
   },5000);
   mapa._rutaKey=null;
   mostrarVista('mapa');pintar();pintarMapa(true);
@@ -219,7 +99,7 @@
    if(!gps)gps=L.circleMarker(pos,{radius:9,color:'white',fillColor:'#125be0',fillOpacity:1,weight:3}).addTo(mapa).bindTooltip('Tu ubicación');
    gps.setLatLng(pos);
    if(c.accuracy>80){root.querySelector('.rr-giro').textContent='GPS impreciso';return}
-   g.pos=pos;g.instante=Date.now();publicar();
+   g.pos=pos;g.instante=Date.now();
    if(vista==='mapa')mapa.setView(pos,17,{animate:false});
    actualizarGuia();
    if(!g.origen){
@@ -264,7 +144,6 @@
  }
  async function rpc(nombre,args){let limite;try{return await Promise.race([sb.rpc(nombre,args),new Promise((_,rechazar)=>{limite=setTimeout(()=>rechazar(new Error('La conexión demoró demasiado. Reintentá.')),15000);})]);}finally{clearTimeout(limite);}}
  function cerrar(){
-  resetGPS();
   finGuia();
   clearInterval(timer);clearTimeout(avisoTimer);observador?.disconnect();observador=null;
   if(canal)sb.removeChannel(canal);canal=null;ctrl?.abort();mapa?.remove();mapa=null;capa=null;linea=null;
@@ -281,17 +160,15 @@
   root.innerHTML=`<header class="rr-cab"><div class="rr-marca">${icono('truck')}<h2>${puedeOperar()?'Mi ruta':'Entregas y cobros'}</h2></div><div class="rr-avance"></div><button class="rr-icono" data-rr="actualizar" aria-label="Actualizar ruta">${icono('refresh-cw')}</button><button class="rr-icono" data-rr="cerrar" aria-label="Cerrar mi ruta">${icono('x')}</button></header>
    <div class="rr-turnos" role="group" aria-label="Turno de la ruta">${[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno']].map(([v,t])=>`<button data-rr="turno" data-turno="${v}" aria-pressed="${turno===v}">${t}</button>`).join('')}</div>
    <div class="rr-vistas" aria-label="Vista de ruta"><button data-rr="vista" data-vista="entrega" aria-pressed="true">${icono('package')}Entrega</button><button data-rr="vista" data-vista="mapa" aria-pressed="false">${icono('map-pin')}Mapa</button></div>
-   <div class="rr-gps-bar" role="status" hidden></div><div class="rr-origen" hidden></div><div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
-   <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-guia" hidden><strong class="rr-giro"></strong><span></span><div><button data-rr="voz">Voz</button><button data-rr="recalcular">Recalcular</button><button data-rr="compartir" hidden>Compartir con oficina</button></div></div><div class="rr-mapa-destino"></div></div><div class="rr-panel">${state.who==='Mateo'&&fecha===hoyArg()?'<details class="rr-turnogps"><summary>GPS del turno</summary><div class="rr-gps-contenido"></div><small role="status"></small></details>':''}<div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
+   <div class="rr-origen" hidden></div><div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
+   <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-guia" hidden><strong class="rr-giro"></strong><span></span><div><button data-rr="voz">Voz</button><button data-rr="recalcular">Recalcular</button></div></div><div class="rr-mapa-destino"></div></div><div class="rr-panel"><div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
   document.body.classList.add('rr-abierto');document.body.append(root);if(!puedeOperar())root.classList.add('rr-consulta');root.querySelector('[data-rr="cerrar"]').focus({preventScroll:true});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();cerrar();}});
   root.addEventListener('click',e=>{
-   const gpsBtn=e.target.closest('[data-gps]');if(gpsBtn){gpsTurno(gpsBtn.dataset.gps);return}
    const b=e.target.closest('[data-rr]');if(!b||b.disabled)return;
    const a=b.dataset.rr;if(a==='cerrar'){cerrar();return;}if(a==='actualizar'){cargar();return;}
    if(a==='navegar')navegar(b.dataset.id);
    if(a==='recalcular')recalcular();
-   if(a==='compartir')compartir();
    if(a==='voz'&&guia){
     guia.voz=!guia.voz;b.textContent=guia.voz?'Silenciar':'Voz';b.setAttribute('aria-pressed',String(guia.voz));
     if(guia.voz)voz(root.querySelector('.rr-giro').textContent||'Guía activada');else speechSynthesis.cancel();
@@ -310,10 +187,9 @@
    if(a==='entregar'||a==='deshacer')marcar(b.dataset.pedido,a==='entregar');
   });
   const abierta=root;await cargar(turnoElegido===undefined);if(root!==abierta)return;
-  pintarGPS();if(state.who==='Mateo')gpsTurno('estado');
   canal=sb.channel('mi-ruta-'+Date.now());
   for(const t of ['ruta_entregas','ruta_llegadas','rutas_turno','pedidos','prep_cola','prep_items','pedido_items'])canal.on('postgres_changes',{event:'*',schema:'public',table:t},()=>cargar());
-  canal.subscribe();timer=setInterval(()=>{if(!document.hidden){cargar();if(state.who==='Mateo')gpsTurno('estado');}},20000);
+  canal.subscribe();timer=setInterval(()=>{if(!document.hidden){cargar();}},20000);
   try{
    await RepartoMapa.cargarLeaflet();if(root!==abierta)return;
    mapa=L.map(root.querySelector('.rr-mapa')).setView([-31.64,-60.70],12);
