@@ -11,7 +11,38 @@
  const elecciones=new Map();
  const completa=p=>p.extra?!!p.hecha:p.pedidos.length>0&&p.pedidos.every(x=>x.entrega?.entregado);
  const siguiente=()=>datos.find(p=>!completa(p));
+ let guia=null,watch=null,gps=null;
+ function finGuia(){
+  if(watch!=null)navigator.geolocation.clearWatch(watch);
+  watch=null;gps?.remove();gps=null;guia=null;
+  const info=root?.querySelector('.rr-guia');if(info)info.hidden=true;
+ }
+ function navegar(id){
+  const destino=id==='deposito'?deposito:datos.find(p=>p.id===id);
+  if(!mapa||!conPin(destino)){aviso('Esperá a que cargue el mapa y volvé a intentar.');return}
+  finGuia();
+  const g=guia={id,nota:'Buscando ubicación…',detalle:''};
+  mapa._rutaKey=null;
+  mostrarVista('mapa');pintar();pintarMapa(true);
+  const manual=()=>{if(guia!==g||g.origen)return;g.nota='Sin GPS · origen previsto';pintar();};
+  if(!navigator.geolocation){manual();return}
+  watch=navigator.geolocation.watchPosition(({coords:c})=>{
+   if(guia!==g)return;
+   const pos=[c.latitude,c.longitude];
+   if(!gps)gps=L.circleMarker(pos,{radius:9,color:'white',fillColor:'#125be0',fillOpacity:1,weight:3}).addTo(mapa).bindTooltip('Tu ubicación');
+   gps.setLatLng(pos);
+   if(!g.origen){
+    g.origen={id:'gps',nombre:'Tu ubicación',latitud:c.latitude,longitud:c.longitude};
+    g.nota='Desde tu ubicación';g.detalle='';pintar();pintarMapa(true);
+   }
+  },manual,{enableHighAccuracy:true,timeout:9000,maximumAge:10000});
+ }
  function tramoActual(){
+  if(guia){
+   const i=guia.id==='deposito'?datos.length:datos.findIndex(p=>p.id===guia.id);
+   if(i<0||!datos.length||datos[i]&&completa(datos[i])||guia.id==='deposito'&&siguiente())finGuia();
+   else return {origen:guia.origen||(i?datos[i-1]:deposito),destino:datos[i]||deposito,numero:i+1,regreso:i===datos.length};
+  }
   if(!datos.length)return null;
   const proxima=siguiente(),i=proxima?datos.indexOf(proxima):datos.length;
   return {origen:i?datos[i-1]:deposito,destino:proxima||deposito,numero:i+1,regreso:!proxima};
@@ -31,6 +62,7 @@
   root.querySelector('.rr-panel').scrollTop=0;
  }
  function mostrarVista(nueva){
+  if(nueva!=='mapa'&&guia){finGuia();pintar();pintarMapa(true);}
   vista=nueva;if(!root)return;root.dataset.vista=vista;
   root.querySelectorAll('[data-rr="vista"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.vista===vista)));
   if(vista==='mapa')requestAnimationFrame(()=>{mapa?.invalidateSize();centrarMapa();});
@@ -41,6 +73,7 @@
  }
  async function rpc(nombre,args){let limite;try{return await Promise.race([sb.rpc(nombre,args),new Promise((_,rechazar)=>{limite=setTimeout(()=>rechazar(new Error('La conexión demoró demasiado. Reintentá.')),15000);})]);}finally{clearTimeout(limite);}}
  function cerrar(){
+  finGuia();
   clearInterval(timer);clearTimeout(avisoTimer);observador?.disconnect();observador=null;
   if(canal)sb.removeChannel(canal);canal=null;ctrl?.abort();mapa?.remove();mapa=null;capa=null;linea=null;
   root?.remove();root=null;datos=[];seleccion=null;elecciones.clear();cargando=false;guardando=false;llegando=false;ultimoHtml='';ultimoAvance='';
@@ -54,12 +87,14 @@
    <div class="rr-turnos" role="group" aria-label="Turno de la ruta">${[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno']].map(([v,t])=>`<button data-rr="turno" data-turno="${v}" aria-pressed="${turno===v}">${t}</button>`).join('')}</div>
    <div class="rr-vistas" aria-label="Vista de ruta"><button data-rr="vista" data-vista="entrega" aria-pressed="true">${icono('package')}Entrega</button><button data-rr="vista" data-vista="mapa" aria-pressed="false">${icono('map-pin')}Mapa</button></div>
    <div class="rr-origen" hidden></div><div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
-   <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-mapa-destino"></div></div><div class="rr-panel"><div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
+   <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-guia" hidden><span></span><button data-rr="recalcular">Recalcular</button></div><div class="rr-mapa-destino"></div></div><div class="rr-panel"><div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
   document.body.classList.add('rr-abierto');document.body.append(root);if(!puedeOperar())root.classList.add('rr-consulta');root.querySelector('[data-rr="cerrar"]').focus({preventScroll:true});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();cerrar();}});
   root.addEventListener('click',e=>{
    const b=e.target.closest('[data-rr]');if(!b||b.disabled)return;
    const a=b.dataset.rr;if(a==='cerrar'){cerrar();return;}if(a==='actualizar'){cargar();return;}
+   if(a==='navegar')navegar(b.dataset.id);
+   if(a==='recalcular'&&guia)navegar(guia.id);
    if(a==='vista')mostrarVista(b.dataset.vista);
    if(a==='turno'&&!guardando&&!llegando){if(b.dataset.turno!==turno)abrir(fecha,b.dataset.turno);return;}
    if(a==='centrar')centrarMapa();
@@ -160,12 +195,12 @@
   if(avance!==ultimoAvance){root.querySelector('.rr-avance').innerHTML=avance;ultimoAvance=avance;}
   root.querySelectorAll('[data-rr="turno"]').forEach(b=>b.disabled=guardando||llegando);
   const p=datos.find(p=>p.id===seleccion)||siguiente(),actual=root.querySelector('.rr-actual');let html;
-  if(!p&&datos.length)html=`<div class="rr-destino rr-destino-hecho rr-regreso"><span class="rr-etiqueta">ENTREGAS COMPLETADAS</span>${icono('house')}<h2>Volvemos al depósito</h2><b>Distribuidora Marcial</b><p class="rr-direccion">${icono('map-pin')}${deposito.direccion}</p><a class="rr-navegar" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${deposito.latitud},${deposito.longitud}">${icono('arrow-up-right')}Volver a Distribuidora Marcial</a></div>`;
+  if(!p&&datos.length)html=`<div class="rr-destino rr-destino-hecho rr-regreso"><span class="rr-etiqueta">ENTREGAS COMPLETADAS</span>${icono('house')}<h2>Volvemos al depósito</h2><b>Distribuidora Marcial</b><p class="rr-direccion">${icono('map-pin')}${deposito.direccion}</p><button class="rr-navegar" data-rr="navegar" data-id="${esc(deposito.id)}">${icono('arrow-up-right')}Volver a Distribuidora Marcial</button></div>`;
   else if(!p)html=`<div class="rr-vacia">${icono('truck')}<h2>Sin ruta en este turno</h2><p>Revisá el turno. Sin una ruta guardada, los pedidos aparecen al cargar y despachar.</p></div>`;
   else{
    const n=datos.indexOf(p)+1,hecha=completa(p),llego=!!p.llegada_en;
    html=`<div class="rr-destino ${hecha?'rr-destino-hecho':llego?'rr-destino-llegada':''}"><span class="rr-etiqueta">${p.extra?(hecha?'TAREA REALIZADA':'PARADA EXTRA'):hechos===lista.length&&lista.length?'RUTA COMPLETADA':hecha?'ENTREGADO':llego?'YA ESTÁS ACÁ':'PRÓXIMA ENTREGA'} · ${n}/${datos.length}</span><h2>${esc(p.nombre)}</h2>${p.alias?`<b>${esc(p.alias)}</b>`:''}<p class="rr-direccion">${icono('map-pin')}${esc(p.direccion||'Sin dirección')}</p>
-    ${!hecha&&conPin(p)?`<a class="rr-navegar" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.latitud},${p.longitud}">${icono('arrow-up-right')}Cómo llegar</a>`:''}
+    ${!hecha&&conPin(p)?`<button class="rr-navegar" data-rr="navegar" data-id="${esc(p.id)}">${icono('arrow-up-right')}Cómo llegar</button>`:''}
     ${!hecha&&!conPin(p)?'<p class="rr-sin-pin">Sin pin confirmado · Revisá la dirección antes de salir.</p>':''}
     ${p.extra&&puedeOperar()&&window.PuestosMarcial?.permite('reparto.ruta')!==false&&window.PuestosMarcial?.permite(hecha?'reparto.deshacer':'reparto.entregar')!==false?`<button class="${hecha?'rr-deshacer':'rr-llegue'}" data-rr="tarea" data-id="${esc(p.id)}" ${guardando?'disabled':''}>${hecha?'Deshacer tarea':'Marcar como realizada'}</button>`:''}
     ${!p.extra&&!hecha&&!llego?`<button class="rr-llegue" data-rr="llegue" ${llegando?'disabled':''}>${icono(llegando?'refresh-cw':'map-pin')}<span>${llegando?'Guardando…':'LLEGUÉ'}</span>${icono('arrow-right')}</button>`:''}</div>
@@ -192,23 +227,36 @@
   const paradas=datos.map((p,i)=>`<button data-rr="parada" data-id="${esc(p.id)}" aria-current="${p.id===seleccion?'step':'false'}" class="${completa(p)?'rr-finalizada':''}" ${guardando||llegando?'disabled':''}><b>${completa(p)?'✓':i+1}</b><span>${p.extra?'Tarea · ':''}${esc(p.nombre)}${p.alias?' · '+esc(p.alias):''}<small>${esc(p.direccion||'')}</small></span>${icono('chevron-right')}</button>`).join('');
   const panelParadas=root.querySelector('.rr-paradas>div');if(panelParadas.innerHTML!==paradas)panelParadas.innerHTML=paradas;
   const t=tramoActual(),destino=root.querySelector('.rr-mapa-destino'),tarjeta=t?`<button data-rr="parada" data-id="${esc(t.destino.id)}"><span><small>${t.regreso?'Regreso al depósito':t.destino.llegada_en?'En el cliente':`Tramo ${t.numero-1} → ${t.numero} · Próxima entrega`}</small><b>${esc(t.destino.nombre)}</b></span>${icono('arrow-right')}</button>`:'';
+  const info=root.querySelector('.rr-guia');info.hidden=!guia;
+  if(guia)info.querySelector('span').textContent=[guia.nota,guia.detalle].filter(Boolean).join(' · ');
   if(destino.innerHTML!==tarjeta)destino.innerHTML=tarjeta;
  }
- function pintarMapa(centrar=false){
+ async function pintarMapa(centrar=false){
   if(!mapa||!capa)return;capa.clearLayers();const t=tramoActual(),par=t?[t.origen,t.destino]:[],puntos=[];
   par.forEach((p,i)=>{if(!conPin(p))return;puntos.push([Number(p.latitud),Number(p.longitud)]);
-   const icon=L.divIcon({className:'rr-pin '+(i?'rr-pin-actual':'rr-pin-hecho'),html:p.id==='deposito'?'0':String(datos.indexOf(p)+1),iconSize:[36,36],iconAnchor:[18,18]});
+   if(p.id==='gps')return;const icon=L.divIcon({className:'rr-pin '+(i?'rr-pin-actual':'rr-pin-hecho'),html:p.id==='deposito'?'0':String(datos.indexOf(p)+1),iconSize:[36,36],iconAnchor:[18,18]});
    L.marker([p.latitud,p.longitud],{icon,title:p.nombre}).bindTooltip(esc(p.nombre)).on('click',()=>elegirParada(p.id)).addTo(capa);});
-  const key=JSON.stringify(puntos),cambio=mapa._rutaKey!==key;
+  const key=JSON.stringify([puntos,!!guia,guia?.origen?.id]),cambio=mapa._rutaKey!==key;
   if(centrar||cambio)centrarMapa();
   if(!cambio)return;mapa._rutaKey=key;ctrl?.abort();ctrl=new AbortController();const signal=ctrl.signal;
   if(linea){mapa.removeLayer(linea);linea=null;}if(puntos.length!==2)return;
   const coords=puntos.map(([lat,lng])=>`${lng},${lat}`).join(';');
+  if(guia&&guia.origen){
+   const enCurso=guia,live=await RepartoMapa.transito('ruta',par);
+   if(signal.aborted||!mapa||guia!==enCurso)return;
+   if(live){
+    guia.detalle=Math.ceil(live.dur/60)+' min · TomTom '+RepartoMapa.horaTransito(live.hora);
+    linea=L.polyline(live.linea,{color:'#1769d6',weight:5,interactive:false}).addTo(mapa);
+    pintar();return;
+   }
+  }
   const actualCtrl=ctrl,limite=setTimeout(()=>actualCtrl.abort(),10000);
   fetch('https://router.project-osrm.org/route/v1/driving/'+coords+'?overview=full&geometries=geojson',{signal}).then(r=>r.json()).then(j=>{
-   if(signal.aborted||!mapa||mapa._rutaKey!==key||!j.routes?.[0]?.geometry)return;
+   if(signal.aborted||!mapa||mapa._rutaKey!==key)return;
+   if(!j.routes?.[0]?.geometry)throw Error();
+   if(guia){guia.detalle=(Number.isFinite(j.routes[0].duration)?Math.ceil(j.routes[0].duration/60)+' min · ':'')+'Sin tránsito en vivo';pintar();}
    linea=L.polyline(j.routes[0].geometry.coordinates.map(([lng,lat])=>[lat,lng]),{color:'#1769d6',weight:5,interactive:false}).addTo(mapa);
-  }).catch(()=>{}).finally(()=>clearTimeout(limite));
+  }).catch(()=>{if(guia&&ctrl===actualCtrl){guia.detalle='No se pudo trazar el recorrido';pintar();}}).finally(()=>clearTimeout(limite));
  }
  window.RutaRepartidor=Object.freeze({abrir,cerrar});
 })();

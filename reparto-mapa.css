@@ -202,3 +202,5 @@ body.mapa-visible #installBar{display:none!important}
 .rm .rm-extra [data-rm=extra]{width:auto;padding:0 10px;background:#f5eeff;color:#572980}
 .rm .rm-ops .rm-quitar:is(:active,:hover){transform:none;transition:none}
 .rm-trazo{transition:none}
+
+.rm-vivo{min-height:44px;gap:6px;color:#475f78}.rm .rm-vivo button{min-height:38px;font-size:13px;color:#155389;background:white;border:1px solid #bfd1e3;border-radius:10px;padding:6px 10px}
