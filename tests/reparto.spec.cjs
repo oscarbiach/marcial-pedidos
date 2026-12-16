@@ -3097,3 +3097,34 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
  await expect(rr.locator('a[target=_blank].rr-navegar')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
+
+test('GPS del turno: vínculo privado, señal, cierre y revocación de Overland',async({browser})=>{
+ const s=await setup(browser),m=await s.open('Mateo',{width:390,height:844});
+ await m.evaluate(()=>{
+  const prev=sb.rpc;let vinculado=false,hasta=null;
+  sb.rpc=async(n,a)=>{
+   if(n!=='gps_turno')return prev(n,a);
+   const ac=a.p_accion;
+   if(ac==='vincular')vinculado=true;
+   if(ac==='desvincular')vinculado=false;
+   if(ac==='iniciar')hasta=new Date(Date.now()+3600000).toISOString();
+   if(ac==='detener')hasta=null;
+   return {data:{vinculado,hasta,turno:a.p_turno,senal:!!hasta,clave:ac==='vincular'?'a'.repeat(64):null}};
+  };
+ });
+ const abrir=()=>m.getByRole('button',{name:'Mi ruta',exact:true}).click();
+ await abrir();const panel=m.locator('.rr-turnogps');
+ await panel.getByText('GPS del turno').click();
+ await panel.getByText('Generar clave del iPhone').click();
+ await panel.getByText('Copiar dirección',{exact:true}).first().click();
+ await expect(panel.getByLabel('Endpoint')).toHaveValue(/functions\/v1\/gps-overland$/);
+ await panel.getByText('Copiar clave').click();await expect(panel.getByLabel('Access Token')).toHaveValue('a'.repeat(64));
+ m.once('dialog',d=>d.accept());await panel.getByText(/Iniciar GPS/).click();
+ await expect(panel).toContainText('Compartiendo');await expect(panel.locator('input')).toHaveCount(0);
+ await m.getByRole('button',{name:'Cerrar mi ruta'}).click();await abrir();
+ await panel.getByText(/Compartiendo/).click();await panel.getByText('Finalizar GPS').click();
+ await panel.getByText('Configurar iPhone').click();
+ m.once('dialog',d=>d.accept());await panel.getByText('Desvincular iPhone').click();
+ await expect(panel).toContainText('Generar clave del iPhone');
+ expect(s.errors).toEqual([]);await s.close();
+});
