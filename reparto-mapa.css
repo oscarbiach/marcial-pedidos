@@ -204,3 +204,6 @@ body.mapa-visible #installBar{display:none!important}
 .rm-trazo{transition:none}
 
 .rm-vivo{min-height:44px;gap:6px;color:#475f78}.rm .rm-vivo button{min-height:38px;font-size:13px;color:#155389;background:white;border:1px solid #bfd1e3;border-radius:10px;padding:6px 10px}
+
+.rm .rm-gps:not([hidden]){position:absolute;z-index:500;top:12px;right:12px;color:white;background:#075f56;border:2px solid white;box-shadow:0 3px 14px #09274130}
+.rm .rm-gps[hidden]{display:none}.rm-auto{background:#075f56;border-radius:50%;padding:6px;border:2px solid white;box-shadow:0 3px 10px #102b4666;transition:transform 1s linear}
