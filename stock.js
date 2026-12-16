@@ -64,7 +64,7 @@
   function pintarAcceso(ok) {
     E.ok = ok;
     // El monitor solo consulta pedidos existentes; no concede administración de stock.
-    const monitor = !!ok || (['Juan Marcos', 'PASILLO'].includes(st()?.who) && !!st()?.pin);
+    const monitor = window.PuestosMarcial?.visibleTab('stock') ?? (!!ok || (['Juan Marcos', 'PASILLO'].includes(st()?.who) && !!st()?.pin));
     document.body.classList.toggle('stock-visible', monitor);
     if (!monitor && typeof activeTab !== 'undefined' && activeTab === 'stock' && typeof setTab === 'function') setTab('pedidos');
   }
@@ -1148,7 +1148,7 @@
 
   let tBuscar = null;
   window.StockUI = {
-    aplicarAcceso, abrir, cargar: () => cargar(), render,
+    aplicarAcceso, actualizarPermisos:()=>pintarAcceso(E.ok), abrir, cargar: () => cargar(), render,
     ver(v) { E.vista = v; render(); window.scrollTo(0, 0); },
     buscar(q) { E.q = q; clearTimeout(tBuscar); tBuscar = setTimeout(() => { render(); const i = raiz().querySelector('.st-buscar'); if (i) { i.focus(); i.setSelectionRange(q.length, q.length); } }, 200); },
     setMarca(m) { E.marca = m; render(); },

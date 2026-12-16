@@ -1,7 +1,7 @@
 (function(){
  'use strict';
  const E={who:null,epoch:0,data:null,calculos:[],semana:null,actual:true,registro:false,busy:false,loading:false,error:'',pending:null,pagoOps:new Map(),timer:null};
- const $=id=>document.getElementById(id),permitido=()=>['Oscar','Juan Marcos','Joaquin'].includes(state.who);
+ const $=id=>document.getElementById(id),permitido=()=>window.PuestosMarcial?.visibleTab('bitacora')??['Oscar','Juan Marcos','Joaquin'].includes(state.who);
  const horas=s=>{const m=Math.floor(Number(s||0)/60);return `${Math.floor(m/60)} h ${String(m%60).padStart(2,'0')} min`;};
  const fecha=t=>t?new Date(t).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'En curso';
  const local=t=>t?new Date(new Date(t).getTime()-10800000).toISOString().slice(0,16):'';
@@ -14,7 +14,7 @@
  async function rpc(n,a){const r=await RepartoRed.pedir(sb.rpc(n,a));if(r.error){const e=new Error(r.error.message);e.confirmado=true;throw e;}return r.data;}
  function iniciar(){
   document.body.classList.toggle('bitacora-visible',permitido());
-  if(E.who===state.who)return;E.who=state.who;E.epoch++;E.data=null;E.calculos=[];E.semana=null;E.actual=true;E.registro=false;E.busy=E.loading=false;E.error='';E.pending=null;
+  if(E.who===state.who&&E.acceso===permitido())return;E.acceso=permitido();E.who=state.who;E.epoch++;E.data=null;E.calculos=[];E.semana=null;E.actual=true;E.registro=false;E.busy=E.loading=false;E.error='';E.pending=null;
   limpiarDiario();clearInterval(E.timer);clearInterval(E.reloj);$('bt-modal')?.remove();$('bt-raiz').innerHTML='';
   try{E.pending=JSON.parse(sessionStorage.getItem(clave())||'null');}catch(e){}
  }
@@ -28,7 +28,7 @@
    const d=await rpc('bitacora_leer',{p_semana:E.diaria?E.dia:E.actual?null:E.semana});
    if(!vigente())return;
    const leidoEn=Date.now();
-   const calculos=!E.diaria&&d.yo.rol==='supervisor'?await rpc('bitacora_calculos_leer',{p_semana:d.semana}):[];
+   const calculos=!E.diaria&&d.yo.rol==='supervisor'&&window.PuestosMarcial?.permite('bitacora.calcular')!==false?await rpc('bitacora_calculos_leer',{p_semana:d.semana}):[];
    if(!vigente())return;
    E.calculos=calculos||[];
    for(const p of d.personas)p.modalidad=p.modalidad||configPago(p.user_id).modalidad||'hora';

@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v249-permisos';
+const CACHE = 'dm-pedidos-v250-modulos';
 
 const SHELL = [
   './comprobantes-revisiones.js?v=1',
@@ -51,7 +51,7 @@ const SHELL = [
   './guia-seguimiento.html',
   './seguimiento-clientes-ui.js?v=249',
   './seguimiento-clientes.css?v=155',
-  './whatsapp-inbox.js?v=195',
+  './whatsapp-inbox.js?v=250',
   './whatsapp-client-review.js',
   './whatsapp-agenda.js',
   './whatsapp-inbox.css?v=195',
@@ -60,13 +60,13 @@ const SHELL = [
   './whatsapp-fotos.js',
   './whatsapp-oportunidades.js',
   './whatsapp-precios.js?v=196',
-  './stock.js?v=208',
+  './stock.js?v=250',
   './stock.css',
   './bitacora-asistencia.js?v=190',
-  './bitacora.js?v=190',
+  './bitacora.js?v=250',
   './proveedores-calendario.js?v=236',
   './proveedores-calendario.css?v=217',
-  './proveedores-pagos.js?v=162',
+  './proveedores-pagos.js?v=250',
   './proveedores-pagos.css?v=162',
   './bitacora.css?v=190',
   './stock-pantalla.js?v=203',
@@ -87,17 +87,17 @@ const SHELL = [
   './turnos.css?v=157',
   './reparto-vivo.css?v=241',
   './reparto-red.js?v=117',
-  './gestion.js?v=240',
-  './gestion.css?v=238',
+  './gestion.js?v=250',
+  './gestion.css?v=250',
   './bonificaciones-cliente.js?v=194',
-  './puestos.js?v=249',
+  './puestos.js?v=250',
   './admin.js?v=240',
   './precios-editor.js?v=239',
   './precios-editor.css?v=2',
   './auditoria.js?v=239',
   './auditoria.css?v=149',
   './admin.css?v=240',
-  './puestos.css?v=249',
+  './puestos.css?v=250',
   './administracion-vista.css?v=194',
   './reparto-fotos.js?v=165',
   './reparto-fotos.css?v=165',

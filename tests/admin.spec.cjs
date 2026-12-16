@@ -556,6 +556,85 @@ test('Puestos de Pedidos: duplicar, asignar, heredar y revocar',async({browser})
  expect(await p.evaluate(()=>activeTab)).not.toBe('comprobantes');
  expect(p.errors).toEqual([]);await p.close();
 });
+for(const width of [390,1360])test('Módulos · Notas y avisos se delegan y revocan sin reiniciar a '+width+'px',async({browser})=>{
+ const s=setup(),base=s.request;
+ const r={_modulos_v5:true,_permisos_v4:true,'menu.notas':false,'notas.avisos':false,'notas.crear':true};
+ let nota;
+ s.request=async q=>{
+   if(q.name==='marcial_mi_puesto')return {data:{...r}};
+   if(q.name==='notas_leer')return {data:nota?[nota]:[]};
+   if(q.name==='notas_guardar'){
+    nota={id:q.args.p_id,version:1,texto:q.args.p_texto,cliente:'',estado:'pendiente',autor:'Juan Marcos'};
+    return {data:nota};
+   }
+   return base(q);
+ };
+ const p=await abrir(browser,s,'Juan Marcos',{width,height:844});
+ const actualizar=()=>p.evaluate(()=>PuestosMarcial.actualizar());
+ await actualizar();await expect(p.locator('#notas-bell')).toBeHidden();
+ r['menu.notas']=true;r['notas.avisos']=true;await actualizar();
+ await expect(p.locator('#notas-bell')).toBeVisible();
+ const nav=p.locator(width>600?'#pcNav':'#bottomNav');
+ const acceso=nav.locator('[data-tab=notas]');
+ if(!await acceso.isVisible())await nav.locator('.nav-mas').click({timeout:2500});
+ await acceso.click({timeout:2500});
+ await expect(p.locator('#tab-notas')).toHaveClass(/active/);
+ await p.locator('#gestion-notas [data-g=nueva-nota]').click();
+ await p.locator('#gestion-modal textarea').fill('Llamar al proveedor');
+ await p.locator('#gestion-modal [type=submit]').click();
+ await expect(p.locator('#gestion-notas')).toContainText('Llamar al proveedor');
+ await p.locator('#notas-bell').click();
+ await expect(p.locator('#notas-popover')).toContainText('Llamar al proveedor');
+ r['notas.avisos']=false;await actualizar();
+ await expect(p.locator('#notas-bell')).toBeHidden();await expect(p.locator('#notas-popover')).toHaveCount(0);
+ await expect(p.locator('#tab-notas')).toHaveClass(/active/);
+ r['menu.notas']=false;await actualizar();
+ await expect(p.locator('#tab-notas')).not.toHaveClass(/active/);
+ await expect(p.locator('#gestion-notas')).toBeEmpty();
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+test('Módulos · distinguir un menú desactivado de un perfil laboral restringido',async({browser})=>{
+ const s=setup(),base=s.request;
+ const modelo={version:1,catalogo:{'menu.notas':'Abrir Notas','notas.crear':'Crear nota','bitacora.pagos':'Registrar pagos al personal'},
+  detalle:{},requisitos:{'notas.crear':['menu.notas']},
+  puestos:[{id:'r',nombre:'Soporte',reglas:{'notas.crear':true,'bitacora.pagos':true}}],
+  usuarios:[{id:'u',nombre:'Juan Marcos',puesto:'r',excepciones:{},acceso:{iniciales:{'menu.notas':false},bloqueos:{'bitacora.pagos':'Solo para supervisión de Bitácora'}}}]};
+ s.request=async q=>q.name==='marcial_mi_puesto'?{data:{'puestos.administrar':true}}:q.name==='marcial_panel_puestos'?{data:modelo}:base(q);
+ const p=await abrir(browser,s,'Oscar');
+ await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ const panel=p.locator('#adm-puestos');
+ await panel.locator('.per-segmento button').last().click();
+ await expect(panel.locator('.per-incompleto')).toHaveCount(1);
+ await expect(panel.locator('[data-permiso="bitacora.pagos"] input')).toBeDisabled();
+ await expect(panel.locator('.per-restringido')).toContainText('Solo para supervisión');
+ await panel.locator('.per-ver-limites').click();
+ await panel.locator('.per-ir:visible').click();
+ await panel.getByRole('switch',{name:'Abrir Notas'}).click();
+ await expect(panel.locator('.per-incompleto')).toHaveCount(0);
+ await expect(panel.locator('[data-permiso="notas.crear"]')).toContainText('Permitido');
+ await expect(panel).not.toContainText('acceso de origen');
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+test('Módulos · la consulta de pagos y la creación se habilitan por separado',async({browser})=>{
+ const s=setup(),base=s.request;
+ const r={_modulos_v5:true,'menu.pagos':true,'pagos.crear':false,'pagos.config':false};
+ s.request=async q=>q.name==='marcial_mi_puesto'?{data:{...r}}:q.name==='proveedores_pagos_leer'?
+   {data:{pagos:[],puede_cargar:r['pagos.crear'],puede_transferir:false}}:base(q);
+ const p=await abrir(browser,s,'Juan Marcos');
+ await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('pagos')});
+ await expect(p.locator('#tab-pagos')).toHaveClass(/active/);
+ await expect(p.locator('[data-pgv=nuevo]')).toBeHidden();
+ r['pagos.crear']=true;await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(p.locator('[data-pgv=nuevo]')).toBeVisible();
+ await expect(p.locator('[data-pgv=config]')).toBeHidden();
+ r['menu.pagos']=false;await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(p.locator('#tab-pagos')).not.toHaveClass(/active/);
+ await expect(p.locator('#pgv-raiz')).toBeEmpty();
+ expect(p.errors).toEqual([]);await p.close();
+});
+
 test('Permisos efectivos · leer entregas sin editar la ruta, revocar y alternar remito',async({browser})=>{
  const s=setup(),base=s.request;
  let reglas={_permisos_v4:true,'menu.mapa':true,'mapa.ruta':false,'mapa.entregas':true,

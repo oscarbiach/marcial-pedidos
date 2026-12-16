@@ -202,6 +202,27 @@ const {readFileSync}=require('node:fs');
  const corte=await aplicar({...base,'menu.reparto':false,'menu.mapa':false,'reparto.ruta':true});
  for(const k of ['mapa.entregas','mapa.operar_entregas','reparto.foto'])assert.equal(corte[k],false);
  assert.equal((await aplicar({...base,'reparto.ruta':true}))['mapa.operar_entregas'],true);
+ const v5=migracion('20261216180318_permisos_modulos');
+ await db.exec(`
+  create table notas_acceso as select id user_id from auth.users where nombre='Oscar';
+  create table proveedores_pagos_acceso as select id user_id from auth.users where nombre='Joaquin';
+  create table seg_usuarios as select id user_id from auth.users where nombre='Juan Marcos';
+ `);
+ await db.exec(v5.slice(v5.indexOf('create function marcial_roles.contexto'),v5.indexOf('-- Detener la migración'))+
+   v5.slice(v5.indexOf('create function marcial_roles.resolver_acceso'),v5.indexOf('-- Oscar conserva')));
+ const resolver=reglas=>one(`select marcial_roles.resolver_acceso(auth.uid(),'${JSON.stringify(reglas)}'::jsonb)`);
+ const accionesModulos={'notas.crear':true,'notas.avisos':true,'pagos.crear':true,'bitacora.fichar':true,'bitacora.pagos':true};
+ const antes=await resolver(accionesModulos);
+ assert.equal(antes['notas.crear'],false);assert.equal(antes['pagos.crear'],false);
+ const concedido=await resolver({...accionesModulos,'menu.notas':true});
+ assert.equal(concedido['notas.crear'],true);assert.equal(concedido['notas.avisos'],true);
+ assert.equal(concedido['bitacora.fichar'],true);assert.equal(concedido['bitacora.pagos'],false);
+ await login('Oscar');
+ assert.equal((await resolver(accionesModulos))['notas.crear'],true);
+ assert.equal((await resolver({...accionesModulos,'menu.notas':false}))['notas.avisos'],false);
+ await login('Joaquin');
+ assert.equal((await resolver(accionesModulos))['pagos.crear'],true);
+ assert.equal((await resolver(accionesModulos))['bitacora.fichar'],false);
  console.log('OK',Object.keys(datos.catalogo).length,'reglas, cartera, excepciones y confirmación');
  }finally{await db.close()}
 })().catch(e=>{console.error(e.message,e.position,e.detail);process.exitCode=1});

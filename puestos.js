@@ -56,6 +56,7 @@ const controles={
  'comprobantes.revisar':'#cp-panel .review-start','comprobantes.planilla':'#cp-panel a[href*="docs.google"]',
  'comprobantes.papelera':'#cp-panel [data-f=trash],#cp-panel option[value=trash]',
  'comprobantes.buscar':'#cp-panel .workspace nav',
+ 'bitacora.pausa':'[data-bt=pausa],[data-bt=reanudar]',
  'bitacora.personal':'[data-bt=agregar]','bitacora.fichar':'[data-bt=marcar]',
  'bitacora.corregir':'[data-bt=editar],[data-bt=fichar],[data-bt=registro]',
  'bitacora.eliminar':'[data-bt=eliminar]','bitacora.dia':'[data-bt=dia]','bitacora.quitar_dia':'[data-bt=quitar-dia]',
@@ -89,7 +90,7 @@ const controles={
  'camara.mover':'[data-camara-controles]','camara.elegir':'#camara-configuracion select','camara.configurar':'#camara-configuracion details',
  'pagos.editar':'[data-pgv=editar]','pagos.config':'[data-pgv=config]','pagos.crear':'[data-pgv=nuevo]',
  'pagos.eliminar':'[data-pgv=eliminar]','pagos.restaurar':'[data-pgv=restaurar]','pagos.transferir':'[data-pgv=transferir]','pagos.reabrir':'[data-pgv=reabrir]',
- 'notas.avisos':'#notas-bell','notas.crear':'[data-g=nueva-nota]','notas.edicion':'[data-g=editar-nota]',
+ 'notas.avisos':'#notas-bell,.gestion-oficina #notas-bell','notas.crear':'[data-g=nueva-nota]','notas.edicion':'[data-g=editar-nota]',
  'notas.resolver':'[data-g=estado-nota][data-state=resuelta]','notas.archivar':'[data-g=estado-nota][data-state=archivada]','notas.reabrir':'[data-g=estado-nota][data-state=pendiente]',
  'llegadas.fijas':'[data-cp=fijos]','llegadas.editor':'[data-cp=editar]','llegadas.crear':'[data-cp=nuevo]',
  'llegadas.eliminar':'.cp-dialog [data-eliminar]','llegadas.restaurar':'[data-cp=deshacer]',
@@ -217,6 +218,12 @@ function aplicarControles(){
       else b.dataset.puestoVisible=valor?'si':'no';
     });
     const cambia=k=>anterior[k]!==reglas[k];
+    const moduloCambia=m=>cambia('menu.'+m)||Object.keys({...anterior,...reglas}).some(k=>k.startsWith(m+'.')&&cambia(k));
+    if(moduloCambia('notas'))window.GestionUI?.actualizarPermisos?.();
+    if(moduloCambia('pagos'))window.ProveedoresPagos?.actualizarPermisos?.();
+    if(cambia('menu.bitacora'))window.Bitacora?.iniciar();
+    if(cambia('menu.stock'))window.StockUI?.actualizarPermisos?.();
+    document.body.classList.toggle('precios-delegados',reglas['menu.whatsapp']===true);
     const cambiaRemito=cambia('pedido.remito')||cambia('pedido.desmarcar_remito')||cambia('_permisos_v4');
     if((cambiaRemito||enviaba!==window.PuestosMarcial.envio()||anterior['reparto.enviar']!==reglas['reparto.enviar']||anterior._panel_v2!==reglas._panel_v2)&&state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'){
       window.RepartoVivo?.navegacion();
@@ -395,6 +402,7 @@ function aplicarControles(){
       return resolverInicial(k,u);
     };
     function resolverInicial(k,u){
+      if(Object.hasOwn(u.acceso?.iniciales||{},k))return u.acceso.iniciales[k];
       const quien=u.nombre;
       if(k==='menu.comprobantes')return u.admin;
       if(k==='menu.mapa'||k==='menu.pagos')return ['Oscar','Joaquin','Thiago'].includes(quien);
@@ -416,6 +424,7 @@ function aplicarControles(){
     // Los módulos con un segundo control propio no se habilitan con el menú.
     function limite(k,u){
       if(!u||!datos.detalle)return '';
+      if(u.acceso)return u.acceso.bloqueos?.[k]||'';
       if(datos.requisitos && (datos.requisitos[k]||['pedido.remito','pedido.desmarcar_remito','pedidos.vaciar_papelera','reparto.enviar','reparto.retiros','reparto.ver_foto','bitacora.diaria','bitacora.semanal'].includes(k)))return '';
       const quien=u.nombre;
       if(k==='admin.puestos_ver'&&datos.detalle?.['admin.clientes']?.base==='panel_original')return '';
@@ -426,10 +435,8 @@ function aplicarControles(){
       if(!u.admin&&(/^(admin\.|puestos\.|productos\.|precios\.(editar|historial))/.test(k)||['pedido.remito','pedido.desmarcar_remito','pedidos.vaciar_papelera'].includes(k)||(k.startsWith('stock.')&&k!=='stock.monitor')))return 'Requiere cuenta administradora';
       if(k.startsWith('bitacora.')&&!['bitacora.fichar','bitacora.pausa','bitacora.horarios','bitacora.dia'].includes(k)&&quien!=='Joaquin')return 'Requiere supervisión en Bitácora';
       if(['reparto.enviar','reparto.retirar'].includes(k)&&!['Oscar','Joaquin','Thiago','PASILLO'].includes(quien))return 'Requiere acceso de despacho';
-      const menu={'Pagos':'pagos','Bitácora':'bitacora','Stock':'stock','Notas':'notas','Clientes':'clientes','Reparto':'reparto','Precios y WhatsApp':'whatsapp'}[tipo(k)];
       if(k==='menu.reparto')return '';
       if(!datos.requisitos&&quien==='Juan Marcos'&&k.startsWith('reparto.'))return 'Reparto disponible solo para consulta';
-      if(menu&&!k.startsWith('precios.')&&!k.startsWith('clientes.')&&!resolverInicial('menu.'+menu,u))return 'Requiere acceso de origen a '+tipo(k);
       if(k==='menu.cargar'&&quien==='Mateo')return 'Requiere perfil de carga';
       return '';
     }
@@ -470,18 +477,24 @@ function aplicarControles(){
             if(visitados.has(key))return;
             visitados.add(key);
             for(const dep of padres(key)){
-              if(valor(dep)===false)pendientes.add(dep);
+              if(valor(dep)===false||(persona&&ficha.acceso?.bloqueos?.[dep]))pendientes.add(dep);
               revisar(dep);
             }
           }
           revisar(k);
-          const restriccion=persona && v ?limite(k,ficha):'';
-          const limitado=v===true&&(!!restriccion||pendientes.size>0);
+          const fijo=persona&&ficha.acceso?.bloqueos?.[k];
+          const restriccion=persona ? (fijo||(v?limite(k,ficha):'')) : '';
+          check.disabled=soloLectura||!!fijo;
+          if(fijo){check.checked=check.indeterminate=false;estado.textContent='Restringido';}
+          const limitado=!fijo&&v===true&&(!!restriccion||pendientes.size>0);
           if(limitado)estado.textContent='Limitado';
           origen.textContent=(persona?(propio?'Excepción individual':Object.hasOwn(datos.puestos.find(p=>p.id===puestoId)?.reglas||{},k)?'Heredado del puesto':'Valor automático'):(propio?'Configurado en el puesto':'Valor inicial'));
           fila.classList.toggle('per-incompleto',limitado);
           vinculo.replaceChildren();vinculo.hidden=true;
-          if((padres(k).length&&(!v||limitado||padres(k).some(x=>!x.startsWith('menu.'))))||limitado){
+          if(fijo){
+            origen.textContent=fijo;
+            fila.classList.add('per-restringido');
+          }else if((padres(k).length&&(!v||limitado||padres(k).some(x=>!x.startsWith('menu.'))))||limitado){
             vinculo.hidden=false;
             vinculo.append(el('span',pendientes.size?'Requiere':padres(k).length?'Depende de':'Acceso limitado'));
             for(const dep of (pendientes.size?pendientes:padres(k))){
@@ -496,8 +509,8 @@ function aplicarControles(){
             if(restriccion&&limitado)vinculo.append(el('span',restriccion));
           }
           item.limitado=limitado;
-          restaurar.hidden=soloLectura||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
-          fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=limitado?false:v;
+          restaurar.hidden=soloLectura||!!fijo||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
+          fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=fijo||limitado?false:v;
         });
       }
       grupos.append(grupo);items.push({b,grupo,filas,n,badge,titulo});

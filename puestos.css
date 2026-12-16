@@ -25,6 +25,8 @@
 .per-requisitos:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;margin-top:5px;color:#506479;font-size:12px}
 #adm-puestos .per-ir{min-height:26px;max-width:100%;line-height:1.35;text-align:left;border:0;border-radius:8px;background:#ebf3fa;color:#23597d;padding:4px 9px;font-size:12.5px;box-shadow:none;white-space:normal}
 #adm-puestos .per-ir:hover{background:#dbeafa}
+#adm-puestos .per-restringido .per-llave input{cursor:not-allowed;opacity:.55}
+#adm-puestos .per-restringido .per-llave{color:#5d6675}
 #adm-puestos .per-incompleto{background:#fffbef;border:1px solid #f2d799;border-left:4px solid #d58b16;border-radius:12px;margin:5px 0}
 #adm-puestos .per-incompleto :is(.per-llave,.per-requisitos){color:#884608;font-weight:700}
 #adm-puestos .per-incompleto :is(.per-ir,.per-llave input:checked){background:#ffebbc;color:#703b00}
