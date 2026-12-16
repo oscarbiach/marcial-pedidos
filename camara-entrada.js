@@ -103,7 +103,8 @@
       if (gesto?.id !== e.pointerId) return;
       const x=e.clientX-gesto.x, y=e.clientY-gesto.y;
       if (Math.max(Math.abs(x),Math.abs(y)) < 24) { clearInterval(repetir); gesto.dir=''; return; }
-      const dir = Math.abs(x)>Math.abs(y) ? (x>0?'derecha':'izquierda') : (y>0?'abajo':'arriba');
+      // El dedo desplaza la imagen. El motor gira en el sentido opuesto.
+      const dir = Math.abs(x)>Math.abs(y) ? (x>0?'izquierda':'derecha') : (y>0?'arriba':'abajo');
       if (gesto.dir !== dir) { gesto.dir=dir; sostener(dir); }
     };
     video.onlostpointercapture = soltar;
