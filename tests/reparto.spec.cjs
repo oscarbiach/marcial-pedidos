@@ -1316,7 +1316,7 @@ test('Cámaras se ven dentro de la app, cambian y ocultan imágenes sin señal',
   const d=p.locator('#camara-configuracion'),imagen=d.locator('img'),estado=d.locator('[data-camara-estado]');
   await expect(estado).toHaveText('En vivo');await expect(imagen).toBeVisible();
   expect(movimientos).toBe(1);
-  await d.getByRole('button',{name:'Mover a la derecha',exact:true}).click();
+  await d.getByRole('button',{name:'Mover hacia derecha',exact:true}).click();
   await expect.poll(()=>pasos).toEqual(['derecha']);
   const visible=await imagen.getAttribute('src');
   await p.evaluate(()=>{
