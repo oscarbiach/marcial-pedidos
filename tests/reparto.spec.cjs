@@ -145,11 +145,12 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
   if(q.name==='ruta_repartidor_leer'){
    const ruta=(db.rutas_turno||[]).find(r=>r.fecha===q.args.p_fecha&&r.turno===q.args.p_turno);
    return {data:{fecha:q.args.p_fecha,paradas:(ruta?.paradas||[]).map(id=>{
+    if(ruta.extras?.[id])return {...ruta.extras[id],id,extra:true,pedidos:[]};
     const d=(db.cliente_direcciones||[]).find(d=>d.id===id),c=(db.clientes||[]).find(c=>c.id===(d?.cliente_id||id));
     return {id,nombre:c?.nombre,direccion:d?.direccion||c?.direccion,latitud:d?d.latitud:c?.latitud,longitud:d?d.longitud:c?.longitud,
      llegada_en:db.ruta_llegadas?.find(x=>x.fecha===q.args.p_fecha&&x.turno===q.args.p_turno&&x.parada===id)?.llegada_en,
      pedidos:db.pedidos.filter(p=>p.fecha_entrega===q.args.p_fecha&&(p.turno||'')===q.args.p_turno&&!p.retiro&&!p.eliminado_en&&(p.estado==='Despachado'||db.prep_cola.some(x=>x.pedido_id===p.id&&['por_preparar','preparando','listo'].includes(x.etapa)))&&(d?p.direccion_id===id:!p.direccion_id&&(p.cliente_id===id||p.cliente===c?.nombre))).map(p=>({...p,productos:p.productos||p.pedido_items,entrega:(db.ruta_entregas||[]).find(e=>e.pedido_id===p.id)}))};
-   }).filter(p=>p.pedidos.length)}};
+   }).filter(p=>p.extra||p.pedidos.length)}};
   }
   if(q.name==='ruta_llegar'){
    if(failItem)return {error:{message:'Sin conexión'}};writes.push(q);const a=q.args;db.ruta_llegadas||=[];
@@ -165,12 +166,17 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
    Object.assign(db.pedidos.find(p=>p.id===a.p_pedido),{pago_confirmado:a.p_cobro!=='no_cobrado',pago_medio:a.p_cobro});
    setTimeout(()=>emit('ruta_entregas'),0);return {data:e};
   }
-  if(q.name==='ruta_turno_guardar'){
+  if(q.name==='ruta_extra_marcar'){
+   const a=q.args,x=db.rutas_turno.find(r=>r.fecha===a.p_fecha&&r.turno===a.p_turno).extras[a.p_parada];
+   x.hecha=a.p_hecha;x.revision++;return {data:structuredClone(x)};
+  }
+  if(q.name==='ruta_turno_guardar'||q.name==='ruta_guardar_con_extras'){
    const a=q.args;writes.push(q);if(failItem)return {error:{message:'Failed to fetch'}};
    db.rutas_turno||=[];let r=db.rutas_turno.find(r=>r.fecha===a.p_fecha&&r.turno===a.p_turno);
    if(r&&JSON.stringify(r.paradas)===JSON.stringify(a.p_paradas))return {data:structuredClone(r)};
    if(r&&r.version!==a.p_version)return {error:{message:'Otro compañero guardó la ruta de este día. Recargala para ver sus cambios.',code:'40001'}};
    if(!r){r={fecha:a.p_fecha,turno:a.p_turno,version:0};db.rutas_turno.push(r);}
+   for(const x of a.p_extras||[]){r.extras||={};r.extras[x.id]={...x,hecha:false,revision:0}}
    Object.assign(r,{paradas:[...a.p_paradas],distancia_m:a.p_distancia_m,duracion_s:a.p_duracion_s,version:r.version+1,actualizado_por:q.who});
    return {data:structuredClone(r)};
   }
@@ -1310,7 +1316,7 @@ test('Cámaras se ven dentro de la app, cambian y ocultan imágenes sin señal',
   const d=p.locator('#camara-configuracion'),imagen=d.locator('img'),estado=d.locator('[data-camara-estado]');
   await expect(estado).toHaveText('En vivo');await expect(imagen).toBeVisible();
   expect(movimientos).toBe(1);
-  await d.getByRole('button',{name:'Mover a la derecha',exact:true}).click();
+  await d.getByRole('button',{name:'Mover hacia derecha',exact:true}).click();
   await expect.poll(()=>pasos).toEqual(['derecha']);
   const visible=await imagen.getAttribute('src');
   await p.evaluate(()=>{
@@ -2999,5 +3005,58 @@ test('ruta de carga: sin pin visible, diálogo centrado y entrega ya despachada'
  await m.getByRole('button',{name:'Mi ruta',exact:true}).tap();
  await expect(m.locator('.rr [data-turno=""]')).toHaveAttribute('aria-pressed','true');
  await expect(m.locator('.rr-actual')).toContainText('Almacén del Centro');
+ expect(s.errors).toEqual([]);await s.close();
+});
+
+
+test('ruta personalizada: agregar, realizar sin cobrar y limpiar solo al guardar',async({browser})=>{
+ const s=await setup(browser);s.db.rutas_turno=[];s.db.clientes=[];s.db.pedidos=[];s.db.prep_cola=[];
+ const p=await s.open('Oscar',{width:1360,height:768});await abrirMapa(p);
+ const rm=p.locator('#rm-raiz');
+ async function agregar(nombre,coord){
+  await rm.getByRole('button',{name:'+ Parada extra'}).click();
+  const d=p.locator('.uc-dialog');await d.getByLabel('¿Qué hay que hacer?').fill(nombre);
+  if(coord){await d.getByLabel('Coordenadas o enlace de Google Maps').fill(coord);await d.getByText('Ver punto').click()}
+  await d.getByText(coord?'Agregar parada':'Agregar sin pin',{exact:true}).click();
+ }
+ await agregar('Buscar cajas','-31.63,-60.70');await agregar('Retirar llaves');
+ await expect(rm.locator('.rm-extra')).toHaveCount(2);
+ await rm.getByText('Guardar ruta para Mateo').click();await expect(rm.locator('.rm-estado')).toContainText('Guardada');
+ await rm.getByRole('button',{name:'Actualizar mapa'}).click();
+ await expect(rm.locator('.rm-extra b')).toHaveText(['Buscar cajas','Retirar llaves']);
+ const m=await s.open('Mateo',{width:390,height:844},{hasTouch:true});
+ await m.getByRole('button',{name:'Mi ruta',exact:true}).tap();
+ const rr=m.locator('.rr-actual');
+ await expect(rr).toContainText('Buscar cajas');await expect(rr.locator('[data-rr=cobro]')).toHaveCount(0);
+ await rr.getByText('Marcar como realizada').tap();await expect(rr).toContainText('Retirar llaves');
+ expect(s.db.rutas_turno[0].extras[s.db.rutas_turno[0].paradas[0]].hecha).toBe(true);
+ const vaciar=rm.getByRole('button',{name:'Limpiar ruta'});
+ p.once('dialog',d=>d.dismiss());await vaciar.click();await expect(rm.locator('.rm-extra')).toHaveCount(2);
+ p.once('dialog',d=>d.accept());await vaciar.click();await expect(rm.locator('.rm-extra')).toHaveCount(0);
+ expect(s.db.rutas_turno[0].paradas).toHaveLength(2);
+ await rm.getByText('Volver al orden anterior').click();await expect(rm.locator('.rm-extra')).toHaveCount(2);
+ p.once('dialog',d=>d.accept());await vaciar.click();await rm.getByText('Guardar ruta para Mateo').click();
+ await expect.poll(()=>s.db.rutas_turno[0].paradas.length).toBe(0);
+ expect(s.db.clientes).toHaveLength(0);expect(s.db.pedidos).toHaveLength(0);
+ expect(s.errors).toEqual([]);await s.close();
+});
+
+test('ruta sin saltos al quitar paradas y recalcular',async({browser})=>{
+ const s=await setup(browser);
+ s.db.clientes=Array.from({length:12},(_,i)=>({id:'61000000-0000-0000-0000-'+String(i+1).padStart(12,'0'),nombre:'Parada '+i,direccion:'Calle 123',latitud:-31.63+i*.001,longitud:-60.70,eliminado_en:null}));
+ s.db.pedidos=s.db.clientes.map((c,i)=>pedido('p'+(i+1),c.nombre,{cliente_id:c.id}));
+ s.db.rutas_turno=[{fecha:'2026-11-16',version:1,paradas:s.db.clientes.map(c=>c.id)}];
+ prepararRuta(s);const o=await s.open('Oscar',{width:1360,height:768});
+ await o.route('https://router.project-osrm.org/**',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',routes:[{distance:5000,duration:600,geometry:{type:'LineString',coordinates:[[-60.72,-31.64],[-60.70,-31.64]]}}]})}));
+ await abrirMapa(o);const rm=o.locator('#rm-raiz');await expect(rm.locator('.rm-parada')).toHaveCount(12);
+ await o.clock.runFor(450);await expect(rm.locator('.rm-estimado')).toBeVisible();
+ const b=rm.locator('.rm-quitar').nth(4);await b.evaluate(el=>el.scrollIntoView({block:'center'}));
+ const y=(await b.boundingBox()).y;
+ for(const n of [11,10]){
+  await b.click();await expect(rm.locator('.rm-parada')).toHaveCount(n);
+  expect(Math.abs((await b.boundingBox()).y-y)).toBeLessThan(2);
+  await o.clock.runFor(450);await expect(rm.locator('.rm-estimado')).toBeVisible();
+  expect(Math.abs((await b.boundingBox()).y-y)).toBeLessThan(2);
+ }
  expect(s.errors).toEqual([]);await s.close();
 });

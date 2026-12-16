@@ -9,8 +9,8 @@
  let vista='entrega',llegando=false,observador,previo,ultimoHtml='',ultimoAvance='',avisoTimer,revision=0,cargaToken=0;
  const bajados=new Set();
  const elecciones=new Map();
- const completa=p=>p.pedidos.length>0&&p.pedidos.every(x=>x.entrega?.entregado);
- const siguiente=()=>datos.find(p=>p.pedidos.some(x=>!x.entrega?.entregado));
+ const completa=p=>p.extra?!!p.hecha:p.pedidos.length>0&&p.pedidos.every(x=>x.entrega?.entregado);
+ const siguiente=()=>datos.find(p=>!completa(p));
  function tramoActual(){
   if(!datos.length)return null;
   const proxima=siguiente(),i=proxima?datos.indexOf(proxima):datos.length;
@@ -65,6 +65,7 @@
    if(a==='centrar')centrarMapa();
    if(a==='parada')elegirParada(b.dataset.id);
    if(a==='llegue')llegar();
+   if(a==='tarea')marcarTarea(b.dataset.id);
    if(a==='cobro'){elecciones.set(b.dataset.pedido,b.dataset.valor);pintar();}
    if(a==='producto'){
     const k=b.dataset.clave;if(bajados.has(k))bajados.delete(k);else bajados.add(k);
@@ -119,6 +120,22 @@
    p.llegada_en=data.llegada_en;llegando=false;pintar();pintarMapa();aviso('Llegada registrada · este es el pedido para bajar');
   }catch(e){if(root===actual){llegando=false;mensaje('No se guardó la llegada. '+(e.message||'Reintentá.'));pintar();}}
  }
+ async function marcarTarea(id){
+  const p=datos.find(x=>x.id===id&&x.extra);
+  if(!p||!puedeOperar()||llegando||guardando||window.PuestosMarcial?.permite('reparto.ruta')===false||
+     window.PuestosMarcial?.permite(p.hecha?'reparto.deshacer':'reparto.entregar')===false)return;
+  const actual=root,hecha=!p.hecha;
+  revision++;guardando=true;mensaje('');pintar();
+  try{
+   const {data,error}=await rpc('ruta_extra_marcar',{p_fecha:fecha,p_turno:turno,p_parada:id,p_revision:p.revision,p_hecha:hecha});
+   if(error||data?.hecha!==hecha)throw error||Error('Falta confirmación');
+   if(root!==actual)return;
+   Object.assign(p,data);guardando=false;cargando=false;
+   if(hecha)seleccion=siguiente()?.id||'deposito';
+   pintar();pintarMapa();root.querySelector('.rr-panel').scrollTop=0;
+   aviso(hecha?'Parada realizada':'Parada pendiente');
+  }catch(e){if(root===actual){guardando=false;mensaje('No se guardó. '+(e.message||'Reintentá.'));pintar()}}
+ }
  async function marcar(id,entregado){
   if(!puedeOperar()||window.PuestosMarcial?.permite('reparto.ruta')===false||window.PuestosMarcial?.permite(entregado?'reparto.entregar':'reparto.deshacer')===false)return;
   if(guardando)return;const p=datos.find(p=>p.pedidos.some(x=>x.id===id)),x=pedido(id);if(!p||!x)return;
@@ -138,8 +155,8 @@
   }).join('')}</ul>`;
  }
  function pintar(){
-  if(!root)return;const lista=datos.flatMap(p=>p.pedidos),hechos=lista.filter(x=>x.entrega?.entregado).length;
-  const avance=`<b>${hechos}/${lista.length}</b><progress max="${lista.length||1}" value="${hechos}" aria-label="Pedidos entregados"></progress>`;
+  if(!root)return;const lista=datos.flatMap(p=>p.extra?[p]:p.pedidos),hechos=lista.filter(x=>x.extra?x.hecha:x.entrega?.entregado).length;
+  const avance=`<b>${hechos}/${lista.length}</b><progress max="${lista.length||1}" value="${hechos}" aria-label="${datos.some(p=>p.extra)?'Pedidos y tareas completados':'Pedidos entregados'}"></progress>`;
   if(avance!==ultimoAvance){root.querySelector('.rr-avance').innerHTML=avance;ultimoAvance=avance;}
   root.querySelectorAll('[data-rr="turno"]').forEach(b=>b.disabled=guardando||llegando);
   const p=datos.find(p=>p.id===seleccion)||siguiente(),actual=root.querySelector('.rr-actual');let html;
@@ -147,10 +164,11 @@
   else if(!p)html=`<div class="rr-vacia">${icono('truck')}<h2>Sin ruta en este turno</h2><p>Revisá el turno. Sin una ruta guardada, los pedidos aparecen al cargar y despachar.</p></div>`;
   else{
    const n=datos.indexOf(p)+1,hecha=completa(p),llego=!!p.llegada_en;
-   html=`<div class="rr-destino ${hecha?'rr-destino-hecho':llego?'rr-destino-llegada':''}"><span class="rr-etiqueta">${hechos===lista.length&&lista.length?'RUTA COMPLETADA':hecha?'ENTREGADO':llego?'YA ESTÁS ACÁ':'PRÓXIMA ENTREGA'} · ${n}/${datos.length}</span><h2>${esc(p.nombre)}</h2>${p.alias?`<b>${esc(p.alias)}</b>`:''}<p class="rr-direccion">${icono('map-pin')}${esc(p.direccion||'Sin dirección')}</p>
+   html=`<div class="rr-destino ${hecha?'rr-destino-hecho':llego?'rr-destino-llegada':''}"><span class="rr-etiqueta">${p.extra?(hecha?'TAREA REALIZADA':'PARADA EXTRA'):hechos===lista.length&&lista.length?'RUTA COMPLETADA':hecha?'ENTREGADO':llego?'YA ESTÁS ACÁ':'PRÓXIMA ENTREGA'} · ${n}/${datos.length}</span><h2>${esc(p.nombre)}</h2>${p.alias?`<b>${esc(p.alias)}</b>`:''}<p class="rr-direccion">${icono('map-pin')}${esc(p.direccion||'Sin dirección')}</p>
     ${!hecha&&conPin(p)?`<a class="rr-navegar" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.latitud},${p.longitud}">${icono('arrow-up-right')}Cómo llegar</a>`:''}
     ${!hecha&&!conPin(p)?'<p class="rr-sin-pin">Sin pin confirmado · Revisá la dirección antes de salir.</p>':''}
-    ${!hecha&&!llego?`<button class="rr-llegue" data-rr="llegue" ${llegando?'disabled':''}>${icono(llegando?'refresh-cw':'map-pin')}<span>${llegando?'Guardando…':'LLEGUÉ'}</span>${icono('arrow-right')}</button>`:''}</div>
+    ${p.extra&&puedeOperar()&&window.PuestosMarcial?.permite('reparto.ruta')!==false&&window.PuestosMarcial?.permite(hecha?'reparto.deshacer':'reparto.entregar')!==false?`<button class="${hecha?'rr-deshacer':'rr-llegue'}" data-rr="tarea" data-id="${esc(p.id)}" ${guardando?'disabled':''}>${hecha?'Deshacer tarea':'Marcar como realizada'}</button>`:''}
+    ${!p.extra&&!hecha&&!llego?`<button class="rr-llegue" data-rr="llegue" ${llegando?'disabled':''}>${icono(llegando?'refresh-cw':'map-pin')}<span>${llegando?'Guardando…':'LLEGUÉ'}</span>${icono('arrow-right')}</button>`:''}</div>
     ${p.pedidos.map(x=>{
      const cobro=cobroDe(x),hecho=x.entrega?.entregado,preparando=x.estado!=='Despachado';
      const contenido=productos(x,llego&&!hecho&&!preparando);
@@ -171,7 +189,7 @@
    if(clave)[...actual.querySelectorAll('[data-rr]')].find(b=>b.dataset.rr===clave[0]&&b.dataset.pedido===clave[1]&&b.dataset.valor===clave[2]&&b.dataset.clave===clave[3])?.focus({preventScroll:true});
    if(animar&&window.matchMedia('(prefers-reduced-motion: no-preference)').matches)actual.animate([{opacity:.35,transform:'translateY(10px)'},{opacity:1,transform:'translateY(0)'}],{duration:220,easing:'ease-out'});
   }
-  const paradas=datos.map((p,i)=>`<button data-rr="parada" data-id="${esc(p.id)}" aria-current="${p.id===seleccion?'step':'false'}" class="${completa(p)?'rr-finalizada':''}" ${guardando||llegando?'disabled':''}><b>${completa(p)?'✓':i+1}</b><span>${esc(p.nombre)}${p.alias?' · '+esc(p.alias):''}<small>${esc(p.direccion||'')}</small></span>${icono('chevron-right')}</button>`).join('');
+  const paradas=datos.map((p,i)=>`<button data-rr="parada" data-id="${esc(p.id)}" aria-current="${p.id===seleccion?'step':'false'}" class="${completa(p)?'rr-finalizada':''}" ${guardando||llegando?'disabled':''}><b>${completa(p)?'✓':i+1}</b><span>${p.extra?'Tarea · ':''}${esc(p.nombre)}${p.alias?' · '+esc(p.alias):''}<small>${esc(p.direccion||'')}</small></span>${icono('chevron-right')}</button>`).join('');
   const panelParadas=root.querySelector('.rr-paradas>div');if(panelParadas.innerHTML!==paradas)panelParadas.innerHTML=paradas;
   const t=tramoActual(),destino=root.querySelector('.rr-mapa-destino'),tarjeta=t?`<button data-rr="parada" data-id="${esc(t.destino.id)}"><span><small>${t.regreso?'Regreso al depósito':t.destino.llegada_en?'En el cliente':`Tramo ${t.numero-1} → ${t.numero} · Próxima entrega`}</small><b>${esc(t.destino.nombre)}</b></span>${icono('arrow-right')}</button>`:'';
   if(destino.innerHTML!==tarjeta)destino.innerHTML=tarjeta;

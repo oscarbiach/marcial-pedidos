@@ -18,3 +18,7 @@ dialog.uc-dialog[open]{position:fixed;inset:0;margin:auto;box-sizing:border-box;
 .uc-alternativa input{flex:1;min-width:0;padding:8px 10px;border:1px solid #becddd;border-radius:10px;font:15px system-ui;color:#173c65}
 .uc-alternativa button{background:#edf4fa}
 @media(max-width:600px){.uc-alternativa{padding:0 12px 6px}.uc-alternativa input{font-size:16px}}
+
+.uc-tarea{display:grid;gap:6px;padding:0 20px 12px;font-weight:700}
+.uc-tarea input{width:100%;box-sizing:border-box;min-height:44px;border:1px solid #bdcfe3;border-radius:10px;padding:8px 12px;font:16px system-ui;color:#143452}
+@media(max-width:600px){.uc-tarea{padding:0 12px 10px}}
