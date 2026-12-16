@@ -12,7 +12,98 @@
  const completa=p=>p.extra?!!p.hecha:p.pedidos.length>0&&p.pedidos.every(x=>x.entrega?.entregado);
  const siguiente=()=>datos.find(p=>!completa(p));
  let guia=null,watch=null,gps=null;
+ let envio=null;
+ function compartir(){
+  if(envio){apagar();return}
+  if(!guia||state.who!=='Mateo'||fecha!==hoyArg())return;
+  if(!confirm('¿Compartir tu ubicación con los administradores de Marcial durante este tramo? Se corta al salir de la guía. Podés detenerla en cualquier momento.'))return;
+  envio={sesion:crypto.randomUUID(),turno,ultimo:0};
+  compartirTexto('Esperando GPS');
+  publicar();
+ }
+ function compartirTexto(t){
+  const b=root?.querySelector('[data-rr=compartir]');if(!b)return;
+  b.textContent=envio?t+' · Detener':'Compartir con oficina';
+  b.setAttribute('aria-pressed',String(!!envio));
+ }
+ function apagar(){
+  const e=envio;envio=null;compartirTexto();
+  if(e)rpc('gps_tramo_enviar',{p_sesion:e.sesion,p_turno:e.turno,p_lat:null,p_lng:null}).catch(()=>{});
+ }
+ async function publicar(){
+  const e=envio;
+  if(!e||document.hidden||e.ocupado||!guia?.pos||Date.now()-guia.instante>12000||Date.now()-e.ultimo<4000)return;
+  e.ocupado=true;e.ultimo=Date.now();
+  const args={p_sesion:e.sesion,p_turno:e.turno,p_lat:guia.pos[0],p_lng:guia.pos[1]};
+  try{
+   const {data,error}=await rpc('gps_tramo_enviar',args);
+   if(envio!==e){await rpc('gps_tramo_enviar',{...args,p_lat:null,p_lng:null});return}
+   compartirTexto(data&&!error?'Compartiendo':'Sin conexión');
+  }catch{if(envio===e)compartirTexto('Sin conexión')}finally{e.ocupado=false}
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&envio)apagar()});
+ window.addEventListener('pagehide',()=>{if(envio)apagar()});
+ const metros=n=>n>=1000?(n/1000).toFixed(1).replace('.',',')+' km':Math.round(n/10)*10+' m';
+ function indicaciones(calles){
+  let avance=0;const pasos=[];
+  for(const s of calles||[]){
+   const m=s.maneuver||{},lado=({'right':'a la derecha','left':'a la izquierda','slight left':'levemente a la izquierda','slight right':'levemente a la derecha','sharp left':'cerrado a la izquierda','sharp right':'cerrado a la derecha','uturn':'en U'})[m.modifier];
+   const calle=s.name?' por '+s.name:'';
+   const texto=m.type==='arrive'?'Llegada al destino':m.type==='roundabout'||m.type==='rotary'?'Rotonda'+(m.exit?' · salida '+m.exit:'')+calle:lado?'Doblá '+lado+calle:'Seguí'+calle;
+   if(m.type!=='depart')pasos.push([avance,texto]);avance+=s.distance||0;
+  }
+  return pasos;
+ }
+ function prepararGuia(linea,pasos){
+  if(!guia?.origen||linea.length<2)return;
+  const g=guia;
+  g.pasos=(pasos||[]).filter(([m,t])=>Number.isFinite(m)&&m>0&&t);
+  g.traza=linea.map(p=>L.latLng(p));g.avance=0;
+  actualizarGuia();
+ }
+ function actualizarGuia(){
+  const g=guia;if(!g?.pos||!g.traza)return;
+  const punto=L.latLng(g.pos),x=111320*Math.cos(punto.lat*Math.PI/180);
+  let distancia=Infinity,recorrido=0,avance=0;
+  for(let i=1;i<g.traza.length;i++){
+   const a=g.traza[i-1],b=g.traza[i],u=(b.lng-a.lng)*x,v=(b.lat-a.lat)*111320;
+   const dx=(punto.lng-a.lng)*x,dy=(punto.lat-a.lat)*111320;
+   const f=Math.max(0,Math.min(1,(dx*u+dy*v)/(u*u+v*v||1)));
+   const d=Math.hypot(dx-f*u,dy-f*v),len=a.distanceTo(b),progreso=recorrido+len*f;
+   if(d<distancia&&progreso>=g.avance-35){distancia=d;avance=progreso}
+   recorrido+=len;
+  }
+  const el=root.querySelector('.rr-giro');
+  if(distancia>55){
+   el.textContent='Fuera del recorrido';
+   if(++g.desvios>=3&&Date.now()-g.inicio>20000){recalcular()}
+   return;
+  }
+  g.desvios=0;g.avance=avance;
+  const giro=g.pasos.find(([m])=>m>avance+6);
+  if(giro&&giro[0]-avance<180&&giro!==g.anunciado&&g.voz&&recorrido-avance>=25){
+   g.anunciado=giro;voz('En '+Math.max(10,Math.round((giro[0]-avance)/10)*10)+' metros. '+giro[1]);
+  }
+  el.textContent=recorrido-avance<25?'Destino cerca':giro?metros(giro[0]-avance)+' · '+giro[1]:'Faltan '+metros(recorrido-avance);
+ }
+ function voz(texto){
+  if(!guia?.voz||!window.speechSynthesis||document.hidden)return;
+  const audio=new SpeechSynthesisUtterance(texto);audio.lang='es-AR';
+  speechSynthesis.cancel();speechSynthesis.speak(audio);
+ }
+ function recalcular(){
+  if(!guia)return;
+  if(!guia.pos||Date.now()-guia.instante>12000){navegar(guia.id);return}
+  const g=guia;
+  g.origen={...g.origen,latitud:g.pos[0],longitud:g.pos[1]};
+  g.inicio=Date.now();g.desvios=0;g.traza=null;g.detalle='';
+  root.querySelector('.rr-giro').textContent='Recalculando…';
+  mapa._rutaKey=null;pintar();pintarMapa(true);
+ }
  function finGuia(){
+  if(envio)apagar();
+  if(guia?.voz)window.speechSynthesis?.cancel();
+  clearInterval(guia?.reloj);
   if(watch!=null)navigator.geolocation.clearWatch(watch);
   watch=null;gps?.remove();gps=null;guia=null;
   const info=root?.querySelector('.rr-guia');if(info)info.hidden=true;
@@ -21,7 +112,18 @@
   const destino=id==='deposito'?deposito:datos.find(p=>p.id===id);
   if(!mapa||!conPin(destino)){aviso('Esperá a que cargue el mapa y volvé a intentar.');return}
   finGuia();
-  const g=guia={id,nota:'Buscando ubicación…',detalle:''};
+  const g=guia={id,nota:'Buscando ubicación…',detalle:'',inicio:Date.now(),desvios:0};
+  root.querySelector('.rr-giro').textContent='';
+  root.querySelector('[data-rr=compartir]').hidden=state.who!=='Mateo'||fecha!==hoyArg();
+  compartirTexto();
+  const audio=root.querySelector('[data-rr=voz]');
+  audio.hidden=!window.speechSynthesis;audio.setAttribute('aria-pressed','false');audio.textContent='Voz';
+  g.reloj=setInterval(()=>{
+   if(g.pos&&Date.now()-g.instante>15000){
+    root.querySelector('.rr-giro').textContent='GPS sin actualizar';
+    if(envio)compartirTexto('Sin GPS');
+   }else publicar();
+  },5000);
   mapa._rutaKey=null;
   mostrarVista('mapa');pintar();pintarMapa(true);
   const manual=()=>{if(guia!==g||g.origen)return;g.nota='Sin GPS · origen previsto';pintar();};
@@ -31,6 +133,10 @@
    const pos=[c.latitude,c.longitude];
    if(!gps)gps=L.circleMarker(pos,{radius:9,color:'white',fillColor:'#125be0',fillOpacity:1,weight:3}).addTo(mapa).bindTooltip('Tu ubicación');
    gps.setLatLng(pos);
+   if(c.accuracy>80){root.querySelector('.rr-giro').textContent='GPS impreciso';return}
+   g.pos=pos;g.instante=Date.now();publicar();
+   if(vista==='mapa')mapa.setView(pos,17,{animate:false});
+   actualizarGuia();
    if(!g.origen){
     g.origen={id:'gps',nombre:'Tu ubicación',latitud:c.latitude,longitud:c.longitude};
     g.nota='Desde tu ubicación';g.detalle='';pintar();pintarMapa(true);
@@ -87,14 +193,19 @@
    <div class="rr-turnos" role="group" aria-label="Turno de la ruta">${[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno']].map(([v,t])=>`<button data-rr="turno" data-turno="${v}" aria-pressed="${turno===v}">${t}</button>`).join('')}</div>
    <div class="rr-vistas" aria-label="Vista de ruta"><button data-rr="vista" data-vista="entrega" aria-pressed="true">${icono('package')}Entrega</button><button data-rr="vista" data-vista="mapa" aria-pressed="false">${icono('map-pin')}Mapa</button></div>
    <div class="rr-origen" hidden></div><div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
-   <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-guia" hidden><span></span><button data-rr="recalcular">Recalcular</button></div><div class="rr-mapa-destino"></div></div><div class="rr-panel"><div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
+   <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-guia" hidden><strong class="rr-giro"></strong><span></span><div><button data-rr="voz">Voz</button><button data-rr="recalcular">Recalcular</button><button data-rr="compartir" hidden>Compartir con oficina</button></div></div><div class="rr-mapa-destino"></div></div><div class="rr-panel"><div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
   document.body.classList.add('rr-abierto');document.body.append(root);if(!puedeOperar())root.classList.add('rr-consulta');root.querySelector('[data-rr="cerrar"]').focus({preventScroll:true});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();cerrar();}});
   root.addEventListener('click',e=>{
    const b=e.target.closest('[data-rr]');if(!b||b.disabled)return;
    const a=b.dataset.rr;if(a==='cerrar'){cerrar();return;}if(a==='actualizar'){cargar();return;}
    if(a==='navegar')navegar(b.dataset.id);
-   if(a==='recalcular'&&guia)navegar(guia.id);
+   if(a==='recalcular')recalcular();
+   if(a==='compartir')compartir();
+   if(a==='voz'&&guia){
+    guia.voz=!guia.voz;b.textContent=guia.voz?'Silenciar':'Voz';b.setAttribute('aria-pressed',String(guia.voz));
+    if(guia.voz)voz(root.querySelector('.rr-giro').textContent||'Guía activada');else speechSynthesis.cancel();
+   }
    if(a==='vista')mostrarVista(b.dataset.vista);
    if(a==='turno'&&!guardando&&!llegando){if(b.dataset.turno!==turno)abrir(fecha,b.dataset.turno);return;}
    if(a==='centrar')centrarMapa();
@@ -246,17 +357,20 @@
    if(signal.aborted||!mapa||guia!==enCurso)return;
    if(live){
     guia.detalle=Math.ceil(live.dur/60)+' min · TomTom '+RepartoMapa.horaTransito(live.hora);
+    prepararGuia(live.linea,live.giros);
     linea=L.polyline(live.linea,{color:'#1769d6',weight:5,interactive:false}).addTo(mapa);
     pintar();return;
    }
   }
   const actualCtrl=ctrl,limite=setTimeout(()=>actualCtrl.abort(),10000);
-  fetch('https://router.project-osrm.org/route/v1/driving/'+coords+'?overview=full&geometries=geojson',{signal}).then(r=>r.json()).then(j=>{
+  fetch('https://router.project-osrm.org/route/v1/driving/'+coords+'?overview=full&geometries=geojson&steps=true',{signal}).then(r=>r.json()).then(j=>{
    if(signal.aborted||!mapa||mapa._rutaKey!==key)return;
    if(!j.routes?.[0]?.geometry)throw Error();
    if(guia){guia.detalle=(Number.isFinite(j.routes[0].duration)?Math.ceil(j.routes[0].duration/60)+' min · ':'')+'Sin tránsito en vivo';pintar();}
-   linea=L.polyline(j.routes[0].geometry.coordinates.map(([lng,lat])=>[lat,lng]),{color:'#1769d6',weight:5,interactive:false}).addTo(mapa);
-  }).catch(()=>{if(guia&&ctrl===actualCtrl){guia.detalle='No se pudo trazar el recorrido';pintar();}}).finally(()=>clearTimeout(limite));
+   const camino=j.routes[0].geometry.coordinates.map(([lng,lat])=>[lat,lng]);
+   if(guia)prepararGuia(camino,indicaciones(j.routes[0].legs?.[0]?.steps));
+   linea=L.polyline(camino,{color:'#1769d6',weight:5,interactive:false}).addTo(mapa);
+  }).catch(()=>{if(guia&&ctrl===actualCtrl){root.querySelector('.rr-giro').textContent='';guia.detalle='No se pudo trazar el recorrido';pintar();}}).finally(()=>clearTimeout(limite));
  }
  window.RutaRepartidor=Object.freeze({abrir,cerrar});
 })();

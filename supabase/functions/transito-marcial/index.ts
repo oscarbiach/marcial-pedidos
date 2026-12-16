@@ -25,7 +25,7 @@ Deno.serve(async req=>{
   const r=matriz?await fetch('https://api.tomtom.com/routing/matrix/2?key='+token,{
     method:'POST',signal,headers:{'Content-Type':'application/json'},
     body:JSON.stringify({origins:loc,destinations:loc,options:{traffic:'live',departAt:'now',routeType:'fastest',travelMode:'car'}})
-  }):await fetch('https://api.tomtom.com/routing/1/calculateRoute/'+puntos.map(p=>p.join(',')).join(':')+'/json?traffic=true&routeType=fastest&key='+token,{signal});
+  }):await fetch('https://api.tomtom.com/routing/1/calculateRoute/'+puntos.map(p=>p.join(',')).join(':')+'/json?traffic=true&routeType=fastest&'+(puntos.length===2?'instructionsType=text&language=es-ES&':'')+'key='+token,{signal});
   if(!r.ok)return reply({estado:'no_disponible'});
   const j=await r.json(),hora=Date.now();
   if(matriz){
@@ -36,6 +36,7 @@ Deno.serve(async req=>{
   }
   const a=j.routes[0];
   return reply({hora,dist:a.summary.lengthInMeters,dur:a.summary.travelTimeInSeconds,
+    giros:a.guidance?.instructions?.map((i:{routeOffsetInMeters:number,message:string})=>[i.routeOffsetInMeters,i.message]),
     linea:a.legs.flatMap((leg:{points:{latitude:number,longitude:number}[]})=>leg.points.map(p=>[p.latitude,p.longitude]))});
  }catch{return reply({estado:'no_disponible'});}
 });

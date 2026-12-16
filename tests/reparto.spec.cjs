@@ -3068,7 +3068,7 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
  const o=await s.open('Oscar',{width:1360,height:768});
  const mock=()=>{window.llamadas=[];sb.functions={invoke:async(n,{body})=>{
   window.llamadas.push(body);
-  return {data:window.sinCupo?{estado:'sin_cupo'}:{hora:Date.now(),tiempos:[[0,100,10],[10,0,100],[100,10,0]],linea:body.puntos,dur:600,dist:4000}};
+  return {data:window.sinCupo?{estado:'sin_cupo'}:{hora:Date.now(),tiempos:[[0,100,10],[10,0,100],[100,10,0]],giros:[[140,'Doblá a la derecha']],linea:body.puntos,dur:600,dist:4000}};
  }}};
  await o.evaluate(mock);await abrirMapa(o);const rm=o.locator('#rm-raiz');
  await rm.getByText('Ordenar por tiempo').click();await expect(rm.locator('.rm-parada').first()).toContainText('La Esquina');
@@ -3083,10 +3083,17 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
  await m.evaluate(()=>Object.defineProperty(navigator,'geolocation',{value:{watchPosition(ok){queueMicrotask(()=>ok({coords:{latitude:-31.635,longitude:-60.69}}));return 5},clearWatch(n){window.fin=n}}}));
  await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
  await expect(rr.locator('.rr-pin')).toHaveCount(2);
+ await m.evaluate(()=>{const prev=sb.rpc;window.posiciones=[];sb.rpc=(n,args)=>{if(n==='gps_tramo_enviar'){posiciones.push(args);return Promise.resolve({data:true})}return prev(n,args)}});
  await rr.getByText('Cómo llegar').click();await expect(rr.locator('.rr-guia')).toContainText('TomTom');
  await expect(rr.locator('.rr-mapa')).toBeVisible();
+ await expect(rr.locator('.rr-giro')).toContainText('Doblá a la derecha');
+ expect(await m.evaluate(()=>posiciones.length)).toBe(0);
+ m.once('dialog',d=>d.accept());await rr.getByText('Compartir con oficina').click();
+ await expect(rr.locator('[data-rr=compartir]')).toContainText('Compartiendo');
+ await o.evaluate(()=>{const prev=sb.rpc;sb.rpc=(n,a)=>n==='gps_tramo_ver'?Promise.resolve({data:{lat:-31.635,lng:-60.69,edad:0,turno:'manana'}}):prev(n,a)});
+ await o.clock.runFor(5200);await expect(rm.locator('.rm-auto')).toBeVisible();
  expect(await m.evaluate(()=>llamadas[0].puntos[0])).toEqual([-31.635,-60.69]);
- await rr.getByRole('button',{name:'Entrega',exact:true}).click();expect(await m.evaluate(()=>window.fin)).toBe(5);
+ await rr.getByRole('button',{name:'Entrega',exact:true}).click();expect(await m.evaluate(()=>window.fin)).toBe(5);expect(await m.evaluate(()=>posiciones.at(-1).p_lat)).toBeNull();
  await expect(rr.locator('a[target=_blank].rr-navegar')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
