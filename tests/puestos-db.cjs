@@ -4,11 +4,15 @@ const {readFileSync}=require('node:fs');
 (async()=>{
  const db=new PGlite();
  const one=async sql=>Object.values((await db.query(sql)).rows[0])[0];
+ const migracion=nombre=>readFileSync('supabase/migrations/'+nombre+'.sql','utf8');
  try{
  await db.exec(`
  create role anon;create role authenticated;create schema auth;
  create table auth.users(id uuid default gen_random_uuid() primary key,nombre text);
- insert into auth.users(nombre) values ('Oscar'),('Joaquin'),('Mateo'),('Juan Marcos'),('Thiago'),('PASILLO'),('Charly');
+ -- Las claves que vinculan las fichas iniciales de Bitácora y el despacho.
+ insert into auth.users values ('dbcd0e59-fc02-4c23-b1d6-aba342da21e8','Oscar'),
+ ('e3e52cc0-d8e3-41e0-a641-26e33ffbcde6','Joaquin'),('e11a2d13-2b31-4fc4-bac2-26a882caa51b','Juan Marcos');
+ insert into auth.users(nombre) values ('Mateo'),('Thiago'),('PASILLO'),('Charly');
  create function auth.uid() returns uuid language sql stable as $$select current_setting('test.uid',true)::uuid$$;
  create table stock_acceso as select id user_id from auth.users where nombre in ('Oscar','Joaquin');
  create function stock_es_admin() returns boolean language sql stable as $$ select exists(select from public.stock_acceso where user_id=auth.uid()) $$;
@@ -24,8 +28,11 @@ const {readFileSync}=require('node:fs');
  create table proveedores_llegadas_fijas(id uuid,proveedor text,detalle text,hora time,hasta date);
  create table proveedores_llegadas(fija_id uuid,proveedor text,detalle text,fecha date,fecha_original date,hora time,recibido boolean,eliminado_en timestamp);
  create table marcial_comprobantes(revisar boolean,eliminado_en timestamp,cliente text);
- ${'pedido_items prep_cola ruta_entregas bitacora_acceso bitacora_jornadas bitacora_dias bitacora_pagos stock_movimientos comprobantes_revisiones'.split(' ').map(t=>'create table '+t+'(id int);').join('')}
+ ${'pedido_items prep_cola ruta_entregas stock_movimientos comprobantes_revisiones'.split(' ').map(t=>'create table '+t+'(id int);').join('')}
  `);
+ for(const m of ['20261125_bitacora','20261126_bitacora_calculos','20261126_bitacora_pausas_pagos',
+   '20261201_bitacora_eliminar','20261201_bitacora_trabajadores','20261201_bitacora_trabajadores_eliminacion',
+   '20261201_bitacora_pago_jornada','20261202_bitacora_dias_trabajados'])await db.exec(migracion(m));
  await db.exec(readFileSync('supabase/migrations/20261214_puestos.sql','utf8'));
  await db.exec(readFileSync('supabase/migrations/20261214_puestos_guardar.sql','utf8'));
  const src=await one("select pg_get_functiondef('public.marcial_guardar_puesto(bigint,text,uuid,text,uuid,jsonb)'::regprocedure)");
@@ -124,6 +131,7 @@ const {readFileSync}=require('node:fs');
    const v=await one('select version from marcial_roles.control');
    const req={...solicitud,p_version:v,p_reglas:reglas};
    const rev=await one("select marcial_revisar_accesos('"+JSON.stringify(req)+"')");
+   if(!rev.token)return save(v,'Juan Marcos',reglas);
    await one(`select marcial_guardar_puesto(${v},'usuario','${jm.id}',null,'${jm.puesto}','${JSON.stringify(reglas)}','${rev.token}','CONFIRMAR')`);
  };
  await delegar({'admin.clientes':true,'reparto.enviar':true,'menu.reparto':false});
@@ -138,6 +146,51 @@ const {readFileSync}=require('node:fs');
  await login('Joaquin');await delegar({'admin.clientes':false,'reparto.enviar':false});
  await login('Juan Marcos');await assert.rejects(one('select admin_clientes_listar()'),sinPermiso);
  await assert.rejects(one("select marcial_enviar_reparto('envio',0)"),sinPermiso);
+ // Funciones de producción con los permisos personales y de despacho separados
+ // de la gestión de horarios y la carga de la camioneta.
+ const acciones=migracion('20261215_acciones_panel');
+ await db.exec(acciones.slice(acciones.indexOf('create table marcial_roles.efecto_panel('),
+   acciones.indexOf('create function pg_temp.ajuste_panel(')));
+ await db.exec(`
+ alter table pedidos add column fecha_despacho date;
+ alter table pedido_items add column pedido_id text,add column producto text,add column cantidad numeric,
+   add column orden int,add column cantidad_entregada numeric,add column motivo_faltante text,add column detalle_faltante text;
+ alter table prep_items add column item_id int,add column falta boolean,add column enviado numeric,
+   add column sustituye numeric,add column peso numeric,add column separado boolean,add column medida_real text;
+ create function prep_medida(pedido_items,text) returns text language sql as $$select 'caja'$$;
+ alter table prep_pedidos add column pedido_id text unique,add column controlado boolean default false,
+   add column cargado boolean default false,add column cargado_por text,add column cargado_en timestamptz,add column reposicion_id text;
+ `);
+ await db.exec(migracion('20261117_reparto_despacho'));
+ await db.exec(migracion('20261127_juan_marcos_despacho'));
+ const permisos={'bitacora.horarios':false,'bitacora.fichar':true,'bitacora.pausa':true,
+   'pedido.despachar':true,'reparto.cargar':false,'reparto.control':false,'renglones.modificar':true};
+ await login('Joaquin');await delegar(permisos);
+ await login('Juan Marcos');
+ await db.exec(`insert into pedido_items(id,pedido_id,producto,cantidad) values(1,'envio','Producto',2);
+   insert into prep_pedidos(pedido_id) values('retiro');`);
+ const fichar=accion=>one(`select bitacora_marcar(gen_random_uuid(),'${accion}')`);
+ const despacho=()=>one(`select despachar_con_faltantes(array['envio','retiro'],
+   '{"envio":{"1":{"cantidadPedida":2,"completo":true}}}','Juan Marcos')`);
+ await assert.rejects(fichar('entrada'),/Gestionar asistencia/);
+ await assert.rejects(despacho(),/Confirmar carga del vehículo/);
+ await db.exec(migracion('20261216_permisos_fichaje_despacho'));
+ await db.exec('begin');
+ for(const accion of ['entrada','pausa','reanudar','salida']){
+   assert.equal((await fichar(accion)).jornada.user_id,jm.id);
+ }
+ assert.deepEqual((await despacho()).ids,['envio','retiro']);
+ assert.equal(await one('select count(*)::int from prep_pedidos where cargado'),2);
+ assert.equal(await one('select count(*)::int from marcial_roles.efecto_panel'),0);
+ await db.exec('rollback');
+ await assert.rejects(db.exec("update prep_pedidos set cargado=true"),/Confirmar carga del vehículo/);
+ await assert.rejects(db.exec(`insert into bitacora_jornadas(user_id,entrada) values('${jm.id}',now())`),/Gestionar asistencia/);
+ await login('Joaquin');await delegar({...permisos,'bitacora.pausa':false,'pedido.despachar':false});
+ await login('Juan Marcos');await fichar('entrada');
+ await assert.rejects(fichar('pausa'),/Pausar y reanudar/);
+ await fichar('salida');await assert.rejects(despacho(),/Marcar pedido despachado/);
+ await login('Joaquin');await delegar({...permisos,'bitacora.fichar':false});
+ await login('Juan Marcos');await assert.rejects(fichar('entrada'),/Fichar entrada/);
  console.log('OK',Object.keys(datos.catalogo).length,'reglas, cartera, excepciones y confirmación');
  }finally{await db.close()}
 })().catch(e=>{console.error(e.message,e.position,e.detail);process.exitCode=1});
