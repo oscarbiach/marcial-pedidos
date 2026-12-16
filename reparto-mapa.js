@@ -409,6 +409,7 @@
       case 'ver': verEnMapa(id); break;
       case 'guardar': guardar(); break;
       case 'optima': armarOptima(); break;
+      case 'recalcular': if(armaRuta()&&permisoMapa('optimizar')&&!S.optimizando&&!S.cargando&&!S.guardando)trazar(true);break;
       case 'volver': if(permisoMapa('descartar'))volverAnterior(); break;
       case 'descartar': if(!permisoMapa('descartar'))return; S.anterior=null; borrarBorrador(S.fecha); S.paradas = S.guardado.filter(x => S.clientes.has(x)); S.aviso = null; refrescar(); break;
       case 'recargar': if(S.conflicto)borrarBorrador(S.fecha);else guardarBorrador(); cargar();cargarEntregas(); break;
@@ -536,10 +537,27 @@
 
   // ── Trazado: respeta el orden manual ────────────────────────────────
   const clave = () => S.paradas.filter(id => ubicado(S.clientes.get(id))).map(id => { const c = S.clientes.get(id); return `${id}@${c.latitud},${c.longitud}`; }).join('|');
-  function trazar() {
+  // Solo se consulta al pedirlo. Nunca en cada actualización de la base.
+  async function transito(tipo,puntos){
+    if(!sb.functions?.invoke||!navigator.onLine||puntos.length>50)return null;
+    const pares=puntos.map(p=>[+Number(p.latitud).toFixed(6),+Number(p.longitud).toFixed(6)]);
+    const ctrl=new AbortController(),limite=setTimeout(()=>ctrl.abort(),11000);
+    try{
+      const {data:t,error}=await Promise.race([
+        sb.functions.invoke('transito-marcial',{body:{tipo,puntos:pares},signal:ctrl.signal}),
+        new Promise(resolve=>ctrl.signal.addEventListener('abort',()=>resolve({error:true}),{once:true}))
+      ]);
+      if(error||!Number.isFinite(t?.hora))return null;
+      const valido=v=>Number.isFinite(v)&&v>=0;
+      if(tipo==='matriz')return t.tiempos?.length===pares.length&&t.tiempos.every(f=>f.length===pares.length&&f.every(valido))?t:null;
+      return valido(t.dur)&&valido(t.dist)&&t.linea?.length>1&&t.linea.every(p=>p.length===2&&p.every(Number.isFinite))?t:null;
+    }catch{return null}finally{clearTimeout(limite)}
+  }
+  const horaTransito=ms=>new Date(ms).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Argentina/Buenos_Aires'});
+  function trazar(enVivo=false) {
     if (!mapa) return;
     const key = clave();
-    if (key === S.ruta.key && S.ruta.modo !== null) return;
+    if (!enVivo && key === S.ruta.key && S.ruta.modo !== null) return;
     clearTimeout(trazoTimer); trazoCtrl?.abort(); trazoCtrl = null;
     const paradas = S.paradas.map(id => S.clientes.get(id)).filter(ubicado);
     // El recorrido sale del depósito.
@@ -551,6 +569,15 @@
     dibujar(puntos.map(c => [c.latitud, c.longitud]), true, true);
     trazoTimer = setTimeout(async () => {
       const ctrl = new AbortController(); trazoCtrl = ctrl;
+      if(enVivo&&S.fecha===hoyArg()){
+        const t=await transito('ruta',puntos);
+        if(trazoCtrl!==ctrl||clave()!==key||ctrl.signal.aborted)return;
+        if(t){
+          dibujar(t.linea,false);
+          S.ruta={key,modo:'calles',dist:t.dist,dur:t.dur,hora:t.hora};
+          pintarResumen();return;
+        }
+      }
       const limite = setTimeout(() => ctrl.abort(), 10000);
       try {
         const coords = puntos.map(c => `${c.longitud.toFixed(6)},${c.latitud.toFixed(6)}`).join(';');
@@ -675,12 +702,14 @@
     S.optimizando = true; pintarSugerencia(); pintarAcciones();
     try {
       const puntos = [DEPOSITO, ...ubicados.map(id => S.clientes.get(id))];
-      const { costo, calles } = await matrizViaje(puntos);
+      const t=fecha===hoyArg()?await transito('matriz',puntos):null;
+      const { costo, calles } = t?{costo:t.tiempos,calles:true}:await matrizViaje(puntos);
       if (fecha !== S.fecha || gen !== S.generacion || !S.abierto || !iguales(antes,S.paradas)||!iguales(ubicados,candidatosOptima().ubicados)) return;
       const orden = ordenOptimo(costo).slice(1).map(i => ubicados[i - 1]);
       cambiarParadas([...orden, ...sinUbic]);
+      if(fecha===hoyArg())trazar(true);
       S.anterior = antes.length && !iguales(antes, S.paradas) ? antes : null;
-      S.aviso = { tipo: 'info', texto: `Orden sugerido para ${orden.length} paradas${calles ? (orden.length<=15?' · Menor tiempo según calles y sentidos.':' · Tiempo aproximado por calles.') : ' · Ruta estimada en línea recta. No tiene en cuenta calles ni sentidos.'}${sinUbic.length?' Sin pin al final: '+sinUbic.length+'.':''} Revisá y guardá para compartir.`, volver: !!S.anterior };
+      S.aviso = { tipo: 'info', texto: `Orden sugerido para ${orden.length} paradas${t?' · Orden con tránsito de TomTom a las '+horaTransito(t.hora)+'.':calles ? (orden.length<=15?' · Menor tiempo según calles y sentidos.':' · Tiempo aproximado por calles.') : ' · Ruta estimada en línea recta. No tiene en cuenta calles ni sentidos.'}${sinUbic.length?' Sin pin al final: '+sinUbic.length+'.':''} Revisá y guardá para compartir.`, volver: !!S.anterior };
       pintarAviso(); encuadrar();
     } finally { S.optimizando = false; pintarSugerencia(); pintarAcciones(); }
   }
@@ -730,6 +759,7 @@
     const estado = S.cargando ? 'Cargando…' : S.guardando ? 'Guardando…' : !iguales(S.paradas, S.guardado) ? 'Sin guardar' : S.meta ? `Guardada${S.meta.actualizado_por ? ' por ' + esc(S.meta.actualizado_por) : ''}` : 'Sin ruta guardada';
     r.innerHTML = `<div class="rm-resumen-fila"><b class="rm-total">${n} parada${n === 1 ? '' : 's'}</b><span class="rm-estado ${!iguales(S.paradas, S.guardado) ? 'rm-sucio' : ''}">${estado}</span></div>
       <div class="rm-resumen-fila rm-trazo" style="min-height:${S.ruta.modo==='cargando'?anterior:0}px">${trazo}</div>
+      ${n>sinUbic&&permisoMapa('optimizar')&&S.fecha===hoyArg()?`<div class="rm-resumen-fila rm-vivo"><small>${S.ruta.modo==='cargando'?'Calculando…':S.ruta.hora?'Tránsito · TomTom '+horaTransito(S.ruta.hora):'Sin tránsito en vivo'}</small><button type="button" data-rm="recalcular" ${S.ruta.modo==='cargando'?'disabled':''} title="Actualiza tiempos y recorrido sin cambiar el orden">Recalcular ruta</button></div>`:''}
       ${S.meta && S.guardado.length && iguales(S.paradas, S.guardado) ? `<p class="rm-nota">Ruta del ${esc(S.fecha.split('-').reverse().join('/'))} · ${S.turno==='manana'?'TURNO MAÑANA':S.turno==='tarde'?'TURNO TARDE':'SIN TURNO'} · visible para Mateo.</p>` : ''}
       ${!S.meta&&!S.cargando?'<p class="rm-nota">Hasta que guardes, Mateo ve los pedidos despachados por orden de carga.</p>':''}
       ${pend>enRuta&&S.meta?`<p class="rm-nota rm-nota-aviso">${pend-enRuta} fuera de la ruta. Revisá las paradas y guardá para que Mateo los vea.</p>`:''}
@@ -834,5 +864,5 @@
     S.enReparto=true;S.paraHoy=dia===hoyArg();S.fecha=dia;S.turno=turno;
     goTab('mapa');
   }
-  window.RepartoMapa = Object.freeze({ planificar, puedePlanificar, abrir, cerrar, puede, acceso, cargarLeaflet, abierto: () => S.abierto });
+  window.RepartoMapa = Object.freeze({ transito, horaTransito, planificar, puedePlanificar, abrir, cerrar, puede, acceso, cargarLeaflet, abierto: () => S.abierto });
 })();

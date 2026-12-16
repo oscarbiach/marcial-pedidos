@@ -3060,3 +3060,33 @@ test('ruta sin saltos al quitar paradas y recalcular',async({browser})=>{
  }
  expect(s.errors).toEqual([]);await s.close();
 });
+
+test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async({browser})=>{
+ const s=await setup(browser);
+ s.db.clientes=['Almacén del Centro','La Esquina'].map((nombre,i)=>({id:'50000000-0000-0000-0000-00000000000'+(i?'b':'a'),nombre,direccion:'San Martín 123',latitud:-31.64-i*.01,longitud:-60.70-i*.02,eliminado_en:null}));
+ s.db.rutas_turno=[];prepararRuta(s);
+ const o=await s.open('Oscar',{width:1360,height:768});
+ const mock=()=>{window.llamadas=[];sb.functions={invoke:async(n,{body})=>{
+  window.llamadas.push(body);
+  return {data:window.sinCupo?{estado:'sin_cupo'}:{hora:Date.now(),tiempos:[[0,100,10],[10,0,100],[100,10,0]],linea:body.puntos,dur:600,dist:4000}};
+ }}};
+ await o.evaluate(mock);await abrirMapa(o);const rm=o.locator('#rm-raiz');
+ await rm.getByText('Ordenar por tiempo').click();await expect(rm.locator('.rm-parada').first()).toContainText('La Esquina');
+ await o.clock.runFor(500);await expect(rm.locator('.rm-vivo')).toContainText('TomTom');
+ expect(await o.evaluate(()=>llamadas.map(x=>x.tipo))).toEqual(['matriz','ruta']);
+ await o.route('https://router.project-osrm.org/**',r=>r.fulfill({json:{code:'Ok',routes:[{geometry:{coordinates:[[-60.7,-31.64],[-60.72,-31.65]]},distance:2000,duration:500}]}}));
+ await o.evaluate(()=>window.sinCupo=true);await rm.getByText('Recalcular ruta').click();await o.clock.runFor(500);
+ await expect(rm.locator('.rm-vivo')).toContainText('Sin tránsito en vivo');
+ await expect(rm.locator('.rm-parada').first()).toContainText('La Esquina');
+ s.db.pedidos.forEach(p=>p.estado='Despachado');s.db.rutas_turno=[{fecha:'2026-11-16',turno:'manana',paradas:s.db.clientes.map(c=>c.id),version:1}];
+ const m=await s.open('Mateo',{width:390,height:844});await m.evaluate(mock);
+ await m.evaluate(()=>Object.defineProperty(navigator,'geolocation',{value:{watchPosition(ok){queueMicrotask(()=>ok({coords:{latitude:-31.635,longitude:-60.69}}));return 5},clearWatch(n){window.fin=n}}}));
+ await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+ await expect(rr.locator('.rr-pin')).toHaveCount(2);
+ await rr.getByText('Cómo llegar').click();await expect(rr.locator('.rr-guia')).toContainText('TomTom');
+ await expect(rr.locator('.rr-mapa')).toBeVisible();
+ expect(await m.evaluate(()=>llamadas[0].puntos[0])).toEqual([-31.635,-60.69]);
+ await rr.getByRole('button',{name:'Entrega',exact:true}).click();expect(await m.evaluate(()=>window.fin)).toBe(5);
+ await expect(rr.locator('a[target=_blank].rr-navegar')).toHaveCount(0);
+ expect(s.errors).toEqual([]);await s.close();
+});
