@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v247-overland';
+const CACHE = 'dm-pedidos-v248-atajos';
 
 const SHELL = [
   './comprobantes-revisiones.js?v=1',
@@ -78,8 +78,8 @@ const SHELL = [
   './ubicacion-cliente.js?v=242',
   './ubicacion-cliente.css?v=242',
   './direcciones-pedido.js?v=230',
-  './ruta-repartidor.js?v=247',
-  './ruta-repartidor.css?v=247',
+  './ruta-repartidor.js?v=248',
+  './ruta-repartidor.css?v=248',
   './reparto-mapa.css?v=246',
   './vendor/leaflet-1.9.4/leaflet.js',
   './vendor/leaflet-1.9.4/leaflet.css',

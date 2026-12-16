@@ -13,7 +13,14 @@
  const siguiente=()=>datos.find(p=>!completa(p));
  let guia=null,watch=null,gps=null;
  let dispositivo=null,claveGPS='',revisionGPS=0,operandoGPS=false,relojClave;
+ let cierreGPS='',terminando=false;
+ const enlaceGPS=(a,t)=>'<a data-atajo="'+a+'" href="shortcuts://run-shortcut?name=Marcial%20'+(a==='iniciar'?'Iniciar':'Terminar')+'">'+t+'</a>';
+ function ejecutarGPS(a){
+  if(!/iPhone/i.test(navigator.userAgent))return;
+  try{root.querySelector('[data-atajo="'+a+'"]')?.click()}catch{}
+ }
  function resetGPS(){
+  cierreGPS='';terminando=false;
   revisionGPS++;clearTimeout(relojClave);claveGPS='';dispositivo=null;operandoGPS=false;
  }
  function pintarGPS(){
@@ -26,20 +33,31 @@
   const boton=root.querySelector('[data-rr=compartir]');
   if(boton)boton.hidden=!!activo||state.who!=='Mateo'||fecha!==hoyArg();
   const accion=(a,t)=>'<button type="button" data-gps="'+a+'">'+t+'</button>';
+  const barra=root.querySelector('.rr-gps-bar');
+  barra.hidden=!activo&&!cierreGPS;
+  const aviso=cierreGPS==='error'?'Sin confirmar el cierre. Reintentá con conexión.':activo?estado:'Oficina desconectada';
+  const fin=enlaceGPS('detener','Detener en iPhone');
+  const contenido='<div><strong>'+aviso+'</strong>'+(!activo||cierreGPS?fin:!d.senal?enlaceGPS('iniciar','Reintentar inicio en iPhone'):'')+'</div>'+
+   (terminando?'<span>Cerrando…</span>':activo||cierreGPS==='error'?accion('detener','Terminar GPS'):accion('ocultar','Cerrar aviso'));
+  if(barra.hidden)barra.replaceChildren();else if(barra.innerHTML!==contenido)barra.innerHTML=contenido;
   const copiar=accion('url','Copiar dirección');
-  const configurar='<p>En <a href="https://apps.apple.com/ar/app/overland-gps-tracker/id1292426766" target="_blank" rel="noopener">Overland</a> abrí Settings → Server. Pegá la dirección en Endpoint y la clave en Access Token. No compartas la clave.</p>';
+  const configurar='<p>En <a href="https://apps.apple.com/ar/app/overland-gps-tracker/id1292426766" target="_blank" rel="noopener">Overland</a> abrí Settings → Server. Pegá la dirección en Endpoint y la clave en Access Token. No compartas la clave.</p>'+
+   '<p>Dejá Tracking Enabled apagado fuera del viaje. En Atajos del iPhone (iOS 17 o posterior) creá estos dos atajos con acciones de Overland y estos nombres exactos.</p><p><b>Marcial Iniciar</b> → Start Trip (Auto)<br><b>Marcial Terminar</b> → End Trip</p>';
   const html=!d?accion('estado','Consultar estado'):activo?
-   '<p>Oficina puede ver tu ubicación con la pantalla bloqueada hasta las '+esc(RepartoMapa.horaTransito(new Date(d.hasta).getTime()))+'. '+(d.senal?'':'Tocá Start en Overland. Si ya lo hiciste, revisá el GPS y la conexión.')+'</p>'+accion('estado','Actualizar GPS')+accion('detener','Finalizar GPS')+'<p>Al terminar, tocá también Stop en Overland.</p>':
+   '<p>Oficina puede ver tu ubicación con la pantalla bloqueada hasta las '+esc(RepartoMapa.horaTransito(new Date(d.hasta).getTime()))+'. Al volver, tocá Terminar GPS. Si Atajos no se abre, usá el enlace del iPhone.</p>'+enlaceGPS('iniciar','Ejecutar inicio en iPhone')+accion('estado','Actualizar GPS'):
    '<p>Compartí tu ubicación con oficina durante el reparto de hoy, incluso con el iPhone bloqueado.</p>'+
    (!d.vinculado?configurar+copiar+accion('vincular','Generar clave del iPhone'):
    (claveGPS?configurar+copiar+accion('clave','Copiar clave')+'<p>Disponible 10 minutos o hasta que cierres Mi ruta. Pegala sin agregar “Bearer”.</p>':'')+
    accion('iniciar','Iniciar GPS · '+turnoNombre(turno))+
-   '<p>Después tocá Start en Overland. Al volver, tocá Stop y finalizá el GPS.</p>'+
+   '<p>Configurá Atajos una sola vez. Al volver, tocá Terminar GPS. Si quedó un viaje abierto, usá este enlace.</p>'+enlaceGPS('detener','Detener en iPhone')+
    '<details><summary>Configurar iPhone</summary>'+configurar+copiar+accion('vincular','Renovar clave')+accion('desvincular','Desvincular iPhone')+'</details>');
   const cuerpo=panel.querySelector('.rr-gps-contenido');if(cuerpo.innerHTML!==html)cuerpo.innerHTML=html;
  }
  async function gpsTurno(a){
-  const panel=root?.querySelector('.rr-turnogps');if(!panel||operandoGPS)return;
+  const panel=root?.querySelector('.rr-turnogps');if(!panel||terminando)return;
+  if(a==='ocultar'){cierreGPS='';pintarGPS();return}
+  if(operandoGPS&&a!=='detener')return;
+  if(a==='detener'){terminando=true;if(envio)apagar();pintarGPS()}
   const nota=panel.querySelector('[role=status]');
   if(a==='url'||a==='clave'){
    const valor=a==='url'?SB_URL.replace(/\/$/,'')+'/functions/v1/gps-overland':claveGPS;
@@ -55,6 +73,7 @@
   const rev=++revisionGPS;operandoGPS=true;
   if(a!=='estado')nota.textContent='Guardando…';
   try{
+   if(a==='detener'&&navigator.onLine===false)throw Error();
    const {data,error}=await rpc('gps_turno',{p_accion:a,p_turno:turno});
    if(rev!==revisionGPS)return;
    if(error||typeof data?.vinculado!=='boolean')throw Error();
@@ -64,10 +83,17 @@
     relojClave=setTimeout(()=>{claveGPS='';nota.textContent='';pintarGPS()},600000);
    }
    if(data.hasta&&envio)apagar();
-   dispositivo=data;pintarGPS();
-   if(a!=='estado'||nota.dataset.error)nota.textContent=a==='detener'?'GPS finalizado. Tocá Stop en Overland.':'';
+   if(a==='detener'&&data.hasta)throw Error();
+   if(a==='detener'||(a==='estado'&&dispositivo?.hasta&&!data.hasta))cierreGPS='fin';
+   if(a==='iniciar'||a==='desvincular')cierreGPS='';
+   terminando=false;dispositivo=data;pintarGPS();
+   if(a==='detener'||(a==='iniciar'&&data.hasta))ejecutarGPS(a);
+   if(a!=='estado'||nota.dataset.error)nota.textContent=a==='detener'?'Oficina desconectada. Si Atajos no se abrió, tocá Detener en iPhone.':'';
    delete nota.dataset.error;
   }catch{
+   if(rev===revisionGPS&&a==='detener'){
+    terminando=false;cierreGPS='error';pintarGPS();ejecutarGPS(a);
+   }
    if(rev===revisionGPS){nota.dataset.error='1';nota.textContent='No se pudo verificar el GPS. Revisá tu conexión y volvé a intentar.'}
   }finally{if(rev===revisionGPS)operandoGPS=false}
  }
@@ -252,7 +278,7 @@
   root.innerHTML=`<header class="rr-cab"><div class="rr-marca">${icono('truck')}<h2>Mi ruta</h2></div><div class="rr-avance"></div><button class="rr-icono" data-rr="actualizar" aria-label="Actualizar ruta">${icono('refresh-cw')}</button><button class="rr-icono" data-rr="cerrar" aria-label="Cerrar mi ruta">${icono('x')}</button></header>
    <div class="rr-turnos" role="group" aria-label="Turno de la ruta">${[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno']].map(([v,t])=>`<button data-rr="turno" data-turno="${v}" aria-pressed="${turno===v}">${t}</button>`).join('')}</div>
    <div class="rr-vistas" aria-label="Vista de ruta"><button data-rr="vista" data-vista="entrega" aria-pressed="true">${icono('package')}Entrega</button><button data-rr="vista" data-vista="mapa" aria-pressed="false">${icono('map-pin')}Mapa</button></div>
-   <div class="rr-origen" hidden></div><div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
+   <div class="rr-gps-bar" role="status" hidden></div><div class="rr-origen" hidden></div><div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
    <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-guia" hidden><strong class="rr-giro"></strong><span></span><div><button data-rr="voz">Voz</button><button data-rr="recalcular">Recalcular</button><button data-rr="compartir" hidden>Compartir con oficina</button></div></div><div class="rr-mapa-destino"></div></div><div class="rr-panel">${state.who==='Mateo'&&fecha===hoyArg()?'<details class="rr-turnogps"><summary>GPS del turno</summary><div class="rr-gps-contenido"></div><small role="status"></small></details>':''}<div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
   document.body.classList.add('rr-abierto');document.body.append(root);if(!puedeOperar())root.classList.add('rr-consulta');root.querySelector('[data-rr="cerrar"]').focus({preventScroll:true});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();cerrar();}});

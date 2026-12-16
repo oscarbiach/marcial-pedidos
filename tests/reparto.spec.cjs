@@ -3101,6 +3101,12 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
 test('GPS del turno: vínculo privado, señal, cierre y revocación de Overland',async({browser})=>{
  const s=await setup(browser),m=await s.open('Mateo',{width:390,height:844});
  await m.evaluate(()=>{
+  Object.defineProperty(navigator,'userAgent',{value:'iPhone'});
+  window.atajos=[];
+  document.addEventListener('click',e=>{
+   const a=e.target.closest('a[data-atajo]');
+   if(a){e.preventDefault();window.atajos.push(a.href)}
+  },true);
   const prev=sb.rpc;let vinculado=false,hasta=null;
   sb.rpc=async(n,a)=>{
    if(n!=='gps_turno')return prev(n,a);
@@ -3108,6 +3114,7 @@ test('GPS del turno: vínculo privado, señal, cierre y revocación de Overland'
    if(ac==='vincular')vinculado=true;
    if(ac==='desvincular')vinculado=false;
    if(ac==='iniciar')hasta=new Date(Date.now()+3600000).toISOString();
+   if(ac==='detener'&&window.sinRed)return {error:true};
    if(ac==='detener')hasta=null;
    return {data:{vinculado,hasta,turno:a.p_turno,senal:!!hasta,clave:ac==='vincular'?'a'.repeat(64):null}};
   };
@@ -3122,7 +3129,19 @@ test('GPS del turno: vínculo privado, señal, cierre y revocación de Overland'
  m.once('dialog',d=>d.accept());await panel.getByText(/Iniciar GPS/).click();
  await expect(panel).toContainText('Compartiendo');await expect(panel.locator('input')).toHaveCount(0);
  await m.getByRole('button',{name:'Cerrar mi ruta'}).click();await abrir();
- await panel.getByText(/Compartiendo/).click();await panel.getByText('Finalizar GPS').click();
+ const inicio='shortcuts://run-shortcut?name=Marcial%20Iniciar',fin='shortcuts://run-shortcut?name=Marcial%20Terminar';
+ const barra=m.locator('.rr-gps-bar'),stop=barra.getByText('Terminar GPS');
+ await expect(stop).toBeVisible();
+ await m.locator('.rr-vistas [data-vista=mapa]').click();
+ await expect(stop).toBeVisible();
+ expect(await m.evaluate(()=>window.atajos)).toEqual([inicio]);
+ await m.evaluate(()=>window.sinRed=true);
+ await stop.click();await expect(barra).toContainText('Sin confirmar');
+ await m.evaluate(()=>window.sinRed=false);
+ await stop.click();await expect(barra).toContainText('Oficina desconectada');
+ expect(await m.evaluate(()=>window.atajos)).toEqual([inicio,fin,fin]);
+ await m.locator('.rr-vistas [data-vista=entrega]').click();
+ await panel.getByText('GPS del turno').click();
  await panel.getByText('Configurar iPhone').click();
  m.once('dialog',d=>d.accept());await panel.getByText('Desvincular iPhone').click();
  await expect(panel).toContainText('Generar clave del iPhone');
