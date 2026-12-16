@@ -9,6 +9,113 @@
   const puestos = [...document.querySelectorAll('[data-camara-entrada]')];
   let dialogo, origen, timer, peticion, imagenURL, sesion = 0, servidor = '', autorizacion = '';
   let control, moviendo = false;
+  let repetir, reloj, gesto, ultimoPaso = -500;
+  const rutaPosicion = 'api/camaras/frente/posicion';
+  function soltar() {
+    clearInterval(repetir);
+    gesto = null;
+    dialogo?.querySelector('.camara-video')?.classList.remove('arrastrando');
+  }
+  async function posicion(accion = '') {
+    const version = sesion;
+    const panel = dialogo.querySelector('.camara-posicion');
+    const texto = panel.querySelector('output');
+    if (!dialogo.open || panel.hidden || dialogo.querySelector('select').value !== 'frente' || panel.dataset.ocupado) return;
+    let ruta = rutaPosicion;
+    if (accion === 'temporal') {
+      const [h,m] = panel.querySelectorAll('input');
+      if (!h.reportValidity() || !m.reportValidity()) return;
+      const minutos = Number(h.value)*60 + Number(m.value);
+      if (minutos < 1) { texto.textContent = 'Elegí al menos un minuto.'; return; }
+      ruta += '/temporal?minutos=' + minutos;
+    } else if (accion) ruta += '/' + accion;
+    if (accion === 'habitual' && !confirm('¿Reemplazar la vista habitual de Frente por la imagen actual?')) return;
+    const ocupado = !!accion;
+    if (ocupado) {
+      panel.dataset.ocupado = '1';
+      texto.textContent = 'Aplicando…';
+    }
+    const abortar = new AbortController();
+    const limite = setTimeout(() => abortar.abort(), ocupado ? 35000 : 5000);
+    try {
+      const r = await consultar(ruta, abortar.signal, ocupado ? 'POST' : 'GET');
+      const datos = await r.json();
+      if (version !== sesion || (!ocupado && panel.dataset.ocupado)) return;
+      if (datos.error) { texto.textContent = datos.error; return; }
+      const fin = datos.hasta ? new Date(datos.hasta*1000).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+      panel.querySelector('[data-accion="terminar"]').hidden = !fin;
+      panel.querySelector('[data-accion="habitual"]').hidden = !!fin;
+      panel.querySelector('[data-vista]').textContent = fin ? 'Temporal hasta el ' + fin : 'Vista habitual';
+      panel.querySelector('[data-retorno]').textContent = datos.estado;
+      if (ocupado) texto.textContent = accion === 'temporal' ? 'Plazo iniciado. Podés cerrar el visor.' :
+        accion === 'habitual' ? 'Vista habitual guardada.' : 'Regreso solicitado. El seguimiento sigue activo.';
+    } catch {
+      if (version === sesion) texto.textContent = 'No se pudo confirmar la posición. Revisá la conexión con la PC.';
+    } finally {
+      clearTimeout(limite);
+      if (ocupado) delete panel.dataset.ocupado;
+    }
+  }
+
+  function habilitarMovimiento() {
+    const video = dialogo.querySelector('.camara-video');
+    const grupo = dialogo.querySelector('[data-camara-controles]');
+    const panel = dialogo.querySelector('.camara-posicion');
+    const acceso = grupo.querySelector('[data-posicion]');
+    const permitido = () => dialogo.open && !document.hidden && grupo.getClientRects().length && !panel.dataset.ocupado;
+    acceso.onclick = () => {
+      panel.hidden = !panel.hidden;
+      acceso.setAttribute('aria-expanded',String(!panel.hidden));
+      clearInterval(reloj);
+      if (!panel.hidden) {
+        panel.querySelector('output').textContent = '';
+        posicion();
+        reloj = setInterval(() => posicion(), 4000);
+      }
+    };
+    for (const boton of panel.querySelectorAll('[data-accion]')) boton.onclick = () => posicion(boton.dataset.accion);
+    const sostener = direccion => {
+      clearInterval(repetir);
+      mover(direccion);
+      repetir = setInterval(() => permitido() ? mover(direccion) : soltar(), 510);
+    };
+    for (const [i,nombre] of ['arriba','izquierda','abajo','derecha'].entries()) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('aria-label','Mover hacia ' + nombre);
+      b.title = 'Mantener para mover hacia ' + nombre;
+      b.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(' + [0,-90,180,90][i] + 'deg)"><path d="M5 15l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      b.onpointerdown = e => {
+        if (!permitido() || !e.isPrimary || e.button !== 0) return;
+        e.preventDefault(); b.setPointerCapture(e.pointerId); sostener(nombre);
+      };
+      b.onclick = e => { if (!e.detail && permitido()) mover(nombre); };
+      b.onlostpointercapture = soltar;
+      grupo.querySelector('.camara-pad').append(b);
+    }
+    video.onpointerdown = e => {
+      if (!permitido() || !e.isPrimary || e.button !== 0 || !imagenURL) return;
+      e.preventDefault(); video.setPointerCapture(e.pointerId);
+      gesto = {id:e.pointerId,x:e.clientX,y:e.clientY};
+      video.classList.add('arrastrando');
+    };
+    video.onpointermove = e => {
+      if (gesto?.id !== e.pointerId) return;
+      const x=e.clientX-gesto.x, y=e.clientY-gesto.y;
+      if (Math.max(Math.abs(x),Math.abs(y)) < 24) { clearInterval(repetir); gesto.dir=''; return; }
+      const dir = Math.abs(x)>Math.abs(y) ? (x>0?'derecha':'izquierda') : (y>0?'abajo':'arriba');
+      if (gesto.dir !== dir) { gesto.dir=dir; sostener(dir); }
+    };
+    video.onlostpointercapture = soltar;
+    for (const evento of ['pointerup','pointercancel','blur']) window.addEventListener(evento, soltar);
+    dialogo.addEventListener('keydown',e => {
+      const dir = {ArrowUp:'arriba',ArrowDown:'abajo',ArrowLeft:'izquierda',ArrowRight:'derecha'}[e.key];
+      if (!dir || e.target.closest('select,input,textarea') || !permitido()) return;
+      e.preventDefault();
+      if (!e.repeat) sostener(dir);
+    });
+    window.addEventListener('keyup',e => { if (e.key.startsWith('Arrow')) soltar(); });
+  }
   const imagenes = new Set();
 
   function validar(valor) {
@@ -52,6 +159,11 @@
     imagenURL = null;
   }
   function detener() {
+    soltar();
+    clearInterval(reloj);
+    dialogo.querySelector('.camara-posicion').hidden = true;
+    dialogo.querySelector('[data-posicion]').setAttribute('aria-expanded','false');
+    dialogo.querySelector('.camara-video').classList.remove('movible');
     sesion++;
     clearTimeout(timer);
     peticion?.abort();
@@ -116,6 +228,8 @@
     const id = dialogo.querySelector('select').value;
     if (!id) return;
     dialogo.querySelector('[data-camara-controles]').hidden = dialogo.querySelector('select').selectedOptions[0]?.dataset.movimiento !== 'true';
+    dialogo.querySelector('[data-posicion]').hidden = id !== 'frente';
+    dialogo.querySelector('.camara-video').classList.toggle('movible', !dialogo.querySelector('[data-camara-controles]').hidden);
     try { localStorage.setItem(seleccion,id); } catch {}
     estado('Conectando…');
     const version = sesion;
@@ -167,10 +281,12 @@
     } finally { clearTimeout(limite); }
   }
   async function mover(direccion) {
+    if (performance.now()-ultimoPaso < 285 || dialogo.querySelector('.camara-posicion').dataset.ocupado) return;
     if (!dialogo.open || moviendo || document.hidden || dialogo.querySelector('[data-camara-controles]').hidden) return;
     const id = dialogo.querySelector('select').value, version = sesion;
     if (!id) return;
     moviendo = true;
+    ultimoPaso = performance.now();
     const controller = control = new AbortController();
     const limite = setTimeout(() => controller.abort(), 5000);
     try {
@@ -187,7 +303,21 @@
       dialogo.id = 'camara-configuracion';
       dialogo.setAttribute('aria-labelledby','camara-titulo');
       dialogo.innerHTML = `<div class="camara-cab"><h2 id="camara-titulo">Cámaras</h2><button type="button" data-camara-cerrar aria-label="Cerrar cámaras">×</button></div>
-        <div class="camara-barra"><select aria-label="Elegir cámara" hidden></select><div class="camara-controles" data-camara-controles role="group" aria-label="Mover cámara" hidden><span>Mover</span><button type="button" data-camara-mover="izquierda" aria-label="Mover a la izquierda">←</button><button type="button" data-camara-mover="arriba" aria-label="Mover hacia arriba">↑</button><button type="button" data-camara-mover="abajo" aria-label="Mover hacia abajo">↓</button><button type="button" data-camara-mover="derecha" aria-label="Mover a la derecha">→</button></div><span data-camara-estado role="status">Cámara sin conectar</span></div>
+        <div class="camara-barra"><select aria-label="Elegir cámara" hidden></select>
+          <div class="camara-controles" data-camara-controles role="group" aria-label="Mover cámara" hidden>
+            <button type="button" data-posicion aria-expanded="false" hidden>Posición y plazo</button>
+            <span>Arrastrá la imagen o mantené pulsado</span><div class="camara-pad"></div>
+          </div><span data-camara-estado role="status">Cámara sin conectar</span></div>
+        <section class="camara-posicion" hidden>
+          <div><strong data-vista>Posición de Frente</strong> <span data-retorno></span></div>
+          <div><label><input type="number" min="0" max="999" value="8" required> h</label>
+          <label><input type="number" min="0" max="59" value="0" required> min</label>
+          <button type="button" class="camara-guardar" data-accion="temporal">Usar esta vista por plazo</button>
+          <button type="button" data-accion="centrar">Centrar</button>
+          <button type="button" data-accion="habitual" hidden>Guardar como habitual</button>
+          <button type="button" data-accion="terminar" hidden>Terminar ahora</button></div>
+          <output aria-live="polite"></output>
+        </section>
         <div class="camara-video"><img alt="Imagen en vivo de la cámara seleccionada" hidden><div data-camara-vacio>La imagen aparecerá acá cuando haya señal.</div></div>
         <p data-camara-aviso aria-live="polite"></p>
         <details><summary>Configurar conexión</summary><form>
@@ -220,7 +350,7 @@
       };
       dialogo.querySelector('[data-camara-cerrar]').onclick = () => dialogo.close();
       dialogo.querySelector('select').onchange = () => { dialogo.querySelector('[data-camara-aviso]').textContent = ''; elegir(true); };
-      for (const boton of dialogo.querySelectorAll('[data-camara-mover]')) boton.onclick = () => mover(boton.dataset.camaraMover);
+      habilitarMovimiento();
       dialogo.querySelector('form').onsubmit = e => { e.preventDefault(); conectar(true); };
       dialogo.addEventListener('close', () => {
         detener(); origen?.focus();

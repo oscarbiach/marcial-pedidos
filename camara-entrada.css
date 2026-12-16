@@ -31,11 +31,6 @@
 
 .camara-acceso[data-camara-compacta] button { width:40px; height:40px; min-width:40px; padding:0; border-radius:50%; }
 #camara-configuracion .camara-barra { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:16px 0; }
-#camara-configuracion .camara-controles { display:flex; align-items:center; gap:6px; }
-#camara-configuracion .camara-controles span { color:var(--m-tinta-2); font-size:13px; margin-right:4px; }
-#camara-configuracion .camara-controles button { width:44px; height:44px; padding:0; font-size:24px; touch-action:manipulation; }
-#camara-configuracion .camara-controles button:active { color:white; background:var(--m-marino-800); }
-@media(max-width:540px) { #camara-configuracion .camara-controles { order:3; width:100%; justify-content:center; } }
 #camara-configuracion select { max-width:100%; min-height:40px; padding:8px 12px; border:1px solid var(--m-linea-2); border-radius:9px; background:var(--m-superficie); color:var(--m-tinta); font:inherit; }
 #camara-configuracion [data-camara-estado] { color:var(--m-tinta-2); font-size:13px; }
 #camara-configuracion [data-camara-estado].en-vivo { color:#117a52; font-weight:700; }
@@ -57,4 +52,35 @@ body.usuario-mateo #rv-mateo-nav,body.usuario-mateo #rv-mateo-progress { grid-ro
 
 @media(min-width:1440px) and (max-width:1599.98px) {
   #appShell>header>#appTitle { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+}
+
+#camara-configuracion .camara-controles { flex:1; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+#camara-configuracion .camara-controles, #camara-configuracion .camara-video.movible, #camara-configuracion .camara-video img, #camara-configuracion button { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+#camara-configuracion .camara-controles span { margin-left:auto; color:var(--m-tinta-2); font-size:13px; }
+#camara-configuracion [data-posicion] { background:#12395a; color:white; padding:10px 16px; }
+#camara-configuracion .camara-pad { display:grid; grid-template-columns:repeat(3,50px); gap:4px; }
+#camara-configuracion .camara-pad button { display:grid; place-items:center; padding:0; min-height:44px; touch-action:none; background:#edf3f8; color:#143752; border:1px solid #cedce8; }
+#camara-configuracion .camara-pad button:first-child { grid-area:1/2; }
+#camara-configuracion .camara-pad button:nth-child(2) { grid-area:1/1/3/2; align-self:center; min-height:56px; }
+#camara-configuracion .camara-pad button:nth-child(3) { grid-area:2/2; }
+#camara-configuracion .camara-pad button:last-child { grid-area:1/3/3/4; align-self:center; min-height:56px; }
+#camara-configuracion .camara-pad svg { pointer-events:none; }
+#camara-configuracion .camara-pad button:hover { background:#d6e6f4; }
+#camara-configuracion .camara-pad button:active { background:#12395a; color:white; }
+#camara-configuracion .camara-video.movible { cursor:grab; touch-action:none; }
+#camara-configuracion .camara-video.movible img { pointer-events:none; -webkit-user-drag:none; }
+#camara-configuracion .camara-video.arrastrando { cursor:grabbing; }
+#camara-configuracion .camara-posicion { margin:0 0 12px; padding:12px; border:1px solid var(--m-linea-2); border-radius:12px; background:var(--m-superficie-3); }
+#camara-configuracion .camara-posicion div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+#camara-configuracion .camara-posicion div+div { margin-top:10px; }
+#camara-configuracion .camara-posicion label { display:flex; align-items:center; gap:5px; margin:0; }
+#camara-configuracion .camara-posicion input { width:72px; }
+#camara-configuracion .camara-posicion output:not(:empty) { display:block; margin-top:8px; }
+#camara-configuracion .camara-posicion [data-retorno] { font-size:13px; color:var(--m-tinta-2); }
+@media(max-width:850px) {
+ #camara-configuracion .camara-controles { order:3; flex-basis:100%; gap:6px; justify-content:space-between; }
+ #camara-configuracion .camara-controles span {display:none;}
+ #camara-configuracion [data-posicion] {padding:8px;}
+ #camara-configuracion .camara-pad {grid-template-columns:repeat(3,44px);}
+ #camara-configuracion {padding:12px;width:calc(100vw - 16px);}
 }
