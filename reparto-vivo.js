@@ -248,11 +248,12 @@
     const conexion=`<span class="rv-connection ${S.live && !S.error && navigator.onLine ? 'online' : ''}" role="status">${!navigator.onLine ? 'Sin conexión' : S.error ? 'Sin sincronizar' : S.live ? 'En vivo' : 'Reconectando…'}</span>`;
     const resumen=`<div class="rv-summary"><b aria-label="${listos} de ${total} pedidos listos">${mateo()?`${listos}/${total}`:`${listos} de ${total} listos`}</b><div class="rv-progress" role="progressbar" aria-label="Pedidos listos" aria-valuemin="0" aria-valuemax="${total || 1}" aria-valuenow="${listos}"><i style="width:${total ? listos/total*100 : 0}%"></i></div>${opera()?`<button class="rv-truck" data-rv="camioneta" aria-label="Camioneta: controlar y cargar" title="Controlar y cargar" ${!total||listos!==total||!S.ready||S.error?'disabled':''}>${mateo()?icono('truck'):'Camioneta · Controlar y cargar →'}</button>`:''}</div>`;
     if(mateo()){
-      const barra=$('rv-mateo-progress'),contenido=resumen.replace(/<\/div>$/,`<button class="rv-ruta" data-rv="mi-ruta" aria-label="Mi ruta" title="Mi ruta">${icono('map-pin')}</button></div>`)+conexion;
+      const barra=$('rv-mateo-progress'),contenido=resumen.replace(/<\/div>$/,`<button class="rv-ruta" data-rv="mi-ruta" aria-label="Mi ruta" title="Mi ruta">${icono('map-pin')}<span>Mi ruta</span></button></div>`)+conexion;
       if(barra&&barra._html!==contenido){barra._html=contenido;barra.innerHTML=contenido;}
     }
     const html = `${mateo()?'':`<header class="rv-header"><div><span class="rv-eyebrow">DEPÓSITO · REPARTO</span><h2>Preparación en vivo</h2></div>
       <div class="rv-status">${conexion}
+      ${window.RepartoMapa?.puedePlanificar()?'<button data-rv="planificar">Armar ruta</button>':''}
       <button data-rv="refresh" aria-label="Actualizar preparación">↻ Actualizar</button>${opera()?'<button data-rv="hojas">Hojas de reparto</button>':''}</div></header>${resumen}`}
       ${S.error ? `<div class="rv-error" role="alert">${esc(S.error)} <button data-rv="refresh">Reintentar</button></div>` : ''}
       ${mateo()||envia()?'':Turnos.filtros(S.turno,'data-rv-turno')}
@@ -388,6 +389,10 @@
     if (b.dataset.rv === 'remito' && envia()) RepartoControl.remito(b.dataset.id);
     if (b.dataset.rv === 'camioneta') RepartoControl.camioneta(pedidosVisibles().filter(p=>etapa(p.id)==='listo').map(p=>p.id));
     if (b.dataset.rv === 'hojas') { S.legacy = true; montar(); renderReparto(); }
+    if(b.dataset.rv==='planificar'){
+      const turnos=new Set(pedidosVisibles().filter(p=>p.fechaEntrega===hoyArg()&&etapa(p.id)!=='pendiente').map(p=>p.turno||''));
+      window.RepartoMapa?.planificar(hoyArg(),turnos.size===1?[...turnos][0]:undefined);
+    }
     if (b.dataset.rv === 'mi-ruta') window.RutaRepartidor?.abrir();
   }
   async function abrirArmado(id) {

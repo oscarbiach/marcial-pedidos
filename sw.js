@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v240-acciones-panel';
+const CACHE = 'dm-pedidos-v241-rutas';
 
 const SHELL = [
   './comprobantes-revisiones.js?v=1',
@@ -73,19 +73,19 @@ const SHELL = [
   './stock-pantalla.css?v=185',
   './preparacion.js?v=207',
   './preparacion.css',
-  './reparto-vivo.js?v=239',
-  './reparto-mapa.js?v=236',
-  './ubicacion-cliente.js?v=229',
-  './ubicacion-cliente.css?v=230',
+  './reparto-vivo.js?v=241',
+  './reparto-mapa.js?v=241',
+  './ubicacion-cliente.js?v=241',
+  './ubicacion-cliente.css?v=241',
   './direcciones-pedido.js?v=230',
-  './ruta-repartidor.js?v=236',
-  './ruta-repartidor.css?v=230',
-  './reparto-mapa.css?v=230',
+  './ruta-repartidor.js?v=241',
+  './ruta-repartidor.css?v=241',
+  './reparto-mapa.css?v=241',
   './vendor/leaflet-1.9.4/leaflet.js',
   './vendor/leaflet-1.9.4/leaflet.css',
   './turnos.js?v=170',
   './turnos.css?v=157',
-  './reparto-vivo.css?v=230',
+  './reparto-vivo.css?v=241',
   './reparto-red.js?v=117',
   './gestion.js?v=240',
   './gestion.css?v=238',
@@ -105,8 +105,8 @@ const SHELL = [
   './peso-fuentes.js?v=117',
   './balanza.js?v=117',
   './armado-pedido.css?v=165',
-  './reparto-control.js?v=208',
-  './reparto-control.css?v=165',
+  './reparto-control.js?v=241',
+  './reparto-control.css?v=241',
   './cargar-pedido.css?v=174',
   './cargar-pedido.js?v=186',
   './calendario.css?v=209',

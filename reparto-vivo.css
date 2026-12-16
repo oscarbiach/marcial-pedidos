@@ -213,3 +213,8 @@ body.reparto-vivo #repBar { display:none !important; }
  body.usuario-mateo #whoBtn,body.usuario-mateo #rv-mateo-refresh,body.usuario-mateo #rv-mateo-nav,body.usuario-mateo #appShell>header .camara-acceso button{width:36px;min-width:36px}
 }
 @media(max-width:400px){#rv-mateo-progress .rv-summary {gap:4px}#rv-mateo-progress .rv-summary>b{font-size:18px}#rv-mateo-progress .rv-progress{min-width:8px}#rv-mateo-progress .rv-truck,#rv-mateo-progress .rv-ruta{width:32px;min-width:32px;padding:4px}#rv-mateo-progress svg{width:22px;height:22px}}
+
+#rv-mateo-progress .rv-ruta{width:auto;min-width:60px;gap:4px;font-size:13px;font-weight:750;white-space:nowrap;background:#163e65;color:white;border-radius:12px}
+#rv-mateo-progress .rv-ruta svg{width:18px;height:18px}
+@media(max-width:450px){#rv-mateo-progress .rv-ruta svg,#rv-mateo-progress .rv-progress{display:none}}
+@media(max-width:350px){#rv-mateo-progress .rv-summary>b{font-size:13px}#rv-mateo-progress .rv-ruta{min-width:48px;font-size:12px}}

@@ -176,3 +176,15 @@ body.mapa-visible main { max-width:none; padding:12px; }
   .rm button, .rm-pin { transition:none; }
   .rm-parada.rm-destello { animation:none; outline:2px solid var(--m-azul-400,#5B87BF); }
 }
+
+.rm-pendientes-pin{display:grid;gap:6px;font-size:13px;color:#52677a}
+.rm-gris,.rm-parada.rm-sin-ubic{background:#f0f3f6;border:1px dashed #bac7d3;color:#4a5d6f;border-radius:12px}
+.rm-gris{display:flex;align-items:center;gap:6px;padding:10px}
+.rm-gris>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.rm-gris small{display:block;margin-top:4px;line-height:1.35}
+.rm .rm-gris button,.rm .rm-ops [data-rm=ubicar]{color:#174e81;background:white;border:1px solid #c1d3e5;padding:6px 10px;width:auto}
+.rm-parada.rm-sin-ubic .rm-cliente{grid-column:3/-1;opacity:1;color:#506477}
+.rm-sin-ubic .rm-ops{grid-column:3/-1;justify-content:flex-end}
+.rm .rm-acciones{padding:6px 0}
+
+body.mapa-visible #installBar{display:none!important}

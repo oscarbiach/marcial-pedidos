@@ -138,3 +138,6 @@ body.rr-abierto{overflow:hidden;overscroll-behavior:none}
  .rr-actualizando svg,.rr-llegue:disabled>svg:first-child,.rr-entregar:disabled>svg{animation:rr-giro 1s linear infinite}
  @keyframes rr-giro{to{transform:rotate(360deg)}}
 }
+
+.rr-origen:not([hidden]){font-size:13px;padding:6px 10px;text-align:center;background:#e4eff9;color:#174264;font-weight:650}
+.rr-sin-pin{color:#79551a;background:#fff5dd;padding:10px;border-radius:10px}

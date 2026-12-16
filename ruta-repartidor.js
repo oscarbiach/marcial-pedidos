@@ -53,7 +53,7 @@
   root.innerHTML=`<header class="rr-cab"><div class="rr-marca">${icono('truck')}<h2>Mi ruta</h2></div><div class="rr-avance"></div><button class="rr-icono" data-rr="actualizar" aria-label="Actualizar ruta">${icono('refresh-cw')}</button><button class="rr-icono" data-rr="cerrar" aria-label="Cerrar mi ruta">${icono('x')}</button></header>
    <div class="rr-turnos" role="group" aria-label="Turno de la ruta">${[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno']].map(([v,t])=>`<button data-rr="turno" data-turno="${v}" aria-pressed="${turno===v}">${t}</button>`).join('')}</div>
    <div class="rr-vistas" aria-label="Vista de ruta"><button data-rr="vista" data-vista="entrega" aria-pressed="true">${icono('package')}Entrega</button><button data-rr="vista" data-vista="mapa" aria-pressed="false">${icono('map-pin')}Mapa</button></div>
-   <div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
+   <div class="rr-origen" hidden></div><div class="rr-alerta" role="status"></div><div class="rr-aviso" role="status" hidden></div>
    <div class="rr-cuerpo"><div class="rr-mapa-caja"><div class="rr-mapa" aria-label="Mapa hasta la próxima entrega"></div><button class="rr-centrar" data-rr="centrar" aria-label="Centrar próximo tramo">${icono('map-pin')}</button><div class="rr-mapa-destino"></div></div><div class="rr-panel"><div class="rr-actual"><div class="rr-vacia">Cargando tu ruta…</div></div><details class="rr-paradas"><summary>${icono('list')}Ver todas las paradas${icono('chevron-down')}</summary><div></div></details></div></div>`;
   document.body.classList.add('rr-abierto');document.body.append(root);if(!puedeOperar())root.classList.add('rr-consulta');root.querySelector('[data-rr="cerrar"]').focus({preventScroll:true});
   root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();cerrar();}});
@@ -72,7 +72,7 @@
    }
    if(a==='entregar'||a==='deshacer')marcar(b.dataset.pedido,a==='entregar');
   });
-  const abierta=root;await cargar();if(root!==abierta)return;
+  const abierta=root;await cargar(turnoElegido===undefined);if(root!==abierta)return;
   canal=sb.channel('mi-ruta-'+Date.now());
   for(const t of ['ruta_entregas','ruta_llegadas','rutas_turno','pedidos','prep_cola','prep_items','pedido_items'])canal.on('postgres_changes',{event:'*',schema:'public',table:t},()=>cargar());
   canal.subscribe();timer=setInterval(()=>{if(!document.hidden)cargar();},20000);
@@ -84,12 +84,27 @@
    observador=new ResizeObserver(()=>{if(mapa&&root?.querySelector('.rr-mapa').clientWidth){mapa.invalidateSize();centrarMapa();}});observador.observe(root.querySelector('.rr-mapa'));
   }catch(e){if(root===abierta)root.querySelector('.rr-alerta').textContent='El mapa no cargó. Podés seguir usando la lista de entregas.';}
  }
- async function cargar(){
+ async function cargar(elegirTurno=false){
   if(!root||guardando||llegando||cargando)return;cargando=true;const actual=root,rev=revision,token=++cargaToken;
   root.querySelector('[data-rr="actualizar"]').classList.add('rr-actualizando');
   try{
-   const {data,error}=await rpc('ruta_repartidor_leer',{p_fecha:fecha,p_turno:turno});if(error)throw error;if(root!==actual||rev!==revision)return;
-   datos=data?.paradas||[];if(!datos.some(p=>p.id===seleccion))seleccion=siguiente()?.id||(datos.length?'deposito':null);
+   const leer=t=>rpc('ruta_repartidor_leer',{p_fecha:fecha,p_turno:t});
+   let {data,error}=await leer(turno);if(error)throw error;if(root!==actual||rev!==revision)return;
+   const pendientes=d=>d?.paradas?.some(p=>!completa(p));
+   if(elegirTurno&&!pendientes(data)){
+     const otros=['manana','','tarde'].filter(t=>t!==turno&&(t!=='tarde'||horarioReparto().tarde));
+     const opciones=await Promise.all(otros.map(async t=>{try{return (await leer(t)).data}catch{return null}}));
+     if(root!==actual||rev!==revision)return;
+     const i=opciones.findIndex(pendientes);
+     if(i>=0){
+       turno=otros[i];data=opciones[i];
+       root.querySelectorAll('[data-rr="turno"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.turno===turno)));
+     }
+   }
+   datos=data?.paradas||[];
+   const origen=root.querySelector('.rr-origen');
+   origen.hidden=!datos.length;
+   origen.textContent=(data?.automatica?'Por orden de carga · Sin ruta guardada':'Ruta guardada')+' · '+fecha.split('-').reverse().join('/');if(!datos.some(p=>p.id===seleccion))seleccion=siguiente()?.id||(datos.length?'deposito':null);
    root.querySelector('.rr-alerta').textContent='';pintar();pintarMapa();
   }catch(e){if(root===actual&&token===cargaToken&&rev===revision)root.querySelector('.rr-alerta').textContent='Sin sincronizar. Tocá ↻ para reintentar. '+(e.message||'');}
   finally{if(root===actual&&token===cargaToken){cargando=false;root.querySelector('[data-rr="actualizar"]').classList.remove('rr-actualizando');}}
@@ -129,11 +144,12 @@
   root.querySelectorAll('[data-rr="turno"]').forEach(b=>b.disabled=guardando||llegando);
   const p=datos.find(p=>p.id===seleccion)||siguiente(),actual=root.querySelector('.rr-actual');let html;
   if(!p&&datos.length)html=`<div class="rr-destino rr-destino-hecho rr-regreso"><span class="rr-etiqueta">ENTREGAS COMPLETADAS</span>${icono('house')}<h2>Volvemos al depósito</h2><b>Distribuidora Marcial</b><p class="rr-direccion">${icono('map-pin')}${deposito.direccion}</p><a class="rr-navegar" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${deposito.latitud},${deposito.longitud}">${icono('arrow-up-right')}Volver a Distribuidora Marcial</a></div>`;
-  else if(!p)html=`<div class="rr-vacia">${icono('truck')}<h2>Sin ruta en este turno</h2><p>Cuando la oficina la guarde, aparecerá acá.</p></div>`;
+  else if(!p)html=`<div class="rr-vacia">${icono('truck')}<h2>Sin ruta en este turno</h2><p>Revisá el turno. Sin una ruta guardada, los pedidos aparecen al cargar y despachar.</p></div>`;
   else{
    const n=datos.indexOf(p)+1,hecha=completa(p),llego=!!p.llegada_en;
    html=`<div class="rr-destino ${hecha?'rr-destino-hecho':llego?'rr-destino-llegada':''}"><span class="rr-etiqueta">${hechos===lista.length&&lista.length?'RUTA COMPLETADA':hecha?'ENTREGADO':llego?'YA ESTÁS ACÁ':'PRÓXIMA ENTREGA'} · ${n}/${datos.length}</span><h2>${esc(p.nombre)}</h2>${p.alias?`<b>${esc(p.alias)}</b>`:''}<p class="rr-direccion">${icono('map-pin')}${esc(p.direccion||'Sin dirección')}</p>
-    ${!hecha&&p.latitud!=null?`<a class="rr-navegar" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.latitud},${p.longitud}">${icono('arrow-up-right')}Cómo llegar</a>`:''}
+    ${!hecha&&conPin(p)?`<a class="rr-navegar" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.latitud},${p.longitud}">${icono('arrow-up-right')}Cómo llegar</a>`:''}
+    ${!hecha&&!conPin(p)?'<p class="rr-sin-pin">Sin pin confirmado · Revisá la dirección antes de salir.</p>':''}
     ${!hecha&&!llego?`<button class="rr-llegue" data-rr="llegue" ${llegando?'disabled':''}>${icono(llegando?'refresh-cw':'map-pin')}<span>${llegando?'Guardando…':'LLEGUÉ'}</span>${icono('arrow-right')}</button>`:''}</div>
     ${p.pedidos.map(x=>{
      const cobro=cobroDe(x),hecho=x.entrega?.entregado,preparando=x.estado!=='Despachado';
@@ -141,7 +157,7 @@
      return `<article class="rr-pedido ${hecho?'rr-hecho':''}">
       ${llego&&!hecho?`<h3>${icono('package')}${preparando?'Pedido en preparación':'Para bajar'}</h3>${contenido}`:`<details class="rr-ver-pedido" data-pedido="${esc(x.id)}"><summary>${icono('package')}Ver pedido · ${(x.productos||[]).length} productos${icono('chevron-down')}</summary>${contenido}</details>`}
       ${hecho?`<p class="rr-cobrado">${icono('circle-check')}Entregado · ${esc(etiquetas[cobro]||'')}</p><button class="rr-deshacer" data-rr="deshacer" data-pedido="${esc(x.id)}" ${guardando?'disabled':''}>${icono('undo-2')}Deshacer entrega</button>`:
-       preparando?`<p class="rr-preparando">${icono('clock')}Todavía está en preparación. Debe salir de reparto antes de marcarlo entregado.</p>`:
+       preparando?`<p class="rr-preparando">${icono('clock')}Todavía está en preparación. Primero hay que cargarlo y despacharlo en Camioneta.</p>`:
        !llego?'':`<h3 class="rr-cobro-titulo">${icono('wallet')}Cobro</h3><div class="rr-cobros" role="group" aria-label="Cobro del pedido">${['efectivo','transferencia','no_cobrado'].map(v=>`<button data-rr="cobro" data-pedido="${esc(x.id)}" data-valor="${v}" aria-pressed="${cobro===v}" ${guardando?'disabled':''}>${icono(cobro===v?'circle-check':({efectivo:'banknote',transferencia:'smartphone',no_cobrado:'clock'}[v]))}<span>${esc(etiquetas[v])}</span></button>`).join('')}</div>${cobro==='registrado'?'<p class="rr-cobrado">✓ La oficina ya marcó este pago.</p>':''}<button class="rr-entregar" data-rr="entregar" data-pedido="${esc(x.id)}" ${guardando?'disabled':''}>${icono(guardando?'refresh-cw':'check')}<span>${guardando?'Guardando…':'Entregado → Siguiente'}</span></button>`}</article>`;
     }).join('')}`;
   }
