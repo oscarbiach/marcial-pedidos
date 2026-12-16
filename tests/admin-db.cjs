@@ -359,6 +359,7 @@ const U=n=>'00000000-0000-0000-0000-00000000000'+n;
  insert into productos values('Pan','caja',48,false,null,true,now());`);
  await db.exec(fs.readFileSync('supabase/migrations/20261117_reparto_peso.sql','utf8').split('create or replace function public.prep_peso_cantidad')[0]+'commit;');
  const turnosSql=fs.readFileSync('supabase/migrations/20261211_ruta_turnos_llegadas.sql','utf8');await db.exec(turnosSql);await db.exec(turnosSql);
+ await db.exec(fs.readFileSync('supabase/migrations/20261216_ruta_carga_turno.sql','utf8'));
  await as(1);
  assert.deepEqual((await one("select paradas from rutas_turno where fecha='2026-12-11' and turno='tarde'")).paradas,[destino1.id,destino2.id]);
  assert.equal((await one("select count(*)::int n from repartos_del_dia where fecha='2026-12-11'")).n,1,'respaldo de la ruta anterior conservado');
@@ -401,9 +402,9 @@ const U=n=>'00000000-0000-0000-0000-00000000000'+n;
  await assert.rejects(entregaTurno('manana','rm',0,'efectivo'),/Otro compañero/);
  await entregaTurno('manana','rm',1,'transferencia');
  assert.equal((await one("select pago_medio from pedidos where id='rm'")).pago_medio,'transferencia');
- // No se permite agregar un cliente que ya salió sin haber sido incluido antes.
+ // Los ya cargados siguen disponibles al armar la ruta.
  await as(1);await db.exec("insert into prep_cola(pedido_id,etapa,actualizado_por) values('no-cola','listo','Oscar');update pedidos set estado='Despachado' where id='no-cola'");
- await assert.rejects(guardarTurno('manana',[clienteRuta,sinCola],1),/EN REPARTO/);
+ assert.equal((await guardarTurno('manana',[clienteRuta,sinCola],1)).version,2);
  // RLS y RPC impiden el acceso a usuarios ajenos a reparto, y la escritura directa.
  await db.exec('grant usage on schema public,auth to authenticated');await as(5);await db.exec('set role authenticated');
  assert.equal((await db.query('select * from rutas_turno')).rows.length,0);assert.equal((await db.query('select * from ruta_llegadas')).rows.length,0);
@@ -413,6 +414,20 @@ const U=n=>'00000000-0000-0000-0000-00000000000'+n;
  await assert.rejects(db.exec('delete from ruta_llegadas'),/permission denied/);
  await as(4);assert.equal((await db.query('select * from rutas_turno')).rows.length,4);
  await db.exec('reset role');
+ // La ruta automática tiene llegada y cobro sin publicar ni pisar un orden explícito.
+ await as(1);
+ await db.query("insert into pedidos(id,fecha,fecha_despacho,cliente_id,cliente,turno,estado) values('auto','2026-12-13','2026-12-13',$1,'Cliente de ruta','manana','Despachado')",[clienteRuta]);
+ await db.exec("insert into prep_cola(pedido_id,etapa,actualizado_por) values('auto','listo','Oscar')");
+ await as(4);
+ const automatica=()=>call('ruta_repartidor_leer',['2026-12-13','manana']);
+ assert.equal((await automatica()).automatica,true);
+ assert.deepEqual((await automatica()).paradas.map(p=>p.id),[clienteRuta]);
+ await assert.rejects(call('ruta_llegar',['2026-12-13','manana',sinCola]),/ruta cambió/);
+ await call('ruta_llegar',['2026-12-13','manana',clienteRuta]);
+ await call('ruta_entrega_marcar',['2026-12-13','manana',clienteRuta,'auto',0,true,'no_cobrado']);
+ assert.equal((await automatica()).paradas[0].pedidos[0].entrega.entregado,true);
+ await as(1);await call('ruta_turno_guardar',['2026-12-13','manana',[],0,null,null]);
+ assert.deepEqual((await automatica()).paradas,[]);
  // Guardar una dirección excepcional no exige coordenadas ni hereda el pin habitual.
  await db.exec(fs.readFileSync('supabase/migrations/20261211_pedido_direccion_sin_confirmacion.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261211_pedido_direccion_sin_confirmacion.sql','utf8'));

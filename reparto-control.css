@@ -71,3 +71,10 @@ body.rc-abierto { overflow:hidden; }
 .rc-edit-warning .rc-photo{border:2px solid #c64040}
 .rc-edit-warning td:nth-child(2)>strong{color:#b32424}
 .rc-edit-icon{display:inline-flex!important;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fff0f0;color:#b32424!important;border:1px solid #eaa4a4;font-weight:800;margin:4px}
+
+.rc-ruta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 15px;margin-bottom:12px;border-radius:14px;background:#eaf3fc;color:#173755}
+.rc-ruta>div:first-child{flex:1 1 270px}.rc-ruta p{font-size:14px;line-height:1.4;margin:3px 0}
+.rc-ruta>div:last-child{display:flex;gap:6px;flex-wrap:wrap}.rc .rc-ruta button{background:#173755;color:white;border-radius:10px;padding:10px 14px;min-height:44px}
+
+.rc-orden{display:inline-block;background:#e6f2fb;color:#174878;padding:5px 9px;font-size:13px;font-weight:700;border-radius:7px;margin:5px 0}
+.rc-orden.rc-fuera{background:#fff1d4;color:#834e0a}

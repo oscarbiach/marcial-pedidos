@@ -25,6 +25,10 @@
       <datalist id="uc-localidades">${['Santa Fe','Santo Tomé','San José del Rincón','Sauce Viejo','Recreo','Esperanza','Franck','Arroyo Leyes'].map(c=>`<option value="${c}">`).join('')}</datalist>
       <button type="submit" class="uc-buscar">Buscar en el mapa</button>
       ${opciones.guardarDestino?'<div class="uc-guardar"><label><input type="checkbox" name="guardarDestino"> Guardar para otros pedidos</label><input name="alias" maxlength="80" placeholder="Nombre: Local, Depósito…" aria-label="Nombre de la dirección" hidden></div>':''}</form>
+      <div class="uc-alternativa">
+        <input aria-label="Coordenadas o enlace de Google Maps" placeholder="Pegá coordenadas o un enlace de Google Maps" autocomplete="off">
+        <button type="button" data-uc="coordenadas">Ver punto</button>
+      </div>
       <div class="uc-resultados" aria-label="Direcciones encontradas"></div><p class="uc-mensaje" role="status"></p>
       <div class="uc-mapa" aria-label="Mapa para confirmar la ubicación"></div>
       <div class="uc-pie"><span>Podés arrastrar el pin o tocar el mapa.</span><div><button type="button" data-uc="cancelar">Cancelar</button><button type="button" data-uc="confirmar" class="uc-confirmar" disabled>Confirmar ubicación</button></div></div>`;
@@ -54,11 +58,26 @@
       confirmar.disabled=!(dir.value.trim()&&ciudad.value.trim());
       mensaje.textContent='¿El pin está en el lugar correcto? Ajustalo si hace falta y confirmá.';
     }
+    const coordenadas=d.querySelector('.uc-alternativa input');
+    coordenadas.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();d.querySelector('[data-uc="coordenadas"]').click()}});
+    coordenadas.addEventListener('input',invalidar);
     d.addEventListener('cancel',e=>{e.preventDefault();cerrar(null);});
     d.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
     d.addEventListener('click',e=>{
       const accion=e.target.closest('[data-uc]')?.dataset.uc;
-      if(accion==='cancelar'||e.target===d)cerrar(null);
+      if(accion==='cancelar')cerrar(null);
+      if(accion==='coordenadas'){
+        const valor=d.querySelector('.uc-alternativa input').value.trim();
+        let texto=valor;
+        try{texto=decodeURIComponent(valor)}catch{}
+        const par=texto.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/i)
+          ||texto.match(/(?:^|[?&](?:q|query|ll|destination)=|\/place\/)(-?\d+(?:\.\d+)?)\s*[,;]\s*\+?(-?\d+(?:\.\d+)?)(?:$|[&/?#])/i);
+        if(!par||Math.abs(+par[1])>90||Math.abs(+par[2])>180){
+          mensaje.textContent='Copiá las coordenadas con clic derecho en Google Maps, por ejemplo -31.642243, -60.696985. Los enlaces cortos no indican el punto.';return;
+        }
+        busqueda++;ctrl?.abort();resultados.replaceChildren();colocar(+par[1],+par[2],true);
+        if(!dir.value.trim())mensaje.textContent='Completá la dirección y volvé a marcar el punto para confirmar.';
+      }
       if(accion==='confirmar'&&punto&&dir.value.trim()&&ciudad.value.trim()){
         const guardar=form.elements.guardarDestino?.checked,alias=form.elements.alias?.value.trim();
         if(guardar&&!alias){mensaje.textContent='Dale un nombre a esta dirección, por ejemplo Local o Depósito.';form.elements.alias.focus();return;}
@@ -82,7 +101,7 @@
           if(lista.length)cache.set(clave,lista);
         }
         if(terminado||gen!==busqueda)return;
-        if(!lista.length){mensaje.textContent='No encontramos esa dirección. Revisá calle y localidad, o marcá el punto en el mapa.';return;}
+        if(!lista.length){mensaje.textContent='No encontramos esa dirección. Pegá coordenadas o tocá el mapa para ubicarla.';return;}
         if(lista.length===1){colocar(lista[0].ubicacion.lat,lista[0].ubicacion.lon,true);}
         else{
           mensaje.textContent='Hay varias coincidencias. Elegí la dirección correcta.';

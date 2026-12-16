@@ -12,3 +12,9 @@
 .uc-pie{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px}.uc-pie>span{color:#50647b}.uc-pie>div{display:flex;gap:8px;flex-shrink:0}
 @media(max-width:600px){.uc-dialog{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);border-radius:14px}.uc-cab{padding:12px}.uc-busqueda{grid-template-columns:1fr 1fr;padding:0 12px 8px}.uc-buscar{grid-column:1/-1}.uc-mensaje{padding:6px 12px}.uc-pie{flex-direction:column;padding:10px 12px;gap:7px}.uc-pie>div{width:100%}.uc-pie button{flex:1}.uc-mapa{min-height:180px}}
 .dp-nueva{display:grid;gap:18px;padding:22px}.dp-nueva label{display:grid;gap:7px;font-size:14px;font-weight:650}.dp-nueva input{width:100%;min-height:48px;padding:12px;border:1px solid #cddaea;border-radius:10px;font:16px system-ui}.dp-nueva button{min-height:48px;border:0;border-radius:10px;background:#1769d6;color:#fff;font:700 16px system-ui;cursor:pointer}
+
+dialog.uc-dialog[open]{position:fixed;inset:0;margin:auto;box-sizing:border-box;overflow:auto}
+.uc-alternativa{display:flex;gap:8px;padding:0 20px 6px}
+.uc-alternativa input{flex:1;min-width:0;padding:8px 10px;border:1px solid #becddd;border-radius:10px;font:15px system-ui;color:#173c65}
+.uc-alternativa button{background:#edf4fa}
+@media(max-width:600px){.uc-alternativa{padding:0 12px 6px}.uc-alternativa input{font-size:16px}}
