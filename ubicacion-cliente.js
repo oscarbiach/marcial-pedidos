@@ -16,10 +16,12 @@
   async function elegir(opciones = {}) {
     if (activo) return null;
     activo = true;
+    const extra=!!opciones.extra;
     const inicio = separar(opciones.direccion), previo = document.activeElement;
     const d = document.createElement('dialog'); d.className='uc-dialog';
     d.setAttribute('aria-label','Confirmar dirección y ubicación');
-    d.innerHTML=`<div class="uc-cab"><div><h2>${esc(opciones.nombre || 'Ubicación del cliente')}</h2><p>Buscá la dirección y revisá el pin antes de confirmar.</p></div><button type="button" data-uc="cancelar" aria-label="Cerrar ubicación">×</button></div>
+    d.innerHTML=`<div class="uc-cab"><div><h2>${esc(opciones.nombre || 'Ubicación del cliente')}</h2><p>${extra?'Solo para este recorrido. Podés agregarla sin pin y ubicarla después.':'Buscá la dirección y revisá el pin antes de confirmar.'}</p></div><button type="button" data-uc="cancelar" aria-label="Cerrar ubicación">×</button></div>
+      ${extra?`<label class="uc-tarea">¿Qué hay que hacer?<input maxlength="160" required placeholder="Ej. Buscar cajas en el depósito" value="${esc(opciones.tarea)}"></label>`:''}
       <form class="uc-busqueda"><label>Dirección<input name="direccion" maxlength="240" autocomplete="street-address" value="${esc(inicio.direccion)}" required placeholder="Calle y número"></label>
       <label>Localidad<input name="localidad" maxlength="70" list="uc-localidades" value="${esc(inicio.localidad)}" required autocomplete="address-level2"></label>
       <datalist id="uc-localidades">${['Santa Fe','Santo Tomé','San José del Rincón','Sauce Viejo','Recreo','Esperanza','Franck','Arroyo Leyes'].map(c=>`<option value="${c}">`).join('')}</datalist>
@@ -31,7 +33,7 @@
       </div>
       <div class="uc-resultados" aria-label="Direcciones encontradas"></div><p class="uc-mensaje" role="status"></p>
       <div class="uc-mapa" aria-label="Mapa para confirmar la ubicación"></div>
-      <div class="uc-pie"><span>Podés arrastrar el pin o tocar el mapa.</span><div><button type="button" data-uc="cancelar">Cancelar</button><button type="button" data-uc="confirmar" class="uc-confirmar" disabled>Confirmar ubicación</button></div></div>`;
+      <div class="uc-pie"><span>Podés arrastrar el pin o tocar el mapa.</span><div><button type="button" data-uc="cancelar">Cancelar</button><button type="button" data-uc="confirmar" class="uc-confirmar" disabled>${extra?'Agregar sin pin':'Confirmar ubicación'}</button></div></div>`;
     document.body.append(d);d.showModal();
     const form=d.querySelector('form'), dir=form.elements.direccion, ciudad=form.elements.localidad;
     const mensaje=d.querySelector('.uc-mensaje'), resultados=d.querySelector('.uc-resultados'), confirmar=d.querySelector('[data-uc="confirmar"]');
@@ -44,7 +46,14 @@
       if(terminado)return;terminado=true;busqueda++;ctrl?.abort();mapa?.remove();d.close();d.remove();activo=false;
       if(previo?.isConnected)previo.focus({preventScroll:true});resolver(valor);
     };
-    const invalidar=()=>{busqueda++;ctrl?.abort();punto=null;confirmar.disabled=true;resultados.replaceChildren();if(pin){mapa.removeLayer(pin);pin=null;}mensaje.textContent='Buscá la nueva dirección o marcá el lugar en el mapa.';};
+    const tarea=d.querySelector('.uc-tarea input');
+    function validarExtra(){
+      if(!extra)return;
+      confirmar.disabled=!tarea.value.trim();
+      confirmar.textContent=opciones.tarea?(punto?'Guardar cambios':'Guardar sin pin'):(punto?'Agregar parada':'Agregar sin pin');
+    }
+    if(extra){tarea.focus();tarea.addEventListener('input',validarExtra);validarExtra()}
+    const invalidar=()=>{busqueda++;ctrl?.abort();punto=null;confirmar.disabled=true;validarExtra();resultados.replaceChildren();if(pin){mapa.removeLayer(pin);pin=null;}mensaje.textContent='Buscá la nueva dirección o marcá el lugar en el mapa.';};
     dir.addEventListener('input',invalidar);ciudad.addEventListener('input',invalidar);
     function colocar(lat,lng,centrar=false){
       if(!Number.isFinite(lat)||!Number.isFinite(lng)||!mapa)return;
@@ -56,6 +65,7 @@
       }
       if(centrar)mapa.setView([lat,lng],17);
       confirmar.disabled=!(dir.value.trim()&&ciudad.value.trim());
+      validarExtra();
       mensaje.textContent='¿El pin está en el lugar correcto? Ajustalo si hace falta y confirmá.';
     }
     const coordenadas=d.querySelector('.uc-alternativa input');
@@ -76,7 +86,11 @@
           mensaje.textContent='Copiá las coordenadas con clic derecho en Google Maps, por ejemplo -31.642243, -60.696985. Los enlaces cortos no indican el punto.';return;
         }
         busqueda++;ctrl?.abort();resultados.replaceChildren();colocar(+par[1],+par[2],true);
-        if(!dir.value.trim())mensaje.textContent='Completá la dirección y volvé a marcar el punto para confirmar.';
+        if(!extra&&!dir.value.trim())mensaje.textContent='Completá la dirección y volvé a marcar el punto para confirmar.';
+      }
+      if(accion==='confirmar'&&extra){
+        if(!tarea.value.trim())return;
+        cerrar({nombre:tarea.value.trim(),direccion:dir.value.trim()?textoCompleto():'',latitud:punto?.latitud??null,longitud:punto?.longitud??null});return;
       }
       if(accion==='confirmar'&&punto&&dir.value.trim()&&ciudad.value.trim()){
         const guardar=form.elements.guardarDestino?.checked,alias=form.elements.alias?.value.trim();
@@ -109,7 +123,7 @@
             b.addEventListener('click',()=>{colocar(x.ubicacion.lat,x.ubicacion.lon,true);resultados.replaceChildren();});resultados.append(b);});
         }
       } catch(e){if(!terminado&&gen===busqueda)mensaje.textContent='La búsqueda no respondió. Podés reintentar o marcar el punto en el mapa.';}
-      finally{clearTimeout(limite);if(!terminado&&ctrl===actual)form.querySelector('button').disabled=false;}
+      finally{clearTimeout(limite);if(!terminado&&ctrl===actual){form.querySelector('button').disabled=false;validarExtra()}}
     });
     try{
       await window.RepartoMapa.cargarLeaflet();if(terminado)return respuesta;
@@ -119,7 +133,7 @@
       if(Number.isFinite(opciones.latitud)&&Number.isFinite(opciones.longitud))colocar(opciones.latitud,opciones.longitud,true);
       else mensaje.textContent='Escribí la dirección y la localidad para buscar.';
       requestAnimationFrame(()=>{if(!terminado)mapa.invalidateSize();});
-    }catch(e){mensaje.textContent='No se pudo abrir el mapa. Cerrá y volvé a intentar.';}
+    }catch(e){mensaje.textContent=extra?'Mapa no disponible. Podés agregar la parada sin pin.':'No se pudo abrir el mapa. Cerrá y volvé a intentar.';}
     return respuesta;
   }
   window.UbicacionCliente=Object.freeze({elegir});

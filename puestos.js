@@ -277,7 +277,7 @@ function aplicarControles(){
   const dependencias={
    'reparto.enviar':'menu.pedidos','mapa.destinos':'mapa.ubicaciones','mapa.ubicar':'mapa.ubicaciones','mapa.corregir':'mapa.ubicaciones',
    'mapa.cambiar_direccion':'mapa.ubicaciones','mapa.ruta':'mapa.ver_todos','mapa.guardar':'mapa.ruta',
-   'mapa.optimizar':'mapa.orden','mapa.entregas':'mapa.ruta','mapa.operar_entregas':'mapa.entregas','mapa.agregar':'mapa.ruta',
+   'mapa.optimizar':'mapa.orden','mapa.entregas':'mapa.ruta','mapa.operar_entregas':'mapa.entregas','mapa.agregar':'mapa.ruta','mapa.extra':'mapa.agregar','mapa.limpiar':'mapa.quitar',
    'mapa.quitar':'mapa.ruta','mapa.orden':'mapa.ruta','mapa.descartar':'mapa.ruta',
    'comprobantes.revisar':'comprobantes.historial','comprobantes.restaurar':'comprobantes.papelera',
    'reparto.entregar':'reparto.ruta','reparto.deshacer':'reparto.ruta','reparto.cobrar':'reparto.ruta',

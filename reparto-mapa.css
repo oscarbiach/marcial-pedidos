@@ -188,3 +188,17 @@ body.mapa-visible main { max-width:none; padding:12px; }
 .rm .rm-acciones{padding:6px 0}
 
 body.mapa-visible #installBar{display:none!important}
+
+.rm-herramientas{display:flex;justify-content:space-between;gap:8px}
+.rm-herramientas button{flex:1;white-space:nowrap;font-size:13px}
+.rm .rm-herramientas [data-rm=extra]{background:#e9f2fc;border-color:#bcd4f1;color:#144d86}
+.rm .rm-herramientas [data-rm=limpiar]{color:#9c3036;border-color:#eccacb}
+.rm-panel{overflow-anchor:none;scroll-behavior:auto;scrollbar-gutter:stable}
+.rm-panel>*{flex-shrink:0}
+.rm-extra .rm-cliente{grid-column:3/-1}
+.rm-extra .rm-ops{grid-column:3/-1;justify-content:flex-end}
+.rm .rm-extra .rm-tarea{color:#7042a1;font-weight:700}
+.rm .rm-extra .rm-num{background:#7042a1}
+.rm .rm-extra [data-rm=extra]{width:auto;padding:0 10px;background:#f5eeff;color:#572980}
+.rm .rm-ops .rm-quitar:is(:active,:hover){transform:none;transition:none}
+.rm-trazo{transition:none}

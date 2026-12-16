@@ -35,7 +35,7 @@
     if(!error&&S.abierto&&armaRuta()&&permisoMapa('entregas')&&fecha===S.fecha&&turno===S.turno){entregas=data?.paradas||[];pintarLista();}}catch{}
   }
   function actualizarDatos(){
-    if(S.abierto&&!S.cargando&&!S.guardando&&!S.drag&&!S.optimizando&&iguales(S.paradas,S.guardado))cargar();
+    if(S.abierto&&!S.cargando&&!S.guardando&&!S.drag&&!S.optimizando&&!S.aviso?.volver&&iguales(S.paradas,S.guardado))cargar();
   }
 
   // state, sb, hoyArg y toast son globales del script principal de index.html.
@@ -43,7 +43,9 @@
   const puede = () => typeof state !== 'undefined' && (window.PuestosMarcial?.habilitado('mapa',editor()) ?? editor());
   const permisoMapa=(k,base=editor())=>window.PuestosMarcial?.valor('mapa.'+k)??base;
   const verTodos=()=>permisoMapa('ver_todos'), planifica=()=>verTodos()&&permisoMapa('ruta');
-  const puedePin=c=>c&&permisoMapa('ubicaciones')&&permisoMapa(c.destino?'destinos':ubicado(c)?'corregir':'ubicar');
+  const permiteExtra=()=>armaRuta()&&permisoMapa('agregar')&&permisoMapa('guardar')&&permisoMapa('extra',true);
+  const permiteLimpiar=()=>armaRuta()&&permisoMapa('quitar')&&permisoMapa('guardar')&&permisoMapa('limpiar',true);
+  const puedePin=c=>c&&!c.extra&&permisoMapa('ubicaciones')&&permisoMapa(c.destino?'destinos':ubicado(c)?'corregir':'ubicar');
   function acceso(cambio=false){
     document.querySelectorAll('[data-tab="mapa"]').forEach(b=>b.hidden=!puede());
     if(cambio&&S.abierto){
@@ -90,7 +92,7 @@
         <aside class="rm-panel" aria-label="Paradas de la ruta">
           <div class="rm-resumen" aria-live="polite"></div>
           <div class="rm-aviso"></div>
-          <div class="rm-sugerencia"></div>
+          <div class="rm-herramientas" hidden></div><div class="rm-sugerencia"></div>
           <div class="rm-pendientes-pin" hidden></div>
           <ol class="rm-lista"></ol>
           <div class="rm-acciones"></div>
@@ -246,12 +248,16 @@
       S.meta = ruta.data?.version ? ruta.data : null;
       S.version = ruta.data?.version || 0;
       S.guardado = (ruta.data?.paradas || []).slice();
-      const vigentes = S.guardado.filter(id => S.clientes.has(id)&&conPedido(id));
+      for(const [id,x] of Object.entries(S.meta?.extras||{}))if(S.guardado.includes(id))S.clientes.set(id,{...x,id,extra:true});
+      const vigentes = S.guardado.filter(id => S.clientes.has(id)&&(conPedido(id)||S.clientes.get(id).extra));
       S.paradas = vigentes.slice();
       const quitadas = S.guardado.length - vigentes.length;
       const borrador = armaRuta()?leerBorrador(fecha):null;
       if (borrador && borrador.base === S.version && !iguales(borrador.paradas, S.guardado)) {
-        S.paradas = borrador.paradas.filter((id, i, a) => S.clientes.has(id) && a.indexOf(id) === i && (S.candidatos.has(id) || (S.guardado.includes(id)&&S.entregados.has(id))));
+        if(permiteExtra())for(const x of borrador.extras||[]){
+          if(!S.clientes.has(x.id)&&borrador.paradas.includes(x.id))S.clientes.set(x.id,{...x,extra:true});
+        }
+        S.paradas = borrador.paradas.filter((id, i, a) => S.clientes.has(id) && a.indexOf(id) === i && (S.clientes.get(id).extra || S.candidatos.has(id) || (S.guardado.includes(id)&&S.entregados.has(id))));
         S.aviso = { tipo: 'info', texto: 'Recuperamos cambios sin guardar de esta ruta.' };
       } else if (borrador) borrarBorrador(fecha);
       if (quitadas) S.aviso = { tipo: 'aviso', texto: `${quitadas === 1 ? 'Una parada se quitó' : quitadas + ' paradas se quitaron'} porque ya no tiene pedidos en reparto para este turno. Guardá para confirmar.` };
@@ -269,16 +275,19 @@
     const ruta = S.ruta.key === key && S.ruta.modo === 'calles' ? S.ruta : null;
     S.guardando = true; S.aviso = null; pintarAcciones(); pintarAviso();
     try {
-      const { data, error } = await sb.rpc('ruta_turno_guardar', {
+      const extras=extrasNuevas();
+      const { data, error } = await sb.rpc(extras.length?'ruta_guardar_con_extras':'ruta_turno_guardar', {
+        ...(extras.length?{p_extras:extras}:{}),
         p_fecha: fecha, p_turno: turno, p_paradas: paradas, p_version: S.version,
         p_distancia_m: ruta ? Math.round(ruta.dist) : null, p_duracion_s: ruta ? Math.round(ruta.dur) : null
       });
       if (error) throw error;
       if (fecha !== S.fecha || turno!==S.turno || gen!==S.generacion) return;
+      S.anterior=null;
       S.meta = data; S.version = data.version; S.guardado = (data.paradas || []).slice();
       if (iguales(S.paradas, S.guardado)) borrarBorrador(fecha); else guardarBorrador();
       const fuera=[...S.candidatos].filter(id=>!S.guardado.includes(id)).length;
-      S.aviso = { tipo: 'info', texto: fuera?'Ruta guardada. Quedaron '+fuera+' destinos fuera del recorrido.':'Ruta guardada. Mateo ya puede verla en este turno.' }; toast('Ruta guardada');cargarEntregas();
+      S.aviso = { tipo: 'info', texto: !paradas.length?'Ruta vacía guardada. Los pedidos siguen en Reparto.':fuera?'Ruta guardada. Quedaron '+fuera+' destinos fuera del recorrido.':'Ruta guardada. Mateo ya puede verla en este turno.' }; toast('Ruta guardada');cargarEntregas();
     } catch (e) {
       if (fecha !== S.fecha || turno!==S.turno || gen!==S.generacion) return;
       if (e?.code === '40001') { S.conflicto = true; S.aviso = { tipo: 'error', texto: mensaje(e) }; }
@@ -325,11 +334,15 @@
   const claveBorrador = f => 'marcial.ruta.borrador.' + f + '.' + (S.turno||'sin-turno');
   function leerBorrador(f) { try { const b = JSON.parse(localStorage.getItem(claveBorrador(f))); return b && Array.isArray(b.paradas) ? b : null; } catch { return null; } }
   function borrarBorrador(f) { try { localStorage.removeItem(claveBorrador(f)); } catch {} }
+  function extrasNuevas(){
+    return S.paradas.filter(id=>S.clientes.get(id)?.extra&&!S.guardado.includes(id))
+      .map(id=>{const {nombre,direccion,latitud,longitud}=S.clientes.get(id);return {id,nombre,direccion,latitud,longitud}});
+  }
   function guardarBorrador() {
     if(!armaRuta())return;
     try {
       if (iguales(S.paradas, S.guardado)) borrarBorrador(S.fecha);
-      else localStorage.setItem(claveBorrador(S.fecha), JSON.stringify({ base: S.version, paradas: S.paradas }));
+      else localStorage.setItem(claveBorrador(S.fecha), JSON.stringify({ base: S.version, paradas: S.paradas, extras:extrasNuevas() }));
     } catch {}
   }
 
@@ -341,7 +354,39 @@
     guardarBorrador(); refrescar();
   }
   const agregar = id => { if (permisoMapa('agregar') && S.candidatos.has(id) && !S.paradas.includes(id)) cambiarParadas([...S.paradas, id]); };
-  const quitar = id => permisoMapa('quitar') && cambiarParadas(S.paradas.filter(x => x !== id));
+  async function paradaExtra(id){
+    if(!permiteExtra()||S.guardando||S.cargando||S.optimizando)return;
+    const anterior=id?S.clientes.get(id):null,fecha=S.fecha,turno=S.turno,version=S.version;
+    if(id&&(!anterior?.extra||anterior.hecha||!permisoMapa('quitar')))return;
+    const x=await window.UbicacionCliente.elegir({nombre:id?'Editar parada extra':'Nueva parada extra',extra:true,
+      tarea:anterior?.nombre,direccion:anterior?.direccion,latitud:anterior?.latitud,longitud:anterior?.longitud});
+    if(!x||!S.abierto||!permiteExtra())return;
+    if(fecha!==S.fecha||turno!==S.turno||version!==S.version||S.cargando||id&&!S.paradas.includes(id)){
+      toast('La ruta cambió. Volvé a agregar la parada.');return;
+    }
+    const key=crypto.randomUUID();
+    S.clientes.set(key,{...x,id:key,extra:true});
+    cambiarParadas(id?S.paradas.map(k=>k===id?key:k):[...S.paradas,key]);
+    $('rm-raiz').querySelector('.rm-parada[data-id="'+key+'"]')?.scrollIntoView({block:'nearest'});
+  }
+  function limpiar(){
+    if(!permiteLimpiar()||!S.paradas.length||S.guardando||S.cargando||S.optimizando)return;
+    const franja=S.turno==='manana'?'turno mañana':S.turno==='tarde'?'turno tarde':'sin turno';
+    if(!confirm('¿Quitar todas las paradas del '+S.fecha.split('-').reverse().join('/')+' · '+franja+'? Los pedidos y cobros se conservan. Mateo verá el cambio cuando guardes.'))return;
+    S.anterior=S.paradas.slice();cambiarParadas([]);
+    S.aviso={tipo:'info',texto:'Ruta limpia en este equipo. Guardá para actualizar Mi ruta.',volver:true};
+    pintarAviso();
+  }
+  function quitar(id){
+    if(!permisoMapa('quitar')||S.cargando||S.guardando||S.optimizando)return;
+    if(S.paradas.length===1&&S.guardado.length&&!permiteLimpiar()){toast('Tu puesto no permite vaciar la ruta.');return}
+    const panel=$('rm-raiz').querySelector('.rm-panel'),i=S.paradas.indexOf(id);
+    const antes=panel.querySelectorAll('.rm-quitar')[i];if(!antes)return;
+    const y=antes.getBoundingClientRect().top;
+    cambiarParadas(S.paradas.filter(x=>x!==id));
+    const siguiente=panel.querySelectorAll('.rm-quitar')[i];
+    if(siguiente)panel.scrollTop+=siguiente.getBoundingClientRect().top-y;
+  }
   function mover(desde, hasta) {
     if (!permisoMapa('orden') || hasta < 0 || hasta >= S.paradas.length || desde === hasta) return;
     const p = S.paradas.slice(); const [x] = p.splice(desde, 1); p.splice(hasta, 0, x); cambiarParadas(p);
@@ -356,6 +401,8 @@
       case 'subir': mover(i, i - 1); enfocar(id, 'subir'); break;
       case 'bajar': mover(i, i + 1); enfocar(id, 'bajar'); break;
       case 'agregar': agregar(id); break;
+      case 'extra': paradaExtra(id);break;
+      case 'limpiar': limpiar();break;
       case 'quitar': quitar(id); break;
       case 'ubicar': if(puedePin(S.clientes.get(id)))elegirUbicacion(id); break;
       case 'cancelar-ubicar': S.ubicando = null; pintarUbicando(); break;
@@ -363,7 +410,7 @@
       case 'guardar': guardar(); break;
       case 'optima': armarOptima(); break;
       case 'volver': if(permisoMapa('descartar'))volverAnterior(); break;
-      case 'descartar': if(!permisoMapa('descartar'))return; borrarBorrador(S.fecha); S.paradas = S.guardado.filter(x => S.clientes.has(x)); S.aviso = null; refrescar(); break;
+      case 'descartar': if(!permisoMapa('descartar'))return; S.anterior=null; borrarBorrador(S.fecha); S.paradas = S.guardado.filter(x => S.clientes.has(x)); S.aviso = null; refrescar(); break;
       case 'recargar': if(S.conflicto)borrarBorrador(S.fecha);else guardarBorrador(); cargar();cargarEntregas(); break;
     }
   }
@@ -464,7 +511,7 @@
   function tooltip(id) {
     const c = S.clientes.get(id); if (!c) return '';
     const n = S.paradas.indexOf(id) + 1, p = S.pendientes.get(id), d = S.entregados.get(id);
-    const chips = [p ? `<span class="rm-chip rm-chip-pendiente">${p} pedido${p > 1 ? 's' : ''} en reparto</span>` : '',
+    const chips = c.extra?'<span class="rm-chip">Parada extra</span>':[p ? `<span class="rm-chip rm-chip-pendiente">${p} pedido${p > 1 ? 's' : ''} en reparto</span>` : '',
       d ? `<span class="rm-chip rm-chip-entregado">✓ ${d} despachado${d > 1 ? 's' : ''}</span>` : ''].join('') || `<span class="rm-chip">${S.pedidosMapa.has(id)?'Pedido sin enviar a reparto':'Sin pedidos con estos filtros'}</span>`;
     return `<div class="rm-tip-cab">${n ? `<span class="rm-tip-n">${n}</span>` : ''}<b>${esc(c.nombre)}</b></div>
       <div class="rm-tip-dir">${icono('map-pin')}<span>${esc(c.direccion || 'Sin dirección cargada')}</span></div>
@@ -669,6 +716,7 @@
   const minutos = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
   function pintarResumen() {
     const r = $('rm-raiz')?.querySelector('.rm-resumen'); if (!r) return;
+    const anterior=r.querySelector('.rm-trazo')?.offsetHeight||0;
     if(!armaRuta()){
       r.innerHTML=`<div class="rm-resumen-fila"><b class="rm-total">${S.pedidosMapa.size} destinos con pedido</b></div><p class="rm-nota">${S.paraHoy?'Para hoy':'Pedidos pendientes de todas las fechas'} · ${S.turno==='todos'?'Todos los turnos':S.turno==='manana'?'Turno mañana':S.turno==='tarde'?'Turno tarde':'Sin turno'}</p><div class="rm-ayuda">${icono('truck')}${planifica()?'Activá <b>En reparto</b> para armar y guardar la ruta.':verTodos()?'Toda la cartera':'Clientes de tu cartera'}</div>`;
       return;
@@ -681,7 +729,7 @@
     else if (S.ruta.modo === 'recta') trazo = `<span class="rm-dato"><b>${km(S.ruta.dist)}</b> en línea recta</span><span class="rm-dato rm-suave">Sin recorrido por calles</span>`;
     const estado = S.cargando ? 'Cargando…' : S.guardando ? 'Guardando…' : !iguales(S.paradas, S.guardado) ? 'Sin guardar' : S.meta ? `Guardada${S.meta.actualizado_por ? ' por ' + esc(S.meta.actualizado_por) : ''}` : 'Sin ruta guardada';
     r.innerHTML = `<div class="rm-resumen-fila"><b class="rm-total">${n} parada${n === 1 ? '' : 's'}</b><span class="rm-estado ${!iguales(S.paradas, S.guardado) ? 'rm-sucio' : ''}">${estado}</span></div>
-      <div class="rm-resumen-fila">${trazo}</div>
+      <div class="rm-resumen-fila rm-trazo" style="min-height:${S.ruta.modo==='cargando'?anterior:0}px">${trazo}</div>
       ${S.meta && S.guardado.length && iguales(S.paradas, S.guardado) ? `<p class="rm-nota">Ruta del ${esc(S.fecha.split('-').reverse().join('/'))} · ${S.turno==='manana'?'TURNO MAÑANA':S.turno==='tarde'?'TURNO TARDE':'SIN TURNO'} · visible para Mateo.</p>` : ''}
       ${!S.meta&&!S.cargando?'<p class="rm-nota">Hasta que guardes, Mateo ve los pedidos despachados por orden de carga.</p>':''}
       ${pend>enRuta&&S.meta?`<p class="rm-nota rm-nota-aviso">${pend-enRuta} fuera de la ruta. Revisá las paradas y guardá para que Mateo los vea.</p>`:''}
@@ -709,11 +757,11 @@
   function pintarSugerencia() {
     const r = $('rm-raiz')?.querySelector('.rm-sugerencia'); if (!r) return;
     const { ubicados, pendSinUbic } = candidatosOptima(), pend = S.candidatos.size;
-    if (!armaRuta() || S.cargando || !pend || !ubicados.length || !permisoMapa('orden')) { r.innerHTML = ''; return; }
+    if (!armaRuta() || S.cargando || !ubicados.length || !permisoMapa('orden')) { r.innerHTML = ''; return; }
     const extra = S.paradas.filter(id => !S.candidatos.has(id) && ubicado(S.clientes.get(id))).length;
     r.innerHTML = `<div class="rm-sug">
       <div class="rm-sug-txt"><b>${S.optimizando ? 'Calculando el mejor orden…' : 'Orden sugerido'}</b>
-        <span>Ordena los ${pend} cliente${pend === 1 ? '' : 's'} en reparto${extra ? ` y ${extra} paradas guardadas` : ''}, saliendo y volviendo al depósito.${pendSinUbic ? ` ${pendSinUbic} sin pin al final, fuera del cálculo.` : ''}</span></div>
+        <span>Ordena ${pend ? `los ${pend} cliente${pend === 1 ? '' : 's'} en reparto` : ''}${extra ? `${pend ? ' y ' : ''}${extra} parada${extra===1?' adicional':'s adicionales'}` : ''}, saliendo y volviendo al depósito.${pendSinUbic ? ` ${pendSinUbic} sin pin al final, fuera del cálculo.` : ''}</span></div>
       <button type="button" class="rm-sug-btn" data-rm="optima" ${S.optimizando || S.guardando ? 'disabled' : ''}>${icono('truck')}${S.optimizando ? 'Calculando…' : 'Ordenar por tiempo'}</button></div>`;
   }
   function pintarLista() {
@@ -731,12 +779,13 @@
       const c = S.clientes.get(id) || { nombre: 'Cliente', direccion: '' }, p = S.pendientes.get(id), sin = !ubicado(c);
       const parada=entregas.find(x=>x.id===id),registrados=parada?.pedidos.filter(x=>x.entrega?.entregado)||[];
       const cobros=[...new Set(registrados.map(x=>({efectivo:'Efectivo',transferencia:'Transferencia',no_cobrado:'No cobrado',registrado:'Pago registrado'}[x.entrega.cobro])))].join(' · ');
-      return `<li class="rm-parada${sin ? ' rm-sin-ubic' : ''}" data-id="${esc(id)}">
+      return `<li class="rm-parada${c.extra?' rm-extra':''}${sin ? ' rm-sin-ubic' : ''}" data-id="${esc(id)}">
         <button type="button" class="rm-asa" data-id="${esc(id)}" aria-label="Arrastrar ${esc(c.nombre)}" title="Arrastrar para reordenar" tabindex="-1">${icono('grip-vertical')}</button>
         <span class="rm-num" aria-hidden="true">${i + 1}</span>
         <button type="button" class="rm-cliente" data-rm="ver" data-id="${esc(id)}" ${sin ? 'disabled' : ''}>
-          <b>${esc(c.nombre)}</b><small>${sin ? 'Sin ubicación' : esc(c.direccion || 'Sin dirección')}${p ? ` · <span class="rm-ped">${p} pedido${p > 1 ? 's' : ''}</span>` : ''}</small>${parada?.llegada_en&&registrados.length<parada.pedidos.length?'<small class="rm-llegada">● En el cliente</small>':''}${registrados.length?`<small class="rm-entrega-ok">✓ ${registrados.length} entregado${registrados.length===1?'':'s'} · ${esc(cobros)}</small>`:''}</button>
+          <b>${esc(c.nombre)}</b>${c.extra?`<small class="rm-tarea">${(parada?.hecha??c.hecha)?'✓ Realizada':'Parada extra'}</small>`:''}<small>${sin ? esc(c.direccion||'Sin ubicación') : esc(c.direccion || 'Sin dirección')}${p ? ` · <span class="rm-ped">${p} pedido${p > 1 ? 's' : ''}</span>` : ''}</small>${parada?.llegada_en&&registrados.length<parada.pedidos.length?'<small class="rm-llegada">● En el cliente</small>':''}${registrados.length?`<small class="rm-entrega-ok">✓ ${registrados.length} entregado${registrados.length===1?'':'s'} · ${esc(cobros)}</small>`:''}</button>
         <span class="rm-ops">
+          ${c.extra&&permiteExtra()&&permisoMapa('quitar')&&!(parada?.hecha??c.hecha)?`<button type="button" data-rm="extra" data-id="${esc(id)}" aria-label="Editar parada ${esc(c.nombre)}">${sin?'Ubicar':'Editar'}</button>`:''}
           ${sin && puedePin(c) ? `<button type="button" data-rm="ubicar" data-id="${esc(id)}" aria-label="Ubicar ${esc(c.nombre)} en el mapa" title="Ubicar en el mapa">${icono('map-pin')} Ubicar</button>` : ''}
           <button type="button" data-rm="subir" data-id="${esc(id)}" aria-label="Subir ${esc(c.nombre)}" title="Subir" ${i === 0 ? 'disabled' : ''}>${icono('chevron-up')}</button>
           <button type="button" data-rm="bajar" data-id="${esc(id)}" aria-label="Bajar ${esc(c.nombre)}" title="Bajar" ${i === total - 1 ? 'disabled' : ''}>${icono('chevron-down')}</button>
@@ -746,6 +795,11 @@
   }
   function pintarAcciones() {
     const r = $('rm-raiz')?.querySelector('.rm-acciones'); if (!r) return;
+    const barra=$('rm-raiz').querySelector('.rm-herramientas');
+    barra.hidden=!permiteExtra()&&!permiteLimpiar();
+    const bloqueo=S.guardando||S.cargando||S.optimizando;
+    barra.innerHTML=barra.hidden?'':`${permiteExtra()?`<button type="button" data-rm="extra" ${bloqueo?'disabled':''}>+ Parada extra</button>`:''}
+      ${permiteLimpiar()?`<button type="button" data-rm="limpiar" ${bloqueo||!S.paradas.length?'disabled':''}>Limpiar ruta</button>`:''}`;
     if(!armaRuta()){r.innerHTML='';return;}
     const sucio = !iguales(S.paradas, S.guardado), ocupado = S.cargando || S.guardando || S.optimizando;
     r.innerHTML = `<button type="button" class="rm-principal" data-rm="guardar" ${!sucio || ocupado || S.conflicto ? 'disabled' : ''}>${icono('save')}${S.guardando ? 'Guardando…' : 'Guardar ruta para Mateo'}</button>
@@ -753,10 +807,10 @@
   }
   function pintarSin() {
     const r = $('rm-raiz')?.querySelector('.rm-sin'); if (!r) return;
-    const todos = [...S.clientes.values()].filter(c => !ubicado(c));
+    const todos = [...S.clientes.values()].filter(c => !c.extra&&!ubicado(c));
     r.querySelector('summary').innerHTML = `${icono('map-pin')} Ubicaciones de clientes ${todos.length ? `<b>${todos.length} por ubicar</b>` : ''}`;
     const q = normal(S.buscar);
-    const lista = (q ? [...S.clientes.values()] : todos).filter(c => !q || normal(c.nombre + ' ' + (c.direccion || '')).includes(q))
+    const lista = (q ? [...S.clientes.values()].filter(c=>!c.extra) : todos).filter(c => !q || normal(c.nombre + ' ' + (c.direccion || '')).includes(q))
       .sort((a, b) => (S.pendientes.has(b.id) - S.pendientes.has(a.id)) || a.nombre.localeCompare(b.nombre, 'es'));
     const ul = r.querySelector('.rm-sin-lista');
     ul.innerHTML = !q && !todos.length ? '<li class="rm-suave">Buscá un cliente para corregir su pin.</li>'
