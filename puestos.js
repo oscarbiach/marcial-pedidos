@@ -189,7 +189,7 @@ function aplicarControles(){
   function aplicar(reglasNuevas){
     const enviaba=window.PuestosMarcial.envio();
     const anterior=reglas;
-    reglas=reglasNuevas;
+    reglas=reglasNuevas;window.dispatchEvent(new Event('marcial-permisos'));
     const llave=document.getElementById('adminBtn');
     if(llave)llave.dataset.acceso=[...seccionesAdmin,'puestos'].some(accesoPanel)?'si':'no';
     const afectado=Object.keys({...anterior,...reglas}).some(k=>
@@ -250,7 +250,7 @@ function aplicarControles(){
     if(!id)return;
     try{
       const nuevas=await rpc('marcial_mi_puesto');
-      if(numero===carga && state.pin && state.who===id && nuevas && !Array.isArray(nuevas) && typeof nuevas==='object' && (JSON.stringify(reglas)!==JSON.stringify(nuevas)))aplicar(nuevas);
+      if(numero===carga && state.pin && state.who===id && nuevas && !Array.isArray(nuevas) && typeof nuevas==='object' && (JSON.stringify(reglas)!==JSON.stringify(nuevas)))aplicar(nuevas);return !!(numero===carga && state.pin && state.who===id && nuevas && !Array.isArray(nuevas) && typeof nuevas==='object');
     }catch{ /* Conservar las restricciones vigentes si se corta la conexión. */ }
   }
   function selector(opciones,valor,metodo){
