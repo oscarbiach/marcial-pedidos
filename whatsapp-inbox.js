@@ -755,7 +755,7 @@ async function refresh(){
   if(E.selected===selected && selected){await loadMessages();updateComposer();drawFichaDatos();}
 }
 async function open(client=null){
-  if(typeof state!=='undefined' && state.who==='Thiago')return;
+  if(typeof state!=='undefined' && state.who==='Thiago'&&window.PuestosMarcial?.visibleTab('whatsapp')!==true)return;
   if($('wa-precios')?.hasAttribute('data-solo-precios'))return window.WhatsAppPrecios?.mostrar();
   shell();$('wa-layout').hidden=false;$('wa-review-panel').hidden=true;E.client=client;E.query='';E.selected=null;E.selectedContact=null;E.contacts=[];E.messages=[];E.notes=[];E.generation++;
   $('wa-thread').innerHTML=vacioThread();drawFicha();mostrar('lista');

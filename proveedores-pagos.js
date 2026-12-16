@@ -3,12 +3,13 @@
  'use strict';
  const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const E={who:null,epoch:0,pagos:[],puede:false,crear:false,config:false,busy:false,loading:false,error:'',modo:'pendiente',q:'',ops:new Map()};
- const permitido=()=>['Oscar','Joaquin','Thiago'].includes(state.who);
+ const permitido=()=>window.PuestosMarcial?.visibleTab('pagos')??['Oscar','Joaquin','Thiago'].includes(state.who);
+ const permiso=k=>window.PuestosMarcial?.permite('pagos.'+k)!==false;
  const dinero=n=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'}).format(Number(n));
  const fecha=v=>v?new Date(v).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'}):'';
  async function rpc(n,a){const r=await RepartoRed.pedir(sb.rpc(n,a));if(r.error){r.error.confirmado=true;throw r.error;}return r.data;}
  function iniciar(){
-  document.body.classList.toggle('pgv-acceso',permitido());if(E.who===state.who)return;
+  document.body.classList.toggle('pgv-acceso',permitido());if(E.who===state.who&&E.acceso===permitido())return;E.acceso=permitido();
   E.who=state.who;E.epoch++;E.pagos=[];E.puede=false;E.crear=false;E.config=false;E.loading=E.busy=false;E.error='';E.ops.clear();$('pgv-modal')?.remove();if($('pgv-raiz'))$('pgv-raiz').innerHTML='';
  }
  async function cargar(){
@@ -47,7 +48,7 @@
   finally{if(ep===E.epoch){E.busy=false;if(m?.isConnected){m.querySelectorAll('button,input,textarea').forEach(x=>x.disabled=false);m.querySelector('[type="submit"]').textContent='Guardar';}if(!E.error)await cargar();else render();}}
  }
  function formulario(p={id:crypto.randomUUID(),fecha_prevista:hoyArg()}){
-  modal(p.version?'Editar pago':'Cargar pago',`<label>Nombre<input name="proveedor" maxlength="160" required value="${esc(p.proveedor||'')}" list="pgv-proveedores" autocomplete="off"></label><datalist id="pgv-proveedores">${[...new Set(E.pagos.map(x=>x.proveedor))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist><div class="pgv-grid"><label>Fecha<input name="fecha_prevista" type="date" required value="${p.fecha_prevista}"></label><label>Monto en pesos<input name="importe" inputmode="decimal" required placeholder="0,00" value="${p.importe?esc(String(p.importe).replace('.',',')):''}"></label></div>`,async(f,m)=>{
+  modal(p.version?'Editar pago':'Cargar pago',`<label>Nombre<input name="proveedor" ${p.version&&!permiso('proveedor')?'readonly':''} maxlength="160" required value="${esc(p.proveedor||'')}" list="pgv-proveedores" autocomplete="off"></label><datalist id="pgv-proveedores">${[...new Set(E.pagos.map(x=>x.proveedor))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist><div class="pgv-grid"><label>Fecha<input name="fecha_prevista" ${p.version&&!permiso('fecha')?'readonly':''} type="date" required value="${p.fecha_prevista}"></label><label>Monto en pesos<input name="importe" ${p.version&&!permiso('importe')?'readonly':''} inputmode="decimal" required placeholder="0,00" value="${p.importe?esc(String(p.importe).replace('.',',')):''}"></label></div>`,async(f,m)=>{
    const d=Object.fromEntries(f),raw=d.importe.trim().replace(/\s/g,'');
    const normal=raw.includes(',')?raw.replace(/\./g,'').replace(',','.'):raw;
    if(!/^\d+(\.\d{1,2})?$/.test(normal)||!(Number(normal)>0)){m.querySelector('.pgv-error').textContent='Revisá el importe: usá coma para los centavos.';return;}
@@ -57,6 +58,7 @@
  document.addEventListener('input',e=>{if(e.target.id==='pgv-buscar'){E.q=e.target.value;render();}});
  document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-pgv]');if(!b||b.disabled||!permitido())return;const a=b.dataset.pgv,p=E.pagos.find(x=>x.id===b.dataset.id);
+  if(!['actualizar','modo'].includes(a)&&!permiso(a==='nuevo'?'crear':a))return;
   if(a==='actualizar')return cargar();if(a==='nuevo'&&E.crear)return formulario();if(a==='config'){E.config=!E.config;if(E.modo==='eliminados')E.modo='pendiente';return render();}if(a==='modo'){E.modo=b.dataset.modo;return render();}
   if(!p)return;if(a==='editar'&&E.config)return formulario(p);
   if((a==='transferir'||a==='reabrir')&&E.puede)return guardar(p,a,{},null);
@@ -65,5 +67,9 @@
  });
  setInterval(()=>{if(!document.hidden&&activeTab==='pagos'&&permitido()&&!E.busy&&!$('pgv-modal'))cargar();},30000);
  window.addEventListener('online',()=>{if(activeTab==='pagos')cargar();});
- window.ProveedoresPagos={iniciar,permitido,abrir:()=>{render();cargar();}};
+ window.ProveedoresPagos={iniciar,actualizarPermisos(){
+  iniciar();if(!permitido())return;
+  if(!permiso('config')){E.config=false;if(E.modo==='eliminados')E.modo='pendiente';}
+  $('pgv-modal')?.remove();if(activeTab==='pagos')cargar();
+ },permitido,abrir:()=>{render();cargar();}};
 })();

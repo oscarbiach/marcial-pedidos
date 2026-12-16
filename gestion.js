@@ -4,15 +4,19 @@
  const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const key=v=>String(v||'').trim().toLowerCase().replace(/[áéíóúü]/g,c=>({'á':'a','é':'e','í':'i','ó':'o','ú':'u','ü':'u'}[c])).replace(/\s+/g,' ');
  const S={who:null,epoch:0,cat:null,notes:[],aliases:{},mode:'catalogo',noteMode:'pendiente',q:'',nq:'',busy:false,catLoading:false,nLoading:false,catError:'',nError:'',channel:null};
- const admin=()=>['Oscar','Joaquin'].includes(state.who),oficina=()=>['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who);
+ const admin=()=>['Oscar','Joaquin'].includes(state.who),oficina=()=>window.PuestosMarcial?.visibleTab('notas')??['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who);
+ const notaPermite=k=>oficina()&&window.PuestosMarcial?.permite('notas.'+k)!==false;
  async function rpc(name,args={}){const r=await RepartoRed.pedir(sb.rpc(name,args));if(r.error)throw r.error;return r.data;}
  const error=e=>e.message||'No se pudo guardar. Reintentá.';
  async function aliases(){const epoch=S.epoch;try{const data=await rpc('catalogo_aliases');if(epoch===S.epoch)S.aliases=data||{};}catch(e){/* La carga de pedidos sigue disponible. */}}
  function iniciar(){
   document.body.classList.toggle('gestion-admin',admin());document.body.classList.toggle('gestion-oficina',oficina());
-  if(S.who===state.who)return;
+  if(S.who===state.who&&S.accesoNotas===oficina())return;
+  const nuevaSesion=S.who!==state.who;
+  S.accesoNotas=oficina();
+  S.nAgain=false;S.nq='';S.noteMode='pendiente';$('gestion-notas')?.replaceChildren();
   S.who=state.who;S.epoch++;S.cat=null;S.notes=[];S.aliases={};S.catError=S.nError='';S.busy=false;S.catLoading=S.nLoading=false;
-  closeBell();$('gestion-modal')?.remove();window.AdminUI?.reiniciar();if(S.channel)sb.removeChannel(S.channel);S.channel=null;
+  closeBell();$('gestion-modal')?.remove();if(nuevaSesion)window.AdminUI?.reiniciar();if(S.channel)sb.removeChannel(S.channel);S.channel=null;
   badge();aliases();
   if(oficina()){loadNotes();S.channel=sb.channel('notas-oficina').on('postgres_changes',{event:'*',schema:'public',table:'app_notas'},()=>loadNotes()).subscribe();}
  }
@@ -49,13 +53,13 @@
  function closeBell(focus=false){$('notas-popover')?.remove();$('notas-bell')?.setAttribute('aria-expanded','false');if(focus)$('notas-bell')?.focus();}
  function positionBell(){const panel=$('notas-popover'),bell=$('notas-bell');if(!panel||!bell)return;const r=bell.getBoundingClientRect();panel.style.top=Math.max(8,r.bottom+8)+'px';panel.style.right=Math.min(Math.max(8,innerWidth-r.right),Math.max(8,innerWidth-panel.offsetWidth-8))+'px';panel.style.maxHeight=Math.max(120,innerHeight-r.bottom-24)+'px';}
  function renderBell(){
-  const panel=$('notas-popover');if(!panel)return;if(!oficina()){closeBell();return;}
+  const panel=$('notas-popover');if(!panel)return;if(!notaPermite('avisos')){closeBell();return;}
   const list=S.notes.filter(n=>n.estado==='pendiente').sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''));
   panel.innerHTML=`<div class="g-bell-head"><h2 id="g-bell-title">Notificaciones</h2><button data-g="cerrar-bell" aria-label="Cerrar notificaciones">✕</button></div><div class="g-bell-list">${S.nError?`<p role="alert" class="g-error">${esc(S.nError)}</p><button data-g="actualizar-notas">Reintentar</button>`:''}${noteCards(list)||`<p class="g-empty">${S.nLoading?'Cargando…':S.nError?'':'No tenés notas pendientes.'}</p>`}</div><div class="g-bell-footer"><button data-g="nueva-nota">+ Nueva nota</button></div>`;
   panel.querySelectorAll('[data-g="estado-nota"],[data-g="editar-nota"],[data-g="nueva-nota"]').forEach(b=>b.disabled=S.busy);positionBell();
  }
  function toggleBell(){
-  if(!oficina())return;if($('notas-popover')){closeBell();return;}
+  if(!notaPermite('avisos'))return;if($('notas-popover')){closeBell();return;}
   const panel=document.createElement('section');panel.id='notas-popover';panel.className='gestion g-bell-popover';panel.setAttribute('role','dialog');panel.setAttribute('aria-labelledby','g-bell-title');
   document.body.appendChild(panel);$('notas-bell').setAttribute('aria-expanded','true');renderBell();panel.querySelector('button').focus();loadNotes();
  }
@@ -107,7 +111,11 @@
   v.dataset.catalogo='1';
   for(const el of v.querySelectorAll('[name]'))if(!edita(el.name)){el.disabled=true;el.dataset.bloqueado='1';}
  }
- function noteForm(n={}){const id=n.id||crypto.randomUUID();modal(n.id?'Editar nota':'Nueva nota',`<label>Cliente<input name="cliente" list="g-clientes" value="${esc(n.cliente||'')}" placeholder="Opcional"><datalist id="g-clientes">${(state.clientes||[]).map(c=>`<option value="${esc(c.n)}">`).join('')}</datalist></label><label>Nota<textarea name="texto" rows="4" maxlength="2000" required placeholder="Pasar a visitar, retirar un pago…">${esc(n.texto||'')}</textarea></label><label>Fecha<input name="fecha" type="date" value="${esc(n.fecha||'')}"></label>`,async f=>{await rpc('notas_guardar',{p_id:id,p_version:n.version||0,p_cliente:f.get('cliente'),p_texto:f.get('texto'),p_fecha:f.get('fecha')||null,p_estado:n.estado||'pendiente'});await loadNotes();});}
+ function noteForm(n={}){
+  const id=n.id||crypto.randomUUID();
+  const texto=n.id&&!notaPermite('editar')?'readonly':'';
+  const fecha=n.id&&!notaPermite('fecha')?'readonly':'';
+  modal(n.id?'Editar nota':'Nueva nota',`<label>Cliente<input name="cliente" ${texto} list="g-clientes" value="${esc(n.cliente||'')}" placeholder="Opcional"><datalist id="g-clientes">${(state.clientes||[]).map(c=>`<option value="${esc(c.n)}">`).join('')}</datalist></label><label>Nota<textarea name="texto" ${texto} rows="4" maxlength="2000" required placeholder="Pasar a visitar, retirar un pago…">${esc(n.texto||'')}</textarea></label><label>Fecha<input name="fecha" ${fecha} type="date" value="${esc(n.fecha||'')}"></label>`,async f=>{await rpc('notas_guardar',{p_id:id,p_version:n.version||0,p_cliente:f.get('cliente'),p_texto:f.get('texto'),p_fecha:f.get('fecha')||null,p_estado:n.estado||'pendiente'});await loadNotes();});}
  async function quick(fn){if(S.busy)return;S.busy=true;renderCat();renderNotes();try{await fn();}catch(e){toast(error(e));}finally{S.busy=false;renderCat();renderNotes();}}
  document.addEventListener('input',e=>{if(e.target.id==='g-buscar'){S.q=e.target.value;renderCat();}if(e.target.id==='g-notas-buscar'){S.nq=e.target.value;renderNotes();}});
  document.addEventListener('click',e=>{
@@ -133,12 +141,20 @@
    }
    if(a==='descartar'||a==='restaurar')quick(async()=>{await rpc('catalogo_resolver',{p_texto:p.texto,p_accion:a==='descartar'?'descartado':'pendiente',p_producto:null});await loadCat();});
   }
-  if(a==='nueva-nota'&&oficina())noteForm();
+  if(a==='nueva-nota'&&notaPermite('crear'))noteForm();
   if(a==='actualizar-notas'&&oficina())loadNotes();
   if(a==='nota-modo'&&oficina()){S.noteMode=b.dataset.mode;renderNotes();}
-  if(['editar-nota','estado-nota'].includes(a)&&oficina()){const n=S.notes.find(n=>n.id===b.dataset.id);if(!n)return;if(a==='editar-nota')noteForm(n);else quick(async()=>{await rpc('notas_guardar',{p_id:n.id,p_version:n.version,p_cliente:n.cliente,p_texto:n.texto,p_fecha:n.fecha,p_estado:b.dataset.state});await loadNotes();});}
+  if(['editar-nota','estado-nota'].includes(a)&&oficina()){const n=S.notes.find(n=>n.id===b.dataset.id);if(!n)return;
+   const permiso=a==='editar-nota'?'edicion':({pendiente:'reabrir',archivada:'archivar',resuelta:'resolver'})[b.dataset.state];
+   if(!permiso||!notaPermite(permiso))return;
+   if(a==='editar-nota')noteForm(n);else quick(async()=>{await rpc('notas_guardar',{p_id:n.id,p_version:n.version,p_cliente:n.cliente,p_texto:n.texto,p_fecha:n.fecha,p_estado:b.dataset.state});await loadNotes();});}
  });
  setInterval(()=>{if(!document.hidden&&state.pin){aliases();if(oficina())loadNotes();if(window.AdminUI?.abierto('productos'))loadCat();}},45000);
  window.addEventListener('online',()=>{if(oficina())loadNotes();});
- window.GestionUI={iniciar,admin,invalidarCatalogo,oficina,key,alias:name=>S.aliases[key(name)]||name,abrir:tab=>{if(tab==='productos'){renderCat();loadCat();}if(tab==='notas'){renderNotes();loadNotes();}}};
+ window.GestionUI={iniciar,actualizarPermisos(){
+   if(S.accesoNotas!==oficina())iniciar();
+   if(!notaPermite('avisos'))closeBell();
+   $('gestion-modal')?.querySelector('textarea[name="texto"]')?.closest('#gestion-modal')?.remove();
+   if(oficina())renderNotes();
+ },admin,invalidarCatalogo,oficina,key,alias:name=>S.aliases[key(name)]||name,abrir:tab=>{if(tab==='productos'){renderCat();loadCat();}if(tab==='notas'){renderNotes();loadNotes();}}};
 })();
