@@ -89,7 +89,7 @@
       </div>
       <div class="rm-cuerpo">
         <div class="rm-mapa-caja"><div id="rm-mapa" class="rm-mapa" role="application" aria-label="Mapa de clientes"></div>
-          <button type="button" class="rm-gps" data-rm="gps" hidden>Mateo · En camino</button><div class="rm-ubicando" hidden></div></div>
+          <div class="rm-ubicando" hidden></div></div>
         <aside class="rm-panel" aria-label="Paradas de la ruta">
           <div class="rm-resumen" aria-live="polite"></div>
           <div class="rm-aviso"></div>
@@ -153,38 +153,10 @@
     canalEntregas=sb.channel('ruta-oficina-'+Date.now()).on('postgres_changes',{event:'*',schema:'public',table:'ruta_entregas'},cargarEntregas).on('postgres_changes',{event:'*',schema:'public',table:'ruta_llegadas'},cargarEntregas);
     for(const table of ['pedidos','prep_cola','rutas_turno','clientes','cliente_direcciones'])canalEntregas.on('postgres_changes',{event:'*',schema:'public',table},actualizarDatos);
     canalEntregas.subscribe();
-    clearInterval(relojGPS);
-    if(['Oscar','Joaquin'].includes(state.who)&&permisoMapa('entregas')){
-      verGPS();relojGPS=setInterval(verGPS,5000);
-    }
     clearInterval(relojEntregas);relojEntregas=setInterval(()=>{if(!document.hidden){cargarEntregas();actualizarDatos();}},20000);
   }
 
-  let autoGPS,relojGPS,caducaGPS,consultaGPS=0;
-  function ocultarGPS(){
-    clearTimeout(caducaGPS);autoGPS?.remove();autoGPS=null;
-    const b=$('rm-raiz')?.querySelector('.rm-gps');if(b)b.hidden=true;
-  }
-  async function verGPS(){
-    const n=++consultaGPS;
-    if(document.hidden||!S.abierto||S.fecha!==hoyArg()||!permisoMapa('entregas')){ocultarGPS();return}
-    const inicio=Date.now();
-    try{
-      const {data:p,error}=await sb.rpc('gps_tramo_ver',{});
-      if(n!==consultaGPS||!S.abierto)return;
-      const resto=25000-Number(p?.edad)*1000-(Date.now()-inicio);
-      if(error||!Number.isFinite(p?.lat)||!Number.isFinite(p?.lng)||!(resto>0)||S.fecha!==hoyArg()||S.turno!=='todos'&&p.turno!==S.turno){ocultarGPS();return}
-      const pos=[p.lat,p.lng],b=$('rm-raiz').querySelector('.rm-gps');
-      if(!autoGPS){
-        const icon=L.divIcon({className:'rm-auto',html:'<svg viewBox="0 0 32 32" fill="white"><path d="M4 14l4-8h16l4 8 2 2v9h-3v3h-4v-3H9v3H5v-3H2v-9zm5-5-2 5h18l-2-5zM6 18v3h5v-3zm15 0v3h5v-3z" fill-rule="evenodd"/></svg>',iconSize:[40,40],iconAnchor:[20,20]});
-        autoGPS=L.marker(pos,{icon,title:'Mateo · Camioneta',zIndexOffset:2000}).addTo(mapa).bindTooltip('Mateo · Camioneta');
-      }else autoGPS.setLatLng(pos);
-      b.hidden=false;b.textContent=resto<12000?'Mateo · Señal demorada':'Mateo · Ver camioneta';
-      clearTimeout(caducaGPS);caducaGPS=setTimeout(ocultarGPS,resto);
-    }catch{if(n===consultaGPS)ocultarGPS()}
-  }
   function cerrar() {
-    consultaGPS++;clearInterval(relojGPS);ocultarGPS();
     if (!S.abierto) return;
     S.abierto = false; S.ubicando = null; S.generacion++;
     if(canalEntregas)sb.removeChannel(canalEntregas);canalEntregas=null;clearInterval(relojEntregas);entregas=[];
@@ -426,7 +398,6 @@
     const id = b.dataset.id, i = S.paradas.indexOf(id);
     switch (b.dataset.rm) {
       case 'cerrar': goTab(editor()?'reparto':'pedidos'); break;
-      case 'gps': if(autoGPS)mapa.setView(autoGPS.getLatLng(),16);break;
       case 'entregas': if(verEntregas())window.RutaRepartidor?.abrir(S.fecha,S.turno); break;
       case 'subir': mover(i, i - 1); enfocar(id, 'subir'); break;
       case 'bajar': mover(i, i + 1); enfocar(id, 'bajar'); break;
