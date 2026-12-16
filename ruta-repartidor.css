@@ -143,8 +143,3 @@ body.rr-abierto{overflow:hidden;overscroll-behavior:none}
 .rr-sin-pin{color:#79551a;background:#fff5dd;padding:10px;border-radius:10px}
 
 .rr .rr-navegar{width:100%}
-.rr-guia:not([hidden]){display:flex;align-items:center;gap:8px;position:absolute;z-index:3;left:54px;right:66px;top:10px;background:#fff;border-radius:12px;padding:8px;box-shadow:0 2px 12px #16345926;color:#153c63;font-size:13px;font-weight:600;justify-content:space-between}
-.rr .rr-guia button{padding:7px;font-size:13px;min-height:42px}
-
-.rr .rr-guia:not([hidden]){display:grid;left:10px;right:10px;top:8px;justify-content:stretch;gap:4px;background:#112e4a;color:white;padding:12px;pointer-events:auto;z-index:4}
-.rr-guia strong{font-size:19px;line-height:1.24}.rr-guia>div{display:flex;gap:5px}.rr .rr-guia button{flex:1}.rr .rr-guia [hidden]{display:none}.rr .rr-guia [aria-pressed=true]{background:#ddf9ec;color:#055739}.rr-mapa-caja:has(.rr-guia:not([hidden])) .rr-centrar{top:auto;bottom:124px}

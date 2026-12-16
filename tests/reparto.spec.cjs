@@ -3135,11 +3135,13 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
  await m.evaluate(()=>Object.defineProperty(navigator,'geolocation',{value:{watchPosition(ok){queueMicrotask(()=>ok({coords:{latitude:-31.635,longitude:-60.69}}));return 5},clearWatch(n){window.fin=n}}}));
  await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
  await expect(rr.locator('.rr-pin')).toHaveCount(2);
- await rr.getByText('Cómo llegar').click();await expect(rr.locator('.rr-guia')).toContainText('TomTom');
+ await rr.getByText('Cómo llegar').click();
  await expect(rr.locator('.rr-mapa')).toBeVisible();
- await expect(rr.locator('.rr-giro')).toContainText('Doblá a la derecha');
- await expect(rr.locator('[data-rr=recalcular]')).toBeVisible();
- await expect(rr.locator('.rr-mapa .leaflet-interactive').first()).toBeVisible();
+ await expect(rr.locator('.rr-mapa path[stroke="#1769d6"]')).toBeVisible();
+ await expect(rr.locator('.rr-mapa path[fill="#125be0"]')).toBeVisible();
+ await expect(rr.locator('.rr-guia,.rr-giro,[data-rr=voz],[data-rr=recalcular]')).toHaveCount(0);
+ await expect(rr).not.toContainText('Doblá a la derecha');
+ await rr.locator('.rr-centrar').click();
  expect(await m.evaluate(()=>llamadas[0].puntos[0])).toEqual([-31.635,-60.69]);
  await rr.getByRole('button',{name:'Entrega',exact:true}).click();expect(await m.evaluate(()=>window.fin)).toBe(5);
  await o.clock.runFor(5500);
