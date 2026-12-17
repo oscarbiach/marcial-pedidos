@@ -191,6 +191,7 @@
         <label class="adm-campo ancho">Dirección<input name="direccion" data-f="direccion" maxlength="300" autocomplete="off" value="${esc(F.borr.direccion)}" ${dis}></label>
         <label class="adm-campo ancho">Observación (opcional)<textarea name="observaciones" data-f="observaciones" rows="2" maxlength="1000" ${dis}>${esc(F.borr.observaciones || '')}</textarea><small>Se ve también en la ficha del seguimiento comercial.</small></label>
         ${F.nuevo ? '' : `<div class="adm-campo ancho">Teléfono de WhatsApp vinculado<div class="adm-valor">${(o.telefonos || []).length ? esc(o.telefonos.join(' · ')) : 'Sin teléfono vinculado'}</div><small>Solo lectura: se vincula desde WhatsApp.</small></div>`}
+        ${F.nuevo||fus||!window.CuentasMarcial||!window.PuestosMarcial?.habilitado('comprobantes',admin())||window.PuestosMarcial?.permite('comprobantes.archivos')===false?'':'<details class="ancho" id="adm-cli-bancos"><summary>Cuentas bancarias identificadas</summary><div id="adm-cli-cuentas"></div></details>'}
         ${F.nuevo || fus ? '' : '<div class="ancho adm-seg" id="adm-cli-seg"></div>'}
       </div>
       <div class="adm-aviso" id="adm-cli-aviso" hidden></div>
@@ -205,6 +206,8 @@
       </div></form>
       ${F.nuevo || fus ? '' : '<section class="adm-bloque" id="adm-cli-bonificaciones" aria-label="Bonificaciones por producto"></section>'}
       ${F.nuevo ? '' : '<div class="adm-bloque"><h4>Historial de cambios</h4><ul class="adm-hist" id="adm-cli-hist"></ul></div>'}`;
+    const bancosFicha=cont.querySelector('#adm-cli-bancos');
+    if(bancosFicha)bancosFicha.ontoggle=()=>{if(bancosFicha.open)window.CuentasMarcial.ficha($('adm-cli-cuentas'),F.id);else $('adm-cli-cuentas').replaceChildren()};
     for(const campo of cont.querySelectorAll('[data-f]'))campo.readOnly=!editables.includes(campo.dataset.f);
     for(const [accion,clave] of [['cli-baja','clientes.baja'],['cli-restaurar','clientes.restaurar'],['cli-fusionar','clientes.fusion']]){
       const b=cont.querySelector('[data-adm="'+accion+'"]');if(b)b.hidden=!puede(clave);

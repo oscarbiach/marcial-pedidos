@@ -60,6 +60,93 @@ async function update(r,changes,message){
  }catch{if(v===session)notice('No se pudo confirmar el cambio. Actualizá para ver la última versión.')}
  finally{busy=false}
 }
+
+// Cuentas visibles solo con los permisos de comprobantes y archivos.
+const bancoOK=()=>permitido()&&window.PuestosMarcial?.permite('comprobantes.archivos')!==false;
+const bnorm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
+const etiqueta=a=>[a.tipo==='propia'?'Directo':a.tipo==='proveedor'?'Desviado':'Origen',a.entidad,a.titular,a.banco,a.cbu?'•••• '+a.cbu.slice(-4):a.alias||'Sin CBU/CVU'].filter(Boolean).join(' · ');
+function candidatos(lista,r,x,lado){
+ const d=x?.datos||{}, c=d['cbu_'+lado],u=d['cuit_'+lado],al=d['alias_'+lado],n=bnorm(lado==='origen'?r.ordenante:r.destinatario);
+ return lista.filter(a=>(lado==='origen')===(a.tipo==='origen')&&!(c&&a.cbu&&c!==a.cbu)&&!(u&&a.cuit&&u!==a.cuit)&&
+  ((c&&c===a.cbu)||(al&&al.toLowerCase()===a.alias)||(u&&u===a.cuit)||(n&&n===bnorm(a.titular))));
+}
+async function bancos(root,r=null,cliente=null){
+ if(!root?.isConnected||!bancoOK())return;
+ const v=session;
+ root.textContent='Consultando cuentas…';
+ try{
+ const {data:z,error}=await sb.rpc('cp_bancos',{p_reg:r?.registro||null,p_cliente:cliente});
+ if(!root.isConnected||v!==session||!bancoOK())return;
+ if(error||!z||!('cuentas' in z)){root.textContent='No se pudieron consultar las cuentas.';return}
+ const cuentas=z.cuentas||[],mov=z.movimientos||[],x=z.lectura||{},datos=x.datos||{};
+ if(!r){
+ const html=cuentas.map(a=>{
+ const ms=mov.filter(m=>m.origen===a.id||m.destino===a.id),ok=ms.filter(m=>!m.pendiente),tot=new Map();
+ for(const m of ok)tot.set(m.moneda,(tot.get(m.moneda)||0)+Math.round(Number(m.importe)*100));
+ const nombres=[...new Set(ms.map(m=>[m.nombre,m.tel].filter(Boolean).join(' · ')).filter(Boolean))];
+ return '<details style="overflow-wrap:anywhere;border-bottom:1px solid #94a3b844;padding:12px 0"><summary><b>'+esc(etiqueta(a))+'</b><br>'+esc(ok.length+' confirmados · '+([...tot].map(([moneda,t])=>money({importe:t/100,moneda})).join(' + ')||'Sin importe confirmado'))+'</summary>'+
+ '<p>'+esc([a.cbu&&'CBU/CVU '+a.cbu,a.alias&&'Alias '+a.alias,a.cuit&&'CUIT/CUIL '+a.cuit].filter(Boolean).join(' · '))+'</p>'+
+ (ok.length?'<p>Primera '+esc(ok.at(-1).fecha)+' · Última '+esc(ok[0].fecha)+'</p>':'')+
+ '<p>'+esc(nombres.join(' / '))+'</p>'+ms.map(m=>'<div><a href="#comprobante='+esc(m.id)+'">'+esc([m.fecha,m.tx,money(m),m.nombre,m.pendiente?'Pendiente':'Confirmado'].filter(Boolean).join(' · '))+'</a></div>').join('')+'</details>';
+ });
+ root.innerHTML='<p>Solo se suman cobros confirmados. Abrí una cuenta para ver sus comprobantes.</p><input type="search" style="width:100%" placeholder="Buscar titular, cuenta, proveedor o cliente">'+(html.join('')||'<p>Sin cuentas vinculadas.</p>');
+ const q=root.querySelector('input');
+ q.oninput=()=>root.querySelectorAll('details').forEach(el=>el.hidden=!bnorm(el.textContent).includes(bnorm(q.value)));
+ return;
+ }
+ const op=(id,t,sel)=>'<option value="'+esc(id)+'" '+(sel?'selected':'')+'>'+esc(t)+'</option>';
+ const matches=candidatos(cuentas,r,x,'origen'), dest=candidatos(cuentas,r,x,'destino');
+ const fuerte=dest.length===1&&dest[0].cbu&&dest[0].cbu===datos.cbu_destino;
+ const posible=cuentas.find(a=>a.id===x.destino)||dest[0];
+ const estado=x.destino?'Destino vinculado':fuerte?'Coincidencia por CBU/CVU':dest.length?'Posible destino':'Destino desconocido';
+ const hist=mov.filter(m=>(m.tel&&m.tel===r.chat_telefono)||matches.some(a=>a.id===m.origen));
+ const ids=new Set(hist.map(m=>m.cliente).filter(Boolean));
+ const opciones=z.clientes||[],sugeridos=opciones.filter(([id,n])=>ids.has(id)||n===r.cliente);
+ function lado(k){
+ const orig=k==='origen',lst=orig?matches:dest, tit=orig?r.ordenante:r.destinatario;
+ const sel=x[k]||(!orig&&fuerte?dest[0].id:'');
+ const inp=(n,label,val)=>'<label style="display:grid;gap:3px;min-width:0">'+label+'<input style="width:100%;min-width:0;box-sizing:border-box" maxlength="160" name="'+k+n+'" value="'+esc(val)+'"></label>';
+ return '<h4>'+(orig?'Cuenta de origen':'Cuenta de destino')+'</h4><p style="overflow-wrap:anywhere">'+esc([tit,datos['cbu_'+k],datos['alias_'+k],datos['cuit_'+k]].filter(Boolean).join(' · ')||'Sin datos bancarios')+'</p>'+
+ (lst.length?'<small>Coincidencias · '+esc(lst.map(etiqueta).join(' / '))+'</small>':'')+
+ '<select style="width:100%;max-width:100%" name="'+k+'">'+op('','Sin vincular',!sel)+[...lst,...cuentas.filter(a=>!lst.includes(a)&&(a.tipo==='origen')===orig)].map(a=>op(a.id,etiqueta(a),sel===a.id)).join('')+
+ (orig?op('origen','＋ Registrar cuenta del cliente'):(z.admin?op('propia','＋ Cuenta propia')+op('proveedor','＋ Cuenta de proveedor'):''))+'</select>'+
+ '<div data-nueva="'+k+'" hidden>'+inp('titular','Titular',tit)+inp('banco','Banco o billetera',r[k])+inp('cbu','CBU / CVU',datos['cbu_'+k])+inp('alias','Alias',datos['alias_'+k])+inp('cuit','CUIT / CUIL',datos['cuit_'+k])+(orig?'':inp('entidad','Proveedor (para desvíos)',''))+'</div>';
+ }
+ root.innerHTML='<details class="card" style="overflow-wrap:anywhere"><summary><b>Cuentas bancarias</b> · '+esc(estado+(posible?' · '+etiqueta(posible):''))+'</summary>'+
+ (sugeridos.length?'<p>Sugerencias por cuenta, chat o ficha · '+esc(sugeridos.map(a=>a[1]).join(' / '))+'</p>':'')+
+ '<form><fieldset style="min-width:0;border:0;padding:0" '+(!z.editar?'disabled':'')+'>'+
+ '<label>Ficha del cliente<input style="width:100%;box-sizing:border-box" name="ficha" list="cp-fichas" placeholder="Buscar cliente" autocomplete="off" value="'+esc(opciones.find(a=>a[0]===x.cliente)?.[1]||'')+'"></label>'+
+ '<datalist id="cp-fichas">'+[...sugeridos,...opciones.filter(a=>!sugeridos.includes(a))].map(a=>op(a[1],a[1])).join('')+'</datalist>'+
+ (r.chat_telefono?'<label><input type="checkbox" name="tel" '+(x.telefono?'checked':'')+'> Recordar '+esc(r.chat_telefono)+' para esta ficha</label>':'')+
+ lado('origen')+lado('destino')+
+ '<p>Verificá el original. Guardar reemplaza los vínculos de este comprobante. No acredita fondos ni registra pagos.</p>'+
+ '<button class="primary" type="submit">Guardar vínculos</button><p role="alert"></p></fieldset></form></details>';
+ const form=root.querySelector('form'),msg=form.querySelector('[role=alert]');
+ for(const k of ['origen','destino']){
+ const el=form.elements[k];el.onchange=()=>{form.querySelector('[data-nueva="'+k+'"]').hidden=!['origen','propia','proveedor'].includes(el.value)};
+ }
+ form.onsubmit=async e=>{
+ e.preventDefault();if(busy||!bancoOK()||session!==v)return;
+ const f=new FormData(form),n=f.get('ficha').trim(),cl=opciones.filter(a=>a[1]===n);
+ if(n&&cl.length!==1){msg.textContent='Elegí un único cliente de la lista.';return}
+ const p={cliente:cl[0]?.[0]||null,telefono:f.has('tel')};
+ for(const k of ['origen','destino']){
+ const val=f.get(k);
+ p[k]=['origen','propia','proveedor'].includes(val)?{tipo:val,...Object.fromEntries(['titular','banco','alias','cuit','cbu','entidad'].map(key=>[key,['cuit','cbu'].includes(key)?f.get(k+key).replace(/[ .-]/g,''):f.get(k+key)]))}:{id:val};
+ }
+ if((p.telefono||f.get('origen'))&&!p.cliente){msg.textContent='Elegí primero la ficha del cliente.';return}
+ if(!window.confirm('¿Confirmás las cuentas y la ficha seleccionadas para este comprobante?'))return;
+ busy=true;msg.textContent='Guardando…';
+ try{
+ const res=await sb.rpc('cp_vincular_banco',{p_reg:r.registro,p_version:r.version,p});
+ if(res.error){msg.textContent=res.error.code==='23505'?'La cuenta existe. Elegila en la lista.':res.error.code==='P0002'?'El registro cambió. Actualizá antes de guardar.':'Revisá los permisos, el titular, el CBU/CVU, el CUIT y el alias.';return}
+ if(session===v){busy=false;await load();notice('Vínculos bancarios guardados.')}
+ }catch{msg.textContent='Revisá la conexión y actualizá.'}finally{busy=false}
+ };
+ }catch{if(root.isConnected)root.textContent='No se pudo cargar el historial bancario.'}
+}
+window.CuentasMarcial={ficha:(el,id)=>bancos(el,null,id)};
+
 function detail(r){
  release();selected=r?.registro;draw();
  const a=$('article');
@@ -73,9 +160,10 @@ function detail(r){
  <div class="line actions">${actions}</div><div class="question"></div>
  <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda'].includes(k)&&!(k==='chat'&&automatic(r)&&!r.cliente)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
  ${automatic(r)?`<p class="hint">${r.cliente?'':'Identificá al cliente por el chat. El ordenante puede ser otra persona. '}Verificá el cliente, el destinatario y el importe contra el original. Confirmar no acredita fondos.</p>`:''}
- ${filesHTML(r)}<details><summary>Datos del registro</summary><small>Registro ${esc(r.registro)}</small><small>La confirmación valida los datos del comprobante. La acreditación se comprueba en el banco.</small></details>`;
+ <div id="cp-banco"></div>${filesHTML(r)}<details><summary>Datos del registro</summary><small>Registro ${esc(r.registro)}</small><small>La confirmación valida los datos del comprobante. La acreditación se comprueba en el banco.</small></details>`;
  bindFiles(r,a);
  if(r.eliminado_en){$('#cp-restore').onclick=()=>update(r,{eliminado_en:null},'Comprobante restaurado.');return}
+ if(bancoOK())void bancos($('#cp-banco'),r);
  $('#cp-edit').onclick=()=>edit(r);
  if(r.revisar)$('#cp-confirm').onclick=()=>{
   if(!permitido()||window.PuestosMarcial?.permite('comprobantes.confirmar')===false)return;
@@ -192,6 +280,7 @@ async function load(){
   if(error){notice('No se pudo consultar Supabase. Revisá la sesión y actualizá.');return}
   all=all.concat(data);if(data.length<500)break;
  }
+ if($('#cp-directorio')?.open)void bancos($('#cp-banco-lista'));
  rows=window.PuestosMarcial?.permite('comprobantes.papelera')===false?all.filter(x=>!x.eliminado_en):all;void refreshSummary();$('#cp-new').disabled=false;$('#cp-history').disabled=false;
  if(rows.find(r=>r.registro===selected)?.eliminado_en)$('select').value='trash';
  const shown=draw();detail(shown.find(r=>r.registro===selected)||shown[0]);
@@ -293,10 +382,12 @@ function start(){
  if(d.children.length&&!id)return;
  close();selected=id;
  d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
- <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><div id="cp-wa"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, titular o ID…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div></section><article></article></div></div><div class="editor" hidden></div>`;
+ <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, titular o ID…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div></section><article></article></div></div><div class="editor" hidden></div>`;
  timer=setInterval(refreshSummary,20000);
  $('#cp-refresh').onclick=()=>{if(!busy){notice('');load()}};
  $('#cp-new').onclick=()=>edit();
+ const dir=$('#cp-directorio');dir.hidden=!bancoOK();
+ dir.ontoggle=()=>{if(dir.open)void bancos($('#cp-banco-lista'));else $('#cp-banco-lista').replaceChildren()};
  $('#cp-history').onclick=()=>{
   if(busy)return;
   release();$('.workspace').hidden=true;$('header').hidden=true;
@@ -310,9 +401,10 @@ function start(){
 }
 window.Comprobantes={abrir:start,cerrar:close,permitido};
 function check(){
+ if(!bancoOK())document.querySelector?.('#adm-cli-bancos #adm-cli-cuentas')?.replaceChildren();
  if(!permitido()){if(d.children.length)close();return}
  if(window.PuestosMarcial?.permite('comprobantes.archivos')===false){
-  $('#cp-wa')?.replaceChildren();release();d.querySelectorAll('.preview').forEach(n=>n.replaceChildren());
+  $('#cp-wa')?.replaceChildren();$('#cp-banco')?.replaceChildren();$('#cp-directorio')?.replaceChildren();release();d.querySelectorAll('.preview').forEach(n=>n.replaceChildren());
  }
  if(/^#comprobante=[0-9a-f-]{36}$/i.test(location.hash))goTab('comprobantes');
 }
