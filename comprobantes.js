@@ -42,7 +42,7 @@ function draw(keep=true){
  const start=page*size,batch=shown.slice(start,start+size),pager=$('.cp-pages');
  pager.hidden=shown.length<=size;
  pager.innerHTML='<button type="button" data-step="-1" aria-label="Anterior" '+(!page?'disabled':'')+'>‹</button><span>'+(start+1)+'–'+(start+batch.length)+' de '+shown.length+'</span><button type="button" data-step="1" aria-label="Siguiente" '+(start+size>=shown.length?'disabled':'')+'>›</button>';
- $('.rows').innerHTML=batch.map(r=>`<button class="row" data-r="${esc(r.registro)}" aria-haspopup="dialog" aria-expanded="${selected===r.registro}"><strong class="cp-name">${esc(displayClient(r))}</strong><strong class="cp-value">${esc(briefMoney(r))}</strong><span class="cp-parties"><small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small></span>${status(r)}<span class="cp-chevron" aria-hidden="true">›</span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
+ $('.rows').innerHTML=batch.map(r=>`<button class="row${!filter?(r.revisar?' cp-pend':' cp-done'):''}" data-r="${esc(r.registro)}" aria-haspopup="dialog" aria-expanded="${selected===r.registro}"><strong class="cp-name">${esc(displayClient(r))}</strong><strong class="cp-value">${esc(briefMoney(r))}</strong><span class="cp-parties"><small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small></span>${status(r)}<span class="cp-chevron" aria-hidden="true">›</span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
  d.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.f===filter)));
  return batch;
 }
@@ -481,7 +481,7 @@ async function load(){
   all=all.concat(data);if(data.length<500)break;
  }
  if($('#cp-directorio')?.open)void bancos($('#cp-banco-lista'));
- rows=window.PuestosMarcial?.permite('comprobantes.papelera')===false?all.filter(x=>!x.eliminado_en):all;void refreshSummary();$('#cp-new').disabled=false;$('#cp-history').disabled=false;
+ rows=window.PuestosMarcial?.permite('comprobantes.papelera')===false?all.filter(x=>!x.eliminado_en):all;void refreshSummary();$('#cp-new').disabled=window.PuestosMarcial?.permite('comprobantes.crear')===false;$('#cp-history').disabled=false;
  if(rows.find(r=>r.registro===selected)?.eliminado_en)$('select').value='trash';
  const shown=draw();if(selected)detail(shown.find(r=>r.registro===selected));
 }
@@ -500,6 +500,47 @@ async function upload(files){
  }
  return paths;
 }
+function newReceipt(){
+ if(busy||!permitido()||window.PuestosMarcial?.permite('comprobantes.crear')===false)return;
+ if(!bancoOK()){edit();return}
+ const pane=$('.editor'),v=session;
+ release();pane.hidden=false;$('.workspace').hidden=true;$('header').hidden=true;
+ pane.innerHTML=`<div class="cp-upload"><div class="line"><button type="button" id="cp-back">← Volver</button><h2>Nuevo comprobante</h2></div>
+ <label class="cp-choose"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" aria-label="Elegir foto o PDF">
+ <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 16V3M7 8l5-5 5 5M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5"/></svg>
+ <strong>Elegir foto o PDF</strong><small>También podés arrastrarlo acá · Hasta 15 MB</small></label>
+ <div class="cp-upload-msg" role="status"></div>
+ <button type="button" id="cp-manual">Cargar manualmente</button></div>`;
+ const input=pane.querySelector('input'),drop=pane.querySelector('label'),msg=pane.querySelector('[role=status]');
+ const back=$('#cp-back'),manual=$('#cp-manual');
+ function exit(){pane.replaceChildren();pane.hidden=true;$('.workspace').hidden=false;$('header').hidden=false}
+ back.onclick=()=>{if(!busy){exit();draw()}};
+ manual.onclick=()=>{if(!busy)edit()};
+ async function read(files){
+  if(busy||v!==session||!bancoOK()||window.PuestosMarcial?.permite('comprobantes.crear')===false)return;
+  if(!files?.length)return;
+  const file=files[0];
+  if(files.length!==1||!['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type)||!file.size||file.size>15728640){
+   msg.textContent='Elegí un solo PDF, JPG, PNG o WebP de hasta 15 MB.';input.value='';return;
+  }
+  busy=true;input.disabled=manual.disabled=back.disabled=true;drop.classList.add('reading');
+  drop.querySelector('strong').textContent='Leyendo comprobante…';msg.textContent='';
+  try{
+   const {data,error}=await sb.functions.invoke('cobros-archivo',{body:file,headers:{'Content-Type':file.type},signal:AbortSignal.timeout(90000)});
+   if(v!==session||!input.isConnected||!permitido())return;
+   const reasons={duplicado:'El comprobante ya existe. Revisá también la papelera.',descartado:'No se identificó un comprobante de cobro. Probá otra foto o cargalo manualmente.',permiso:'Tu puesto no permite esta carga.',limite:'Esperá un minuto para volver a intentar.',tipo:'Formato o tamaño no admitido.',guardar:'No se pudo verificar el guardado. Actualizá la lista.'};
+   if(error||data?.code!=='ok'||!data.id){msg.textContent=reasons[data?.code]||'No se pudo leer el archivo. Probá otra foto o cargalo manualmente.';return}
+   busy=false;exit();selected=data.id;page=0;
+   for(const el of d.querySelectorAll('nav input,nav select'))el.value='';
+   await load();
+  }catch{if(input.isConnected)msg.textContent='No se pudo verificar la carga. Actualizá la lista antes de reintentar.'}
+  finally{busy=false;if(input.isConnected){input.disabled=manual.disabled=back.disabled=false;input.value='';drop.classList.remove('reading');drop.querySelector('strong').textContent='Elegir foto o PDF'}}
+ }
+ input.onchange=()=>read(input.files);
+ drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+ drop.ondragleave=()=>drop.classList.remove('over');
+ drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');void read(e.dataTransfer.files)};
+}
 function edit(r,complete=false){
  if(busy)return;
  if($('.cp-modal').open)$('.cp-modal').close();
@@ -516,7 +557,7 @@ function edit(r,complete=false){
  <details><summary>Titulares, bancos y hora</summary><div class="grid">${['ordenante','destinatario','origen','destino','hora'].map(input).join('')}</div></details>
  <details><summary>Chat y otros datos</summary><div class="grid">${['recibido','chat','otros'].map(input).join('')}</div></details>
  <p role="alert"></p><footer><button class="confirm" type="submit">✓ Guardar y confirmar</button><button type="submit" value="rev">Guardar por revisar</button></footer></div></div></form>`;
- const form=$('form'),alert=form.querySelector('[role=alert]');
+ const form=pane.querySelector('form'),alert=form.querySelector('[role=alert]');
  function exit(){release();pane.replaceChildren();pane.hidden=true;$('.workspace').hidden=false;$('header').hidden=false}
  $('#cp-cancel').onclick=()=>{if(!busy){exit();if(r)detail(r);else draw()}};
  if(r&&!r.revisar)form.dataset.confirmado='si';
@@ -582,8 +623,8 @@ function start(){
  if(id)history.replaceState(null,'',location.pathname+location.search);
  if(d.children.length&&!id)return;
  close();page=0;selected=id;
- d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button id="cp-options" aria-label="Opciones de comprobantes" title="Opciones de comprobantes" aria-haspopup="dialog">•••</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
- <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, chat o titular…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="cp-progress" role="status"></div><div class="rows">Consultando…</div><div class="cp-pages" hidden></div></section><dialog class="cp-modal" aria-label="Detalle del comprobante"><div class="cp-top"><button type="button" id="cp-list" autofocus>← Volver</button><span class="push"></span><button type="button" id="cp-prev" aria-label="Comprobante anterior">‹</button><span class="cp-position"></span><button type="button" id="cp-next" aria-label="Comprobante siguiente">›</button></div><div class="cp-modal-msg" role="status"></div><article></article></dialog></div></div><dialog class="cp-options" aria-label="Opciones de comprobantes"><div class="cp-top"><h3 class="push">Opciones</h3><button type="button" id="cp-done">Cerrar</button></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div></dialog><div class="editor" hidden></div>`;
+ d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
+ <div class="workspace"><button id="cp-options" aria-label="Opciones de comprobantes" title="Opciones de comprobantes" aria-haspopup="dialog">•••</button><div class="stats"></div><div class="notice" role="status"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, chat o titular…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="cp-progress" role="status"></div><div class="rows">Consultando…</div><div class="cp-pages" hidden></div></section><dialog class="cp-modal" aria-label="Detalle del comprobante"><div class="cp-top"><button type="button" id="cp-list" autofocus>← Volver</button><span class="push"></span><button type="button" id="cp-prev" aria-label="Comprobante anterior">‹</button><span class="cp-position"></span><button type="button" id="cp-next" aria-label="Comprobante siguiente">›</button></div><div class="cp-modal-msg" role="status"></div><article></article></dialog></div></div><dialog class="cp-options" aria-label="Opciones de comprobantes"><div class="cp-top"><h3 class="push">Opciones</h3><button type="button" id="cp-done">Cerrar</button></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div></dialog><div class="editor" hidden></div>`;
  timer=setInterval(refreshSummary,8000);
  const options=$('.cp-options');
  $('#cp-options').hidden=!bancoOK();
@@ -591,7 +632,7 @@ function start(){
  $('#cp-done').onclick=()=>options.close();
  options.onclose=()=>{$('#cp-wa').replaceChildren();$('#cp-directorio').open=false;$('#cp-banco-lista').replaceChildren()};
  $('#cp-refresh').onclick=()=>{if(!busy){notice('');load()}};
- $('#cp-new').onclick=()=>edit();
+ $('#cp-new').onclick=newReceipt;
  const dir=$('#cp-directorio');dir.hidden=!bancoOK();
  dir.ontoggle=()=>{if(dir.open)void bancos($('#cp-banco-lista'));else $('#cp-banco-lista').replaceChildren()};
  $('#cp-history').onclick=()=>{

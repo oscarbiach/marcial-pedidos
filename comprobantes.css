@@ -279,3 +279,21 @@ body:has(.cp-modal[open]){overflow:hidden}
 @keyframes cp-pulse{from{opacity:.55}to{opacity:.92}}
 @keyframes cp-rotate{to{transform:rotate(360deg)}}
 @media(max-width:550px){.cp .cp-ghost i{display:none}.cp .cp-modal .actions button:not([hidden]){font-size:13px;padding:8px;gap:5px}.cp .cp-ghost{padding:12px}}
+.cp #cp-options:not([hidden]){position:fixed;right:16px;bottom:calc(22px + env(safe-area-inset-bottom));z-index:44;width:48px;height:48px;padding:0 0 3px 2px;border:0;border-radius:50%;background:#0d3059;color:white;box-shadow:0 5px 18px #09214338;font-size:16px;letter-spacing:2px;display:grid;place-items:center}
+.cp #cp-options:hover{background:#16446f}
+.cp .workspace button.row.cp-pend{background:#fff6e3;border-color:#f0d5a4}
+.cp .workspace button.row.cp-done{background:#e0f5ed;border-color:#bde4d8}
+.cp .workspace button.row.cp-pend .cp-value{color:#995508}
+.cp .workspace button.row.cp-done .cp-value{color:#07634e}
+.cp .workspace button.row:hover{box-shadow:0 2px 10px #102d4712;filter:brightness(.986)}
+.cp .cp-upload{max-width:540px;margin:0 auto;text-align:center;padding:18px 0}
+.cp .cp-upload .line{margin-bottom:20px}
+.cp .editor .cp-choose{position:relative;padding:48px 14px;border-radius:18px;border:2px dashed #aac5d9;display:grid;gap:10px;justify-items:center;cursor:pointer;color:#153e64;background:#f7fbff}
+.cp .cp-choose strong{font-size:19px}
+.cp .cp-choose:is(:hover,:focus-within,.over){border-color:#2173ac;background:#ebf5ff}
+.cp .editor .cp-choose input{position:absolute;inset:0;opacity:0;height:100%;width:100%;padding:0;margin:0;cursor:pointer}
+.cp .cp-choose.reading{animation:cp-pulse 1.5s alternate infinite}
+.cp #cp-manual{padding:7px 12px;font-size:13px;color:#496781;border:0;background:transparent;font-weight:550;margin-top:7px}
+.cp #cp-manual:hover{text-decoration:underline}
+.cp .cp-upload-msg:not(:empty){color:#90451b;font-size:14px;margin-top:15px}
+@media(max-width:900px){.cp #cp-options:not([hidden]){bottom:calc(145px + env(safe-area-inset-bottom));width:44px;height:44px}}
