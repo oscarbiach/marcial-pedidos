@@ -274,6 +274,32 @@ test('bonificaciones en la ruedita, ganancia sobre costo y ficha de consulta',as
  expect(page.errors).toEqual([]);await page.close();
 });
 
+test('bonificaciones vinculadas mantienen el porcentaje al cambiar la hoja 1',async({browser})=>{
+ const s=setup(),base=s.request;let hora='2026-12-17T15:00:00Z';
+ const acuerdo={cliente:'c1',producto:'Carne',lista:10000,objetivo:9200,porcentaje:8,costo:7700,iva:10.5,modo:'porcentaje',lista_origen:'C1 · Carne · kg'};
+ s.db.acuerdos=[acuerdo];
+ s.request=q=>q.name==='admin_bonif_estado_lista'?{data:hora}:base(q);
+ const page=await abrir(browser,s,'Oscar',{width:1360,height:768});
+ await page.locator('#adminBtn').click();await page.locator('#adm-tab-bonificaciones').click();
+ const box=page.locator('#adm-bonificaciones'),row=box.locator('tr').filter({hasText:'Carne'});
+ await expect(row.locator('.bc-vinculo')).toHaveText('Hoja 1');
+ await expect(row.locator('[data-col=iva],[data-col=costo],[data-col=lista]')).toHaveCount(0);
+ await expect(row.locator('[data-valor=iva]')).toHaveText('10,5 %');
+ await expect(box.locator('.bc-sincro')).toContainText('12:00');
+ await shot(page,'bonif-viva');
+ acuerdo.lista=12000;acuerdo.objetivo=11040;hora='2026-12-17T15:05:00Z';
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await expect(row.locator('[data-col=precio]')).toHaveValue('11.040,00');
+ await expect(row.locator('[data-col=bonif]')).toHaveValue('8');
+ await row.locator('[data-col=bonif]').fill('10');
+ await expect(row.locator('[data-col=precio]')).toHaveValue('10.800,00');
+ hora='2026-12-17T15:10:00Z';
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await expect(box.locator('.bc-sincro')).toContainText('pendiente');
+ await expect(row.locator('[data-col=bonif]')).toHaveValue('10');
+ expect(page.errors).toEqual([]);await page.close();
+});
+
 test('Reparto muestra el cliente sin acceso a la ficha desde el celular',async({browser})=>{
  const s=setup({reparto:true}),page=await abrir(browser,s,'Oscar',{width:390,height:844});
  await page.evaluate(()=>goTab('reparto'));

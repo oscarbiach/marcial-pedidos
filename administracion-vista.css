@@ -111,3 +111,10 @@
  #adm-bonificaciones .bc-grilla td[data-etiqueta]:before{content:attr(data-etiqueta);font-size:12px;color:#526b5e;display:block;margin-bottom:4px}
 }
 @container(max-width:460px){#adm-bonificaciones .bc-buscar{grid-template-columns:1fr}}
+
+.bc-grilla th small.bc-vinculo,.bc-cab .bc-sincro,.bc-grilla th small.bc-manual{display:inline-block;border-radius:6px;background:#e3f3e9;color:#136649;font-size:11px;line-height:1.5;font-weight:700;padding:2px 6px}
+.bc-grilla th small.bc-vinculo,.bc-grilla th small.bc-manual{display:table;margin-top:5px}
+.bc-grilla th small.bc-manual{background:#eff2f5;color:#516373}
+.bc-cab .bc-sincro.bc-alerta,.bc-grilla th small.bc-alerta{color:#8e4909;background:#fff0d4}
+.bc-cab:has(.bc-sincro){flex-wrap:wrap;gap:8px}
+.bc-cab .bc-sincro{font-size:12px}
