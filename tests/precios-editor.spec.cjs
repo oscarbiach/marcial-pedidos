@@ -195,6 +195,9 @@ test('reabrir conserva borradores y reutiliza datos sin duplicar eventos; otro u
 test('Hoja 1 permite previsualizar y guardar costo y margen sin perder borradores',async({page},info)=>{
  const s=await open(page,{base:true,products:[{...initial[0],base:true,medida:'kg',precios:{costo:800,margen:20,venta:1000}}]});
  const costo=page.getByLabel('Costo con IVA · CUADRADA'), margen=page.getByLabel('Margen · CUADRADA');
+ await expect(page.locator('#pe-body')).not.toContainText('IVA incluido');
+ const [c,m]=await Promise.all([costo.boundingBox(),margen.boundingBox()]);
+ expect(Math.abs(c.y-m.y)).toBeLessThan(1);
  await costo.fill('900');await margen.fill('25');
  await expect(page.locator('.pe-sale')).toContainText('1.200,00');
  await page.screenshot({path:info.outputPath('costos.png')});
