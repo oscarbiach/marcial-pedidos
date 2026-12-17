@@ -349,7 +349,7 @@ async function ejecutarPaso(p,t,privados,prev,frase){
    return {texto:'Empezaría por '+seleccion.map((c,i)=>(i+1)+'. '+c.nombre+(c.antes!=null?' · '+c.antes+' → '+c.ahora+' pedidos':c.pedidos?' · '+c.pedidos+' pedidos':'')).join('\n').replace(/^/,'\n')+'\n'+(seleccion[0].antes!=null?'Ordené por caída en pedidos.':seleccion[0].pedidos?'Tomé primero a los de mayor frecuencia registrada.':'Conservé el orden de la lista.')+' ¿Preparo los mensajes?',plan:{...prev,grupo:seleccion}};
   }
   const msg=frase||'¡Buenas! ¿Cómo va todo? ¿Necesitás que te anote algo para esta semana?';
-  return {texto:'Borradores · No envié nada.\n'+(seleccion.length?seleccion.map((c,i)=>c.nombre+'\n'+(i===0?msg:['¡Buenas! ¿Cómo venís esta semana? ¿Te reservo algo para el próximo reparto?','¡Hola! ¿Todo bien? Estoy organizando los pedidos, ¿necesitás algo estos días?',msg][(i-1)%3])).join('\n\n'):msg)+(grupo.length>seleccion.length?'\nMostré '+seleccion.length+' de '+grupo.length+'.':''),plan:prev};
+  return {texto:'Borradores · No envié nada.\n'+(seleccion.length?seleccion.map((c,i)=>c.nombre+'\n'+(i===0?msg:['¡Buenas! ¿Cómo venís esta semana? ¿Te reservo algo para el próximo reparto?','¡Hola! ¿Todo bien? Estoy organizando los pedidos, ¿necesitás algo estos días?','¡Buen día! ¿Cómo andás? ¿Te anoto algo para estos días?','¡Hola! ¿Cómo va la semana? Avisame si te viene bien reponer algo.',msg][(i-1)%5])).join('\n\n'):msg)+(grupo.length>seleccion.length?'\nMostré '+seleccion.length+' de '+grupo.length+'.':''),plan:prev};
  }
  if(['precio','zona','importe','ultima','frecuencia'].includes(tipo)&&!filtro)return {texto:tipo==='precio'?'¿De qué producto querés el precio?':tipo==='zona'?'¿En qué localidad?':'¿De qué cliente?',plan:{tipo,esperando:true,r:ventasPeriodo(t,p,prev)}};
  if(esRuta(tipo)&&filtro)return {texto:'Puedo contar las entregas del equipo completo. ¿Querés ese dato o la última compra de un cliente?'};
@@ -379,10 +379,28 @@ async function consultar(q,id){
  if(id!==gen)return '';
  if(data?.error==='permiso')return denegado;
  if(!Array.isArray(data?.pasos)){
-  const aviso=data?.error==='cupo'?'Gemini alcanzó el cupo.':'Gemini no pudo interpretar la consulta.';
+  const aviso=data?.error==='cupo'?'Pausa por límite de consultas.':'Gemini no respondió.';
+  const directo='Consulta directa de Marcial · '+aviso+'\n';
+  const prev=memoria?.plan;
+  if(prev&&/^(y )?(a quienes|a cuales|de esos|armame|redactame|haceme|a quien|escribime)/.test(t)&&prev.grupo?.length&&/\b(primero|mensajes?|mensajitos?|borradores?)\b/.test(t)){
+   const x=await ejecutarPaso({accion:t.includes('primero')?'prioridad':'borradores',filtro:'anterior'},t,[],prev,'');
+   return {...x,texto:directo+x.texto}
+  }
   const plan=intencion(t);
-  if(plan&&admin()&&esRuta(plan.tipo)&&/^(cuantos pedidos |cuantas entregas )?(entregue|despache|hicimos|hice)( hoy| ayer)?$/.test(t))return {texto:aviso+' Consulta directa de Marcial:\n'+await informe(plan),plan};
-  return aviso+' '+(data?.error==='cupo'?'Probá más tarde.':'Probá de nuevo en un momento.');
+  if(plan&&admin()&&((esRuta(plan.tipo)&&(/^(cuantos pedidos |cuantas entregas )?(entregue|despache|hicimos|hice)( hoy| ayer)?$/.test(t)||/^(y )?(ayer|hoy|anteayer|quienes fueron)$/.test(t)))||['perdida','ranking','ultima','precio','habituales','frecuencia','importe','zona'].includes(plan.tipo))){
+   if(plan.producto)plan.filtro=plan.producto;
+   return {texto:directo+await informe(plan),plan,acciones:[plan.tipo]};
+  }
+  if(/^(que (tengo que )?prepar(ar|o)( para)? (manana|hoy)|productos de hoy|pendientes|clientes|retiros)$/.test(t)){
+   const accion=t==='clientes'?'clientes':t==='pendientes'||t==='retiros'?'pendientes':'productos';
+   const x=await ejecutarPaso({accion,filtro:'ninguno',fecha:t.includes('manana')?'manana':t.includes('hoy')?'hoy':'auto',modo:t==='retiros'?'retiro':'todos'},t,[],prev,'');
+   return {...x,texto:directo+x.texto,acciones:[accion]};
+  }
+  if(/^(como vienen|como estan|como van|que onda con) (las |los )?/.test(t)&&privados.length<=1){
+   const x=await ejecutarPaso({accion:'comparar',fecha:'auto',filtro:privados.length?'X1':'ninguno'},t,privados,prev,'');
+   return {...x,texto:directo+x.texto,acciones:['comparar']};
+  }
+  return aviso+' '+(data?.error==='cupo'?'Probá en un minuto. Si se agotó el cupo diario, las consultas directas siguen disponibles.':'Probá de nuevo en un momento.');
  }
  let prev=memoria?.plan;
  const partes=[],acciones=[];
