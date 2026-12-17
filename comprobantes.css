@@ -159,3 +159,20 @@ body:has(#tab-comprobantes.active) #installBar{display:none}
  .cp .workspace>.columns>article{padding:12px}
  .cp .preview .cp-media :is(img,iframe){height:clamp(310px,51dvh,580px)}
 }
+/* Bandeja compacta de comprobantes */
+.cp .workspace .rows{display:grid;align-content:start;grid-auto-rows:max-content;gap:7px;overflow:visible;min-height:0;max-height:none;padding:0}
+.cp .workspace button.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 9px;min-height:0;height:auto;margin:0;padding:11px 13px;border-radius:12px;animation:none;line-height:1.2}
+.cp .row .cp-name,.cp .row .cp-value{font-size:17px;font-weight:750;color:#102f4e;letter-spacing:-.025em;overflow-wrap:anywhere}
+.cp .row .cp-value{text-align:right;font-variant-numeric:tabular-nums}
+.cp .row[aria-pressed=true] .cp-value{color:#086957}
+.cp .row .cp-parties{min-width:0}
+.cp .row .cp-parties small{font-size:13px;margin:0;line-height:1.4;white-space:normal}
+.cp .row :is(.pending,.ok){justify-self:end;font-size:11px;padding:4px 8px}
+.cp .cp-pages:not([hidden]){display:flex;align-items:center;justify-content:center;gap:14px;margin-top:8px;font-size:13px;color:#50677d}
+.cp .cp-pages button{min-height:36px;min-width:38px;padding:0;font-size:22px}
+.cp .cp-pages button:disabled{cursor:default;opacity:.35}
+.cp .workspace .cp-info .amount{font-size:25px}
+.cp .workspace .cp-info .grid{gap:9px}
+.cp .workspace .cp-info h2.push{font-size:20px}
+.cp .workspace .cp-inspect>.cp-files .preview>.cp-media :is(img,iframe){height:clamp(285px,44dvh,480px)}
+@media(max-width:900px){.cp .workspace button.row{padding:9px 11px}.cp .row .cp-name,.cp .row .cp-value{font-size:16px}}

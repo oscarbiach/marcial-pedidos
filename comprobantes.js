@@ -7,12 +7,16 @@ const key=s=>String(s||'').replace(/\s/g,'').toUpperCase();
 const fields={cliente:'Cliente / negocio',transaccion:'ID de transacción',importe:'Importe',moneda:'Moneda',fecha:'Fecha de transferencia',hora:'Hora',ordenante:'Ordenante',destinatario:'Destinatario',origen:'Banco de origen',destino:'Banco de destino',recibido:'Fecha de recepción',chat:'Chat de origen',otros:'Otros datos y texto completo'};
 const money=r=>r.importe==null?'Sin importe':(r.moneda||'—')+' '+Number(r.importe).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const automatic=r=>r.captura_kapso===true;
-const displayClient=r=>r.cliente||(automatic(r)&&r.chat?'Chat: '+r.chat:'Sin identificar');
+const usable=v=>/[\p{L}\p{N}]/u.test(v||'')?v.trim():'';
+const displayClient=r=>usable(r.cliente)||(automatic(r)&&(usable(r.chat)||r.chat_telefono))||'Sin identificar';
+const briefMoney=r=>money(r).replace(/^ARS /,'$ ');
+let page=0;
+const perPage=()=>window.matchMedia?.('(max-width: 900px)').matches?3:5;
 const status=r=>r.eliminado_en?'<span class="pending">En papelera</span>':r.revisar?'<span class="pending">Por revisar</span>':'<span class="ok">Confirmado</span>';
 const table=()=>sb.from('marcial_comprobantes'), bucket=()=>sb.storage.from('marcial-comprobantes');
 let timer,rows=[],selected,url,session=0,busy=false;
 function notice(s){$('.notice').textContent=s}
-function draw(){
+function draw(keep=true){
  const q=$('input[type=search]').value.trim().toLowerCase(),date=$('nav [type=date]').value,filter=$('select').value;
  const list=rows.filter(r=>(!date||r.recibido===date)&&(!q||[...Object.keys(fields),'chat_telefono'].some(k=>String(r[k]??'').toLowerCase().includes(q))||key(r.transaccion).includes(key(q))));
  const active=list.filter(r=>!r.eliminado_en);
@@ -20,9 +24,15 @@ function draw(){
  const valid=active.filter(r=>!r.revisar), totals=new Map();
  for(const r of valid)totals.set(r.moneda,(totals.get(r.moneda)||0)+Math.round(r.importe*100));
  $('.stats').innerHTML='<button data-f="">Total confirmado<b>'+([...totals].map(([moneda,v])=>esc(money({moneda,importe:v/100}))).join('<br>')||'—')+'</b></button><button data-f="ok">Confirmados<b>'+valid.length+'</b></button><button data-f="rev">Por revisar<b>'+(active.length-valid.length)+'</b></button><button data-f="trash">Papelera<b>'+(list.length-active.length)+'</b></button>';
- $('.rows').innerHTML=shown.map((r,i)=>`<button class="row" data-r="${r.registro}" aria-pressed="${selected===r.registro}" style="animation-delay:${Math.min(i,8)*20}ms"><span class="avatar">${esc((r.cliente||'?').slice(0,2).toUpperCase())}</span><span>${esc(displayClient(r))}${r.cliente&&r.chat?'<small>Chat: '+esc(r.chat)+'</small>':''}<small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small><small>${esc(r.hora?.slice(0,5)||r.recibido)} · ${esc(r.transaccion||'ID pendiente')}</small></span><span class="right">${esc(money(r))}<small>${status(r)}</small></span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
+ const size=perPage(),pos=shown.findIndex(r=>r.registro===selected);
+ if(keep&&pos>=0)page=Math.floor(pos/size);
+ page=Math.min(Math.max(0,page),Math.max(0,Math.ceil(shown.length/size)-1));
+ const start=page*size,batch=shown.slice(start,start+size),pager=$('.cp-pages');
+ pager.hidden=shown.length<=size;
+ pager.innerHTML='<button type="button" data-step="-1" aria-label="Anterior" '+(!page?'disabled':'')+'>‹</button><span>'+(start+1)+'–'+(start+batch.length)+' de '+shown.length+'</span><button type="button" data-step="1" aria-label="Siguiente" '+(start+size>=shown.length?'disabled':'')+'>›</button>';
+ $('.rows').innerHTML=batch.map(r=>`<button class="row" data-r="${esc(r.registro)}" aria-pressed="${selected===r.registro}"><strong class="cp-name">${esc(displayClient(r))}</strong><strong class="cp-value">${esc(briefMoney(r))}</strong><span class="cp-parties"><small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small></span>${status(r)}</button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
  d.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.f===filter)));
- return shown;
+ return batch;
 }
 const required=['cliente','importe','moneda','fecha','transaccion'];
 const missing=r=>required.filter(k=>!r[k]);
@@ -191,12 +201,12 @@ function detail(r){
  (r.revisar?'<button class="confirm" id="cp-confirm">✓ Confirmar comprobante</button>':'')+'<button id="cp-edit">Editar</button><button class="danger" id="cp-delete">Eliminar</button>';
  a.scrollTop=0;
  a.innerHTML=`<div class="cp-inspect">${original}<div class="cp-info"><div class="line"><h2 class="push">${esc(displayClient(r))}</h2>${status(r)}</div>
- <h2 class="amount">${esc(money(r))}</h2>
+ <h2 class="amount">${esc(briefMoney(r))}</h2>
  ${r.revisar&&!r.eliminado_en&&needs.length?'<small class="cp-missing">Falta completar · '+needs.map(k=>fields[k]).join(', ')+'</small>':''}
  <div class="line actions">${actions}</div><div class="question"></div>
- <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda'].includes(k)&&!(k==='chat'&&automatic(r)&&!r.cliente)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
+ <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda','transaccion','otros'].includes(k)&&!(k==='chat'&&automatic(r)&&!r.cliente)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
 
- <div id="cp-banco"></div><details><summary>Datos del registro</summary><small>Registro ${esc(r.registro)}</small><small>La confirmación valida los datos del comprobante. La acreditación se comprueba en el banco.</small></details></div></div>`;
+ <div id="cp-banco"></div></div></div>`;
  bindFiles(r,a);
  if(r.eliminado_en){$('#cp-restore').onclick=()=>update(r,{eliminado_en:null},'Comprobante restaurado.');return}
  if(bancoOK())void bancos($('#cp-banco'),r);
@@ -416,9 +426,9 @@ function start(){
  const id=location.hash.match(/^#comprobante=([0-9a-f-]{36})$/i)?.[1];
  if(id)history.replaceState(null,'',location.pathname+location.search);
  if(d.children.length&&!id)return;
- close();selected=id;
+ close();page=0;selected=id;
  d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
- <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, titular o ID…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div></section><article></article></div></div><div class="editor" hidden></div>`;
+ <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, chat o titular…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div><div class="cp-pages" hidden></div></section><article></article></div></div><div class="editor" hidden></div>`;
  timer=setInterval(refreshSummary,20000);
  $('#cp-refresh').onclick=()=>{if(!busy){notice('');load()}};
  $('#cp-new').onclick=()=>edit();
@@ -430,7 +440,8 @@ function start(){
   const root=document.createElement('div');root.className='reviews';d.append(root);
   RevisionesMarcial.show(root,rows,()=>{root.remove();$('.workspace').hidden=false;$('header').hidden=false;load()});
  };
- $('nav').oninput=()=>{notice('');detail(draw()[0])};
+ $('nav').oninput=()=>{notice('');page=0;detail(draw(false)[0])};
+ $('.cp-pages').onclick=e=>{const b=e.target.closest('[data-step]');if(!b||busy||b.disabled)return;page+=Number(b.dataset.step);notice('');detail(draw(false)[0])};
  $('.stats').onclick=e=>{const b=e.target.closest('button');if(b){$('select').value=b.dataset.f;$('nav').oninput()}};
  $('.rows').onclick=e=>{const b=e.target.closest('button');if(b&&!busy){notice('');detail(rows.find(r=>r.registro===b.dataset.r));if(window.matchMedia?.('(max-width: 900px)').matches)$('article').scrollIntoView({block:'start'})}};
  load();
