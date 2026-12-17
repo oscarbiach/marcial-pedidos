@@ -186,3 +186,36 @@ body:has(#tab-comprobantes.active) #installBar{display:none}
 .cp .cp-media canvas{cursor:zoom-in}
 .cp .cp-sheets{display:flex;align-items:center;gap:8px;flex:none}
 .cp .cp-sheets button{padding:1px 9px;min-height:26px}
+/* Bandeja de ancho completo y lectura bajo demanda */
+.cp .workspace>.columns{display:block}
+.cp .workspace button.row{grid-template-columns:minmax(0,1.1fr) minmax(0,2fr) minmax(120px,.75fr) 106px 16px;grid-template-areas:"nombre partes importe estado flecha";padding:15px 18px;gap:16px}
+.cp .row .cp-name{grid-area:nombre}
+.cp .row .cp-value{grid-area:importe}
+.cp .row .cp-parties{grid-area:partes;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cp .row .cp-parties small{font-size:14px}
+.cp .row :is(.ok,.pending){grid-area:estado}
+.cp .cp-chevron{grid-area:flecha;color:#688197;font-size:23px;text-align:center}
+.cp .row[aria-expanded=true]{background:#eefaf6;border-color:#21947b}
+.cp .cp-modal{position:fixed;box-sizing:border-box;inset:0;margin:auto;padding:0;width:min(1090px,95vw);max-width:95vw;max-height:94dvh;color:inherit;border:0;border-radius:20px;box-shadow:0 24px 90px #081e3640;overscroll-behavior:contain}
+.cp .cp-modal::backdrop{background:#0b203a99}
+body:has(.cp-modal[open]){overflow:hidden}
+.cp .cp-top{background:white;display:flex;align-items:center;gap:12px;padding:10px 18px;border-bottom:1px solid #e1eaf1;position:sticky;top:0;z-index:2}
+.cp .cp-top button{padding:6px 13px;min-height:38px}
+.cp .cp-top button:disabled{cursor:default;opacity:.38}
+.cp .cp-position{font-size:14px;color:#50677d;font-variant-numeric:tabular-nums}
+.cp .cp-modal-msg:not(:empty){padding:10px 18px;color:#145574;background:#f0f7fc}
+.cp .cp-modal article{border:0;container-type:inline-size;max-height:none;overflow:visible;padding:18px;animation:none}
+.cp .cp-modal .cp-files{top:75px}
+.cp .cp-modal .cp-files .preview>.cp-media{height:clamp(350px,calc(90dvh - 165px),720px);padding:8px}
+.cp .cp-modal .cp-info .amount{font-size:30px}
+@media(max-width:900px){
+ .cp .workspace button.row{padding:12px;grid-template-columns:minmax(0,1fr) auto 12px;grid-template-areas:"nombre importe flecha" "partes estado flecha";gap:6px 9px}
+ .cp .row .cp-parties{grid-template-columns:1fr;gap:1px}
+ .cp .row .cp-parties small{font-size:13px}
+}
+@media(max-width:735px){
+ .cp .cp-modal article{padding:12px}
+ .cp .cp-modal .cp-files .preview>.cp-media{height:clamp(320px,55dvh,560px)}
+ .cp .cp-top{gap:7px;padding:8px}
+ .cp .cp-top button{padding:5px 10px}
+}

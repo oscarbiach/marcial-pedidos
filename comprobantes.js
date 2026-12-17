@@ -10,17 +10,18 @@ const automatic=r=>r.captura_kapso===true;
 const usable=v=>/[\p{L}\p{N}]/u.test(v||'')?v.trim():'';
 const displayClient=r=>usable(r.cliente)||(automatic(r)&&(usable(r.chat)||r.chat_telefono))||'Sin identificar';
 const briefMoney=r=>money(r).replace(/^ARS /,'$ ');
-let page=0;
-const perPage=()=>window.matchMedia?.('(max-width: 900px)').matches?3:5;
+let page=0,filtered=[];
+const perPage=()=>window.matchMedia?.('(max-width: 900px)').matches?8:12;
 const status=r=>r.eliminado_en?'<span class="pending">En papelera</span>':r.revisar?'<span class="pending">Por revisar</span>':'<span class="ok">Confirmado</span>';
 const table=()=>sb.from('marcial_comprobantes'), bucket=()=>sb.storage.from('marcial-comprobantes');
 let timer,rows=[],selected,url,session=0,busy=false;
-function notice(s){$('.notice').textContent=s}
+function notice(s){$('.notice').textContent=s;$('.cp-modal-msg').textContent=s}
 function draw(keep=true){
  const q=$('input[type=search]').value.trim().toLowerCase(),date=$('nav [type=date]').value,filter=$('select').value;
  const list=rows.filter(r=>(!date||r.recibido===date)&&(!q||[...Object.keys(fields),'chat_telefono'].some(k=>String(r[k]??'').toLowerCase().includes(q))||key(r.transaccion).includes(key(q))));
  const active=list.filter(r=>!r.eliminado_en);
  const shown=filter==='trash'?list.filter(r=>r.eliminado_en):active.filter(r=>!filter||(r.revisar?'rev':'ok')===filter);
+ filtered=shown;
  const valid=active.filter(r=>!r.revisar), totals=new Map();
  for(const r of valid)totals.set(r.moneda,(totals.get(r.moneda)||0)+Math.round(r.importe*100));
  $('.stats').innerHTML='<button data-f="">Total confirmado<b>'+([...totals].map(([moneda,v])=>esc(money({moneda,importe:v/100}))).join('<br>')||'—')+'</b></button><button data-f="ok">Confirmados<b>'+valid.length+'</b></button><button data-f="rev">Por revisar<b>'+(active.length-valid.length)+'</b></button><button data-f="trash">Papelera<b>'+(list.length-active.length)+'</b></button>';
@@ -30,7 +31,7 @@ function draw(keep=true){
  const start=page*size,batch=shown.slice(start,start+size),pager=$('.cp-pages');
  pager.hidden=shown.length<=size;
  pager.innerHTML='<button type="button" data-step="-1" aria-label="Anterior" '+(!page?'disabled':'')+'>‹</button><span>'+(start+1)+'–'+(start+batch.length)+' de '+shown.length+'</span><button type="button" data-step="1" aria-label="Siguiente" '+(start+size>=shown.length?'disabled':'')+'>›</button>';
- $('.rows').innerHTML=batch.map(r=>`<button class="row" data-r="${esc(r.registro)}" aria-pressed="${selected===r.registro}"><strong class="cp-name">${esc(displayClient(r))}</strong><strong class="cp-value">${esc(briefMoney(r))}</strong><span class="cp-parties"><small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small></span>${status(r)}</button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
+ $('.rows').innerHTML=batch.map(r=>`<button class="row" data-r="${esc(r.registro)}" aria-haspopup="dialog" aria-expanded="${selected===r.registro}"><strong class="cp-name">${esc(displayClient(r))}</strong><strong class="cp-value">${esc(briefMoney(r))}</strong><span class="cp-parties"><small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small></span>${status(r)}<span class="cp-chevron" aria-hidden="true">›</span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
  d.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.f===filter)));
  return batch;
 }
@@ -181,7 +182,7 @@ async function update(r,changes,message){
   if(v!==session)return;
   if(error||!data)throw Error();
   rows=rows.map(x=>x.registro===data.registro?data:x);
-  const shown=draw();detail(shown.find(x=>x.registro===data.registro)||shown[0]);notice(message);
+  const shown=draw();detail(shown.find(x=>x.registro===data.registro));notice(message);
  }catch{if(v===session)notice('No se pudo confirmar el cambio. Actualizá para ver la última versión.')}
  finally{busy=false}
 }
@@ -277,11 +278,27 @@ async function bancos(root,r=null,cliente=null){
 }
 window.CuentasMarcial={ficha:(el,id)=>bancos(el,null,id)};
 
+function dismissDetail(){
+ const modal=$('.cp-modal'),id=selected;
+ release();selected=null;
+ if(modal?.open)modal.close();
+ $('article').replaceChildren();
+ $('.cp-modal-msg').textContent='';
+ const b=Array.from(d.querySelectorAll('.rows [data-r]')).find(el=>el.dataset.r===id);
+ if(b){b.setAttribute('aria-expanded','false');b.focus({preventScroll:true})}
+}
 function detail(r){
- release();selected=r?.registro;draw();
+ if(!r){dismissDetail();return}
+ release();selected=r.registro;draw();
+ const modal=$('.cp-modal'),pos=filtered.findIndex(x=>x.registro===selected);
+ $('.cp-position').textContent=(pos+1)+' de '+filtered.length;
+ $('#cp-prev').disabled=pos<=0;
+ $('#cp-next').disabled=pos<0||pos>=filtered.length-1;
+ $('.cp-modal-msg').textContent='';
+ if(!modal.open)modal.showModal();
+ modal.scrollTop=0;
  const a=$('article');
  delete a.dataset.supplier;
- if(!r){a.innerHTML='<h2>Sin selección</h2><p>Elegí un comprobante de la lista o agregá uno nuevo.</p>';return}
  const needs=missing(r),original=filesHTML(r);
  const actions=r.eliminado_en?'<button class="primary" id="cp-restore">Restaurar comprobante</button>':
  (r.revisar?'<button class="confirm" id="cp-confirm">✓ Confirmar comprobante</button>':'')+'<button id="cp-edit">Editar</button><button class="danger" id="cp-delete">Eliminar</button>';
@@ -371,7 +388,7 @@ async function appendIncoming(v,latest){
  const incoming=data.filter(r=>!seen.has(r.registro));
  rows=[...incoming,...rows].sort((a,b)=>b.recibido.localeCompare(a.recibido)||String(b.creado).localeCompare(String(a.creado)));
  const shown=draw();
- if(!selected&&shown.length)detail(shown[0]);
+ if(selected&&$('.cp-modal').open){const i=filtered.findIndex(x=>x.registro===selected);$('.cp-position').textContent=(i+1)+' de '+filtered.length;$('#cp-prev').disabled=i<=0;$('#cp-next').disabled=i>=filtered.length-1}
  return shown.some(r=>r.registro===latest);
 }
 async function refreshSummary(){
@@ -398,7 +415,7 @@ async function refreshSummary(){
    const b=document.createElement('button');b.textContent='Ver comprobantes nuevos';
    b.onclick=()=>{if(!busy&&!$('.workspace').hidden){
      for(const el of d.querySelectorAll('nav input,nav select'))el.value='';
-     selected=data.ultimo;load()
+     selected=null;page=0;load()
    }};box.append(b);
   }
   await refreshWA(v);
@@ -415,7 +432,7 @@ async function load(){
  if($('#cp-directorio')?.open)void bancos($('#cp-banco-lista'));
  rows=window.PuestosMarcial?.permite('comprobantes.papelera')===false?all.filter(x=>!x.eliminado_en):all;void refreshSummary();$('#cp-new').disabled=false;$('#cp-history').disabled=false;
  if(rows.find(r=>r.registro===selected)?.eliminado_en)$('select').value='trash';
- const shown=draw();detail(shown.find(r=>r.registro===selected)||shown[0]);
+ const shown=draw();if(selected)detail(shown.find(r=>r.registro===selected));
 }
 async function upload(files){
  const paths=[];
@@ -434,6 +451,7 @@ async function upload(files){
 }
 function edit(r,complete=false){
  if(busy)return;
+ if($('.cp-modal').open)$('.cp-modal').close();
  release();const v=session;
  const pane=$('.editor');pane.hidden=false;$('.workspace').hidden=true;$('header').hidden=true;
  const input=k=>{
@@ -449,7 +467,7 @@ function edit(r,complete=false){
  <p role="alert"></p><footer><button class="confirm" type="submit">✓ Guardar y confirmar</button><button type="submit" value="rev">Guardar por revisar</button></footer></div></div></form>`;
  const form=$('form'),alert=form.querySelector('[role=alert]');
  function exit(){release();pane.replaceChildren();pane.hidden=true;$('.workspace').hidden=false;$('header').hidden=false}
- $('#cp-cancel').onclick=()=>{if(!busy){exit();detail(r||draw()[0])}};
+ $('#cp-cancel').onclick=()=>{if(!busy){exit();if(r)detail(r);else draw()}};
  if(r&&!r.revisar)form.dataset.confirmado='si';
  if(r&&window.PuestosMarcial?.permite('comprobantes.archivos')!==false){bindFiles(r,pane)}
  else{
@@ -502,7 +520,7 @@ function edit(r,complete=false){
  };
 }
 function close(){
- clearInterval(timer);session++;release();rows=[];selected=null;d.replaceChildren();
+ clearInterval(timer);session++;release();filtered=[];rows=[];selected=null;d.replaceChildren();
 }
 function permitido(){
  return window.PuestosMarcial?.habilitado('comprobantes',!!window.GestionUI?.admin()) ?? !!window.GestionUI?.admin();
@@ -514,7 +532,7 @@ function start(){
  if(d.children.length&&!id)return;
  close();page=0;selected=id;
  d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
- <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, chat o titular…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div><div class="cp-pages" hidden></div></section><article></article></div></div><div class="editor" hidden></div>`;
+ <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, chat o titular…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div><div class="cp-pages" hidden></div></section><dialog class="cp-modal" aria-label="Detalle del comprobante"><div class="cp-top"><button type="button" id="cp-list" autofocus>← Volver</button><span class="push"></span><button type="button" id="cp-prev" aria-label="Comprobante anterior">‹</button><span class="cp-position"></span><button type="button" id="cp-next" aria-label="Comprobante siguiente">›</button></div><div class="cp-modal-msg" role="status"></div><article></article></dialog></div></div><div class="editor" hidden></div>`;
  timer=setInterval(refreshSummary,20000);
  $('#cp-refresh').onclick=()=>{if(!busy){notice('');load()}};
  $('#cp-new').onclick=()=>edit();
@@ -526,10 +544,16 @@ function start(){
   const root=document.createElement('div');root.className='reviews';d.append(root);
   RevisionesMarcial.show(root,rows,()=>{root.remove();$('.workspace').hidden=false;$('header').hidden=false;load()});
  };
- $('nav').oninput=()=>{notice('');page=0;detail(draw(false)[0])};
- $('.cp-pages').onclick=e=>{const b=e.target.closest('[data-step]');if(!b||busy||b.disabled)return;page+=Number(b.dataset.step);notice('');detail(draw(false)[0])};
+ $('nav').oninput=()=>{notice('');page=0;draw(false)};
+ $('.cp-pages').onclick=e=>{const b=e.target.closest('[data-step]');if(!b||busy||b.disabled)return;page+=Number(b.dataset.step);notice('');draw(false)};
  $('.stats').onclick=e=>{const b=e.target.closest('button');if(b){$('select').value=b.dataset.f;$('nav').oninput()}};
- $('.rows').onclick=e=>{const b=e.target.closest('button');if(b&&!busy){notice('');detail(rows.find(r=>r.registro===b.dataset.r));if(window.matchMedia?.('(max-width: 900px)').matches)$('article').scrollIntoView({block:'start'})}};
+ $('.rows').onclick=e=>{const b=e.target.closest('[data-r]');if(b&&!busy){notice('');detail(rows.find(r=>r.registro===b.dataset.r))}};
+ $('#cp-list').onclick=()=>{if(!busy)dismissDetail()};
+ $('.cp-modal').oncancel=e=>{e.preventDefault();if(!busy)dismissDetail()};
+ for(const [id,delta] of [['#cp-prev',-1],['#cp-next',1]])$(id).onclick=()=>{
+  const i=filtered.findIndex(r=>r.registro===selected);
+  if(!busy&&i>=0&&filtered[i+delta])detail(filtered[i+delta]);
+ };
  load();
 }
 window.Comprobantes={abrir:start,cerrar:close,permitido};
