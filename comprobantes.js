@@ -6,9 +6,11 @@ const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Argenti
 const key=s=>String(s||'').replace(/\s/g,'').toUpperCase();
 const fields={cliente:'Cliente / negocio',transaccion:'ID de transacción',importe:'Importe',moneda:'Moneda',fecha:'Fecha de transferencia',hora:'Hora',ordenante:'Ordenante',destinatario:'Destinatario',origen:'Banco de origen',destino:'Banco de destino',recibido:'Recibido en WhatsApp',chat:'Chat de origen',otros:'Otros datos y texto completo'};
 const money=r=>r.importe==null?'Sin importe':(r.moneda||'—')+' '+Number(r.importe).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const automatic=r=>r.captura_kapso===true;
+const displayClient=r=>r.cliente||(automatic(r)&&r.chat?'Sin identificar · '+r.chat:'Sin identificar');
 const status=r=>r.eliminado_en?'<span class="pending">En papelera</span>':r.revisar?'<span class="pending">Por revisar</span>':'<span class="ok">Confirmado</span>';
 const table=()=>sb.from('marcial_comprobantes'), bucket=()=>sb.storage.from('marcial-comprobantes');
-let rows=[],selected,url,session=0,busy=false;
+let timer,rows=[],selected,url,session=0,busy=false;
 function release(){if(url)URL.revokeObjectURL(url);url=null}
 function notice(s){$('.notice').textContent=s}
 function draw(){
@@ -19,7 +21,7 @@ function draw(){
  const valid=active.filter(r=>!r.revisar), totals=new Map();
  for(const r of valid)totals.set(r.moneda,(totals.get(r.moneda)||0)+Math.round(r.importe*100));
  $('.stats').innerHTML='<button data-f="">Total confirmado<b>'+([...totals].map(([moneda,v])=>esc(money({moneda,importe:v/100}))).join('<br>')||'—')+'</b></button><button data-f="ok">Confirmados<b>'+valid.length+'</b></button><button data-f="rev">Por revisar<b>'+(active.length-valid.length)+'</b></button><button data-f="trash">Papelera<b>'+(list.length-active.length)+'</b></button>';
- $('.rows').innerHTML=shown.map((r,i)=>`<button class="row" data-r="${r.registro}" aria-pressed="${selected===r.registro}" style="animation-delay:${Math.min(i,8)*20}ms"><span class="avatar">${esc((r.cliente||'?').slice(0,2).toUpperCase())}</span><span>${esc(r.cliente||'Sin identificar')}<small>${esc(r.ordenante||'Sin ordenante')} · ${esc(r.hora?.slice(0,5)||r.recibido)}</small><small>${esc(r.transaccion||'ID pendiente')}</small></span><span class="right">${esc(money(r))}<small>${status(r)}</small></span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
+ $('.rows').innerHTML=shown.map((r,i)=>`<button class="row" data-r="${r.registro}" aria-pressed="${selected===r.registro}" style="animation-delay:${Math.min(i,8)*20}ms"><span class="avatar">${esc((r.cliente||'?').slice(0,2).toUpperCase())}</span><span>${esc(displayClient(r))}<small>${esc(r.ordenante||'Sin ordenante')} · ${esc(r.hora?.slice(0,5)||r.recibido)}</small><small>${esc(r.transaccion||'ID pendiente')}</small></span><span class="right">${esc(money(r))}<small>${automatic(r)?'WhatsApp · ':''}${status(r)}</small></span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
  d.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.f===filter)));
  return shown;
 }
@@ -35,6 +37,9 @@ function bindFiles(r,root){
   const ticket=crypto.randomUUID();dest.dataset.ticket=ticket;dest.textContent='Abriendo…';
   const {data,error}=await bucket().download(path);
   if(!dest.isConnected||dest.dataset.ticket!==ticket)return;
+  if(!permitido()||window.PuestosMarcial?.permite('comprobantes.archivos')===false){
+   dest.replaceChildren();release();return
+  }
   if(error){dest.textContent='No se pudo abrir el original.';return}
   showFile(data,path,dest);
  });
@@ -62,21 +67,104 @@ function detail(r){
  const needs=missing(r);
  const actions=r.eliminado_en?'<button class="primary" id="cp-restore">Restaurar comprobante</button>':
  (r.revisar?'<button class="confirm" id="cp-confirm">✓ Confirmar comprobante</button>':'')+'<button id="cp-edit">Editar</button><button class="danger" id="cp-delete">Eliminar</button>';
- a.innerHTML=`<div class="line"><h2 class="push">${esc(r.cliente||'Sin identificar')}</h2>${status(r)}</div>
+ a.innerHTML=`<div class="line"><h2 class="push">${esc(displayClient(r))}</h2>${status(r)}</div>
  <h2 class="amount">${esc(money(r))}</h2>
  ${r.revisar&&!r.eliminado_en?'<div class="hint">'+(needs.length?'Para confirmar completá '+needs.map(k=>fields[k]).join(', ')+'.':'Revisá el original y confirmá los datos para incluirlo en el total.')+'</div>':''}
  <div class="line actions">${actions}</div><div class="question"></div>
  <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda'].includes(k)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
+ ${automatic(r)?`<p class="hint">Capturado por WhatsApp. ${r.cliente?'':'Identificá al cliente por el chat. El ordenante puede ser otra persona. '}Verificá el cliente, el destinatario y el importe contra el original. Confirmar no acredita fondos.</p>`:''}
  ${filesHTML(r)}<details><summary>Datos del registro</summary><small>Registro ${esc(r.registro)}</small><small>La confirmación valida los datos del comprobante. La acreditación se comprueba en el banco.</small></details>`;
  bindFiles(r,a);
  if(r.eliminado_en){$('#cp-restore').onclick=()=>update(r,{eliminado_en:null},'Comprobante restaurado.');return}
  $('#cp-edit').onclick=()=>edit(r);
- if(r.revisar)$('#cp-confirm').onclick=()=>needs.length?edit(r,true):update(r,{revisar:false},'Comprobante confirmado e incluido en el total.');
+ if(r.revisar)$('#cp-confirm').onclick=()=>{
+  if(!permitido()||window.PuestosMarcial?.permite('comprobantes.confirmar')===false)return;
+  if(needs.length)return edit(r,true);
+  return update(r,{revisar:false},'Comprobante confirmado e incluido en el total.');
+ };
  $('#cp-delete').onclick=()=>{
   $('.question').innerHTML='<p>¿Mover este comprobante a la papelera? Se quitará del total y podrás restaurarlo.</p><div class="line"><button class="danger">Mover a papelera</button><button>Cancelar</button></div>';
   $('.question button').onclick=()=>update(r,{eliminado_en:new Date().toISOString()},'Comprobante eliminado. Podés recuperarlo en Papelera.');
   $('.question button:last-child').onclick=()=>$('.question').replaceChildren();
  };
+}
+async function refreshWA(v){
+ const panel=$('#cp-wa');
+ if(!panel||!window.GestionUI?.admin()||window.PuestosMarcial?.permite('comprobantes.archivos')===false||
+    window.PuestosMarcial?.permite('comprobantes.crear')===false){
+   if(panel)panel.replaceChildren();return
+ }
+ const {data,error}=await sb.rpc('wa_bus_panel');
+ if(v!==session||!panel.isConnected||busy)return;
+ const open=panel.querySelector('details')?.open;
+ panel.replaceChildren();
+ if(error||!data||typeof data.activo!=='boolean'||!permitido())return;
+ const details=document.createElement('details');
+ details.open=!!open;
+ const summary=document.createElement('summary');
+ summary.textContent='Captura de WhatsApp · '+(data.activo?'Activa':'Pausada');
+ details.append(summary);
+ const metric=document.createElement('p');
+ metric.textContent='IA · Últimos 30 días · '+(data.usd==null?'Sin costo calculado':'USD '+Number(data.usd).toFixed(4)+' estimados')+
+   (data.sin_costo?' · '+data.sin_costo+' llamadas sin precio':'');
+ details.append(metric);
+ function action(root,label,op,id=null){
+   const btn=document.createElement('button');btn.type='button';btn.textContent=label;
+   btn.onclick=async()=>{
+    if(v!==session||!permitido()||!btn.isConnected||busy)return;
+    if(['procesar','reintentar'].includes(op)&&!window.confirm('Verificá el chat y la hora. ¿Es un comprobante de cobro que querés enviar a OpenAI?'))return;
+    if(op==='activar'&&!window.confirm('¿Activar la captura de comprobantes nuevos y reanudar la cola?'))return;
+    btn.disabled=true;
+    try{
+     const r=await sb.rpc('wa_bus_manage',{p_module:'comprobantes',p_action:op,p_key:id});
+     if(r.error)throw Error();
+     if(v===session)await refreshSummary();
+    }catch{if(v===session)notice('No se pudo actualizar WhatsApp. Revisá permisos y conexión.')}
+    finally{btn.disabled=false}
+   };
+   root.append(btn);
+ }
+ action(details,data.activo?'Pausar captura':'Activar captura',data.activo?'pausar':'activar');
+ if(data.items?.length){
+   const help=document.createElement('p');
+   help.textContent='Verificá en WhatsApp los adjuntos sin identificar. Se muestran hasta 50 pendientes. Solo seleccioná cobros de clientes.';
+   details.append(help);
+ }
+ for(const x of data.items||[]){
+   const line=document.createElement('div');line.className='line';
+   const title=document.createElement('span');
+   title.textContent=[new Date(x.occurred_at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}),
+     x.tel||'Sin teléfono',x.mime,x.motivo||'Sin identificar'].join(' · ');
+   line.append(title);
+   if(data.activo&&x.tel)action(line,x.estado==='error'?'Reintentar':'Es un comprobante',x.estado==='error'?'reintentar':'procesar',x.mensaje);
+   action(line,'Descartar','descartar',x.mensaje);
+   details.append(line);
+ }
+ panel.append(details);
+}
+
+async function refreshSummary(){
+ if(busy||document.hidden||!d.children.length||$('.workspace').hidden)return;
+ if(!permitido()){close();return}
+ const v=session;
+ try{
+  const {data,error}=await sb.rpc('cp_resumen');
+  if(v!==session||!d.children.length||busy||$('.workspace').hidden)return;
+  const box=$('#cp-summary');
+  if(error?.code==='42501'){close();return}
+  if(error||!data){box.textContent='';return}
+  const parts=[];
+  if(data.alerta)parts.push(data.alerta);
+  if(data.pendientes)parts.push(data.pendientes+' en proceso');
+  if(data.errores)parts.push(data.errores+' con error de lectura');
+  if(data.duplicados)parts.push(data.duplicados+' posibles duplicados en las últimas 24 h');
+  box.textContent=parts.length?'WhatsApp · '+parts.join(' · '):'';
+  if(data.ultimo && !rows.some(r=>r.registro===data.ultimo)){
+   const b=document.createElement('button');b.textContent='Ver comprobantes nuevos';
+   b.onclick=()=>{if(!busy&&!$('.workspace').hidden)load()};box.append(b);
+  }
+  await refreshWA(v);
+ }catch{/* El circuito manual sigue disponible. */}
 }
 async function load(){
  const v=++session;let all=[];
@@ -86,7 +174,7 @@ async function load(){
   if(error){notice('No se pudo consultar Supabase. Revisá la sesión y actualizá.');return}
   all=all.concat(data);if(data.length<500)break;
  }
- rows=window.PuestosMarcial?.permite('comprobantes.papelera')===false?all.filter(x=>!x.eliminado_en):all;$('#cp-new').disabled=false;$('#cp-history').disabled=false;
+ rows=window.PuestosMarcial?.permite('comprobantes.papelera')===false?all.filter(x=>!x.eliminado_en):all;void refreshSummary();$('#cp-new').disabled=false;$('#cp-history').disabled=false;
  if(rows.find(r=>r.registro===selected)?.eliminado_en)$('select').value='trash';
  const shown=draw();detail(shown.find(r=>r.registro===selected)||shown[0]);
 }
@@ -175,7 +263,7 @@ function edit(r,complete=false){
  };
 }
 function close(){
- session++;release();rows=[];selected=null;d.replaceChildren();
+ clearInterval(timer);session++;release();rows=[];selected=null;d.replaceChildren();
 }
 function permitido(){
  return window.PuestosMarcial?.habilitado('comprobantes',!!window.GestionUI?.admin()) ?? !!window.GestionUI?.admin();
@@ -187,7 +275,8 @@ function start(){
  if(d.children.length&&!id)return;
  close();selected=id;
  d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
- <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, titular o ID…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div></section><article></article></div></div><div class="editor" hidden></div>`;
+ <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><div id="cp-wa"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, titular o ID…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div></section><article></article></div></div><div class="editor" hidden></div>`;
+ timer=setInterval(refreshSummary,45000);
  $('#cp-refresh').onclick=()=>{if(!busy){notice('');load()}};
  $('#cp-new').onclick=()=>edit();
  $('#cp-history').onclick=()=>{
@@ -204,6 +293,9 @@ function start(){
 window.Comprobantes={abrir:start,cerrar:close,permitido};
 function check(){
  if(!permitido()){if(d.children.length)close();return}
+ if(window.PuestosMarcial?.permite('comprobantes.archivos')===false){
+  $('#cp-wa')?.replaceChildren();release();d.querySelectorAll('.preview').forEach(n=>n.replaceChildren());
+ }
  if(/^#comprobante=[0-9a-f-]{36}$/i.test(location.hash))goTab('comprobantes');
 }
 new MutationObserver(check).observe(document.body,{attributes:true,attributeFilter:['class']});
