@@ -16,7 +16,18 @@ const status=r=>r.eliminado_en?'<span class="pending">En papelera</span>':r.revi
 const table=()=>sb.from('marcial_comprobantes'), bucket=()=>sb.storage.from('marcial-comprobantes');
 let timer,rows=[],selected,url,session=0,busy=false;
 function notice(s){$('.notice').textContent=s;$('.cp-modal-msg').textContent=s}
+let pendingFiles=0;
+function progress(n){
+ pendingFiles=Number(n)||0;
+ const root=$('.cp-progress');
+ const show=pendingFiles>0&&['','rev'].includes($('select').value)&&!$('nav [type=date]').value&&!$('input[type=search]').value.trim();
+ const count=show?pendingFiles:0;
+ if(root.dataset.count===String(count))return;
+ root.dataset.count=String(count);
+ root.innerHTML=count?'<div class="cp-ghost"><span class="cp-dot"></span><span>'+(count===1?'Analizando archivo':'Analizando '+count+' archivos')+'</span><i></i><i></i></div>':'';
+}
 function draw(keep=true){
+ progress(pendingFiles);
  const q=$('input[type=search]').value.trim().toLowerCase(),date=$('nav [type=date]').value,filter=$('select').value;
  const list=rows.filter(r=>(!date||r.recibido===date)&&(!q||[...Object.keys(fields),'chat_telefono'].some(k=>String(r[k]??'').toLowerCase().includes(q))||key(r.transaccion).includes(key(q))));
  const active=list.filter(r=>!r.eliminado_en);
@@ -61,35 +72,35 @@ async function reader(){
  })().catch(e=>{pdfReader=null;throw e});
  return pdfReader;
 }
-async function miniPDF(blob,box,turn,open){
+async function miniPDF(blob,box,turn,attach){
  const active=()=>turn===fileTurn&&box.isConnected&&bancoOK();
  try{
   const [lib,data]=await Promise.all([reader(),blob.arrayBuffer()]);
   if(!active())return;
   const task=docTask=lib.getDocument({data:new Uint8Array(data),isEvalSupported:false,useWasm:false,enableXfa:false,stopAtErrors:false});
-  task.onPassword=()=>{if(active())box.textContent='PDF protegido · Usá Ampliar';void task.destroy().catch(()=>{})};
+  task.onPassword=()=>{if(active())box.textContent='PDF protegido · Descargá el original';void task.destroy().catch(()=>{})};
   const pdf=await task.promise;
   let page=1;
   async function render(n){
    if(!active())return;
    const sheet=await pdf.getPage(n),base=sheet.getViewport({scale:1});
    if(!active())return;
-   const view=sheet.getViewport({scale:1200/Math.max(base.width,base.height)});
+   const view=sheet.getViewport({scale:1900/Math.max(base.width,base.height)});
    const canvas=document.createElement('canvas');
    canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
    canvas.setAttribute('aria-label','Comprobante · página '+n+' de '+pdf.numPages);
-   canvas.onclick=open;
+
    await sheet.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;
    sheet.cleanup();
    if(!active())return;
-   box.replaceChildren(canvas);page=n;
+   box.replaceChildren(canvas);attach(canvas);page=n;
    if(pdf.numPages>1){
     const bar=document.createElement('div');bar.className='cp-sheets';
     bar.innerHTML='<button type="button" aria-label="Página anterior" '+(page===1?'disabled':'')+'>‹</button><span>'+page+' / '+pdf.numPages+'</span><button type="button" aria-label="Página siguiente" '+(page===pdf.numPages?'disabled':'')+'>›</button>';
     bar.querySelectorAll('button').forEach((b,i)=>b.onclick=async()=>{
      if(!active())return;
      bar.querySelectorAll('button').forEach(x=>x.disabled=true);
-     try{await render(page+(i?1:-1))}catch{if(active())box.textContent='Usá Ampliar para ver el PDF.'}
+     try{await render(page+(i?1:-1))}catch{if(active())box.textContent='Descargá el PDF para ver esta página.'}
     });
     box.append(bar);
    }
@@ -117,11 +128,10 @@ function shareOriginal(dest,file){
   catch(e){if(e.name!=='AbortError'&&current())msg.textContent='No se pudo compartir. Podés descargar el original.'}
  };
 }
-let fileTurn=0,expanded=null;
+let fileTurn=0;
 function release(){
  fileTurn++;
  if(docTask){void docTask.destroy().catch(()=>{});docTask=null}
- if(expanded){expanded.close();expanded.remove();expanded=null}
  if(url)URL.revokeObjectURL(url);url=null;
 }
 function bindFiles(r,root){
@@ -152,27 +162,55 @@ function showFile(blob,name,dest){
  const pdf=blob.type==='application/pdf'||/\.pdf$/i.test(name);
  url=URL.createObjectURL(pdf?blob.slice(0,blob.size,'application/pdf'):blob);
  const media=pdf?'<iframe title="Comprobante PDF" src="'+url+'#view=Fit&zoom=page-fit"></iframe>':'<img alt="Comprobante de transferencia" src="'+url+'">';
- dest.innerHTML='<div class="cp-tools"><button type="button" class="cp-expand">Ampliar</button><a href="'+url+'" download="'+esc(name)+'">Descargar</a><button type="button" hidden class="cp-share">Compartir</button></div><div class="cp-media">'+(pdf?'Preparando vista…':media)+'</div><small class="cp-share-note" role="status"></small>';
+ dest.innerHTML='<div class="cp-tools"><div class="cp-scale" role="group" aria-label="Zoom" hidden><button type="button" aria-label="Alejar">−</button><button type="button" aria-label="Ajustar a la vista">100%</button><button type="button" aria-label="Acercar">+</button></div><a href="'+url+'" download="'+esc(name)+'">Descargar</a><button type="button" hidden class="cp-share">Compartir</button></div><div class="cp-media">'+(pdf?'Preparando vista…':media)+'</div><small class="cp-share-note" role="status"></small>';
  const ext=pdf?'pdf':(name.split('.').pop()||'jpg').toLowerCase();
  const mime=pdf?'application/pdf':({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[ext]||blob.type);
  shareOriginal(dest,new File([blob],'Comprobante.'+ext,{type:mime}));
- function enlarge(){
-  if(!dest.isConnected||!bancoOK()||expanded)return;
-  const dlg=document.createElement('dialog');expanded=dlg;
-  dlg.className='cp-lightbox';dlg.setAttribute('aria-label','Original del comprobante');
-  dlg.innerHTML='<div class="cp-tools">'+(pdf?'':'<button type="button" class="cp-zoom">Zoom +</button>')+'<button type="button" autofocus class="cp-close">Cerrar ×</button></div><div class="cp-media">'+media+'</div>';
-  dest.append(dlg);
-  dlg.onclose=()=>{if(expanded===dlg)expanded=null;dlg.remove()};
-  dlg.querySelector('.cp-close').onclick=()=>dlg.close();
-  if(!pdf){
-   const zoom=dlg.querySelector('.cp-zoom');
-   zoom.onclick=dlg.querySelector('img').onclick=()=>{zoom.textContent=dlg.classList.toggle('zoomed')?'Ajustar':'Zoom +'};
+ const box=dest.querySelector('.cp-media');
+ function attach(el){
+  const controls=dest.querySelector('.cp-scale'),[minus,reset,plus]=controls.querySelectorAll('button');
+  controls.hidden=false;
+  const stage=document.createElement('div');stage.className='cp-stage';el.replaceWith(stage);stage.append(el);
+  el.draggable=false;
+  let z=1,x=0,y=0,drag=false,origin;
+  const touches=new Map();
+  function paint(){
+   const w=stage.clientWidth,h=stage.clientHeight;
+   const ratio=(el.naturalWidth||el.width||w)/(el.naturalHeight||el.height||h);
+   const dx=Math.max(0,(Math.min(w,h*ratio)*z-w)/2),dy=Math.max(0,(Math.min(h,w/ratio)*z-h)/2);
+   x=Math.max(-dx,Math.min(dx,x));y=Math.max(-dy,Math.min(dy,y));
+   el.style.transform='translate('+x+'px,'+y+'px) scale('+z+')';
+   stage.classList.toggle('magnified',z>1);reset.textContent=Math.round(z*100)+'%';minus.disabled=z<=1;plus.disabled=z>=5;
   }
-  dlg.showModal();
+  function zoom(value,p){
+   const rect=stage.getBoundingClientRect(),a=p?p.clientX-rect.left-rect.width/2:0,b=p?p.clientY-rect.top-rect.height/2:0;
+   const next=Math.max(1,Math.min(5,value));
+   x=a-(a-x)*next/z;y=b-(b-y)*next/z;z=next;paint();
+  }
+  minus.onclick=()=>zoom(z/1.4);reset.onclick=()=>zoom(1);plus.onclick=()=>zoom(z*1.4);
+  stage.onwheel=e=>{if(e.ctrlKey||e.metaKey||(z===1&&e.deltaY>0))return;e.preventDefault();zoom(z*(e.deltaY<0?1.15:1/1.15),e)};
+  const dist=([a,b])=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+  stage.onpointerdown=e=>{
+   if(e.button!==0)return;
+   if(!touches.size){origin=e;drag=false}else drag=true;
+   touches.set(e.pointerId,e);stage.setPointerCapture(e.pointerId);
+  };
+  stage.onpointermove=e=>{
+   const prev=touches.get(e.pointerId);if(!prev)return;
+   const before=[...touches.values()];touches.set(e.pointerId,e);
+   if(touches.size===2){
+    const pair=[...touches.values()];
+    zoom(z*dist(pair)/Math.max(1,dist(before)),{clientX:(pair[0].clientX+pair[1].clientX)/2,clientY:(pair[0].clientY+pair[1].clientY)/2});
+   }else if(touches.size===1&&(drag||dist([origin,e])>4)){
+    drag=true;x+=e.clientX-prev.clientX;y+=e.clientY-prev.clientY;paint();
+   }
+  };
+  stage.onpointerup=e=>{if(touches.delete(e.pointerId)&&!drag&&!touches.size)zoom(z>1?1:2.25,e)};
+  stage.onlostpointercapture=stage.onpointercancel=e=>touches.delete(e.pointerId);
+  paint();
  }
- dest.querySelector('.cp-expand').onclick=enlarge;
- if(pdf)void miniPDF(blob,dest.querySelector('.cp-media'),fileTurn,enlarge);
- else dest.querySelector('img').onclick=enlarge;
+ if(pdf)void miniPDF(blob,box,fileTurn,attach);
+ else attach(box.querySelector('img'));
 }
 async function update(r,changes,message){
  if(busy)return;
@@ -236,25 +274,28 @@ async function bancos(root,r=null,cliente=null){
  function lado(k){
  const orig=k==='origen',lst=orig?matches:dest, tit=orig?r.ordenante:r.destinatario;
  const sel=x[k]||(!orig&&fuerte?dest[0].id:'');
- const inp=(n,label,val)=>'<label style="display:grid;gap:3px;min-width:0">'+label+'<input style="width:100%;min-width:0;box-sizing:border-box" maxlength="160" name="'+k+n+'" value="'+esc(val)+'"></label>';
- return '<h4>'+(orig?'Cuenta de origen':'Cuenta de destino')+'</h4><p style="overflow-wrap:anywhere">'+esc([tit,datos['cbu_'+k],datos['alias_'+k],datos['cuit_'+k]].filter(Boolean).join(' · ')||'Sin datos bancarios')+'</p>'+
- (lst.length?'<small>Coincidencias · '+esc(lst.map(etiqueta).join(' / '))+'</small>':'')+
- '<select style="width:100%;max-width:100%" name="'+k+'">'+op('','Sin vincular',!sel)+[...lst,...cuentas.filter(a=>!lst.includes(a)&&(a.tipo==='origen')===orig)].map(a=>op(a.id,etiqueta(a),sel===a.id)).join('')+
- (orig?op('origen','＋ Registrar cuenta del cliente'):(z.admin?op('propia','＋ Cuenta propia')+op('proveedor','＋ Cuenta de proveedor'):''))+'</select>'+
- '<div data-nueva="'+k+'" hidden>'+inp('titular','Titular',tit)+inp('banco','Banco o billetera',r[k])+inp('cbu','CBU / CVU',datos['cbu_'+k])+inp('alias','Alias',datos['alias_'+k])+inp('cuit','CUIT / CUIL',datos['cuit_'+k])+(orig?'':inp('entidad','Proveedor (para desvíos)',''))+'</div>';
+ const inp=(n,label,val)=>'<label>'+label+'<input maxlength="160" name="'+k+n+'" value="'+esc(val)+'"></label>';
+ const meta=[['CBU / CVU',datos['cbu_'+k]],['Alias',datos['alias_'+k]],['CUIT / CUIL',datos['cuit_'+k]]];
+ return '<div class="cp-side"><div class="cp-side-head"><span aria-hidden="true">'+(orig?'↗':'↙')+'</span>'+(orig?'Origen':'Destino')+'</div>'+
+ '<div class="cp-holder">'+esc(tit||'Sin identificar')+'</div><small>'+esc(r[k]||'Banco sin identificar')+'</small>'+
+ '<dl>'+meta.map(([lab,value])=>'<dt>'+lab+'</dt><dd>'+esc(value||'—')+'</dd>').join('')+'</dl>'+
+ '<label class="cp-account">Cuenta vinculada<select name="'+k+'">'+op('','Sin vincular',!sel)+[...lst,...cuentas.filter(a=>!lst.includes(a)&&(a.tipo==='origen')===orig)].map(a=>op(a.id,etiqueta(a),sel===a.id)).join('')+
+ (orig?op('origen','＋ Cuenta del cliente'):(z.admin?op('propia','＋ Cuenta propia')+op('proveedor','＋ Cuenta de proveedor'):''))+'</select></label>'+
+ (lst.length?'<small class="cp-match">'+esc(lst.map(etiqueta).join(' / '))+'</small>':'')+
+ '<div class="cp-entry" data-nueva="'+k+'" hidden>'+inp('titular','Titular',tit)+inp('banco','Banco o billetera',r[k])+inp('cbu','CBU / CVU',datos['cbu_'+k])+inp('alias','Alias',datos['alias_'+k])+inp('cuit','CUIT / CUIL',datos['cuit_'+k])+(orig?'':inp('entidad','Proveedor'))+'</div></div>';
  }
- root.innerHTML='<details class="card" style="overflow-wrap:anywhere"><summary><b>Cuentas bancarias</b> · '+esc(estado+(posible?' · '+etiqueta(posible):''))+'</summary>'+
- (sugeridos.length?'<p>Sugerencias por cuenta, chat o ficha · '+esc(sugeridos.map(a=>a[1]).join(' / '))+'</p>':'')+
- '<form><fieldset style="min-width:0;border:0;padding:0" '+(!z.editar?'disabled':'')+'>'+
- '<label>Ficha del cliente<input style="width:100%;box-sizing:border-box" name="ficha" list="cp-fichas" placeholder="Buscar cliente" autocomplete="off" value="'+esc(opciones.find(a=>a[0]===x.cliente)?.[1]||'')+'"></label>'+
+ root.innerHTML='<details class="cp-bank"><summary><b>Cuentas bancarias</b><span>'+esc(estado)+'</span></summary>'+
+ '<form><fieldset '+(!z.editar?'disabled':'')+'>'+
+ (x.destino&&posible&&!dest.includes(posible)?'<p class="cp-match">'+esc(etiqueta(posible))+'</p>':'')+
+ '<label>Ficha del cliente<input name="ficha" list="cp-fichas" placeholder="Buscar cliente" autocomplete="off" value="'+esc(opciones.find(a=>a[0]===x.cliente)?.[1]||'')+'"></label>'+
  '<datalist id="cp-fichas">'+[...sugeridos,...opciones.filter(a=>!sugeridos.includes(a))].map(a=>op(a[1],a[1])).join('')+'</datalist>'+
- (r.chat_telefono?'<label><input type="checkbox" name="tel" '+(x.telefono?'checked':'')+'> Recordar '+esc(r.chat_telefono)+' para esta ficha</label>':'')+
- lado('origen')+lado('destino')+
- '<p>Verificá el original. Guardar reemplaza los vínculos de este comprobante. No acredita fondos ni registra pagos.</p>'+
+ (sugeridos.length?'<small>Sugerencias · '+esc(sugeridos.map(a=>a[1]).join(' / '))+'</small>':'')+
+ (r.chat_telefono?'<label class="cp-link-phone"><input type="checkbox" name="tel" '+(x.telefono?'checked':'')+'> Recordar '+esc(r.chat_telefono)+' para esta ficha</label>':'')+
+ '<div class="cp-pair">'+lado('origen')+lado('destino')+'</div>'+
  '<button class="primary" type="submit">Guardar vínculos</button><p role="alert"></p></fieldset></form></details>';
  const form=root.querySelector('form'),msg=form.querySelector('[role=alert]');
  for(const k of ['origen','destino']){
- const el=form.elements[k];el.onchange=()=>{form.querySelector('[data-nueva="'+k+'"]').hidden=!['origen','propia','proveedor'].includes(el.value)};
+ const el=form.elements[k];el.onchange=()=>{const box=form.querySelector('[data-nueva="'+k+'"]');box.hidden=!['origen','propia','proveedor'].includes(el.value);if(k==='destino')box.lastElementChild.hidden=el.value!=='proveedor'};
  }
  form.onsubmit=async e=>{
  e.preventDefault();if(busy||!bancoOK()||session!==v)return;
@@ -300,8 +341,12 @@ function detail(r){
  const a=$('article');
  delete a.dataset.supplier;
  const needs=missing(r),original=filesHTML(r);
+ const can=k=>window.PuestosMarcial?.permite('comprobantes.'+k)!==false;
+ const icon=path=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';
  const actions=r.eliminado_en?'<button class="primary" id="cp-restore">Restaurar comprobante</button>':
- (r.revisar?'<button class="confirm" id="cp-confirm">✓ Confirmar comprobante</button>':'')+'<button id="cp-edit">Editar</button><button class="danger" id="cp-delete">Eliminar</button>';
+ (r.revisar?'<button class="confirm" id="cp-confirm" '+(can('confirmar')?'':'hidden')+'>'+icon('M4 12l5 5L20 6')+'Confirmar</button>':'<button id="cp-reopen" '+(can('reabrir')?'':'hidden')+'>'+icon('M4 10a8 8 0 1 1 2 8M4 4v6h6')+'Volver a revisión</button>')+
+ '<button id="cp-edit" '+(can('editar')?'':'hidden')+'>'+icon('M14 5l5 5M4 20l5-1L21 7l-5-5L4 14z')+'Editar</button>'+
+ '<button id="cp-delete" aria-label="Mover a papelera" title="Mover a papelera" '+(can('eliminar')?'':'hidden')+'>'+icon('M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7')+'</button>';
  a.scrollTop=0;
  a.innerHTML=`<div class="cp-inspect">${original}<div class="cp-info"><div class="line"><h2 class="push">${esc(displayClient(r))}</h2>${status(r)}</div>
  <h2 class="amount">${esc(briefMoney(r))}</h2>
@@ -313,33 +358,39 @@ function detail(r){
  bindFiles(r,a);
  if(r.eliminado_en){$('#cp-restore').onclick=()=>update(r,{eliminado_en:null},'Comprobante restaurado.');return}
  if(bancoOK())void bancos($('#cp-banco'),r);
- $('#cp-edit').onclick=()=>edit(r);
+ $('#cp-edit').onclick=()=>{if(can('editar'))edit(r)};
+ if(!r.revisar)$('#cp-reopen').onclick=()=>{
+  if(!permitido()||!can('reabrir')||busy)return;
+  return update(r,{revisar:true},'Volvió a revisión y salió del total confirmado.');
+ };
  if(r.revisar)$('#cp-confirm').onclick=()=>{
   if(!permitido()||window.PuestosMarcial?.permite('comprobantes.confirmar')===false)return;
   if(needs.length)return edit(r,true);
   return update(r,{revisar:false},'Comprobante confirmado e incluido en el total.');
  };
  $('#cp-delete').onclick=()=>{
+  if(!can('eliminar'))return;
   $('.question').innerHTML='<p>¿Mover este comprobante a la papelera? Se quitará del total y podrás restaurarlo.</p><div class="line"><button class="danger">Mover a papelera</button><button>Cancelar</button></div>';
   $('.question button').onclick=()=>update(r,{eliminado_en:new Date().toISOString()},'Comprobante eliminado. Podés recuperarlo en Papelera.');
   $('.question button:last-child').onclick=()=>$('.question').replaceChildren();
  };
 }
 async function refreshWA(v){
+ if(!$('.cp-options')?.open)return;
  const panel=$('#cp-wa');
  if(!panel||!window.GestionUI?.admin()||window.PuestosMarcial?.permite('comprobantes.archivos')===false||
     window.PuestosMarcial?.permite('comprobantes.crear')===false){
    if(panel)panel.replaceChildren();return
  }
  const {data,error}=await sb.rpc('wa_bus_panel');
- if(v!==session||!panel.isConnected||busy)return;
+ if(v!==session||!panel.isConnected||busy||!$('.cp-options')?.open)return;
  const open=panel.querySelector('details')?.open;
  panel.replaceChildren();
  if(error||!data||typeof data.activo!=='boolean'||!permitido())return;
  const details=document.createElement('details');
  details.open=!!open;
  const summary=document.createElement('summary');
- summary.textContent='Captura de WhatsApp · '+(data.activo?'Activa':'Pausada');
+ summary.textContent='WhatsApp · '+(data.activo?'En funcionamiento':'Pausado');
  details.append(summary);
  const metric=document.createElement('p');
  metric.textContent='IA · Últimos 30 días · '+(data.usd==null?'Sin costo calculado':'USD '+Number(data.usd).toFixed(4)+' estimados')+
@@ -400,10 +451,10 @@ async function refreshSummary(){
   if(v!==session||!d.children.length||busy||$('.workspace').hidden)return;
   const box=$('#cp-summary');
   if(error?.code==='42501'){close();return}
-  if(error||!data){box.textContent='';return}
+  if(error||!data){progress(0);box.textContent='';return}
   const parts=[];
   if(data.alerta)parts.push(data.alerta);
-  if(data.pendientes)parts.push(data.pendientes+' en proceso');
+  progress(data.pendientes);
   if(data.errores)parts.push(data.errores+' con error de lectura');
   if(data.duplicados)parts.push(data.duplicados+' posibles duplicados en las últimas 24 h');
   box.textContent=parts.length?'WhatsApp · '+parts.join(' · '):'';
@@ -520,7 +571,7 @@ function edit(r,complete=false){
  };
 }
 function close(){
- clearInterval(timer);session++;release();filtered=[];rows=[];selected=null;d.replaceChildren();
+ clearInterval(timer);session++;pendingFiles=0;release();filtered=[];rows=[];selected=null;d.replaceChildren();
 }
 function permitido(){
  return window.PuestosMarcial?.habilitado('comprobantes',!!window.GestionUI?.admin()) ?? !!window.GestionUI?.admin();
@@ -531,9 +582,14 @@ function start(){
  if(id)history.replaceState(null,'',location.pathname+location.search);
  if(d.children.length&&!id)return;
  close();page=0;selected=id;
- d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
- <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, chat o titular…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div><div class="cp-pages" hidden></div></section><dialog class="cp-modal" aria-label="Detalle del comprobante"><div class="cp-top"><button type="button" id="cp-list" autofocus>← Volver</button><span class="push"></span><button type="button" id="cp-prev" aria-label="Comprobante anterior">‹</button><span class="cp-position"></span><button type="button" id="cp-next" aria-label="Comprobante siguiente">›</button></div><div class="cp-modal-msg" role="status"></div><article></article></dialog></div></div><div class="editor" hidden></div>`;
- timer=setInterval(refreshSummary,20000);
+ d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button id="cp-options" aria-label="Opciones de comprobantes" title="Opciones de comprobantes" aria-haspopup="dialog">•••</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
+ <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, chat o titular…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="cp-progress" role="status"></div><div class="rows">Consultando…</div><div class="cp-pages" hidden></div></section><dialog class="cp-modal" aria-label="Detalle del comprobante"><div class="cp-top"><button type="button" id="cp-list" autofocus>← Volver</button><span class="push"></span><button type="button" id="cp-prev" aria-label="Comprobante anterior">‹</button><span class="cp-position"></span><button type="button" id="cp-next" aria-label="Comprobante siguiente">›</button></div><div class="cp-modal-msg" role="status"></div><article></article></dialog></div></div><dialog class="cp-options" aria-label="Opciones de comprobantes"><div class="cp-top"><h3 class="push">Opciones</h3><button type="button" id="cp-done">Cerrar</button></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div></dialog><div class="editor" hidden></div>`;
+ timer=setInterval(refreshSummary,8000);
+ const options=$('.cp-options');
+ $('#cp-options').hidden=!bancoOK();
+ $('#cp-options').onclick=()=>{if(!bancoOK())return;options.showModal();void refreshWA(session)};
+ $('#cp-done').onclick=()=>options.close();
+ options.onclose=()=>{$('#cp-wa').replaceChildren();$('#cp-directorio').open=false;$('#cp-banco-lista').replaceChildren()};
  $('#cp-refresh').onclick=()=>{if(!busy){notice('');load()}};
  $('#cp-new').onclick=()=>edit();
  const dir=$('#cp-directorio');dir.hidden=!bancoOK();
@@ -561,7 +617,7 @@ function check(){
  if(!bancoOK())document.querySelector?.('#adm-cli-bancos #adm-cli-cuentas')?.replaceChildren();
  if(!permitido()){if(d.children.length)close();return}
  if(window.PuestosMarcial?.permite('comprobantes.archivos')===false){
-  $('#cp-wa')?.replaceChildren();$('#cp-banco')?.replaceChildren();$('#cp-directorio')?.replaceChildren();release();d.querySelectorAll('.preview').forEach(n=>n.replaceChildren());
+  if($('.cp-options')?.open)$('.cp-options').close();$('#cp-wa')?.replaceChildren();$('#cp-banco')?.replaceChildren();$('#cp-directorio')?.replaceChildren();release();d.querySelectorAll('.preview').forEach(n=>n.replaceChildren());
  }
  if(/^#comprobante=[0-9a-f-]{36}$/i.test(location.hash))goTab('comprobantes');
 }
