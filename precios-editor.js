@@ -47,7 +47,7 @@
     root.querySelectorAll('thead th').forEach((th,i)=>th.textContent=headers[i]);
     root.querySelectorAll('#pe-filter option').forEach(o=>o.hidden=base&&['publicos','internos'].includes(o.value));
     root.querySelector('.pe-tools a').href=base?SHEET.split('#')[0]+'#gid=0':SHEET;
-    root.querySelector('.pe-help').textContent=base?'Guardás directamente en Hoja 1. El margen es sobre la venta. Bonificaciones se sincroniza cada 5 minutos.':'Pestaña Lista · Elegí qué publicar. Los precios calculados se editan en Costos y márgenes.';
+    root.querySelector('.pe-help').textContent=base?'Guardás directamente en Hoja 1. El margen es sobre la venta. Bonificaciones se sincroniza cada 5 minutos.':'Publicación · Los importes se calculan en Hoja 1. Usá Editar precio para cambiar el costo o el margen.';
   }
   function baseCells(p,values){
     return ['costo','margen'].map(k=>{
@@ -69,10 +69,84 @@
     }
     return patch;
   }
+  function batch(){
+    if(!state.base||state.busy||state.loading||window.PuestosMarcial?.permite('precios.editar')===false)return;
+    if(state.pending.size){state.error='Guardá o descartá los cambios antes del aumento.';feedback();return;}
+    const dialog=document.createElement('dialog'),chosen=new Set(), items=state.items, owner=state.owner;
+    dialog.className='pe-batch';dialog.setAttribute('aria-label','Aumento masivo');
+    dialog.innerHTML='<header><h3>Aumento masivo de costos</h3><button class="adm-btn" aria-label="Cerrar aumento">×</button></header>'+
+      '<p>Se conserva el margen de cada producto. Los costos sin IVA se aumentan antes de sumar el impuesto.</p>'+
+      '<div class="pe-filters"><input type="search" aria-label="Buscar proveedor o producto" placeholder="Proveedor, producto o código"><select aria-label="Filtrar rubro"></select>'+
+      '<label>Aumento % <input inputmode="decimal" placeholder="Ej. 5" aria-label="Aumento porcentual"></label></div>'+
+      '<div class="pe-pick"><button class="adm-btn"></button><button class="adm-btn">Quitar selección</button><span></span></div>'+
+      '<section></section><p role="status"></p><footer><button class="adm-btn">Volver</button><button class="adm-btn primario">Revisar aumento</button></footer>';
+    const [close,all,none,back,next]=dialog.querySelectorAll('button'), [search,rate]=dialog.querySelectorAll('input');
+    const category=dialog.querySelector('select'), list=dialog.querySelector('section'), msg=dialog.querySelector('[role=status]');
+    search.value=state.query;category.innerHTML=$('pe-category').innerHTML;category.value=state.category;
+    let review=false,request=null,sending=false,filtered=[],blocked=false;
+    const eligible=p=>!p.motivo&&!p.bloqueados.costo&&p.precios.costo>0;
+    const percent=()=>/^\d+(?:[.,]\d{1,2})?$/.test(rate.value.trim())?Number(rate.value.trim().replace(',','.')):0;
+    function render(){
+      const terms=norm(search.value).split(/\s+/).filter(Boolean),pct=percent();
+      const matches=review?[...chosen]:items.filter(p=>(!category.value||category.value===p.identidad.rubro)&&terms.every(t=>(p.search+' '+norm(p.identidad.rubro)).includes(t)));
+      filtered=matches.filter(eligible);
+      dialog.querySelector('.pe-pick').hidden=review;
+      category.hidden=search.hidden=review;rate.disabled=review;
+      all.textContent='Seleccionar todos ('+filtered.length+')';all.disabled=!filtered.length;
+      none.disabled=!chosen.size;
+      dialog.querySelector('.pe-pick span').textContent=(matches.length-filtered.length)+' sin costo o protegidos';
+      let invalid=0;
+      list.innerHTML=matches.map((p,i)=>{
+        const c=p.precios.costo,newCost=Math.round(c*(10000+Math.round(pct*100))/100)/100;
+        const valid=newCost>c&&newCost<=1e9;
+        if(!valid&&chosen.has(p))invalid++;
+        const sale=newCost*(p.neto?1.21:1)/(1-p.precios.margen/100);
+        return '<label>'+ (review?'':'<input type="checkbox" data-i="'+i+'" '+(chosen.has(p)?'checked ':'')+(eligible(p)?'':'disabled')+'>')+
+          '<span><b>'+esc(p.identidad.nombre)+'</b><small>'+esc(p.identidad.codigo+' · '+p.identidad.rubro)+' · '+(eligible(p)?'Margen '+inputValue(p.precios.margen)+' %':'Sin costo o protegido')+'</small></span>'+
+          '<span><small>Costo '+(p.neto?'sin':'con')+' IVA</small>'+money(c)+(review?' → <b>'+money(newCost)+'</b>':'')+'</span>'+
+          '<span><small>Venta con IVA</small>'+money(p.precios.venta)+(review?' → <b>'+money(sale)+'</b>':'')+'</span></label>';
+      }).join('')||'<p>Sin coincidencias</p>';
+      list.onchange=e=>{const p=matches[e.target.dataset.i];if(p&&eligible(p)){if(e.target.checked)chosen.add(p);else chosen.delete(p);summary();}};
+      function summary(){
+        msg.textContent=chosen.size+' seleccionados en total'+(review?' · +'+pct+' % en Hoja 1':' · Incluye selecciones de otros filtros.');
+        if(review&&invalid)msg.textContent=invalid+' costos quedarían iguales o fuera de rango. Revisá el porcentaje.';
+        next.disabled=!chosen.size||pct<=0||pct>1000||review&&!!invalid;
+        none.disabled=!chosen.size;
+      }
+      summary();next.textContent=review?'Confirmar y guardar':'Revisar aumento';
+    }
+    search.oninput=category.onchange=render;
+    rate.oninput=()=>{const n=percent();next.disabled=!chosen.size||n<=0||n>1000;msg.textContent=(!n||n>1000)?'Ingresá un porcentaje de 0,01 a 1000.':chosen.size+' seleccionados en total';};
+    all.onclick=()=>{filtered.forEach(p=>chosen.add(p));render();};
+    none.onclick=()=>{chosen.clear();render();};
+    close.onclick=()=>{if(!sending)dialog.close();};
+    back.onclick=()=>{if(!review||request||blocked)dialog.close();else{review=false;render();}};
+    dialog.onkeydown=e=>e.stopPropagation();dialog.oncancel=e=>{if(sending)e.preventDefault();};
+    dialog.onclose=()=>{dialog.remove();if((blocked||request)&&state.owner===owner&&state.open)load();};
+    next.onclick=async()=>{
+      if(sending||blocked)return;
+      if(!review){review=true;render();list.scrollTop=0;return;}
+      if(!request)request={origen:'1',operacion:crypto.randomUUID(),aumento:percent(),lote:[...chosen].map(p=>p.version)};
+      sending=state.busy=true;state.generation++;next.disabled=back.disabled=close.disabled=true;msg.textContent='Guardando el lote en Hoja 1…';
+      try{
+        const result=await api('guardar',request);
+        if(owner!==state.owner)return;
+        if(result.cantidad!==chosen.size)throw Error('No llegó la confirmación del lote.');
+        request=null;state.loaded=0;dialog.close();
+        state.busy=false;
+        if(state.open){await load();state.saved=result.cantidad+' costos actualizados en Hoja 1. Márgenes conservados.';feedback();}
+      }catch(e){
+        if(owner!==state.owner)return;
+        blocked=['CONFLICTO','VALOR','FORMULA','PERMISO','SOLICITUD','IDENTIDAD'].includes(e.code);
+        msg.textContent=e.message;next.textContent='Reintentar el mismo lote';next.disabled=blocked;back.textContent='Cerrar y actualizar';
+      }finally{sending=false;if(owner===state.owner)state.busy=false;close.disabled=back.disabled=false;}
+    };
+    $('adm-precios').append(dialog);render();dialog.showModal();
+  }
   function mount() {
     const root = $('adm-precios');
     if (root.firstChild) return;
-    root.innerHTML = '<div class="pe-modes"><button type="button" data-source="1">Costos y márgenes · Hoja 1</button><button type="button" data-source="Lista">Publicación</button></div><div class="pe-tools">' +
+    root.innerHTML = '<div class="pe-modes"><button type="button" data-source="1">Costos y márgenes · Hoja 1</button><button type="button" data-source="Lista">Publicación</button><button type="button" data-pe="batch">+ Aumento masivo</button></div><div class="pe-tools">' +
       '<label>Producto<input id="pe-search" type="search" placeholder="Buscar producto o código Dubix…" aria-label="Buscar precio"></label>' +
       '<label>Rubro<select id="pe-category" aria-label="Rubro"></select></label>' +
       '<label>Estado<select id="pe-filter" aria-label="Publicación"><option value="todos">Todos</option><option value="publicos">Publicados</option><option value="internos">Internos</option><option value="revisar">Para revisar</option><option value="pendientes">Sin guardar</option></select></label><button type="button" class="adm-btn" data-pe="clear">Limpiar filtros</button>' +
@@ -104,16 +178,19 @@
     };
     root.onclick = event => {
       const action = event.target.closest('[data-pe]')?.dataset.pe;
-      const source=event.target.closest('[data-source]')?.dataset.source;
+      const link=event.target.closest('[data-edit-price]');
+      const target=link&&state.items[Number(link.dataset.editPrice)];
+      const source=target?'1':event.target.closest('[data-source]')?.dataset.source;
       if(source && (source==='1')!==state.base && !state.loading && !state.busy){
         if(state.pending.size){state.error='Guardá o descartá los cambios antes de cambiar de vista.';feedback();return;}
         state.base=source==='1';state.items=[];state.rows.clear();state.loaded=0;state.page=0;
-        state.query=state.category='';state.filter='todos';mount();load();return;
+        state.query=state.category='';state.filter='todos';$('adm-precios').replaceChildren();mount();load(target);return;
       }
       if (action === 'clear') {
         state.query = $('pe-search').value = ''; state.category = $('pe-category').value = '';
         state.filter = $('pe-filter').value = 'todos'; state.page = 0; showGrid(); renderPage();
       }
+      if(action==='batch')batch();
       if (action === 'refresh') load();
       if (action === 'save') save();
       if (action === 'cancel') cancel();
@@ -138,6 +215,9 @@
     $('pe-pending').textContent = n ? n + (n === 1 ? ' fila sin guardar' : ' filas sin guardar') : '';
     const root = $('adm-precios'), saveButton = root.querySelector('[data-pe="save"]');
     saveButton.textContent = state.busy ? 'Guardando…' : uncertain ? 'Reintentar guardado' : 'Guardar cambios';
+    const bulk=root.querySelector('[data-pe=batch]');
+    bulk.hidden=!state.base||window.PuestosMarcial?.permite('precios.editar')===false;
+    bulk.disabled=state.loading||state.busy||!state.items.length;
     saveButton.disabled = state.busy || state.loading || !n;
     root.querySelector('[data-pe="cancel"]').disabled = state.busy || state.loading || !n || uncertain;
     root.querySelector('[data-pe="refresh"]').disabled = state.busy || state.loading;
@@ -163,7 +243,7 @@
         return '<td data-label="' + esc(label.split(' · ')[0]) + '"><div class="pe-number"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-pe-field="' + key + '" aria-label="' + esc(label) + '" value="' + esc(values[key]) + '"></div>' +
           (p.bloqueados[key] ? '<small>Fórmula de Sheets</small>' : '') + '</td>';
       }).join('');
-      return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + '</small></th>' + cells + (p.base?'</tr>':
+      return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + '</small>' + (!p.base&&p.filaBase&&window.PuestosMarcial?.permite('precios.editar')!==false?'<button type="button" class="adm-btn chico" data-edit-price="'+index+'">Editar precio</button>':'') + '</th>' + cells + (p.base?'</tr>':
         '<td class="pe-publish" data-label="Publicar"><label class="pe-switch"><input type="checkbox" data-pe-field="publicar" aria-label="Publicar · ' + esc(name) + '" ' + (values.publicar ? 'checked' : '') + '><span></span><b></b></label></td><td class="pe-row-status"></td></tr>');
     }).join('') || '<tr><td colspan="6" class="pe-empty">No hay productos para esta búsqueda.</td></tr>';
     state.rows = new Map([...body.querySelectorAll('tr[data-index]')].map(row => [Number(row.dataset.index),row]));
@@ -237,7 +317,7 @@
     if (!$('pe-history')) return;
     $('pe-history').hidden = true; $('pe-list').hidden = false; $('pe-pager').hidden = false;
   }
-  async function load() {
+  async function load(target) {
     if (state.loading || state.busy) return;
     if (state.pending.size) {state.error = 'Guardá o descartá las filas pendientes antes de actualizar.'; feedback(); return;}
     const generation = ++state.generation;
@@ -250,7 +330,15 @@
       state.base=data.origen==='1';if(state.open)mode();
       state.items = data.productos.map(p => ({...p, search:norm(p.identidad.nombre + ' ' + p.identidad.codigo)}));
       state.statuses.clear(); state.loaded = Date.now();
-      if (state.open) {categories(); showGrid();}
+      if (state.open) {
+        if(target&&state.base){
+          const found=state.items.find(p=>p.filaBase===target.filaBase&&(target.identidad.codigo?p.identidad.codigo===target.identidad.codigo:norm(p.identidad.nombre).startsWith(norm(target.identidad.nombre))));
+          state.query=$('pe-search').value=found?.identidad.nombre||target.identidad.codigo||target.identidad.nombre;
+          if(found)state.category=found.identidad.rubro;
+          else state.saved='Verificá el producto en Hoja 1 antes de editar.';
+        }
+        categories();showGrid();
+      }
     } catch (error) {if (generation === state.generation) state.error = error.message;}
     finally {
       if (generation === state.generation) {state.loading = false; renderPage(); feedback();}
@@ -369,13 +457,13 @@
     else {renderPage(); feedback(); checkPublication();}
   }
   setInterval(async()=>{
-    if(!state.open||document.hidden||state.busy||state.loading||state.pending.size||!$('pe-history')?.hidden||Date.now()-state.loaded<60000)return;
+    if(document.querySelector('.pe-batch')||!state.open||document.hidden||state.busy||state.loading||state.pending.size||!$('pe-history')?.hidden||Date.now()-state.loaded<60000)return;
     const gen=state.generation,base=state.base;
     if(state.refreshing)return;
     state.refreshing=true;
     try{
       const data=await api('listar',{origen:base?'1':'Lista'});
-      if(gen!==state.generation||!state.open||state.busy||state.pending.size||!$('pe-history')?.hidden||$('pe-body').contains(document.activeElement))return;
+      if(document.querySelector('.pe-batch')||gen!==state.generation||!state.open||state.busy||state.pending.size||!$('pe-history')?.hidden||$('pe-body').contains(document.activeElement))return;
       if(state.items.length!==data.productos.length||data.productos.some((p,i)=>p.version!==state.items[i].version)){
         state.items=data.productos.map(p=>({...p,search:norm(p.identidad.nombre+' '+p.identidad.codigo)}));
         state.statuses.clear();state.publication.clear();categories();renderPage();

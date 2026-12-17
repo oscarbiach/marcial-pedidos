@@ -38,7 +38,7 @@ function fixture() {
           continue;
         }
         data.rows[u.range.startRowIndex-24][u.range.startColumnIndex]=value.numberValue??value.stringValue;}
-        if(request.appendCells)data.log.push(request.appendCells.rows[0].values.map(v=>v.userEnteredValue.stringValue));
+        if(request.appendCells)data.log.push(...request.appendCells.rows.map(row=>row.values.map(v=>v.userEnteredValue.stringValue)));
       }
       if(data.failAfter){data.failAfter=false;return result(500,{});}
       return result(200,{});
@@ -126,4 +126,17 @@ console.log('Precios · guardado atómico, movimientos, conflictos, fórmulas, d
  const req={origen:'1',operacion:crypto.randomUUID(),identidad:p.identidad,version:p.version,cambios:{costo:140}};
  save(req);assert.equal(data.rows[0][8],121);assert.equal(data.rows[1][8],140);
  data.rows.pop();data.formulas.pop();assert.throws(()=>save({...req,operacion:crypto.randomUUID()}));
+}
+
+{
+ const {data,call,save}=fixture();data.base=true;
+ data.rows=[1,2].map(n=>['A'+n,'Queso','','','','','',100,121,151.25]);
+ data.formulas=[['','','','','','','','','','=I1/0.8'],['','','','','','','','','=H2+H2*21%','=I2/0.75']];
+ const op=()=>({origen:'1',operacion:crypto.randomUUID(),aumento:5,lote:call('leerCostos_').productos.map(p=>p.version)});
+ const req=op();data.rows[1][7]=104;assert.throws(()=>save(req));assert.equal(data.batches,0);
+ data.rows[1][7]=100;assert.throws(()=>save({...req,lote:[req.lote[0],req.lote[0]]}));
+ assert.throws(()=>save({...req,aumento:-5}));
+ assert.equal(save(req).cantidad,2);assert.equal(save(req).repetido,true);assert.equal(data.batches,1);
+ assert.equal(data.rows[0][8],127.05);assert.equal(data.rows[1][7],105);
+ assert.equal(data.formulas[0][9],'=I1/0.8');assert.equal(data.formulas[1][9],'=I2/0.75');assert.equal(data.log.length,3);
 }

@@ -11,11 +11,12 @@ async function open(page, options={}) {
   await page.route('https://script.google.com/**',async route=>{
     const body=route.request().postDataJSON();
     let data;
-    if(body.accion==='listar') {state.reads++; if(state.holdList) await state.holdList; data={productos:state.products,origen:options.base?body.origen:'Lista'};}
+    if(body.accion==='listar') {state.reads++; if(state.holdList) await state.holdList; data={productos:options.publication&&body.origen==='Lista'?options.publication:state.products,origen:options.base?body.origen:'Lista'};}
     if(body.accion==='estado') {const p=state.products.find(p=>p.identidad.codigo===body.identidad.codigo);data={coincide:true,publicar:p.precios.publicar,version:p.version};}
     if(body.accion==='historial') data=state.history;
     if(body.accion==='guardar') {
       state.writes.push(body);
+      if(body.lote)return route.fulfill({json:{ok:true,datos:{cantidad:body.lote.length}}});
       if(state.conflict && (!options.conflictCode || body.identidad.codigo===options.conflictCode))return route.fulfill({json:{ok:false,codigo:'CONFLICTO',mensaje:'Otro cambio se guardó antes. Actualizá el producto y revisá los valores.'}});
       if(state.operations.has(body.operacion))data=state.operations.get(body.operacion);
       else {
@@ -201,4 +202,28 @@ test('Hoja 1 permite previsualizar y guardar costo y margen sin perder borradore
  await margen.fill('25');await save(page).click();
  await expect(page.locator('.pe-row-status')).toContainText('Guardado en Hoja 1');
  expect(s.writes[0].origen).toBe('1');expect(s.writes[0].cambios).toEqual({costo:900,margen:25});
+});
+
+test('aumento masivo por proveedor incluye otras páginas y permite quitar excepciones',async({page},info)=>{
+ const products=Array.from({length:55},(_,i)=>({identidad:{codigo:'P'+i,nombre:'Queso '+i,rubro:i===54?'Otro':'Finca'},base:true,version:'v'+i,precios:{costo:800,margen:20,venta:1000},bloqueados:{costo:i===53}}));
+ const s=await open(page,{base:true,products});
+ await page.getByText('+ Aumento masivo').click();
+ const dlg=page.locator('.pe-batch');
+ await dlg.getByLabel('Buscar proveedor o producto').fill('finca');
+ await dlg.getByText('Seleccionar todos (53)').click();
+ await dlg.locator('input[type=checkbox]').first().uncheck();
+ await dlg.getByLabel('Aumento porcentual').fill('5');
+ await dlg.getByText('Revisar aumento').click();
+ await expect(dlg.locator('section label')).toHaveCount(52);
+ await expect(dlg.locator('section label').first()).toContainText('1.050,00');
+ await page.screenshot({path:info.outputPath('lote.png')});
+ expect(s.writes.length).toBe(0);await dlg.getByText('Confirmar y guardar').click();
+ await expect(page.locator('#pe-message')).toContainText('52 costos actualizados');
+ expect(s.writes[0].lote).toEqual(products.slice(1,53).map(x=>x.version));expect(s.writes[0].aumento).toBe(5);
+});
+test('Publicación abre el costo editable de Hoja 1',async({page})=>{
+ const p={...initial[0],base:true,filaBase:2,version:'v',precios:{costo:800,margen:20,venta:1000}};
+ await open(page,{base:true,products:[p],publication:[{...initial[0],filaBase:2,bloqueados:{kilo:true}}]});
+ await page.locator('[data-source=Lista]').click();await page.getByText('Editar precio',{exact:true}).click();
+ await expect(page.getByLabel('Costo con IVA · CUADRADA')).toBeEnabled();
 });

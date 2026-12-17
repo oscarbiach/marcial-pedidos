@@ -93,3 +93,31 @@
  .pe-base .pe-list tbody tr td:nth-child(5){text-align:left}
  .pe-base .pe-list tbody tr td:nth-child(4){border-radius:6px;padding:4px}
 }
+
+#adm-precios .pe-modes button[data-pe=batch]{background:#186151;color:white;margin-left:12px}
+#adm-precios .pe-modes button[data-source][aria-pressed=true]{background:white;color:#145444;box-shadow:0 1px 4px #16382922}
+#admin-modal .pe-batch{margin:auto;padding:20px;border:0;border-radius:18px;width:min(1050px,95vw);max-height:94dvh;box-sizing:border-box;color:#193d33;background:white}
+.pe-batch::backdrop{background:#0d26396b}
+.pe-batch[open]{display:flex;flex-direction:column;gap:12px}
+.pe-batch :is(header,footer,.pe-filters,.pe-pick){display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pe-batch header,.pe-batch footer{justify-content:space-between}
+.pe-batch :is(h3,p){margin:0}
+.pe-batch p,.pe-batch .pe-pick span{font-size:13px;color:#456357}
+.pe-batch [role=status]{font-weight:700}
+.pe-batch section{overflow:auto;overscroll-behavior:contain;border:1px solid #d4e4da;border-radius:12px;min-height:68px}
+.pe-batch section label{display:grid;align-items:center;grid-template-columns:24px 1.25fr 1fr 1fr;gap:10px;border-bottom:1px solid #dfeae5;padding:12px;font-size:14px}
+.pe-batch section label:not(:has(input)){grid-template-columns:1.25fr 1fr 1fr}
+.pe-batch section label:has(:checked){background:#eaf7f0}
+.pe-batch section small{display:block;color:#557469}
+#admin-modal .pe-batch input[type=checkbox]{width:20px;height:20px;accent-color:#186151;cursor:pointer}
+#admin-modal .pe-filters :is(input,select){padding:8px;border:1px solid #b8d3c4;border-radius:8px;min-width:0;max-width:100%;height:42px;font:inherit}
+.pe-filters input[type=search]{flex:1 1 200px}
+.pe-filters input[inputmode]{width:92px}
+@media(max-width:720px){
+ #admin-modal .pe-batch{padding:12px;gap:8px}
+ .pe-batch section label,.pe-batch section label:not(:has(input)){grid-template-columns:1fr 1fr;gap:6px;font-size:13px}
+ .pe-batch section label span:first-of-type{grid-column:1/-1}
+ .pe-batch section input{grid-column:1/-1}
+ .pe-batch .pe-filters select{width:48%}
+ .pe-modes{flex-wrap:wrap}
+}
