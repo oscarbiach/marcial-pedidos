@@ -14,6 +14,7 @@ async function open(page, options={}) {
     if(body.accion==='listar') {state.reads++; if(state.holdList) await state.holdList; data={productos:options.publication&&body.origen==='Lista'?options.publication:state.products,origen:options.base?body.origen:'Lista'};}
     if(body.accion==='estado') {const p=state.products.find(p=>p.identidad.codigo===body.identidad.codigo);data={coincide:true,publicar:p.precios.publicar,version:p.version};}
     if(body.accion==='historial') data=state.history;
+    if(body.accion==='deshacer'){state.writes.push(body);data={cantidad:state.history[0].filas.length};state.history[0].deshecho=true;}
     if(body.accion==='guardar') {
       state.writes.push(body);
       if(body.lote)return route.fulfill({json:{ok:true,datos:{cantidad:body.lote.length}}});
@@ -223,7 +224,24 @@ test('aumento masivo por proveedor incluye otras páginas y permite quitar excep
 });
 test('Publicación abre el costo editable de Hoja 1',async({page})=>{
  const p={...initial[0],base:true,filaBase:2,version:'v',precios:{costo:800,margen:20,venta:1000}};
- await open(page,{base:true,products:[p],publication:[{...initial[0],filaBase:2,bloqueados:{kilo:true}}]});
- await page.locator('[data-source=Lista]').click();await page.getByText('Editar precio',{exact:true}).click();
+ await open(page,{base:true,products:[p],publication:[{...initial[0],editor:p,filaBase:2,bloqueados:{kilo:true}}]});
+ await page.locator('[data-source=Lista]').click();await page.getByRole('button',{name:/Editar precio · CUADRADA/}).click();
  await expect(page.getByLabel('Costo con IVA · CUADRADA')).toBeEnabled();
+ await page.getByLabel('Costo con IVA · CUADRADA').fill('900');
+ await expect(page.locator('.pe-preview')).toContainText('1.125,00');
+ await page.getByText('Cancelar',{exact:true}).click();
+ await expect(page.locator('[data-source=Lista]')).toHaveAttribute('aria-pressed','true');
+});
+
+test('el historial confirma la restauración del lote completo una sola vez',async({page})=>{
+ const s=await open(page);
+ s.history.push({id:'lote1',autor:'Oscar',en:new Date().toISOString(),aumento:5,filas:Array.from({length:76},(_,i)=>({nombre:'Queso '+i,antes:{costo:800,venta:1000},despues:{costo:840,control:'x',total:76}}))});
+ const history=page.getByRole('button',{name:'Historial',exact:true});
+ await history.click();await page.getByText('Deshacer aumento').click();
+ await expect(page.locator('dialog article')).toHaveCount(76);
+ await page.getByText('Cancelar',{exact:true}).click();expect(s.writes.length).toBe(0);
+ await page.getByText('Deshacer aumento').click();await page.getByText('Restaurar precios').click();
+ await expect(page.locator('#pe-message')).toContainText('76 precios restaurados');
+ expect(s.writes[0].loteOriginal).toBe('lote1');
+ await history.click();await expect(page.getByText('Deshecho',{exact:true})).toBeVisible();
 });

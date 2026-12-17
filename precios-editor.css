@@ -121,3 +121,18 @@
  .pe-batch .pe-filters select{width:48%}
  .pe-modes{flex-wrap:wrap}
 }
+
+#admin-modal .pe-amount{width:100%;background:#edf7f1;color:#185a45;padding:9px 3px;border-radius:8px;border:1px solid #bdd6cc;cursor:pointer;font:650 14px var(--m-fuente)}
+#admin-modal .pe-amount:hover{background:#d7efdf;border-color:#489274}
+#admin-modal .pe-quick{width:min(560px,95vw);padding:22px;gap:17px}
+.pe-quick .pe-filters label{display:grid;flex:1;min-width:120px;gap:6px;font-size:13px}
+#admin-modal .pe-quick .pe-filters input{width:100%;box-sizing:border-box;font-size:16px}
+.pe-preview{background:#e9f6ef;border-radius:10px;padding:14px;display:grid;gap:4px;font-size:13px}
+.pe-preview strong{font-size:19px;color:#126247}
+.pe-quick section article{padding:10px 14px;border-bottom:1px solid #d7e6de;font-size:14px}
+.pe-quick section small{display:block;margin-top:5px}
+.pe-group{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px;background:#f3f8f5;margin-top:10px;border-radius:12px}
+.pe-group details{width:100%}
+.pe-group summary{cursor:pointer;color:#16614d}
+#adm-precios .pe-group button{color:#953526;border-color:#eac9bf}
+.pe-quick [role=status]:empty{display:none}

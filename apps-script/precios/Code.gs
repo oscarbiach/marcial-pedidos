@@ -24,9 +24,10 @@ function doPost(evento) {
     const usuario = autenticar_(solicitud.token,solicitud.accion);
     let resultado;
     switch (solicitud.accion) {
-      case 'listar': resultado = solicitud.origen==='1'?{origen:'1',productos:leerCostos_().productos.map(visible_)}:listar_(); break;
+      case 'listar': resultado = solicitud.origen==='1'?{origen:'1',productos:leerCostos_().productos.map(visible_)}:listar_(solicitud.editor); break;
+      case 'deshacer':
       case 'guardar': resultado = guardar_(solicitud, usuario); break;
-      case 'historial': resultado = historial_(); break;
+      case 'historial': resultado = solicitud.agrupar?historialAgrupado_():historial_(); break;
       case 'estado': resultado = estado_(solicitud.identidad); break;
       default: fallo_('SOLICITUD', 'Operación desconocida.');
     }
@@ -60,8 +61,8 @@ function autenticar_(token,accion) {
   });
   const reglas = permiso.getResponseCode()===200 ? JSON.parse(permiso.getContentText()) : {};
   if (reglas._panel_v2!==true || reglas['admin.precios']!==true ||
-      (accion==='guardar' && reglas['precios.editar']!==true) ||
-      (accion==='historial' && reglas['precios.historial']!==true)) {
+      (['guardar','deshacer'].includes(accion) && reglas['precios.editar']!==true) ||
+      (['historial','deshacer'].includes(accion) && reglas['precios.historial']!==true)) {
     fallo_('PERMISO', 'Tu cuenta no tiene permiso para editar la lista.');
   }
   return {id: usuario.id, nombre: usuario.user_metadata && usuario.user_metadata.nombre || usuario.email || usuario.id};
@@ -171,8 +172,17 @@ function visible_(producto) {
   delete copia.fila;
   return copia;
 }
-function listar_() {
-  return {productos: leer_().productos.map(visible_), leidoEn: new Date().toISOString()};
+function listar_(editor) {
+  const productos=leer_().productos.map(visible_);
+  if(editor){
+    const base=new Map(leerCostos_().productos.map(p=>[p.fila,visible_(p)]));
+    for(const p of productos){
+      const b=base.get(p.filaBase);
+      if(b&&(p.identidad.codigo?p.identidad.codigo===b.identidad.codigo:
+        normalizar_(p.identidad.nombre)===b.identidad.nombre.replace(/ · Fila \d+$/,'')))p.editor=b;
+    }
+  }
+  return {productos, leidoEn: new Date().toISOString()};
 }
 function localizar_(productos, identidad) {
   const coincidencias = productos.filter(function (p) { return clave_(p.identidad) === clave_(identidad); });
@@ -212,7 +222,7 @@ function aumentar_(s,u){
      !Number.isFinite(porcentaje)||porcentaje<=0||porcentaje>1000||Number(porcentaje.toFixed(2))!==porcentaje)
     fallo_('VALOR','Revisá los productos y el porcentaje de aumento.');
   const firma=hash_(['aumento',u.id,porcentaje,versiones]);
-  const historial=SpreadsheetApp.openById(PRECIOS.archivo).getSheetByName(PRECIOS.historial);
+  const historial=prepararHistorial_(SpreadsheetApp.openById(PRECIOS.archivo));
   if(!historial)fallo_('CONFIGURACION','Falta el historial de precios.');
   const previa=historial.getRange('A:A').createTextFinder(s.operacion).matchEntireCell(true).findNext();
   if(previa){
@@ -230,7 +240,8 @@ function aumentar_(s,u){
     validarCambio_(p,{version:v,cambios:{costo}});
     requests.push(celdaBase_(p,'costo',costo));
     const registro=[s.operacion,ahora,u.id,u.nombre,p.identidad.codigo,p.identidad.nombre,p.identidad.rubro,
-      JSON.stringify(p.precios),JSON.stringify({costo,neto:p.neto,aumento:porcentaje}),firma,JSON.stringify(['costo'])];
+      JSON.stringify(p.precios),JSON.stringify({costo,neto:p.neto,aumento:porcentaje,total:versiones.length,
+        control:hash_([s.operacion,clave_(p.identidad),p.precios,costo,p.neto,porcentaje,versiones.length])}),firma,JSON.stringify(['costo'])];
     registros.push({values:registro.map(x=>({userEnteredValue:{stringValue:String(x)}}))});
   }
   requests.push({appendCells:{sheetId:historial.getSheetId(),rows:registros,fields:'userEnteredValue'}});
@@ -242,10 +253,11 @@ function guardar_(solicitud, usuario) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) fallo_('OCUPADO', 'Hay otro guardado en curso. Reintentá.');
   try {
+    if(solicitud.accion==='deshacer')return deshacer_(solicitud,usuario);
     if(solicitud.lote!==undefined)return aumentar_(solicitud,usuario);
     const leer=solicitud.origen==='1'?leerCostos_:leer_;
     const datos = leer();
-    const historial = datos.archivo.getSheetByName(PRECIOS.historial);
+    const historial = prepararHistorial_(datos.archivo);
     if (!historial) fallo_('CONFIGURACION', 'Falta preparar el historial de precios.');
     const firma = hash_([usuario.id, solicitud.identidad, solicitud.version, solicitud.cambios]);
     const repetida = historial.getRange('A:A').createTextFinder(solicitud.operacion).matchEntireCell(true).findNext();
@@ -298,6 +310,62 @@ function escribir_(requests) {
     console.error('Sheets HTTP ' + respuesta.getResponseCode() + ' ' + (detalle.error && detalle.error.message || ''));
     fallo_('GUARDADO', 'Google Sheets no confirmó el guardado. Reintentá con el mismo cambio.');
   }
+}
+// Se inicializa dentro del bloqueo de escritura, sin modificar las hojas comerciales.
+function prepararHistorial_(archivo){
+  let h=archivo.getSheetByName(PRECIOS.historial);
+  if(!h)h=archivo.insertSheet(PRECIOS.historial,archivo.getNumSheets());
+  if(!h.getLastRow()){
+    h.getRange(1,1,1,11).setValues([['Operación','Fecha','Usuario','Autor','Código Dubix','Producto','Rubro','Antes','Después','Comprobación','Campos']])
+      .setFontWeight('bold').setBackground('#186151').setFontColor('#ffffff');
+    h.setFrozenRows(1);
+    SpreadsheetApp.flush();
+  }
+  return h;
+}
+function operaciones_(h){
+  if(!h||h.getLastRow()<2)return [];
+  const grupos=new Map();
+  for(const f of h.getRange(2,1,h.getLastRow()-1,11).getValues()){
+    if(!f[0])continue;
+    const id=String(f[0]),despues=JSON.parse(f[8]);
+    if(!grupos.has(id))grupos.set(id,{id,en:f[1],autor:f[3],aumento:despues.aumento,revierte:despues.revierte,filas:[]});
+    grupos.get(id).filas.push({codigo:f[4],nombre:f[5],rubro:f[6],antes:JSON.parse(f[7]),despues,campos:JSON.parse(f[10])});
+  }
+  for(const op of grupos.values())if(op.revierte&&grupos.has(op.revierte))grupos.get(op.revierte).deshecho=true;
+  return Array.from(grupos.values()).reverse();
+}
+function historialAgrupado_(){
+  const ops=operaciones_(SpreadsheetApp.openById(PRECIOS.archivo).getSheetByName(PRECIOS.historial));
+  return ops.filter((op,i)=>i<50||op.aumento).map(op=>op.aumento||op.revierte?op:Object.assign({en:op.en,autor:op.autor},op.filas[0]));
+}
+function deshacer_(s,u){
+  const h=SpreadsheetApp.openById(PRECIOS.archivo).getSheetByName(PRECIOS.historial);
+  const ops=operaciones_(h),op=ops.find(o=>o.id===s.loteOriginal);
+  if(!op||!op.aumento)fallo_('SOLICITUD','No se encontró ese aumento en el historial.');
+  const repetida=ops.find(o=>o.id===s.operacion);
+  if(repetida&&repetida.revierte===op.id)return {cantidad:repetida.filas.length,repetido:true};
+  if(repetida||op.deshecho)fallo_('CONFLICTO','El lote ya fue deshecho. Volvé a abrir el historial.');
+  const mapa=new Map(),requests=[],registros=[],ahora=new Date().toISOString();
+  for(const p of leerCostos_().productos){
+    const k=clave_(p.identidad);mapa.set(k,mapa.has(k)?null:p);
+  }
+  for(const f of op.filas){
+    const key=clave_(f),p=mapa.get(key),a=f.antes,d=f.despues;
+    mapa.delete(key);
+    if(!p||p.motivo||p.bloqueados.costo||p.neto!==d.neto||p.precios.costo!==d.costo||
+       p.precios.margen!==a.margen||!Number.isFinite(a.costo)||a.costo<=0||a.costo>=d.costo||
+       d.aumento!==op.aumento||d.total!==op.filas.length||d.control!==hash_([op.id,key,a,d.costo,d.neto,d.aumento,d.total])||
+       Math.abs(a.costo*(p.neto?1.21:1)/(1-p.precios.margen/100)-a.venta)>.01)
+      fallo_('CONFLICTO','Revisá «'+f.nombre+'». Cambió el producto o falta información del aumento. No se restauró ninguna fila.');
+    requests.push(celdaBase_(p,'costo',a.costo));
+    const datos=[s.operacion,ahora,u.id,u.nombre,f.codigo,f.nombre,f.rubro,JSON.stringify(p.precios),
+      JSON.stringify({costo:a.costo,venta:a.venta,neto:p.neto,revierte:op.id}),hash_([s.operacion,op.id]),JSON.stringify(['costo'])];
+    registros.push({values:datos.map(x=>({userEnteredValue:{stringValue:String(x)}}))});
+  }
+  requests.push({appendCells:{sheetId:h.getSheetId(),rows:registros,fields:'userEnteredValue'}});
+  escribir_(requests);
+  return {cantidad:registros.length};
 }
 function historial_() {
   const hoja = SpreadsheetApp.openById(PRECIOS.archivo).getSheetByName(PRECIOS.historial);
