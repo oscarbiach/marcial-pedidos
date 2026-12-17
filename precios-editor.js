@@ -150,7 +150,7 @@
       if (terms.some(term=>!p.search.includes(term)) || state.category && p.identidad.rubro !== state.category) return;
       if (state.filter === 'pendientes' && !state.pending.has(i)) return;
       if (state.filter === 'publicos' && !p.precios.publicar || state.filter === 'internos' && p.precios.publicar ||
-          state.filter === 'revisar' && !p.motivo) return;
+          state.filter === 'revisar' && !p.motivo && !p.repetido && p.precios.costo!==0) return;
       matches.push(i);
     });
     state.page = Math.max(0, Math.min(state.page, Math.max(0, Math.ceil(matches.length / PAGE_SIZE) - 1)));
@@ -195,7 +195,7 @@
       row.querySelector('.pe-sale').textContent=money(sale);
       row.querySelector('.pe-before').textContent=d?'Antes '+money(p.precios.venta):'';
     }
-    const text = d?.error || p.motivo || (d ? 'Sin guardar' : state.statuses.get(index) || (p.base&&p.precios.costo===0?'Falta costo':''));
+    const text = d?.error || p.motivo || (d ? 'Sin guardar' : state.statuses.get(index) || (p.base&&p.precios.costo===0?'Falta costo':p.repetido?'Repetido · verificá la fila':''));
     row.querySelector('.pe-row-status').textContent = text;
   }
   function changes(p, values) {

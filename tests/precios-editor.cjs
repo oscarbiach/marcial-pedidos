@@ -116,3 +116,14 @@ console.log('Precios · guardado atómico, movimientos, conflictos, fórmulas, d
  assert.equal(data.rows[1][8],150);assert.equal(data.formulas[1][9],'=I2+I2*50%');
  data.formulas[1][9]='=I3/0.8';assert.throws(()=>save(op({margen:10})));
 }
+
+{
+ const {data,call,save}=fixture();data.base=true;
+ data.rows=[1,2].map(()=>['A','Queso','','','','','',100,121,151.25]);
+ data.formulas=[1,2].map(i=>['','','','','','','','','','=I'+i+'/0.8']);
+ const p=call('leerCostos_').productos[1];
+ assert.match(p.identidad.nombre,/Fila 2$/);
+ const req={origen:'1',operacion:crypto.randomUUID(),identidad:p.identidad,version:p.version,cambios:{costo:140}};
+ save(req);assert.equal(data.rows[0][8],121);assert.equal(data.rows[1][8],140);
+ data.rows.pop();data.formulas.pop();assert.throws(()=>save({...req,operacion:crypto.randomUUID()}));
+}

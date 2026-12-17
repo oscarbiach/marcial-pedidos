@@ -136,9 +136,14 @@ function costos_(valores, formulas) {
     const p={identidad,precios,bloqueados,neto,medida,base:true,motivo,fila:n,
       version:hash_(['1',identidad,v.slice(7,10),f.slice(7,10),medida])};
     const key=clave_(identidad);
-    if(vistos.has(key)) vistos.get(key).motivo=p.motivo='Producto repetido. Revisá en Hoja 1.';
-    vistos.set(key,p);filas.push(p);
+    vistos.set(key,(vistos.get(key)||0)+1);filas.push(p);
   });
+  // En las presentaciones repetidas el usuario elige una fila concreta.
+  for(const p of filas)if(vistos.get(clave_(p.identidad))>1){
+    p.identidad.nombre+=' · Fila '+p.fila;
+    p.version=hash_([p.version,p.fila]);
+    p.repetido=true;
+  }
   return filas;
 }
 function leerCostos_(){
