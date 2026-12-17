@@ -47,7 +47,13 @@ function draw(keep=true){
  return batch;
 }
 const required=['cliente','importe','moneda','fecha','transaccion'];
-const missing=r=>required.filter(k=>!r[k]);
+const missing=r=>required.filter(k=>!r[k]||!String(r[k]).trim());
+function completeInline(keys){
+ return '<div class="cp-complete">'+keys.map(k=>{
+  const attr={cliente:'list="cp-fichas" autocomplete="off" placeholder="Nombre del cliente"',importe:'type="number" step="0.01" min="0.01"',fecha:'type="date"',moneda:'maxlength="3" pattern="[A-Za-z]{3}" placeholder="ARS"',transaccion:'placeholder="Como figura en el original"'}[k];
+  return '<label>'+esc(fields[k])+'<input required id="cp-need-'+k+'" '+attr+'></label>'
+ }).join('')+'</div>';
+}
 function filesHTML(r){
  if(!r.archivos?.length||window.PuestosMarcial?.permite('comprobantes.archivos')===false)return '';
  const tabs=r.archivos.length>1?r.archivos.map((path,i)=>'<button type="button" data-file="'+i+'" aria-pressed="false">'+(path.endsWith('.pdf')?'PDF':'Foto')+' '+(i+1)+'</button>').join(''):'';
@@ -111,21 +117,27 @@ async function miniPDF(blob,box,turn,attach){
  }
 }
 function shareOriginal(dest,file){
- const button=dest.querySelector('.cp-share'),msg=dest.querySelector('.cp-share-note');
- const current=()=>dest.isConnected&&bancoOK()&&dest.closest('article')?.dataset.supplier;
+ const article=dest.closest('article');
+ if(!article)return;
+ const bar=article.querySelector('.cp-provider'),btn=bar?.querySelector('.cp-share');
+ if(!btn)return;
+ const current=()=>dest.isConnected&&article.isConnected&&bancoOK()&&article.dataset.supplier&&dest.querySelector('a[download]')?.href===url;
  function sync(){
-  const label=current();button.hidden=!label;
-  if(label){button.title='Elegí WhatsApp y el contacto de '+label;button.setAttribute('aria-label','Compartir con '+label)}
+  if(!article.dataset.supplier)return;
+  bar.hidden=false;btn.disabled=!current();
+  btn.textContent='Compartir por WhatsApp';
+  btn.setAttribute('aria-label','Compartir por WhatsApp con '+article.dataset.supplier);
  }
  dest.onprovider=sync;sync();
- button.onclick=async()=>{
+ btn.onclick=async()=>{
   if(!current())return;
-  msg.textContent='';
+  const text=bar.querySelector('p').textContent, msg=bar.querySelector('[role=status]');
+  msg.textContent='Elegí WhatsApp y el contacto de '+article.dataset.supplier+'.';
   if(!navigator.share||!navigator.canShare?.({files:[file]})){
-   msg.textContent='Este navegador no permite compartir archivos. Usá Descargar y adjuntá el original en WhatsApp.';return;
+   msg.textContent='Usá Descargar y adjuntá el archivo en WhatsApp. Podés copiar el mensaje de arriba.';return;
   }
-  try{await navigator.share({files:[file]})}
-  catch(e){if(e.name!=='AbortError'&&current())msg.textContent='No se pudo compartir. Podés descargar el original.'}
+  try{await navigator.share({files:[file],text})}
+  catch(e){if(current())msg.textContent=e.name==='AbortError'?'':'Usá Descargar y adjuntá el original en WhatsApp.'}
  };
 }
 let fileTurn=0;
@@ -140,6 +152,7 @@ function bindFiles(r,root){
  const buttons=root.querySelectorAll('[data-file]');
  async function open(i){
   if(!bancoOK()||!dest.isConnected)return;
+  const send=root.querySelector('.cp-share');if(send)send.disabled=true;
   release();const turn=fileTurn,path=r.archivos[i];
   buttons.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.file===i)));
   dest.innerHTML='<div class="cp-loading">Cargando original…</div>';
@@ -162,7 +175,7 @@ function showFile(blob,name,dest){
  const pdf=blob.type==='application/pdf'||/\.pdf$/i.test(name);
  url=URL.createObjectURL(pdf?blob.slice(0,blob.size,'application/pdf'):blob);
  const media=pdf?'<iframe title="Comprobante PDF" src="'+url+'#view=Fit&zoom=page-fit"></iframe>':'<img alt="Comprobante de transferencia" src="'+url+'">';
- dest.innerHTML='<div class="cp-tools"><div class="cp-scale" role="group" aria-label="Zoom" hidden><button type="button" aria-label="Alejar">−</button><button type="button" aria-label="Ajustar a la vista">100%</button><button type="button" aria-label="Acercar">+</button></div><a href="'+url+'" download="'+esc(name)+'">Descargar</a><button type="button" hidden class="cp-share">Compartir</button></div><div class="cp-media">'+(pdf?'Preparando vista…':media)+'</div><small class="cp-share-note" role="status"></small>';
+ dest.innerHTML='<div class="cp-tools"><div class="cp-scale" role="group" aria-label="Zoom" hidden><button type="button" aria-label="Alejar">−</button><button type="button" aria-label="Ajustar a la vista">100%</button><button type="button" aria-label="Acercar">+</button></div><a href="'+url+'" download="'+esc(name)+'">Descargar</a></div><div class="cp-media">'+(pdf?'Preparando vista…':media)+'</div><small class="cp-share-note" role="status"></small>';
  const ext=pdf?'pdf':(name.split('.').pop()||'jpg').toLowerCase();
  const mime=pdf?'application/pdf':({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[ext]||blob.type);
  shareOriginal(dest,new File([blob],'Comprobante.'+ext,{type:mime}));
@@ -263,9 +276,22 @@ async function bancos(root,r=null,cliente=null){
  const fuerte=dest.length===1&&dest[0].cbu&&dest[0].cbu===datos.cbu_destino;
  const posible=cuentas.find(a=>a.id===x.destino)||dest[0];
  const article=root.closest('article');
- if(article&&x.destino&&posible?.tipo==='proveedor'&&posible.entidad){
+ if(article&&x.destino&&posible?.id===x.destino&&posible.tipo==='proveedor'&&posible.entidad){
   article.dataset.supplier=posible.entidad;
+  const bar=article.querySelector('.cp-provider');
+  bar.hidden=false;
+  bar.querySelector('strong').textContent='WhatsApp · '+posible.entidad;
+  bar.querySelector('p').textContent='¡Hola! Les compartimos el comprobante'+(r.importe&&r.moneda?' por '+briefMoney(r):'')+' de Distribuidora Marcial. ¿Nos confirman la recepción? Gracias.';
+  bar.querySelector('.cp-copy').onclick=async()=>{
+   if(!bancoOK()||!bar.isConnected)return;
+   const msg=bar.querySelector('[role=status]');
+   try{await navigator.clipboard.writeText(bar.querySelector('p').textContent);msg.textContent='Mensaje copiado.'}
+   catch{msg.textContent='Seleccioná el texto para copiarlo.'}
+  };
   article.querySelector('.cp-files .preview')?.onprovider?.();
+ }
+ if(article&&!x.destino&&dest.some(a=>a.tipo==='proveedor')){
+  article.querySelector('.cp-link-help').textContent='Para compartir por WhatsApp, verificá el proveedor en Cuentas bancarias y guardá el vínculo.';
  }
  const estado=x.destino?'Destino vinculado':fuerte?'Coincidencia por CBU/CVU':dest.length?'Posible destino':'Destino desconocido';
  const hist=mov.filter(m=>(m.tel&&m.tel===r.chat_telefono)||matches.some(a=>a.id===m.origen));
@@ -350,11 +376,12 @@ function detail(r){
  a.scrollTop=0;
  a.innerHTML=`<div class="cp-inspect">${original}<div class="cp-info"><div class="line"><h2 class="push">${esc(displayClient(r))}</h2>${status(r)}</div>
  <h2 class="amount">${esc(briefMoney(r))}</h2>
- ${r.revisar&&!r.eliminado_en&&needs.length?'<small class="cp-missing">Falta completar · '+needs.map(k=>fields[k]).join(', ')+'</small>':''}
+ ${r.revisar&&!r.eliminado_en&&needs.length?(can('editar')?completeInline(needs):'<small>Faltan datos. Necesitás permiso de edición para completarlos.</small>'):''}
  <div class="line actions">${actions}</div><div class="question"></div>
+ <div class="cp-provider" hidden><strong></strong><p></p><div class="line"><button type="button" class="cp-share" disabled>Compartir por WhatsApp</button><button type="button" class="cp-copy">Copiar mensaje</button></div><small role="status"></small></div>
  <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda','transaccion','otros'].includes(k)&&!(k==='chat'&&automatic(r)&&!r.cliente)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
 
- <div id="cp-banco"></div></div></div>`;
+ <div class="cp-link-help"></div><div id="cp-banco"></div></div></div>`;
  bindFiles(r,a);
  if(r.eliminado_en){$('#cp-restore').onclick=()=>update(r,{eliminado_en:null},'Comprobante restaurado.');return}
  if(bancoOK())void bancos($('#cp-banco'),r);
@@ -365,8 +392,15 @@ function detail(r){
  };
  if(r.revisar)$('#cp-confirm').onclick=()=>{
   if(!permitido()||window.PuestosMarcial?.permite('comprobantes.confirmar')===false)return;
-  if(needs.length)return edit(r,true);
-  return update(r,{revisar:false},'Comprobante confirmado e incluido en el total.');
+  if(busy||selected!==r.registro||needs.length&&!can('editar'))return;
+  const changes={revisar:false};
+  for(const k of needs){
+   const input=$('#cp-need-'+k);
+   input.value=input.value.trim();
+   if(!input.reportValidity())return;
+   changes[k]=k==='moneda'?input.value.toUpperCase():input.value;
+  }
+  return update(r,changes,'Comprobante confirmado e incluido en el total.');
  };
  $('#cp-delete').onclick=()=>{
   if(!can('eliminar'))return;
@@ -541,7 +575,7 @@ function newReceipt(){
  drop.ondragleave=()=>drop.classList.remove('over');
  drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');void read(e.dataTransfer.files)};
 }
-function edit(r,complete=false){
+function edit(r){
  if(busy)return;
  if($('.cp-modal').open)$('.cp-modal').close();
  release();const v=session;
@@ -580,7 +614,7 @@ function edit(r,complete=false){
   for(const k of required)form.elements[k].setAttribute('aria-invalid',String(keys.includes(k)));
   if(keys.length){alert.textContent='Falta completar '+keys.map(k=>fields[k]).join(', ')+'. También podés guardar por revisar.';form.elements[keys[0]].focus()}
  }
- window.scrollTo(0,0);if(complete)mark(missing(r));
+ window.scrollTo(0,0);
  form.onsubmit=async e=>{
   e.preventDefault();if(busy)return;
   const data=Object.fromEntries(Object.keys(fields).map(k=>[k,form.elements[k].value.trim()||null]));
@@ -658,7 +692,7 @@ function check(){
  if(!bancoOK())document.querySelector?.('#adm-cli-bancos #adm-cli-cuentas')?.replaceChildren();
  if(!permitido()){if(d.children.length)close();return}
  if(window.PuestosMarcial?.permite('comprobantes.archivos')===false){
-  if($('.cp-options')?.open)$('.cp-options').close();$('#cp-wa')?.replaceChildren();$('#cp-banco')?.replaceChildren();$('#cp-directorio')?.replaceChildren();release();d.querySelectorAll('.preview').forEach(n=>n.replaceChildren());
+  if($('.cp-options')?.open)$('.cp-options').close();$('#cp-wa')?.replaceChildren();$('.cp-provider')?.replaceChildren();if($('.cp-provider'))$('.cp-provider').hidden=true;$('#cp-banco')?.replaceChildren();$('#cp-directorio')?.replaceChildren();release();d.querySelectorAll('.preview').forEach(n=>n.replaceChildren());
  }
  if(/^#comprobante=[0-9a-f-]{36}$/i.test(location.hash))goTab('comprobantes');
 }

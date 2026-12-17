@@ -297,3 +297,13 @@ body:has(.cp-modal[open]){overflow:hidden}
 .cp #cp-manual:hover{text-decoration:underline}
 .cp .cp-upload-msg:not(:empty){color:#90451b;font-size:14px;margin-top:15px}
 @media(max-width:900px){.cp #cp-options:not([hidden]){bottom:calc(145px + env(safe-area-inset-bottom));width:44px;height:44px}}
+.cp .cp-complete{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));margin-top:12px}
+.cp .cp-complete input{box-sizing:border-box;min-height:42px;padding:8px 10px;font-size:15px}
+.cp .cp-provider[hidden],.cp .cp-provider small:empty{display:none}
+.cp .cp-provider{border:1px solid #bde4d8;border-radius:14px;background:#f0fbf6;padding:14px;margin:14px 0}
+.cp .cp-provider strong{color:#096651;font-size:15px}
+.cp .cp-provider p{font-size:14px;line-height:1.45;margin:8px 0 12px;user-select:text}
+.cp .cp-provider button.cp-share{background:#096b59;color:white;border:0}
+.cp .cp-provider button.cp-copy{background:transparent;border-color:transparent;color:#106951;padding-inline:3px}
+.cp .cp-provider small{margin-top:8px}
+.cp .cp-link-help:not(:empty){font-size:13px;line-height:1.45;color:#44627c;margin:12px 0}
