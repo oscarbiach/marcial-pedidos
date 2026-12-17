@@ -41,7 +41,7 @@
   // ── Abrir, cerrar y pestañas ──
   const seccionVisible=s=>window.PuestosMarcial?.seccion(s)??admin();
   function abrir(sec) {
-    if(!seccionVisible(sec||E.sec))sec=['productos','clientes','historial','auditoria','precios','pasillo','puestos'].find(seccionVisible);
+    if(!seccionVisible(sec||E.sec))sec=['productos','clientes','bonificaciones','historial','auditoria','precios','pasillo','puestos'].find(seccionVisible);
     if(!sec&&!seccionVisible(E.sec))return;
     const ov = $('adminPanel'); if (!ov) return;
     if (!E.abierto) { E.origen = document.activeElement; E.abierto = true; ov.classList.add('open'); }
@@ -72,10 +72,11 @@
     E.sec = sec;
     $('adm-t').textContent = $('adm-tab-' + sec).textContent.trim();
     $('admin-modal').dataset.seccion = sec;
-    ['productos', 'clientes', 'historial', 'auditoria', 'precios', 'pasillo', 'puestos'].forEach(s => {
+    ['productos', 'clientes', 'bonificaciones', 'historial', 'auditoria', 'precios', 'pasillo', 'puestos'].forEach(s => {
       const t = $('adm-tab-' + s), p = $('adm-' + s), on = s === sec;
       t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; p.hidden = !on;
     });
+    if(sec==='bonificaciones')window.BonificacionesCliente.abrir($('adm-bonificaciones'),E.cli.F?.id);
     if(sec==='puestos')window.PuestosMarcial.abrir();
     if (sec === 'auditoria') window.Auditoria?.abrir();
     if (sec === 'precios') window.PreciosEditor?.abrir();
@@ -745,7 +746,10 @@
     });
   }
 
-  document.addEventListener('bonificacion-guardada', () => {
+  document.addEventListener('bonificacion-guardada', e => {
+    if(E.abierto&&E.cli.F?.id===e.detail&&E.cli.F.vista==='acuerdos'){
+      const ficha=$('adm-cli-bonificaciones');if(ficha)window.BonificacionesCliente.montar(ficha,e.detail);
+    }
     if (E.abierto && E.cli.conBonif) cargarClientes();
   });
   function enlaceFicha(nombre) {

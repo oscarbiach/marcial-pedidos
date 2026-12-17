@@ -79,7 +79,7 @@ const controles={
  'seguimiento.cerrar_regla':'[data-sc=deshacer]','seguimiento.semana':'[data-sc=semana],#sg-preparar',
  'seguimiento.copiar':'[data-sc=copiar],#sg-copy','clientes.vendedor':'[data-sc=vendedor-sel]',
  'clientes.baja':'[data-adm=cli-baja]','clientes.crear':'[data-adm=cli-nuevo]','clientes.restaurar':'[data-adm=cli-restaurar]',
- 'clientes.fusion':'[data-adm=cli-fusionar]','clientes.bonif':'#adm-clientes [data-guardar]',
+ 'clientes.fusion':'[data-adm=cli-fusionar]','clientes.bonif':'#adm-bonificaciones [data-guardar],#adm-bonificaciones .bc-alta',
  'productos.crear':'[data-g=nuevo-producto],[data-g=crear-pendiente]','productos.editar':'[data-g=editar-producto]',
  'productos.eliminar':'[data-g=eliminar-producto]','productos.restaurar':'[data-g=restaurar-producto]',
  'productos.alias':'[data-g=vincular],[data-g=descartar],[data-g=restaurar]','productos.detectar':'[data-g=detectar]',
@@ -119,6 +119,7 @@ function aplicarControles(){
   const seccionesAdmin=['productos','clientes','historial','auditoria','precios','pasillo'];
   function accesoPanel(s){
     if(!state.pin||identidad!==state.who)return false;
+    if(s==='bonificaciones')return accionPanel('admin.bonificaciones');
     if(s==='puestos')return window.PuestosMarcial.permitido();
     if(!seccionesAdmin.includes(s))return false;
     return reglas._panel_v2===true ? reglas['admin.'+s]===true :
@@ -201,7 +202,7 @@ function aplicarControles(){
     }
     boton.hidden=!window.PuestosMarcial.permitido();
     aplicarControles();
-    for(const sec of ['productos','clientes','historial','auditoria','precios','pasillo']){
+    for(const sec of ['productos','clientes','bonificaciones','historial','auditoria','precios','pasillo']){
       const tab=document.getElementById('adm-tab-'+sec);
       if(tab){
         tab.hidden=!accesoPanel(sec);
