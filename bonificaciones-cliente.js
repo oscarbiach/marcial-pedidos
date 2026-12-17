@@ -52,7 +52,8 @@
  function htmlFila(r,panel,editable){
   const cols=panel?columnas:Object.keys(etiqueta);
   const marca=r.fuente?'<small class="bc-vinculo'+(r.alerta?' bc-alerta':'')+'">'+(r.alerta?'Revisar · Último precio válido':'Hoja 1')+'</small>':panel?'<small class="bc-manual">Manual</small>':'';
-  return '<tr data-clave="'+escapar(clave(r.producto))+'"><th scope="row">'+escapar(r.producto)+marca+(r.fuente&&panel?'<small>'+escapar(r.fuente)+'</small>':'')+(r.origen?'<small class="bc-historial">'+escapar(r.origen)+'</small>':'')+(r.caja&&!panel?'<small>Por caja</small>':'')+'</th>'+cols.map(c=>{
+  const enlace=editable&&(!r.fuente||r.ref)?'<button type="button" class="bc-enlace" data-bc-enlace>'+(r.ref?'Deshacer vínculo':'Vincular')+'</button>':'';
+  return '<tr data-clave="'+escapar(clave(r.producto))+'"><th scope="row">'+escapar(r.producto)+marca+enlace+(r.fuente&&panel?'<small>'+escapar(r.fuente)+'</small>':'')+(r.origen?'<small class="bc-historial">'+escapar(r.origen)+'</small>':'')+(r.caja&&!panel?'<small>Por caja</small>':'')+'</th>'+cols.map(c=>{
    if(editable&&c==='caja')return '<td data-etiqueta="Por caja"><input type="checkbox" data-col="caja" aria-label="Por caja · '+escapar(r.producto)+'" '+(r.caja?'checked':'')+'></td>';
    if(editable&&c!=='ganancia'&&c!=='margen'&&!(r.fuente&&['costo','lista','iva'].includes(c)))return celda(r,c);
    return '<td class="bc-valor" data-valor="'+c+'" data-etiqueta="'+(panel?nombres:etiqueta)[c]+'">'+escapar(valor(r,c))+'</td>';
@@ -75,7 +76,7 @@
   for(const [k,r] of pendientes)filas.set(k,r);
   const cols=panel?nombres:etiqueta;
   el.innerHTML='<div class="bc-cab"><h4>'+(panel?'Precios y bonificaciones':'Precios especiales')+'</h4><span>Precios con IVA incluido'+(editable?'':' · Solo lectura')+'</span></div><div class="bc-contenedor"><table class="bc-grilla"><thead><tr><th>Producto</th>'+Object.values(cols).map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody></tbody></table></div><p class="bc-sin-resultados" hidden>Sin coincidencias para ese producto.</p>'+(editable?
-   '<form class="bc-alta"><label><span>Producto y presentación</span><input name="producto" list="bc-opciones" maxlength="200" placeholder="Elegí o escribí un producto" autocomplete="off" required></label><datalist id="bc-opciones"></datalist><button type="submit" class="adm-btn">+ Agregar fila</button></form>'+
+   '<form class="bc-alta"><label><span>Producto manual y presentación</span><input name="producto" list="bc-opciones" maxlength="200" placeholder="Elegí o escribí un producto" autocomplete="off" required></label><datalist id="bc-opciones"></datalist><button type="submit" class="adm-btn">+ Agregar fila</button></form>'+
    '<div class="bc-pie"><span role="status"></span><button type="button" class="adm-btn primario" data-guardar>Guardar cambios</button></div>':'');
   if(ficha?.reglas?.length){
    const generales=document.createElement('details');generales.className='bc-generales';
@@ -101,7 +102,7 @@
      info.textContent=(demorada?'Lista demorada · ':'Hoja 1 · ')+hora;
      info.classList.toggle('bc-alerta',demorada);
      if(fecha&&fecha!==ts){
-      if(pendientes.size||el.contains(document.activeElement)||alta?.elements.producto.value||escrituras.has(cliente)){
+      if(el.querySelector("dialog")||pendientes.size||el.contains(document.activeElement)||alta?.elements.producto.value||escrituras.has(cliente)){
        info.textContent+=' · Actualización pendiente';return;
       }
       const filtro=el.closest('#adm-bonificaciones')?.querySelector('.bc-buscar label:last-child input');
@@ -122,6 +123,106 @@
    msg.textContent=texto??(pendientes.size===1?'1 fila sin guardar':pendientes.size?pendientes.size+' filas sin guardar':'');
   }
   estado();
+  const limpiarFiltro=()=>{
+   const input=el.closest('#adm-bonificaciones').querySelector('.bc-buscar label:last-child input');
+   if(input.value){input.value='';input.dispatchEvent(new Event('input'));}
+  };
+  const crear=document.createElement('button');
+  crear.type='button';crear.className='adm-btn primario bc-desde';crear.textContent='+ Agregar desde Hoja 1';
+  el.querySelector('.bc-cab').prepend(crear);
+  crear.onclick=()=>elegirFuente();
+  tbody.onclick=e=>{
+   const btn=e.target.closest('[data-bc-enlace]');if(!btn||guardando)return;
+   const tr=btn.closest('tr'),k=tr.dataset.clave,r=filas.get(k);
+   if(!r.ref){elegirFuente(r);return;}
+   if(r.anterior){
+    filas.set(k,r.anterior);
+    if(r.estabaPendiente)pendientes.set(k,r.anterior);else pendientes.delete(k);
+    tr.outerHTML=htmlFila(r.anterior,true,true);
+   }else{
+    filas.delete(k);pendientes.delete(k);tr.remove();vacio();
+   }
+   estado();
+  };
+  async function elegirFuente(base){
+   if(guardando||!puedeEditar()||el.querySelector('dialog'))return;
+   const dialog=document.createElement('dialog');dialog.className='bc-selector';
+   dialog.setAttribute('aria-label','Vincular producto de la hoja 1');
+   dialog.innerHTML='<header><div><small>HOJA 1 · LISTA DE PRECIOS</small><h3></h3></div><button type="button" class="adm-btn" aria-label="Cerrar selector">✕</button></header>'+
+    '<input type="search" placeholder="Buscar por nombre, marca o código…" aria-label="Buscar producto de la hoja 1" autocomplete="off">'+
+    '<small role="status">Consultando la lista…</small><div class="bc-resultados"></div>'+
+    '<div class="bc-previa" hidden><b></b><span></span><label>Bonificación (%)<input type="text" inputmode="decimal"></label><div>Precio final<strong></strong></div>'+
+    '<button type="button" class="adm-btn primario">Usar producto</button></div>';
+   dialog.querySelector('h3').textContent=base?'Vincular '+base.producto:'Agregar producto';
+   const buscador=dialog.querySelector('input'),lista=dialog.querySelector('.bc-resultados'),nota=dialog.querySelector('[role=status]');
+   const previa=dialog.querySelector('.bc-previa'),porcentaje=previa.querySelector('input'),usar=previa.querySelector('button');
+   porcentaje.value=base?.bonif||'0';
+   dialog.querySelector('header button').onclick=()=>dialog.close();
+   dialog.onkeydown=e=>e.stopPropagation();
+   dialog.onclose=()=>dialog.remove();
+   el.append(dialog);dialog.showModal();buscador.focus();
+   let datos,seleccion;
+   try{datos=await rpc('admin_bonif_catalogo',{});if(!Array.isArray(datos))throw Error();}
+   catch{nota.textContent='La hoja 1 no está actualizada. Reintentá en unos minutos.';return;}
+   if(!dialog.open||!dialog.isConnected)return;
+   const origen=p=>[p.codigo,p.descripcion,p.medida].filter(Boolean).join(' · ');
+   const indice=datos.map(p=>clave(origen(p))),repetidos=new Map();
+   for(const p of datos){
+    const k=clave(p.descripcion);repetidos.set(k,(repetidos.get(k)||0)+1);
+   }
+   function nombreFila(p){
+    if(base)return base.producto;
+    if(repetidos.get(clave(p.descripcion))===1)return p.descripcion;
+    const sufijo=' · '+(p.codigo||'Sin código');
+    return p.descripcion.slice(0,200-sufijo.length)+sufijo;
+   }
+   function resultados(){
+    seleccion=null;previa.hidden=true;
+    const palabras=clave(buscador.value).split(' '),ids=[];
+    indice.forEach((s,i)=>{if(palabras.every(p=>s.includes(p)))ids.push(i);});
+    nota.textContent=ids.length?(ids.length>50?'Primeros 50 de '+ids.length+' · Afiná la búsqueda':ids.length+' resultados'):'Sin resultados. Revisá el nombre o el código.';
+    lista.innerHTML=ids.slice(0,50).map(i=>{
+     const p=datos[i];
+     return '<button type="button" data-indice="'+i+'"><span><b>'+escapar(p.descripcion)+'</b><small>'+escapar(p.codigo||'Sin código')+' · Por '+escapar(p.medida)+'</small></span><strong>$ '+formato(p.venta)+'</strong></button>';
+    }).join('');lista.scrollTop=0;
+   }
+   const calcular=()=>{
+    const n=numero(porcentaje.value),valido=Number.isFinite(n)&&n>=0&&n<100;
+    usar.disabled=!valido;
+    previa.querySelector('strong').textContent=valido?'$ '+formato(seleccion.venta*(1-n/100)):'Revisá el %';
+   };
+   porcentaje.oninput=calcular;
+   lista.onclick=e=>{
+    const btn=e.target.closest('button');if(!btn)return;
+    const p=datos[btn.dataset.indice];
+    const existente=[...filas.values()].find(r=>r.fuente===origen(p));
+    if(existente||(!base&&filas.has(clave(nombreFila(p))))){
+     previa.hidden=true;seleccion=null;
+     nota.textContent=existente?'Ya está vinculado a '+existente.producto+'.':'Ya existe esa fila. Usá «Vincular» al lado del producto.';return;
+    }
+    seleccion=p;
+    lista.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+    previa.hidden=false;previa.querySelector('b').textContent=origen(p);
+    previa.querySelector('span').textContent='Costo $ '+formato(p.costo)+' · Venta $ '+formato(p.venta)+' · IVA '+formato(p.iva,1)+' %';
+    nota.textContent='Se actualizarán costo, venta e IVA. El porcentaje se conserva.';
+    calcular();porcentaje.focus({preventScroll:true});porcentaje.select();
+   };
+   usar.onclick=()=>{
+    if(!seleccion||usar.disabled||!puedeEditar())return;
+    const p=seleccion,producto=nombreFila(p),k=clave(producto),n=numero(porcentaje.value);
+    const r={producto,costo:formato(p.costo),lista:formato(p.venta),ventaOriginal:p.venta,bonif:formato(n,6),precio:formato(p.venta*(1-n/100)),
+     modo:'porcentaje',iva:String(p.iva),caja:base?.caja??(p.medida==='caja'),version:base?.version??null,ref:p.ref,fuente:origen(p),
+     anterior:base,estabaPendiente:pendientes.has(k)};
+    limpiarFiltro();filas.set(k,r);pendientes.set(k,r);
+    const tr=tbody.querySelector('[data-clave="'+CSS.escape(k)+'"]');
+    if(tr)tr.outerHTML=htmlFila(r,true,true);
+    else{tbody.querySelector('.bc-vacia')?.remove();tbody.insertAdjacentHTML('beforeend',htmlFila(r,true,true));}
+    dialog.close();estado('Vínculo pendiente. Tocá Guardar cambios.');
+    const nueva=tbody.querySelector('[data-clave="'+CSS.escape(k)+'"]');
+    nueva.classList.add('bc-modificada');nueva.scrollIntoView({block:'center'});
+   };
+   buscador.oninput=resultados;resultados();
+  }
   alta.onsubmit=e=>{
    e.preventDefault();if(guardando)return;
    const nombre=alta.elements.producto.value.trim(),k=clave(nombre);if(!k)return;
@@ -171,18 +272,27 @@
    }
    guardando=true;estado('Guardando…');el.querySelectorAll('input,select,button').forEach(x=>x.disabled=true);
    let terminar;escrituras.set(cliente,new Promise(resolve=>{terminar=resolve;}));
+   const primerVinculo=!el.actualizarLista&&[...pendientes.values()].some(r=>r.ref);
    let aviso='Cambios guardados.';
    try{
     for(const [k,r] of pendientes){
      if(actual!==sesion)break;
      r.op||=crypto.randomUUID();
-     await rpc('admin_bonif_panel_guardar',{p_cliente:cliente==='general'?null:cliente,p_general:cliente==='general',p_costo:numero(r.costo),p_por_caja:r.caja,p_edicion:ficha.edicion,p_producto:r.producto,p_modo:r.modo,p_iva:Number(r.iva)||null,p_lista:numero(r.lista),p_lista_neta:false,p_valor:numero(r.modo==='precio'?r.precio:r.bonif),p_previa:r.version,p_version:r.op});
+     if(r.ref){
+      await rpc('admin_bonif_vincular',{p_cliente:cliente==='general'?null:cliente,p_edicion:ficha.edicion,p_producto:r.producto,
+       p_ref:r.ref,p_porcentaje:numero(r.bonif),p_por_caja:r.caja,p_previa:r.version,p_version:r.op});
+      delete r.ref;delete r.anterior;
+     }else await rpc('admin_bonif_panel_guardar',{p_cliente:cliente==='general'?null:cliente,p_general:cliente==='general',p_costo:numero(r.costo),p_por_caja:r.caja,p_edicion:ficha.edicion,p_producto:r.producto,p_modo:r.modo,p_iva:Number(r.iva)||null,p_lista:numero(r.lista),p_lista_neta:false,p_valor:numero(r.modo==='precio'?r.precio:r.bonif),p_previa:r.version,p_version:r.op});
      r.version=r.op;r.op=null;r.origen='';pendientes.delete(k);
-     const tr=tbody.querySelector('[data-clave="'+CSS.escape(k)+'"]');tr.classList.remove('bc-modificada');tr.querySelector('.bc-historial')?.remove();
+     const tr=tbody.querySelector('[data-clave="'+CSS.escape(k)+'"]');tr.classList.remove('bc-modificada');if(r.fuente)tr.querySelector('[data-bc-enlace]')?.remove();tr.querySelector('.bc-historial')?.remove();
      document.dispatchEvent(new CustomEvent('bonificacion-guardada',{detail:cliente}));
     }
    }catch(error){aviso=(error.message||'No se pudieron guardar los cambios.')+' Las filas pendientes siguen en la tabla.';}
    finally{escrituras.delete(cliente);terminar();guardando=false;el.querySelectorAll('input,select,button').forEach(x=>x.disabled=false);estado(aviso);}
+    if(!pendientes.size&&primerVinculo&&el.isConnected&&actual===sesion){
+     await montar(el,cliente,panel);
+     const nuevoEstado=el.querySelector('.bc-pie [role=status]');if(nuevoEstado)nuevoEstado.textContent=aviso;
+    }
   };
  }
  async function abrir(el,preferido){
