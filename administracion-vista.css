@@ -147,3 +147,28 @@
  .bc-previa button{grid-column:1/-1}
  #admin-modal .bc-resultados button{padding:10px;font-size:13px}
 }
+
+#admin-modal .bc-alta[hidden],#admin-modal .bc-modo-manual>:is(input,.bc-resultados,.bc-previa,small){display:none!important}
+#admin-modal .bc-selector.bc-modo-manual{height:auto}
+.bc-selector .bc-alta{flex-direction:column;align-items:stretch;border:0}
+.bc-modos{display:flex;padding:4px;background:#edf4ef;border-radius:12px}
+#admin-modal .bc-modos button{flex:1;border:0;border-radius:9px;color:#31564b;background:transparent;cursor:pointer;font:600 14px var(--m-fuente);min-height:38px}
+#admin-modal .bc-modos button[aria-pressed=true]{background:#186151;color:white}
+.bc-ayuda{color:#4c675e;font-size:12px;margin:0 0 10px}
+#adm-bonificaciones .bc-grilla thead th:last-child{width:8%;text-align:center}
+#adm-bonificaciones .bc-grilla tbody th:has(.bc-acciones){position:relative;padding-right:34px}
+.bc-acciones{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0}
+.bc-acciones:has(button:only-child){margin:0}
+#admin-modal .bc-acciones button{border:0;cursor:pointer;background:#edf6f1;color:#185c4c;border-radius:7px;font:650 12px var(--m-fuente);padding:5px 6px}
+#admin-modal .bc-acciones button[data-bc-accion=eliminar]{position:absolute;right:4px;top:6px;width:28px;height:28px;background:#fff1ef;color:#a63331;font:20px/1 sans-serif;padding:0}
+#admin-modal .bc-acciones button:hover{filter:brightness(.94)}
+#admin-modal :is(.bc-switch,.pe-switch){position:relative;display:inline-flex;gap:5px;align-items:center;min-height:36px;cursor:pointer;font:600 12px var(--m-fuente);color:#51675e}
+#admin-modal :is(.bc-switch,.pe-switch) input[type=checkbox]{position:absolute;inset:0;height:100%!important;width:100%!important;margin:0;opacity:0;cursor:pointer;z-index:1}
+:is(.bc-switch,.pe-switch) input+span{display:block;background:#a0afa9;border-radius:16px;width:34px;height:20px;padding:3px;box-sizing:border-box}
+:is(.bc-switch,.pe-switch) input+span:after{display:block;content:"";background:white;width:14px;height:14px;border-radius:50%}
+:is(.bc-switch,.pe-switch) input:checked+span{background:#117658}
+:is(.bc-switch,.pe-switch) input:checked+span:after{transform:translateX(14px)}
+:is(.bc-switch,.pe-switch) input:focus-visible+span{outline:2px solid #3571ab;outline-offset:2px}
+:is(.bc-switch,.pe-switch) b:after{content:"No"}
+:is(.bc-switch,.pe-switch) input:checked~b:after{content:"Sí";color:#117658}
+:is(.bc-switch,.pe-switch):has(input:disabled){opacity:.6}

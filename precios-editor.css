@@ -48,3 +48,36 @@
   .pe-footer button { flex:1; font-size:12px; }
   .pe-message { font-size:12px; }
 }
+
+#adm-precios{container-type:inline-size;color:#213f38}
+.pe-tools{align-items:end}
+.pe-tools label{display:grid;gap:5px;min-width:0;font:650 12px var(--m-fuente);color:#476356}
+.pe-tools label:first-child{flex:1 1 215px}
+.pe-tools label:not(:first-child){flex:0 1 145px}
+#adm-precios .pe-tools :is(input,select){width:100%;min-width:0;max-width:none;border:1px solid #bad3c7;color:#21483b;font:500 14px var(--m-fuente);min-height:40px}
+.pe-tools a{padding:10px 3px;color:#15604d}
+#adm-precios .pe-list{border-color:#bfd9ca;border-radius:14px}
+.pe-list table{min-width:0;font-size:14px}
+.pe-list thead th{background:#e9f2ec;color:#456153;padding:12px 7px;font-size:12px}
+.pe-list th:first-child{width:26%;padding-left:13px}
+.pe-list th:nth-child(5){width:10%}
+.pe-list tbody th,.pe-list td{border-color:#dceae2;padding:11px 7px}
+.pe-number{border-radius:8px;border-color:#bdd5c8}
+#adm-precios .pe-number input{color:#20483b;font:600 14px var(--m-fuente);background:transparent;border:none}
+.pe-number:has(input:disabled){background:#edf6f0}
+.pe-list small,.pe-list .pe-row-status,.pe-help{font-size:12px;color:#50695c}
+#adm-precios .pe-footer .primario{background:#186151;color:white}
+@container(max-width:850px){
+ .pe-tools label:first-child{flex-basis:100%}
+ .pe-tools label:not(:first-child){flex:1 1 40%}
+ .pe-list table,.pe-list tbody{display:block}
+ .pe-list thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .pe-list tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px;border-bottom:1px solid #bfd9ca}
+ .pe-list tbody tr :is(th,td){position:static;width:auto;border:0;padding:0;text-align:left}
+ .pe-list tbody tr :is(th,.pe-row-status,.pe-empty){grid-column:1/-1}
+ .pe-list td[data-label]:before{content:attr(data-label);display:block;font-size:12px;color:#496454;margin-bottom:4px}
+ .pe-row-status:empty{display:none}
+ .pe-tools{gap:5px}
+ #adm-precios .pe-tools :is(button,a){font-size:12px;min-height:30px;padding:5px}
+ .pe-help{font-size:11px}
+}

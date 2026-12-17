@@ -28,7 +28,7 @@ async function open(page, options={}) {
     }
     await route.fulfill({json:{ok:true,datos:data}});
   });
-  await page.route('**/editor-prueba',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="marca/tokens.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="precios-editor.css"></head><body style="margin:0;font-family:var(--m-fuente)"><main id="admin-modal" style="height:95vh;max-width:1400px;margin:15px auto"><h1>Lista de precios</h1><section id="adm-precios" style="height:80vh;padding:16px"></section></main><script>window.sb={auth:{getSession:async()=>({data:{session:{access_token:'test.jwt.signature',user:{id:'oscar'}}}})}};window.GestionUI={admin:()=>true};</script><script src="precios-editor.js"></script><script>PreciosEditor.abrir();</script></body></html>`}));
+  await page.route('**/editor-prueba',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="marca/tokens.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="precios-editor.css"><link rel="stylesheet" href="administracion-vista.css"></head><body style="margin:0;font-family:var(--m-fuente)"><main id="admin-modal" style="height:95vh;max-width:1400px;margin:15px auto"><h1>Lista de precios</h1><section id="adm-precios" style="height:80vh;padding:16px"></section></main><script>window.sb={auth:{getSession:async()=>({data:{session:{access_token:'test.jwt.signature',user:{id:'oscar'}}}})}};window.GestionUI={admin:()=>true};</script><script src="precios-editor.js"></script><script>PreciosEditor.abrir();</script></body></html>`}));
   await page.goto('http://127.0.0.1:4173/editor-prueba');
   await expect(page.locator('#pe-message')).toHaveText(state.products.length+' productos en la lista original');
   return state;
@@ -141,19 +141,23 @@ test('731 productos usan páginas livianas y conservan borradores al buscar y pa
   await expect(page.locator('#pe-pending')).toHaveText('2 filas sin guardar');
   await page.getByRole('searchbox',{name:'Buscar precio'}).fill('');
   await expect(cell(page,'Precio por kilo','Producto 0')).toHaveValue('25000');
+  await page.locator('#pe-filter').selectOption('pendientes');
+  await expect(page.locator('#pe-body tr')).toHaveCount(2);
+  await page.locator('[data-pe=clear]').click();
+  await expect(page.locator('#pe-body tr')).toHaveCount(50);
   await save(page).click();
   await expect(page.locator('#pe-message')).toHaveText('2 filas guardadas en Sheets.');
   expect(s.writes.map(w=>w.identidad.codigo)).toEqual(['D0','D50']);
   await page.screenshot({path:testInfo.outputPath('grilla-731.png')});
 });
-test('en el teléfono se edita en la misma grilla con desplazamiento horizontal',async({page},testInfo)=>{
+test('en el teléfono se edita por tarjetas sin desplazamiento horizontal',async({page},testInfo)=>{
   await page.setViewportSize({width:390,height:844});
   await open(page);
   await cell(page,'Precio por kilo','CUADRADA').fill('20100');
   await save(page).click();
   await expect(page.locator('#pe-message')).toHaveText('1 fila guardada en Sheets.');
   expect(await page.locator('#adm-precios').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
-  expect(await page.locator('#pe-list').evaluate(e=>e.scrollWidth>e.clientWidth)).toBe(true);
+  expect(await page.locator('#pe-list').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
   await page.screenshot({path:testInfo.outputPath('grilla-celular.png')});
 });
 test('actualizar bloquea la edición durante la lectura y los valores equivalentes no ensucian la fila',async({page})=>{
