@@ -81,3 +81,15 @@
  #adm-precios .pe-tools :is(button,a){font-size:12px;min-height:30px;padding:5px}
  .pe-help{font-size:11px}
 }
+
+.pe-modes{display:flex;gap:4px;background:#edf4ef;border-radius:12px;padding:4px;margin-bottom:12px;align-self:start;flex:none}
+#adm-precios .pe-modes button{border:0;border-radius:9px;color:#31564b;background:transparent;cursor:pointer;font:650 14px var(--m-fuente);min-height:38px;padding:5px 14px}
+#adm-precios .pe-modes button[aria-pressed=true]{background:#186151;color:white}
+.pe-sale{color:#136243;font-size:15px;font-variant-numeric:tabular-nums}
+.pe-base .pe-list td:nth-child(5){text-align:center}
+.pe-base .pe-list tbody td:nth-child(4){background:#eff8f1}
+@container(max-width:850px){
+ #adm-precios .pe-modes button{font-size:12px;padding:4px 8px}
+ .pe-base .pe-list tbody tr td:nth-child(5){text-align:left}
+ .pe-base .pe-list tbody tr td:nth-child(4){border-radius:6px;padding:4px}
+}

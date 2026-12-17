@@ -1,10 +1,12 @@
 # Editor de precios
 
-La pestaña Lista de precios de Administración escribe en G, H, I y K de la hoja Lista del archivo original. Los códigos Dubix y las presentaciones determinan la fila en cada guardado. Los productos sin código o con coincidencias idénticas repetidas requieren revisión en Sheets. Las celdas con fórmula se muestran y conservan su cálculo.
+La vista Costos y márgenes lee la pestaña 1 y guarda en I o en H cuando I calcula el IVA del 21 %. Las fórmulas especiales de costo se conservan. El margen sobre venta se guarda en J como costo dividido por la fracción restante. Solo se reemplazan fórmulas reconocidas de la propia fila y solo si cambia el margen. Una modificación de costo por sí sola conserva J. La app revisa la lista abierta cada 60 a 90 segundos si no hay borradores.
+
+La vista Publicación escribe en G, H, I y K de la hoja Lista del archivo original. Los códigos Dubix y las presentaciones determinan la fila en cada guardado. Los productos sin código o con coincidencias idénticas repetidas requieren revisión en Sheets. Las celdas con fórmula se muestran y conservan su cálculo.
 
 La grilla permite editar varias filas y guardarlas con un solo botón. Presenta 50 filas por página y conserva los borradores al filtrar, paginar y reabrir el panel con el mismo usuario. La carga se reutiliza hasta un minuto; Actualizar vuelve a leer Sheets. Cada fila conserva su versión y operación. El guardado valida todos los borradores primero, escribe secuencialmente y se detiene ante un error; las filas confirmadas se retiran del pendiente y los reintentos conservan la operación cuya respuesta se perdió. Los borradores quedan en memoria y no sobreviven a recargar la página.
 
-El servicio verifica la sesión de Supabase y `stock_es_admin` en cada solicitud. El código público de la app contiene únicamente la URL del servicio. La propiedad de Apps Script `SUPABASE_ANON_KEY` corresponde al mismo proyecto de la app.
+El servicio verifica la sesión de Supabase y los permisos de precios de `marcial_mi_puesto` en cada solicitud. El código público de la app contiene únicamente la URL del servicio. La propiedad de Apps Script `SUPABASE_ANON_KEY` corresponde al mismo proyecto de la app.
 
 Proyecto de Apps Script `1NtKGfw4oOhuPMh5VtAmF_nBc7KeC2khgjc_BbEUyXWaFo5W3RV90UjNt`.
 

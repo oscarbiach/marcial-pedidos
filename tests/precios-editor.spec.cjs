@@ -11,7 +11,7 @@ async function open(page, options={}) {
   await page.route('https://script.google.com/**',async route=>{
     const body=route.request().postDataJSON();
     let data;
-    if(body.accion==='listar') {state.reads++; if(state.holdList) await state.holdList; data={productos:state.products};}
+    if(body.accion==='listar') {state.reads++; if(state.holdList) await state.holdList; data={productos:state.products,origen:options.base?body.origen:'Lista'};}
     if(body.accion==='estado') {const p=state.products.find(p=>p.identidad.codigo===body.identidad.codigo);data={coincide:true,publicar:p.precios.publicar,version:p.version};}
     if(body.accion==='historial') data=state.history;
     if(body.accion==='guardar') {
@@ -20,7 +20,7 @@ async function open(page, options={}) {
       if(state.operations.has(body.operacion))data=state.operations.get(body.operacion);
       else {
         const p=state.products.find(p=>p.identidad.codigo===body.identidad.codigo),before=clone(p.precios);
-        Object.assign(p.precios,body.cambios);p.version+='x';
+        Object.assign(p.precios,body.cambios);if(p.base)p.precios.venta=p.precios.costo/(1-p.precios.margen/100);p.version+='x';
         data={guardado:true,producto:clone(p)};state.operations.set(body.operacion,data);
         state.history.push({nombre:p.identidad.nombre,en:'2026-12-02T15:00:00Z',autor:'Oscar',antes:before,despues:clone(p.precios),campos:Object.keys(body.cambios)});
       }
@@ -188,4 +188,17 @@ test('reabrir conserva borradores y reutiliza datos sin duplicar eventos; otro u
   await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('21500,00');
   await expect(save(page)).toBeDisabled();
   expect(s.reads).toBe(2);
+});
+
+test('Hoja 1 permite previsualizar y guardar costo y margen sin perder borradores',async({page},info)=>{
+ const s=await open(page,{base:true,products:[{...initial[0],base:true,medida:'kg',precios:{costo:800,margen:20,venta:1000}}]});
+ const costo=page.getByLabel('Costo con IVA · CUADRADA'), margen=page.getByLabel('Margen · CUADRADA');
+ await costo.fill('900');await margen.fill('25');
+ await expect(page.locator('.pe-sale')).toContainText('1.200,00');
+ await page.screenshot({path:info.outputPath('costos.png')});
+ await page.locator('[data-source=Lista]').click();await expect(costo).toHaveValue('900');
+ await margen.fill('100');await save(page).click();expect(s.writes).toHaveLength(0);
+ await margen.fill('25');await save(page).click();
+ await expect(page.locator('.pe-row-status')).toContainText('Guardado en Hoja 1');
+ expect(s.writes[0].origen).toBe('1');expect(s.writes[0].cambios).toEqual({costo:900,margen:25});
 });
