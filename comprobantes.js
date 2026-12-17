@@ -11,7 +11,6 @@ const displayClient=r=>r.cliente||(automatic(r)&&r.chat?'Chat: '+r.chat:'Sin ide
 const status=r=>r.eliminado_en?'<span class="pending">En papelera</span>':r.revisar?'<span class="pending">Por revisar</span>':'<span class="ok">Confirmado</span>';
 const table=()=>sb.from('marcial_comprobantes'), bucket=()=>sb.storage.from('marcial-comprobantes');
 let timer,rows=[],selected,url,session=0,busy=false;
-function release(){if(url)URL.revokeObjectURL(url);url=null}
 function notice(s){$('.notice').textContent=s}
 function draw(){
  const q=$('input[type=search]').value.trim().toLowerCase(),date=$('nav [type=date]').value,filter=$('select').value;
@@ -28,25 +27,61 @@ function draw(){
 const required=['cliente','importe','moneda','fecha','transaccion'];
 const missing=r=>required.filter(k=>!r[k]);
 function filesHTML(r){
- return '<div class="line">'+r.archivos.map((path,i)=>'<button type="button" data-file="'+i+'">Ver '+(path.endsWith('.pdf')?'PDF':'foto')+' '+(i+1)+'</button>').join('')+'</div><div class="preview"></div>';
+ if(!r.archivos?.length||window.PuestosMarcial?.permite('comprobantes.archivos')===false)return '';
+ const tabs=r.archivos.length>1?r.archivos.map((path,i)=>'<button type="button" data-file="'+i+'" aria-pressed="false">'+(path.endsWith('.pdf')?'PDF':'Foto')+' '+(i+1)+'</button>').join(''):'';
+ return '<div class="cp-files"><div class="line cp-tabs">'+tabs+'</div><div class="preview" aria-live="polite"></div></div>';
+}
+let fileTurn=0,expanded=null;
+function release(){
+ fileTurn++;
+ if(expanded){expanded.close();expanded.remove();expanded=null}
+ if(url)URL.revokeObjectURL(url);url=null;
 }
 function bindFiles(r,root){
- if(window.PuestosMarcial?.permite('comprobantes.archivos')===false)return;
- root.querySelectorAll('[data-file]').forEach(b=>b.onclick=async()=>{
-  const dest=root.querySelector('.preview'),path=r.archivos[b.dataset.file];
-  const ticket=crypto.randomUUID();dest.dataset.ticket=ticket;dest.textContent='Abriendo…';
-  const {data,error}=await bucket().download(path);
-  if(!dest.isConnected||dest.dataset.ticket!==ticket)return;
-  if(!permitido()||window.PuestosMarcial?.permite('comprobantes.archivos')===false){
-   dest.replaceChildren();release();return
+ const dest=root.querySelector?.('.preview');
+ if(!dest?.isConnected||!r.archivos?.length||!bancoOK())return;
+ const buttons=root.querySelectorAll('[data-file]');
+ async function open(i){
+  if(!bancoOK()||!dest.isConnected)return;
+  release();const turn=fileTurn,path=r.archivos[i];
+  buttons.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.file===i)));
+  dest.innerHTML='<div class="cp-loading">Cargando original…</div>';
+  try{
+   const {data,error}=await bucket().download(path);
+   if(turn!==fileTurn||!dest.isConnected||!bancoOK())return;
+   if(error||!data)throw Error();
+   showFile(data,path,dest);
+  }catch{
+   if(turn!==fileTurn||!dest.isConnected||!bancoOK())return;
+   dest.innerHTML='<p>No se pudo abrir el original.</p><button type="button">Reintentar</button>';
+   dest.querySelector('button').onclick=()=>open(i);
   }
-  if(error){dest.textContent='No se pudo abrir el original.';return}
-  showFile(data,path,dest);
- });
+ }
+ buttons.forEach(b=>b.onclick=()=>open(+b.dataset.file));
+ void open(0);
 }
 function showFile(blob,name,dest){
- release();url=URL.createObjectURL(blob);
- dest.innerHTML=(blob.type==='application/pdf'||name.endsWith('.pdf')?'<iframe title="Comprobante PDF" src="'+url+'"></iframe>':'<img alt="Comprobante" src="'+url+'">')+'<a href="'+url+'" download="'+esc(name)+'">Descargar original</a>';
+ release();
+ const pdf=blob.type==='application/pdf'||/\.pdf$/i.test(name);
+ url=URL.createObjectURL(pdf?blob.slice(0,blob.size,'application/pdf'):blob);
+ const media=pdf?'<iframe title="Comprobante PDF" src="'+url+'#view=FitH"></iframe>':'<img alt="Comprobante de transferencia" src="'+url+'">';
+ dest.innerHTML='<div class="cp-tools"><button type="button" class="cp-expand">Ampliar</button><a href="'+url+'" download="'+esc(name)+'">Descargar original</a></div><div class="cp-media">'+media+'</div>';
+ function enlarge(){
+  if(!dest.isConnected||!bancoOK()||expanded)return;
+  const dlg=document.createElement('dialog');expanded=dlg;
+  dlg.className='cp-lightbox';dlg.setAttribute('aria-label','Original del comprobante');
+  dlg.innerHTML='<div class="cp-tools">'+(pdf?'':'<button type="button" class="cp-zoom">Zoom +</button>')+'<button type="button" autofocus class="cp-close">Cerrar ×</button></div><div class="cp-media">'+media+'</div>';
+  dest.append(dlg);
+  dlg.onclose=()=>{if(expanded===dlg)expanded=null;dlg.remove()};
+  dlg.querySelector('.cp-close').onclick=()=>dlg.close();
+  if(!pdf){
+   const zoom=dlg.querySelector('.cp-zoom');
+   zoom.onclick=dlg.querySelector('img').onclick=()=>{zoom.textContent=dlg.classList.toggle('zoomed')?'Ajustar':'Zoom +'};
+  }
+  dlg.showModal();
+ }
+ dest.querySelector('.cp-expand').onclick=enlarge;
+ if(!pdf)dest.querySelector('img').onclick=enlarge;
 }
 async function update(r,changes,message){
  if(busy)return;
@@ -151,16 +186,17 @@ function detail(r){
  release();selected=r?.registro;draw();
  const a=$('article');
  if(!r){a.innerHTML='<h2>Sin selección</h2><p>Elegí un comprobante de la lista o agregá uno nuevo.</p>';return}
- const needs=missing(r);
+ const needs=missing(r),original=filesHTML(r);
  const actions=r.eliminado_en?'<button class="primary" id="cp-restore">Restaurar comprobante</button>':
  (r.revisar?'<button class="confirm" id="cp-confirm">✓ Confirmar comprobante</button>':'')+'<button id="cp-edit">Editar</button><button class="danger" id="cp-delete">Eliminar</button>';
- a.innerHTML=`<div class="line"><h2 class="push">${esc(displayClient(r))}</h2>${status(r)}</div>
+ a.scrollTop=0;
+ a.innerHTML=`<div class="cp-inspect">${original}<div class="cp-info"><div class="line"><h2 class="push">${esc(displayClient(r))}</h2>${status(r)}</div>
  <h2 class="amount">${esc(money(r))}</h2>
- ${r.revisar&&!r.eliminado_en?'<div class="hint">'+(needs.length?'Para confirmar completá '+needs.map(k=>fields[k]).join(', ')+'.':'Revisá el original y confirmá los datos para incluirlo en el total.')+'</div>':''}
+ ${r.revisar&&!r.eliminado_en&&needs.length?'<small class="cp-missing">Falta completar · '+needs.map(k=>fields[k]).join(', ')+'</small>':''}
  <div class="line actions">${actions}</div><div class="question"></div>
  <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda'].includes(k)&&!(k==='chat'&&automatic(r)&&!r.cliente)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
- ${automatic(r)?`<p class="hint">${r.cliente?'':'Identificá al cliente por el chat. El ordenante puede ser otra persona. '}Verificá el cliente, el destinatario y el importe contra el original. Confirmar no acredita fondos.</p>`:''}
- <div id="cp-banco"></div>${filesHTML(r)}<details><summary>Datos del registro</summary><small>Registro ${esc(r.registro)}</small><small>La confirmación valida los datos del comprobante. La acreditación se comprueba en el banco.</small></details>`;
+
+ <div id="cp-banco"></div><details><summary>Datos del registro</summary><small>Registro ${esc(r.registro)}</small><small>La confirmación valida los datos del comprobante. La acreditación se comprueba en el banco.</small></details></div></div>`;
  bindFiles(r,a);
  if(r.eliminado_en){$('#cp-restore').onclick=()=>update(r,{eliminado_en:null},'Comprobante restaurado.');return}
  if(bancoOK())void bancos($('#cp-banco'),r);
@@ -319,17 +355,17 @@ function edit(r,complete=false){
  function exit(){release();pane.replaceChildren();pane.hidden=true;$('.workspace').hidden=false;$('header').hidden=false}
  $('#cp-cancel').onclick=()=>{if(!busy){exit();detail(r||draw()[0])}};
  if(r&&!r.revisar)form.dataset.confirmado='si';
- if(r&&window.PuestosMarcial?.permite('comprobantes.archivos')!==false){bindFiles(r,pane);pane.querySelector('[data-file]')?.click()}
+ if(r&&window.PuestosMarcial?.permite('comprobantes.archivos')!==false){bindFiles(r,pane)}
  else{
   const picker=form.querySelector('[type=file]'),drop=$('.drop');
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
   drop.ondragleave=()=>drop.classList.remove('over');
   drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');picker.files=e.dataTransfer.files;picker.onchange()};
   picker.onchange=()=>{
-   release();$('.preview').replaceChildren();$('.picks').replaceChildren();
+   release();pane.querySelector('.preview').replaceChildren();$('.picks').replaceChildren();
    for(const f of picker.files){
     const b=document.createElement('button');b.type='button';b.textContent=f.name;
-    b.onclick=()=>showFile(f,f.name,$('.preview'));$('.picks').append(b);
+    b.onclick=()=>showFile(f,f.name,pane.querySelector('.preview'));$('.picks').append(b);
    }
    $('.picks button')?.click();
   };
@@ -396,7 +432,7 @@ function start(){
  };
  $('nav').oninput=()=>{notice('');detail(draw()[0])};
  $('.stats').onclick=e=>{const b=e.target.closest('button');if(b){$('select').value=b.dataset.f;$('nav').oninput()}};
- $('.rows').onclick=e=>{const b=e.target.closest('button');if(b&&!busy){notice('');detail(rows.find(r=>r.registro===b.dataset.r))}};
+ $('.rows').onclick=e=>{const b=e.target.closest('button');if(b&&!busy){notice('');detail(rows.find(r=>r.registro===b.dataset.r));if(window.matchMedia?.('(max-width: 900px)').matches)$('article').scrollIntoView({block:'start'})}};
  load();
 }
 window.Comprobantes={abrir:start,cerrar:close,permitido};
