@@ -4,10 +4,10 @@ const d=document.getElementById('cp-panel');
 const $=s=>d.querySelector(s), esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'});
 const key=s=>String(s||'').replace(/\s/g,'').toUpperCase();
-const fields={cliente:'Cliente / negocio',transaccion:'ID de transacción',importe:'Importe',moneda:'Moneda',fecha:'Fecha de transferencia',hora:'Hora',ordenante:'Ordenante',destinatario:'Destinatario',origen:'Banco de origen',destino:'Banco de destino',recibido:'Recibido en WhatsApp',chat:'Chat de origen',otros:'Otros datos y texto completo'};
+const fields={cliente:'Cliente / negocio',transaccion:'ID de transacción',importe:'Importe',moneda:'Moneda',fecha:'Fecha de transferencia',hora:'Hora',ordenante:'Ordenante',destinatario:'Destinatario',origen:'Banco de origen',destino:'Banco de destino',recibido:'Fecha de recepción',chat:'Chat de origen',otros:'Otros datos y texto completo'};
 const money=r=>r.importe==null?'Sin importe':(r.moneda||'—')+' '+Number(r.importe).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const automatic=r=>r.captura_kapso===true;
-const displayClient=r=>r.cliente||(automatic(r)&&r.chat?'Sin identificar · '+r.chat:'Sin identificar');
+const displayClient=r=>r.cliente||(automatic(r)&&r.chat?'Chat: '+r.chat:'Sin identificar');
 const status=r=>r.eliminado_en?'<span class="pending">En papelera</span>':r.revisar?'<span class="pending">Por revisar</span>':'<span class="ok">Confirmado</span>';
 const table=()=>sb.from('marcial_comprobantes'), bucket=()=>sb.storage.from('marcial-comprobantes');
 let timer,rows=[],selected,url,session=0,busy=false;
@@ -15,13 +15,13 @@ function release(){if(url)URL.revokeObjectURL(url);url=null}
 function notice(s){$('.notice').textContent=s}
 function draw(){
  const q=$('input[type=search]').value.trim().toLowerCase(),date=$('nav [type=date]').value,filter=$('select').value;
- const list=rows.filter(r=>(!date||r.recibido===date)&&(!q||Object.keys(fields).some(k=>String(r[k]??'').toLowerCase().includes(q))||key(r.transaccion).includes(key(q))));
+ const list=rows.filter(r=>(!date||r.recibido===date)&&(!q||[...Object.keys(fields),'chat_telefono'].some(k=>String(r[k]??'').toLowerCase().includes(q))||key(r.transaccion).includes(key(q))));
  const active=list.filter(r=>!r.eliminado_en);
  const shown=filter==='trash'?list.filter(r=>r.eliminado_en):active.filter(r=>!filter||(r.revisar?'rev':'ok')===filter);
  const valid=active.filter(r=>!r.revisar), totals=new Map();
  for(const r of valid)totals.set(r.moneda,(totals.get(r.moneda)||0)+Math.round(r.importe*100));
  $('.stats').innerHTML='<button data-f="">Total confirmado<b>'+([...totals].map(([moneda,v])=>esc(money({moneda,importe:v/100}))).join('<br>')||'—')+'</b></button><button data-f="ok">Confirmados<b>'+valid.length+'</b></button><button data-f="rev">Por revisar<b>'+(active.length-valid.length)+'</b></button><button data-f="trash">Papelera<b>'+(list.length-active.length)+'</b></button>';
- $('.rows').innerHTML=shown.map((r,i)=>`<button class="row" data-r="${r.registro}" aria-pressed="${selected===r.registro}" style="animation-delay:${Math.min(i,8)*20}ms"><span class="avatar">${esc((r.cliente||'?').slice(0,2).toUpperCase())}</span><span>${esc(displayClient(r))}<small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small><small>${esc(r.hora?.slice(0,5)||r.recibido)} · ${esc(r.transaccion||'ID pendiente')}</small></span><span class="right">${esc(money(r))}<small>${automatic(r)?'WhatsApp · ':''}${status(r)}</small></span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
+ $('.rows').innerHTML=shown.map((r,i)=>`<button class="row" data-r="${r.registro}" aria-pressed="${selected===r.registro}" style="animation-delay:${Math.min(i,8)*20}ms"><span class="avatar">${esc((r.cliente||'?').slice(0,2).toUpperCase())}</span><span>${esc(displayClient(r))}${r.cliente&&r.chat?'<small>Chat: '+esc(r.chat)+'</small>':''}<small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small><small>${esc(r.hora?.slice(0,5)||r.recibido)} · ${esc(r.transaccion||'ID pendiente')}</small></span><span class="right">${esc(money(r))}<small>${status(r)}</small></span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
  d.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.f===filter)));
  return shown;
 }
@@ -71,8 +71,8 @@ function detail(r){
  <h2 class="amount">${esc(money(r))}</h2>
  ${r.revisar&&!r.eliminado_en?'<div class="hint">'+(needs.length?'Para confirmar completá '+needs.map(k=>fields[k]).join(', ')+'.':'Revisá el original y confirmá los datos para incluirlo en el total.')+'</div>':''}
  <div class="line actions">${actions}</div><div class="question"></div>
- <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda'].includes(k)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
- ${automatic(r)?`<p class="hint">Capturado por WhatsApp. ${r.cliente?'':'Identificá al cliente por el chat. El ordenante puede ser otra persona. '}Verificá el cliente, el destinatario y el importe contra el original. Confirmar no acredita fondos.</p>`:''}
+ <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda'].includes(k)&&!(k==='chat'&&automatic(r)&&!r.cliente)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
+ ${automatic(r)?`<p class="hint">${r.cliente?'':'Identificá al cliente por el chat. El ordenante puede ser otra persona. '}Verificá el cliente, el destinatario y el importe contra el original. Confirmar no acredita fondos.</p>`:''}
  ${filesHTML(r)}<details><summary>Datos del registro</summary><small>Registro ${esc(r.registro)}</small><small>La confirmación valida los datos del comprobante. La acreditación se comprueba en el banco.</small></details>`;
  bindFiles(r,a);
  if(r.eliminado_en){$('#cp-restore').onclick=()=>update(r,{eliminado_en:null},'Comprobante restaurado.');return}
@@ -224,7 +224,7 @@ function edit(r,complete=false){
  <div class="columns"><div class="card original"><h3>Original</h3>${r?filesHTML(r):'<label class="drop"><strong>＋ Elegir fotos o PDF</strong><span>Arrastrá los archivos acá o tocá para buscar</span><small>Hasta 12 archivos de 15 MB cada uno</small><input type="file" multiple required accept="image/jpeg,image/png,image/webp,application/pdf"></label><div class="line picks"></div><div class="preview"></div>'}</div>
  <div class="card"><h3>Datos de la transferencia</h3><div class="grid">${required.map(input).join('')}</div>
  <details><summary>Titulares, bancos y hora</summary><div class="grid">${['ordenante','destinatario','origen','destino','hora'].map(input).join('')}</div></details>
- <details><summary>WhatsApp y otros datos</summary><div class="grid">${['recibido','chat','otros'].map(input).join('')}</div></details>
+ <details><summary>Chat y otros datos</summary><div class="grid">${['recibido','chat','otros'].map(input).join('')}</div></details>
  <p role="alert"></p><footer><button class="confirm" type="submit">✓ Guardar y confirmar</button><button type="submit" value="rev">Guardar por revisar</button></footer></div></div></form>`;
  const form=$('form'),alert=form.querySelector('[role=alert]');
  function exit(){release();pane.replaceChildren();pane.hidden=true;$('.workspace').hidden=false;$('header').hidden=false}
