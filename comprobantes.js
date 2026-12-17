@@ -41,9 +41,85 @@ function filesHTML(r){
  const tabs=r.archivos.length>1?r.archivos.map((path,i)=>'<button type="button" data-file="'+i+'" aria-pressed="false">'+(path.endsWith('.pdf')?'PDF':'Foto')+' '+(i+1)+'</button>').join(''):'';
  return '<div class="cp-files"><div class="line cp-tabs">'+tabs+'</div><div class="preview" aria-live="polite"></div></div>';
 }
+// Se descarga únicamente el lector. Los bytes privados se renderizan en este navegador.
+let pdfReader,docTask;
+async function reader(){
+ if(!pdfReader)pdfReader=(async()=>{
+  async function moduleUrl(file,digest){
+   for(const host of ['https://cdn.jsdelivr.net/npm/','https://unpkg.com/']){
+    try{
+     const res=await fetch(host+'pdfjs-dist@5.4.624/legacy/build/'+file,{credentials:'omit',referrerPolicy:'no-referrer',integrity:'sha256-'+digest,signal:AbortSignal.timeout(9000)});
+     if(res.ok)return URL.createObjectURL(new Blob([await res.arrayBuffer()],{type:'text/javascript'}));
+    }catch{}
+   }
+   throw Error('lector');
+  }
+  const [src,worker]=await Promise.all([moduleUrl('pdf.min.mjs','JGsIj0FDWWN+ZAN1Oh6BXKpL0g6cZFvkte9MifQFqvo='),moduleUrl('pdf.worker.min.mjs','iLKaZW7PCxBMLvG2IL4JnFI74qV/J/u4pCvaxrjJpMA=')]);
+  try{const lib=await import(src);lib.GlobalWorkerOptions.workerSrc=worker;return lib}
+  finally{URL.revokeObjectURL(src)}
+ })().catch(e=>{pdfReader=null;throw e});
+ return pdfReader;
+}
+async function miniPDF(blob,box,turn,open){
+ const active=()=>turn===fileTurn&&box.isConnected&&bancoOK();
+ try{
+  const [lib,data]=await Promise.all([reader(),blob.arrayBuffer()]);
+  if(!active())return;
+  const task=docTask=lib.getDocument({data:new Uint8Array(data),isEvalSupported:false,useWasm:false,enableXfa:false,stopAtErrors:false});
+  task.onPassword=()=>{if(active())box.textContent='PDF protegido · Usá Ampliar';void task.destroy().catch(()=>{})};
+  const pdf=await task.promise;
+  let page=1;
+  async function render(n){
+   if(!active())return;
+   const sheet=await pdf.getPage(n),base=sheet.getViewport({scale:1});
+   if(!active())return;
+   const view=sheet.getViewport({scale:1200/Math.max(base.width,base.height)});
+   const canvas=document.createElement('canvas');
+   canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
+   canvas.setAttribute('aria-label','Comprobante · página '+n+' de '+pdf.numPages);
+   canvas.onclick=open;
+   await sheet.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise;
+   sheet.cleanup();
+   if(!active())return;
+   box.replaceChildren(canvas);page=n;
+   if(pdf.numPages>1){
+    const bar=document.createElement('div');bar.className='cp-sheets';
+    bar.innerHTML='<button type="button" aria-label="Página anterior" '+(page===1?'disabled':'')+'>‹</button><span>'+page+' / '+pdf.numPages+'</span><button type="button" aria-label="Página siguiente" '+(page===pdf.numPages?'disabled':'')+'>›</button>';
+    bar.querySelectorAll('button').forEach((b,i)=>b.onclick=async()=>{
+     if(!active())return;
+     bar.querySelectorAll('button').forEach(x=>x.disabled=true);
+     try{await render(page+(i?1:-1))}catch{if(active())box.textContent='Usá Ampliar para ver el PDF.'}
+    });
+    box.append(bar);
+   }
+  }
+  await render(1);
+ }catch{
+  if(active())box.innerHTML='<iframe title="Comprobante PDF" src="'+url+'#toolbar=0&navpanes=0&view=Fit&zoom=page-fit"></iframe>';
+ }
+}
+function shareOriginal(dest,file){
+ const button=dest.querySelector('.cp-share'),msg=dest.querySelector('.cp-share-note');
+ const current=()=>dest.isConnected&&bancoOK()&&dest.closest('article')?.dataset.supplier;
+ function sync(){
+  const label=current();button.hidden=!label;
+  if(label){button.title='Elegí WhatsApp y el contacto de '+label;button.setAttribute('aria-label','Compartir con '+label)}
+ }
+ dest.onprovider=sync;sync();
+ button.onclick=async()=>{
+  if(!current())return;
+  msg.textContent='';
+  if(!navigator.share||!navigator.canShare?.({files:[file]})){
+   msg.textContent='Este navegador no permite compartir archivos. Usá Descargar y adjuntá el original en WhatsApp.';return;
+  }
+  try{await navigator.share({files:[file]})}
+  catch(e){if(e.name!=='AbortError'&&current())msg.textContent='No se pudo compartir. Podés descargar el original.'}
+ };
+}
 let fileTurn=0,expanded=null;
 function release(){
  fileTurn++;
+ if(docTask){void docTask.destroy().catch(()=>{});docTask=null}
  if(expanded){expanded.close();expanded.remove();expanded=null}
  if(url)URL.revokeObjectURL(url);url=null;
 }
@@ -74,8 +150,11 @@ function showFile(blob,name,dest){
  release();
  const pdf=blob.type==='application/pdf'||/\.pdf$/i.test(name);
  url=URL.createObjectURL(pdf?blob.slice(0,blob.size,'application/pdf'):blob);
- const media=pdf?'<iframe title="Comprobante PDF" src="'+url+'#view=FitH"></iframe>':'<img alt="Comprobante de transferencia" src="'+url+'">';
- dest.innerHTML='<div class="cp-tools"><button type="button" class="cp-expand">Ampliar</button><a href="'+url+'" download="'+esc(name)+'">Descargar original</a></div><div class="cp-media">'+media+'</div>';
+ const media=pdf?'<iframe title="Comprobante PDF" src="'+url+'#view=Fit&zoom=page-fit"></iframe>':'<img alt="Comprobante de transferencia" src="'+url+'">';
+ dest.innerHTML='<div class="cp-tools"><button type="button" class="cp-expand">Ampliar</button><a href="'+url+'" download="'+esc(name)+'">Descargar</a><button type="button" hidden class="cp-share">Compartir</button></div><div class="cp-media">'+(pdf?'Preparando vista…':media)+'</div><small class="cp-share-note" role="status"></small>';
+ const ext=pdf?'pdf':(name.split('.').pop()||'jpg').toLowerCase();
+ const mime=pdf?'application/pdf':({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[ext]||blob.type);
+ shareOriginal(dest,new File([blob],'Comprobante.'+ext,{type:mime}));
  function enlarge(){
   if(!dest.isConnected||!bancoOK()||expanded)return;
   const dlg=document.createElement('dialog');expanded=dlg;
@@ -91,7 +170,8 @@ function showFile(blob,name,dest){
   dlg.showModal();
  }
  dest.querySelector('.cp-expand').onclick=enlarge;
- if(!pdf)dest.querySelector('img').onclick=enlarge;
+ if(pdf)void miniPDF(blob,dest.querySelector('.cp-media'),fileTurn,enlarge);
+ else dest.querySelector('img').onclick=enlarge;
 }
 async function update(r,changes,message){
  if(busy)return;
@@ -143,6 +223,11 @@ async function bancos(root,r=null,cliente=null){
  const matches=candidatos(cuentas,r,x,'origen'), dest=candidatos(cuentas,r,x,'destino');
  const fuerte=dest.length===1&&dest[0].cbu&&dest[0].cbu===datos.cbu_destino;
  const posible=cuentas.find(a=>a.id===x.destino)||dest[0];
+ const article=root.closest('article');
+ if(article&&x.destino&&posible?.tipo==='proveedor'&&posible.entidad){
+  article.dataset.supplier=posible.entidad;
+  article.querySelector('.cp-files .preview')?.onprovider?.();
+ }
  const estado=x.destino?'Destino vinculado':fuerte?'Coincidencia por CBU/CVU':dest.length?'Posible destino':'Destino desconocido';
  const hist=mov.filter(m=>(m.tel&&m.tel===r.chat_telefono)||matches.some(a=>a.id===m.origen));
  const ids=new Set(hist.map(m=>m.cliente).filter(Boolean));
@@ -195,6 +280,7 @@ window.CuentasMarcial={ficha:(el,id)=>bancos(el,null,id)};
 function detail(r){
  release();selected=r?.registro;draw();
  const a=$('article');
+ delete a.dataset.supplier;
  if(!r){a.innerHTML='<h2>Sin selección</h2><p>Elegí un comprobante de la lista o agregá uno nuevo.</p>';return}
  const needs=missing(r),original=filesHTML(r);
  const actions=r.eliminado_en?'<button class="primary" id="cp-restore">Restaurar comprobante</button>':
