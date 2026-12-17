@@ -17,3 +17,5 @@ Cada solicitud conserva su identificador durante los reintentos. El bloqueo seri
 La comprobación de publicación consulta el espejo Precios Públicos. El PDF y las tarjetas web mantienen sus actualizaciones programadas. El aviso de la app confirma el espejo y distingue un cambio posterior en la fuente.
 
 Las pruebas del servicio se ejecutan con `npm run test:precios`. La prueba de interfaz está en `tests/precios-editor.spec.cjs`. Para probar escritura real, usar una copia privada con su propio historial y comprobar reintentos, cambios de posición y restauración antes de cambiar el archivo configurado en producción.
+
+Aumento masivo usa la acción guardar y el permiso precios.editar. La selección incluye las versiones de todas las filas elegidas, incluso si se cambió de filtro. La búsqueda combina rubro, nombre y código porque la hoja no identifica al proveedor en una columna propia. Se excluyen costos protegidos o en cero. El servicio verifica la selección completa, aumenta el costo de entrada en H o I redondeando a centavos y envía un único batchUpdate con el historial. J conserva su fórmula. Una respuesta incierta se reintenta con la misma operación.

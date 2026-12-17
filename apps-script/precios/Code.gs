@@ -19,7 +19,7 @@ function doGet() {
 function doPost(evento) {
   try {
     const texto = evento && evento.postData && evento.postData.contents;
-    if (!texto || texto.length > 16000) fallo_('SOLICITUD', 'Solicitud inválida.');
+    if (!texto || texto.length > 115000) fallo_('SOLICITUD', 'Solicitud inválida.');
     const solicitud = JSON.parse(texto);
     const usuario = autenticar_(solicitud.token,solicitud.accion);
     let resultado;
@@ -101,6 +101,7 @@ function productos_(valores, formulas, primeraFila) {
       bloqueados[campo] = Boolean(calculos[columna]);
     });
     productos.push({identidad: identidad, precios: precios, bloqueados: bloqueados, tipoCaja: tipoCaja,
+      filaBase:Number((String(calculos[6]).match(/'1'![$]?R[$]?(\d+)/)||[])[1])||null,
       version: hash_([identidad, original, calculos]), fila: primeraFila + indice, original: original,
       motivo: identidad.codigo ? '' : 'Falta el código Dubix. Completalo en la lista para habilitar la edición.'});
   });
@@ -133,7 +134,7 @@ function costos_(valores, formulas) {
     const precios={costo:Number.isFinite(v[col])?v[col]:null,margen:factor?Number(((1-factor)*100).toFixed(8)):null,venta:positivo(v[9])?v[9]:null};
     const bloqueados={costo:!!f[col]||!Number.isFinite(v[col])||v[col]<0,margen:!factor};
     const motivo=!factor||!(positivo(v[8])&&positivo(v[9])||v[col]===0&&v[8]===0&&v[9]===0)?'Cálculo especial. Revisá en Hoja 1.':'';
-    const p={identidad,precios,bloqueados,neto,medida,base:true,motivo,fila:n,
+    const p={identidad,precios,bloqueados,neto,medida,base:true,motivo,fila:n,filaBase:n,
       version:hash_(['1',identidad,v.slice(7,10),f.slice(7,10),medida])};
     const key=clave_(identidad);
     vistos.set(key,(vistos.get(key)||0)+1);filas.push(p);
@@ -203,11 +204,45 @@ function validarCambio_(producto, solicitud) {
   });
   return Object.keys(cambios).filter(function (campo) { return cambios[campo] !== producto.precios[campo]; });
 }
+// Un lote queda registrado junto a todos los costos en la misma operación de Sheets.
+function aumentar_(s,u){
+  const porcentaje=s.aumento, versiones=s.lote;
+  if(s.origen!=='1'||!Array.isArray(versiones)||!versiones.length||versiones.length>1500||
+     new Set(versiones).size!==versiones.length||!versiones.every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v))||
+     !Number.isFinite(porcentaje)||porcentaje<=0||porcentaje>1000||Number(porcentaje.toFixed(2))!==porcentaje)
+    fallo_('VALOR','Revisá los productos y el porcentaje de aumento.');
+  const firma=hash_(['aumento',u.id,porcentaje,versiones]);
+  const historial=SpreadsheetApp.openById(PRECIOS.archivo).getSheetByName(PRECIOS.historial);
+  if(!historial)fallo_('CONFIGURACION','Falta el historial de precios.');
+  const previa=historial.getRange('A:A').createTextFinder(s.operacion).matchEntireCell(true).findNext();
+  if(previa){
+    if(historial.getRange(previa.getRow(),1,1,11).getValues()[0][9]!==firma)fallo_('SOLICITUD','Operación distinta.');
+    return {cantidad:versiones.length,repetido:true};
+  }
+  const mapa=new Map();
+  for(const p of leerCostos_().productos)mapa.set(p.version,mapa.has(p.version)?null:p);
+  const requests=[], registros=[], ahora=new Date().toISOString();
+  for(const v of versiones){
+    const p=mapa.get(v);
+    if(!p)fallo_('CONFLICTO','Cambió un producto en Hoja 1. No se aplicó el lote. Actualizá y revisá la selección.');
+    const costo=Math.round(p.precios.costo*(10000+Math.round(porcentaje*100))/100)/100;
+    if(!p.precios.costo||costo<=p.precios.costo)fallo_('VALOR','Revisá el costo de '+p.identidad.nombre);
+    validarCambio_(p,{version:v,cambios:{costo}});
+    requests.push(celdaBase_(p,'costo',costo));
+    const registro=[s.operacion,ahora,u.id,u.nombre,p.identidad.codigo,p.identidad.nombre,p.identidad.rubro,
+      JSON.stringify(p.precios),JSON.stringify({costo,neto:p.neto,aumento:porcentaje}),firma,JSON.stringify(['costo'])];
+    registros.push({values:registro.map(x=>({userEnteredValue:{stringValue:String(x)}}))});
+  }
+  requests.push({appendCells:{sheetId:historial.getSheetId(),rows:registros,fields:'userEnteredValue'}});
+  escribir_(requests);
+  return {cantidad:versiones.length};
+}
 function guardar_(solicitud, usuario) {
   if (!/^[a-f0-9-]{36}$/i.test(solicitud.operacion || '')) fallo_('SOLICITUD', 'Falta identificar el intento de guardado.');
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) fallo_('OCUPADO', 'Hay otro guardado en curso. Reintentá.');
   try {
+    if(solicitud.lote!==undefined)return aumentar_(solicitud,usuario);
     const leer=solicitud.origen==='1'?leerCostos_:leer_;
     const datos = leer();
     const historial = datos.archivo.getSheetByName(PRECIOS.historial);
