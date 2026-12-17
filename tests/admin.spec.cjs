@@ -254,6 +254,7 @@ test('bonificaciones en la ruedita, ganancia sobre costo y ficha de consulta',as
  expect(s.db.acuerdos[0].costo).toBe(8000);
  await shot(page,'bonificaciones-panel');
  expect(s.db.acuerdos[0].objetivo).toBe(9945);expect(s.db.acuerdos[0].lista).toBe(11050);
+ await box.locator('.bc-desde').click();await box.locator('.bc-modos button').last().click();
  await box.locator('.bc-alta input').fill('Queso por caja');await box.locator('.bc-alta button').click();
  const nueva=box.locator('tr').filter({hasText:'Queso por caja'});
  await nueva.locator('[data-col=lista]').fill('20000');await nueva.locator('[data-col=bonif]').fill('12,5');await nueva.locator('[data-col=iva]').selectOption('21');
@@ -857,6 +858,13 @@ test('bonificaciones desde hoja 1, búsqueda, vínculo, deshacer y guardado',asy
  s.request=q=>{
   if(q.name==='admin_bonif_catalogo')return {data:fuentes};
   if(q.name==='admin_bonif_estado_lista')return {data:new Date().toISOString()};
+  if(q.name==='admin_bonif_gestionar'){
+   const a=q.args,r=s.db.acuerdos.find(x=>x.producto===a.p_producto);
+   expect(a.p_previa).toBe(r.version);
+   if(a.p_accion==='desvincular')Object.assign(r,{lista_origen:null,version:a.p_version});
+   else {s.db.acuerdos=s.db.acuerdos.filter(x=>x!==r);if(a.p_accion==='cambiar')return s.request({name:'admin_bonif_vincular',args:{...a,p_producto:a.p_nombre}});}
+   return {data:null};
+  }
   if(q.name==='admin_bonif_vincular'){
    const a=q.args,f=fuentes.find(p=>p.ref===a.p_ref);
    (s.db.acuerdos||=[]).push({cliente:a.p_cliente,producto:a.p_producto,lista:f.venta,iva:f.iva,costo:f.costo,por_caja:a.p_por_caja,
@@ -883,5 +891,13 @@ test('bonificaciones desde hoja 1, búsqueda, vínculo, deshacer y guardado',asy
  await shot(p,'selector-hoja-movil');await usar.click();
  await box.locator('[data-guardar]').click();await expect(box.locator('.bc-pie')).toContainText('Cambios guardados');
  await expect(carne.locator('[data-col=precio]')).toHaveValue('11.400,00');
- expect(s.db.acuerdos[1].producto).toBe('Carne');expect(p.errors).toEqual([]);await p.close();
+ expect(s.db.acuerdos[1].producto).toBe('Carne');
+ await p.setViewportSize({width:1360,height:768});await shot(p,'gestion-bonificaciones');
+ const te=box.locator('tr').filter({hasText:'Té negro'});
+ p.on('dialog',d=>d.accept());
+ await te.getByText('Desvincular').click();await expect(te.locator('[data-col=lista]')).toBeEnabled();
+ await te.locator('[data-bc-accion=eliminar]').click();await expect(te).toHaveCount(0);
+ await carne.getByText('Cambiar').click();await buscar.fill('A01');await dlg.locator('[data-indice]').click();
+ await dlg.getByText('Guardar reemplazo').click();await expect(te.locator('[data-col=precio]')).toHaveValue('7.600,00');
+ expect(p.errors).toEqual([]);await p.close();
 });

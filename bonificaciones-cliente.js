@@ -35,7 +35,7 @@
     '<div class="bc-num"><span aria-hidden="true">'+(c==='bonif'?'%':'$')+'</span><input type="text" inputmode="decimal" autocomplete="off" aria-label="'+label+'" placeholder="—" data-col="'+c+'" value="'+escapar(r[c])+'"></div>';
   return '<td data-etiqueta="'+nombres[c]+'">'+control+'</td>';
  }
- const nombres={costo:'Costo',lista:'Venta',bonif:'Bonificación',precio:'Precio final',ganancia:'Ganancia ($)',margen:'Ganancia (%)',iva:'IVA',caja:'Por caja'};
+ const nombres={costo:'Costo',lista:'Venta',bonif:'Bonificación',precio:'Precio final',ganancia:'Ganancia ($)',margen:'Ganancia (%)',iva:'IVA',caja:'Solo por caja'};
  const columnas=Object.keys(nombres);
  function ganancia(r,c){
   const costo=numero(r.costo),final=numero(r.precio);
@@ -52,9 +52,10 @@
  function htmlFila(r,panel,editable){
   const cols=panel?columnas:Object.keys(etiqueta);
   const marca=r.fuente?'<small class="bc-vinculo'+(r.alerta?' bc-alerta':'')+'">'+(r.alerta?'Revisar · Último precio válido':'Hoja 1')+'</small>':panel?'<small class="bc-manual">Manual</small>':'';
+  const acciones=editable&&!r.ref?'<div class="bc-acciones">'+(r.fuente?'<button type="button" data-bc-enlace>Cambiar</button><button type="button" data-bc-accion="desvincular">Desvincular</button>':'')+'<button type="button" data-bc-accion="eliminar" aria-label="Eliminar bonificación de '+escapar(r.producto)+'" title="Eliminar bonificación">×</button></div>':'';
   const enlace=editable&&(!r.fuente||r.ref)?'<button type="button" class="bc-enlace" data-bc-enlace>'+(r.ref?'Deshacer vínculo':'Vincular')+'</button>':'';
-  return '<tr data-clave="'+escapar(clave(r.producto))+'"><th scope="row">'+escapar(r.producto)+marca+enlace+(r.fuente&&panel?'<small>'+escapar(r.fuente)+'</small>':'')+(r.origen?'<small class="bc-historial">'+escapar(r.origen)+'</small>':'')+(r.caja&&!panel?'<small>Por caja</small>':'')+'</th>'+cols.map(c=>{
-   if(editable&&c==='caja')return '<td data-etiqueta="Por caja"><input type="checkbox" data-col="caja" aria-label="Por caja · '+escapar(r.producto)+'" '+(r.caja?'checked':'')+'></td>';
+  return '<tr data-clave="'+escapar(clave(r.producto))+'"><th scope="row">'+escapar(r.producto)+marca+enlace+acciones+(r.fuente&&panel?'<small>'+escapar(r.fuente)+'</small>':'')+(r.origen?'<small class="bc-historial">'+escapar(r.origen)+'</small>':'')+(r.caja&&!panel?'<small>Por caja</small>':'')+'</th>'+cols.map(c=>{
+   if(editable&&c==='caja')return '<td data-etiqueta="Solo por caja"><label class="bc-switch"><input type="checkbox" data-col="caja" aria-label="Por caja · '+escapar(r.producto)+'" '+(r.caja?'checked':'')+'><span></span><b></b></label></td>';
    if(editable&&c!=='ganancia'&&c!=='margen'&&!(r.fuente&&['costo','lista','iva'].includes(c)))return celda(r,c);
    return '<td class="bc-valor" data-valor="'+c+'" data-etiqueta="'+(panel?nombres:etiqueta)[c]+'">'+escapar(valor(r,c))+'</td>';
   }).join('')+'</tr>';
@@ -76,8 +77,9 @@
   for(const [k,r] of pendientes)filas.set(k,r);
   const cols=panel?nombres:etiqueta;
   el.innerHTML='<div class="bc-cab"><h4>'+(panel?'Precios y bonificaciones':'Precios especiales')+'</h4><span>Precios con IVA incluido'+(editable?'':' · Solo lectura')+'</span></div><div class="bc-contenedor"><table class="bc-grilla"><thead><tr><th>Producto</th>'+Object.values(cols).map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody></tbody></table></div><p class="bc-sin-resultados" hidden>Sin coincidencias para ese producto.</p>'+(editable?
-   '<form class="bc-alta"><label><span>Producto manual y presentación</span><input name="producto" list="bc-opciones" maxlength="200" placeholder="Elegí o escribí un producto" autocomplete="off" required></label><datalist id="bc-opciones"></datalist><button type="submit" class="adm-btn">+ Agregar fila</button></form>'+
+   '<form class="bc-alta" hidden><label><span>Producto manual y presentación</span><input name="producto" list="bc-opciones" maxlength="200" placeholder="Elegí o escribí un producto" autocomplete="off" required></label><datalist id="bc-opciones"></datalist><button type="submit" class="adm-btn">Agregar manualmente</button></form>'+
    '<div class="bc-pie"><span role="status"></span><button type="button" class="adm-btn primario" data-guardar>Guardar cambios</button></div>':'');
+  if(editable)el.querySelector('.bc-contenedor').insertAdjacentHTML('beforebegin','<p class="bc-ayuda">Activá «Solo por caja» si el descuento requiere comprar la caja completa. El precio sigue expresado en la medida indicada.</p>');
   if(ficha?.reglas?.length){
    const generales=document.createElement('details');generales.className='bc-generales';
    generales.innerHTML='<summary>Reglas por caja para todos los clientes</summary><ul>'+ficha.reglas.map(r=>'<li>'+escapar(r.producto)+' · '+escapar(r.cantidad)+' unidades · '+formato(r.porcentaje,6)+' %</li>').join('')+'</ul>';el.append(generales);
@@ -128,10 +130,45 @@
    if(input.value){input.value='';input.dispatchEvent(new Event('input'));}
   };
   const crear=document.createElement('button');
-  crear.type='button';crear.className='adm-btn primario bc-desde';crear.textContent='+ Agregar desde Hoja 1';
+  crear.type='button';crear.className='adm-btn primario bc-desde';crear.textContent='+ Agregar producto';
   el.querySelector('.bc-cab').prepend(crear);
   crear.onclick=()=>elegirFuente();
+  async function gestionar(r,accion,datos={}){
+   if(guardando||!puedeEditar())return false;
+   const k=clave(r.producto),borrar=accion==='eliminar',cambiar=accion==='cambiar';
+   const titulo=el.closest('.bc-hoja').querySelector('h3').textContent;
+   if(!cambiar&&!confirm(borrar?'¿Eliminar la bonificación de «'+r.producto+'» para '+titulo+'? Se quitará solo de este grupo. El producto seguirá en la lista.':
+    '¿Desvincular «'+r.producto+'» de la hoja 1? Se conservan los precios actuales y vas a poder editarlos manualmente.'))return false;
+   guardando=true;estado('Guardando…');
+   const version=crypto.randomUUID();
+   const controles=[...el.querySelectorAll('input,select,button')].filter(x=>!x.disabled);
+   controles.forEach(x=>x.disabled=true);
+   let terminar;escrituras.set(cliente,new Promise(resolve=>{terminar=resolve;}));
+   try{
+    if(!r.nueva)await rpc('admin_bonif_gestionar',{p_cliente:cliente==='general'?null:cliente,p_edicion:ficha.edicion,
+     p_producto:r.producto,p_previa:r.version,p_version:version,p_accion:accion,...datos});
+    if(actual!==sesion)return false;
+    if(borrar||cambiar)pendientes.delete(k);
+    else if(pendientes.has(k))Object.assign(r,{version,fuente:null,alerta:false,ventaOriginal:null,op:null});
+    if(!r.nueva)document.dispatchEvent(new CustomEvent('bonificacion-guardada',{detail:cliente}));
+   }catch(error){
+    const texto=error.message||'No se pudo guardar el cambio.';
+    estado(texto);const nota=el.querySelector('dialog [role=status]');if(nota)nota.textContent=texto;
+    return false;
+   }finally{
+    escrituras.delete(cliente);terminar();guardando=false;controles.forEach(x=>x.disabled=false);guardar.disabled=!pendientes.size;
+   }
+   if(el.isConnected&&actual===sesion){
+    limpiarFiltro();
+    await montar(el,cliente,panel);
+    const nota=el.querySelector('.bc-pie [role=status]');
+    if(nota&&!pendientes.size)nota.textContent=borrar?'Bonificación eliminada.':cambiar?'Producto reemplazado.':'Producto desvinculado. Los precios se editan manualmente.';
+   }
+   return true;
+  }
   tbody.onclick=e=>{
+   const accion=e.target.closest('[data-bc-accion]');
+   if(accion){gestionar(filas.get(accion.closest('tr').dataset.clave),accion.dataset.bcAccion);return;}
    const btn=e.target.closest('[data-bc-enlace]');if(!btn||guardando)return;
    const tr=btn.closest('tr'),k=tr.dataset.clave,r=filas.get(k);
    if(!r.ref){elegirFuente(r);return;}
@@ -153,13 +190,27 @@
     '<small role="status">Consultando la lista…</small><div class="bc-resultados"></div>'+
     '<div class="bc-previa" hidden><b></b><span></span><label>Bonificación (%)<input type="text" inputmode="decimal"></label><div>Precio final<strong></strong></div>'+
     '<button type="button" class="adm-btn primario">Usar producto</button></div>';
-   dialog.querySelector('h3').textContent=base?'Vincular '+base.producto:'Agregar producto';
+   dialog.querySelector('h3').textContent=base?(base.fuente?'Cambiar ':'Vincular ')+base.producto:'Agregar producto';
    const buscador=dialog.querySelector('input'),lista=dialog.querySelector('.bc-resultados'),nota=dialog.querySelector('[role=status]');
    const previa=dialog.querySelector('.bc-previa'),porcentaje=previa.querySelector('input'),usar=previa.querySelector('button');
    porcentaje.value=base?.bonif||'0';
    dialog.querySelector('header button').onclick=()=>dialog.close();
    dialog.onkeydown=e=>e.stopPropagation();
    dialog.onclose=()=>dialog.remove();
+   if(!base){
+    const modos=document.createElement('div');modos.className='bc-modos';
+    modos.innerHTML='<button type="button" aria-pressed="true">Hoja 1</button><button type="button" aria-pressed="false">Manual</button>';
+    dialog.querySelector('header small').textContent='BONIFICACIONES';dialog.setAttribute('aria-label','Agregar producto');buscador.before(modos);dialog.append(alta);
+    modos.onclick=e=>{
+     const b=e.target.closest('button');if(!b)return;
+     const manual=b===modos.lastElementChild;
+     for(const boton of modos.children)boton.setAttribute('aria-pressed',String(boton===b));
+     dialog.classList.toggle('bc-modo-manual',manual);alta.hidden=!manual;
+     (manual?alta.elements.producto:buscador).focus();
+    };
+    dialog.onclose=()=>{alta.hidden=true;el.querySelector('.bc-pie')?.before(alta);dialog.remove();};
+   }
+   if(base?.fuente)usar.textContent='Guardar reemplazo';
    el.append(dialog);dialog.showModal();buscador.focus();
    let datos,seleccion;
    try{datos=await rpc('admin_bonif_catalogo',{});if(!Array.isArray(datos))throw Error();}
@@ -171,7 +222,7 @@
     const k=clave(p.descripcion);repetidos.set(k,(repetidos.get(k)||0)+1);
    }
    function nombreFila(p){
-    if(base)return base.producto;
+    if(base&&!base.fuente)return base.producto;
     if(repetidos.get(clave(p.descripcion))===1)return p.descripcion;
     const sufijo=' · '+(p.codigo||'Sin código');
     return p.descripcion.slice(0,200-sufijo.length)+sufijo;
@@ -196,7 +247,7 @@
     const btn=e.target.closest('button');if(!btn)return;
     const p=datos[btn.dataset.indice];
     const existente=[...filas.values()].find(r=>r.fuente===origen(p));
-    if(existente||(!base&&filas.has(clave(nombreFila(p))))){
+    if(existente||((!base||base.fuente)&&filas.has(clave(nombreFila(p)))&&filas.get(clave(nombreFila(p)))!==base)){
      previa.hidden=true;seleccion=null;
      nota.textContent=existente?'Ya está vinculado a '+existente.producto+'.':'Ya existe esa fila. Usá «Vincular» al lado del producto.';return;
     }
@@ -210,6 +261,10 @@
    usar.onclick=()=>{
     if(!seleccion||usar.disabled||!puedeEditar())return;
     const p=seleccion,producto=nombreFila(p),k=clave(producto),n=numero(porcentaje.value);
+    if(base?.fuente){
+     gestionar(base,'cambiar',{p_ref:p.ref,p_porcentaje:n,p_por_caja:base.caja,p_nombre:producto});
+     return;
+    }
     const r={producto,costo:formato(p.costo),lista:formato(p.venta),ventaOriginal:p.venta,bonif:formato(n,6),precio:formato(p.venta*(1-n/100)),
      modo:'porcentaje',iva:String(p.iva),caja:base?.caja??(p.medida==='caja'),version:base?.version??null,ref:p.ref,fuente:origen(p),
      anterior:base,estabaPendiente:pendientes.has(k)};
@@ -223,11 +278,13 @@
    };
    buscador.oninput=resultados;resultados();
   }
+  alta.elements.producto.oninput=e=>e.target.setCustomValidity('');
   alta.onsubmit=e=>{
    e.preventDefault();if(guardando)return;
    const nombre=alta.elements.producto.value.trim(),k=clave(nombre);if(!k)return;
-   if(filas.has(k)){estado('Ese producto ya tiene una fila.');tbody.querySelector('tr[data-clave="'+CSS.escape(k)+'"] input').focus();return;}
-   const r={producto:nombre,costo:'',caja:false,lista:'',precio:'',bonif:'0',iva:'',modo:'porcentaje',version:null,origen:''};
+   if(filas.has(k)){alta.elements.producto.setCustomValidity('Ese producto ya tiene una fila.');alta.elements.producto.reportValidity();return;}
+   alta.closest('dialog')?.close();limpiarFiltro();
+   const r={nueva:true,producto:nombre,costo:'',caja:false,lista:'',precio:'',bonif:'0',iva:'',modo:'porcentaje',version:null,origen:''};
    filas.set(k,r);pendientes.set(k,r);tbody.querySelector('.bc-vacia')?.remove();tbody.insertAdjacentHTML('beforeend',htmlFila(r,true,true));
    alta.reset();tbody.lastElementChild.querySelector('input').focus();estado();
   };
@@ -283,8 +340,8 @@
        p_ref:r.ref,p_porcentaje:numero(r.bonif),p_por_caja:r.caja,p_previa:r.version,p_version:r.op});
       delete r.ref;delete r.anterior;
      }else await rpc('admin_bonif_panel_guardar',{p_cliente:cliente==='general'?null:cliente,p_general:cliente==='general',p_costo:numero(r.costo),p_por_caja:r.caja,p_edicion:ficha.edicion,p_producto:r.producto,p_modo:r.modo,p_iva:Number(r.iva)||null,p_lista:numero(r.lista),p_lista_neta:false,p_valor:numero(r.modo==='precio'?r.precio:r.bonif),p_previa:r.version,p_version:r.op});
-     r.version=r.op;r.op=null;r.origen='';pendientes.delete(k);
-     const tr=tbody.querySelector('[data-clave="'+CSS.escape(k)+'"]');tr.classList.remove('bc-modificada');if(r.fuente)tr.querySelector('[data-bc-enlace]')?.remove();tr.querySelector('.bc-historial')?.remove();
+     delete r.nueva;r.version=r.op;r.op=null;r.origen='';pendientes.delete(k);
+     const tr=tbody.querySelector('[data-clave="'+CSS.escape(k)+'"]');tr.outerHTML=htmlFila(r,true,true);
      document.dispatchEvent(new CustomEvent('bonificacion-guardada',{detail:cliente}));
     }
    }catch(error){aviso=(error.message||'No se pudieron guardar los cambios.')+' Las filas pendientes siguen en la tabla.';}

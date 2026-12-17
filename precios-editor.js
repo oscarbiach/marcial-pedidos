@@ -43,9 +43,9 @@
     const root = $('adm-precios');
     if (root.firstChild) return;
     root.innerHTML = '<div class="pe-tools">' +
-      '<input id="pe-search" type="search" placeholder="Buscar producto o código Dubix…" aria-label="Buscar precio">' +
-      '<select id="pe-category" aria-label="Rubro"></select>' +
-      '<select id="pe-filter" aria-label="Publicación"><option value="todos">Todos</option><option value="publicos">Publicados</option><option value="internos">Internos</option><option value="revisar">Para revisar</option></select>' +
+      '<label>Producto<input id="pe-search" type="search" placeholder="Buscar producto o código Dubix…" aria-label="Buscar precio"></label>' +
+      '<label>Rubro<select id="pe-category" aria-label="Rubro"></select></label>' +
+      '<label>Estado<select id="pe-filter" aria-label="Publicación"><option value="todos">Todos</option><option value="publicos">Publicados</option><option value="internos">Internos</option><option value="revisar">Para revisar</option><option value="pendientes">Sin guardar</option></select></label><button type="button" class="adm-btn" data-pe="clear">Limpiar filtros</button>' +
       '<button type="button" class="adm-btn" data-pe="refresh">Actualizar</button><button type="button" class="adm-btn" data-pe="history">Historial</button>' +
       '<a href="' + SHEET + '" target="_blank" rel="noopener">Abrir Sheets</a></div>' +
       '<div id="pe-message" class="pe-message" role="status" aria-live="polite"></div>' +
@@ -53,7 +53,7 @@
       '<div id="pe-history" class="pe-history-panel" hidden></div>' +
       '<div class="pe-pager" id="pe-pager"><span id="pe-range"></span><button type="button" class="adm-btn chico" data-pe="prev">Anterior</button><button type="button" class="adm-btn chico" data-pe="next">Siguiente</button></div>' +
       '<div class="pe-footer"><span id="pe-pending" role="status"></span><button type="button" class="adm-btn" data-pe="cancel">Descartar cambios</button><button type="button" class="adm-btn primario" data-pe="save">Guardar cambios</button></div>' +
-      '<p class="pe-help">Precios de venta. Dejá vacía una modalidad que no usás. Los cambios se guardan en la lista original.</p>';
+      '<p class="pe-help">Pestaña «Lista» de Google Sheets · Publicar muestra el producto en la lista pública. Dejá vacías las presentaciones que no vendés. Bonificaciones usa la Hoja 1.</p>';
     $('pe-search').value = state.query;
     $('pe-filter').value = state.filter;
     categories();
@@ -74,6 +74,10 @@
     };
     root.onclick = event => {
       const action = event.target.closest('[data-pe]')?.dataset.pe;
+      if (action === 'clear') {
+        state.query = $('pe-search').value = ''; state.category = $('pe-category').value = '';
+        state.filter = $('pe-filter').value = 'todos'; state.page = 0; showGrid(); renderPage();
+      }
       if (action === 'refresh') load();
       if (action === 'save') save();
       if (action === 'cancel') cancel();
@@ -104,10 +108,11 @@
   }
   function renderPage() {
     const body = $('pe-body'); if (!body || !state.open) return;
-    const query = norm(state.query);
+    const terms = norm(state.query).split(/\s+/).filter(Boolean);
     const matches = [];
     state.items.forEach((p,i) => {
-      if (query && !p.search.includes(query) || state.category && p.identidad.rubro !== state.category) return;
+      if (terms.some(term=>!p.search.includes(term)) || state.category && p.identidad.rubro !== state.category) return;
+      if (state.filter === 'pendientes' && !state.pending.has(i)) return;
       if (state.filter === 'publicos' && !p.precios.publicar || state.filter === 'internos' && p.precios.publicar ||
           state.filter === 'revisar' && !p.motivo) return;
       matches.push(i);
@@ -119,11 +124,11 @@
       const name = p.identidad.nombre;
       const cells = fields.map(key => {
         const label = (key === 'caja' && p.tipoCaja === 'PACK' ? 'Precio por pack' : labels[key]) + ' · ' + name;
-        return '<td><div class="pe-number"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-pe-field="' + key + '" aria-label="' + esc(label) + '" value="' + esc(values[key]) + '"></div>' +
+        return '<td data-label="' + esc(label.split(' · ')[0]) + '"><div class="pe-number"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-pe-field="' + key + '" aria-label="' + esc(label) + '" value="' + esc(values[key]) + '"></div>' +
           (p.bloqueados[key] ? '<small>Fórmula de Sheets</small>' : '') + '</td>';
       }).join('');
       return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + '</small></th>' + cells +
-        '<td class="pe-publish"><input type="checkbox" data-pe-field="publicar" aria-label="Publicar · ' + esc(name) + '" ' + (values.publicar ? 'checked' : '') + '></td><td class="pe-row-status"></td></tr>';
+        '<td class="pe-publish" data-label="Publicar"><label class="pe-switch"><input type="checkbox" data-pe-field="publicar" aria-label="Publicar · ' + esc(name) + '" ' + (values.publicar ? 'checked' : '') + '><span></span><b></b></label></td><td class="pe-row-status"></td></tr>';
     }).join('') || '<tr><td colspan="6" class="pe-empty">No hay productos para esta búsqueda.</td></tr>';
     state.rows = new Map([...body.querySelectorAll('tr[data-index]')].map(row => [Number(row.dataset.index),row]));
     for (const index of state.rows.keys()) updateRow(index);
