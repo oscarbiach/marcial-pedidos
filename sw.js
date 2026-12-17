@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v254-historial';
+const CACHE = 'dm-pedidos-v255-conversaciones';
 
 const SHELL = [
   './comprobantes-revisiones.js?v=1',
@@ -91,7 +91,7 @@ const SHELL = [
   './gestion.css?v=250',
   './bonificaciones-cliente.js?v=194',
   './puestos.js?v=253',
-  './asistente.js?v=254',
+  './asistente.js?v=255',
   './admin.js?v=240',
   './precios-editor.js?v=239',
   './precios-editor.css?v=2',

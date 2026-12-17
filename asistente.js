@@ -38,11 +38,11 @@ footer{text-align:center;color:#4d637b;font-size:12px;padding:3px 10px 13px}
 <button id="abrir" aria-label="Abrir asistente Marcial" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 7V4m-2-1h4M3 13H1m22 0h-2"/><rect x="3" y="7" width="18" height="14" rx="5"/><path d="M8 12v2m8-2v2m-6 3h4"/></svg>Marcial</button>
 <dialog aria-label="Asistente Marcial"><header><b>M</b><div><strong>Asistente Marcial</strong><small>Gemini · Solo lectura</small></div><button style="margin-left:auto;color:white;font-size:13px" id="nuevo" aria-label="Borrar conversación">Nuevo</button><button id="cerrar" aria-label="Cerrar">×</button></header>
 <div id="mensajes" role="log" aria-live="polite"></div><div id="atajos"></div>
-<form><input aria-label="Tu consulta" placeholder="Preguntá por entregas, clientes…" maxlength="240" autocomplete="off" required><button aria-label="Enviar">↑</button></form>
+<form><input aria-label="Tu consulta" placeholder="Escribí como hablás…" maxlength="450" autocomplete="off" required><button aria-label="Enviar">↑</button></form>
 <footer>Solo pendientes confirmados de la lista filtrada</footer></dialog>`;
 const $=s=>root.querySelector(s),log=$('#mensajes'),dlg=$('dialog'),input=$('input'),btn=$('#abrir');
 function limpiar(){
- gen++;memoria=null;ultima=null;dlg.close();log.replaceChildren();input.value='';$('form button').disabled=false;
+ gen++;contexto.length=0;memoria=null;ultima=null;dlg.close();log.replaceChildren();input.value='';$('form button').disabled=false;
 }
 function revisar(){
  const ok=!!permiso();
@@ -60,25 +60,6 @@ function burbuja(txt,yo=false){
  log.scrollTop=log.scrollHeight;
 }
 function listar(a){return a.slice(0,10).join('\n')+(a.length>10?'\nY '+(a.length-10)+' más. Afiná la búsqueda.':'')}
-const vocab=new Set('que quienes quien cuantos cuantas cuanto cuanta necesito llevo tengo tienen hay hoy manana me pasas decis podes listar lista mostrar mostrame dame decime ver faltan falta quedan queda envio envios entrega entregar reparto repartir llevar salen sale buscar busca vienen viene retira retirar retiran retiro retiros local deposito pedidos pedido pendientes pendiente clientes cliente encargo pidio pidieron encargaron productos producto mercaderia preparar juntar armar despachar unidades total cantidad resumen sumar suma del el la las los por a en de con para mis se un una y solo dia favor va van tenemos les son hace haria quiero saber toca pasame contame cuales cual ando necesitando podrias podre precisan precisa solicitaron cargaron ordenes tendria tendriamos sacar entregas programados traer necesito cuantas preparar pendientes hay mostrarme pidio retiran cuantos tienen tengo hacer preparar necesitamos falta armado armaron va mandar enviar deben ir al vienen busca pasar para manana saber mostrar pedidos fueron lo detalla detalle son porfavor'.split(' '));
-function preparar(texto,rows){
- const words=normal(texto).split(' ');
- if(!words[0]||words.length>38||words.includes('hoy')&&words.includes('manana')||words.some(w=>/^(borra|elimina|modifica|cancela|agrega|cambia|crea|paga|precio|costo|saldo|stock|deuda|clave|caja|ayer|semana|mes|no|sin)/.test(w)))return null;
- const i=words.findIndex(w=>!vocab.has(w));
- if(i===-1)return {q:words.join(' '),busca:'',filtrarProducto:false};
- let j=words.length-1;
- while(j>i&&vocab.has(words[j]))j--;
- const busca=words.slice(i,j+1).join(' ');
- if(busca.length<2||!/[a-z]/.test(busca))return null;
- const ids=new Set([...document.querySelectorAll('#pedidosList [data-pid]')].filter(e=>e.getClientRects().length).map(e=>e.dataset.pid));
- const filas=rows||pedidosPorBusqueda().filter(p=>ids.has(String(p.id))&&p.estado==='Pendiente'&&!p.enCola&&!p.errorCola&&!p.eliminado_en);
- const match=s=>(' '+normal(s)+' ').includes(' '+busca+' ');
- const filtrarProducto=filas.some(p=>p.items.some(it=>match(it.prod)));
- const cliente=filas.some(p=>match(p.cliente));
- if(cliente===filtrarProducto)return null;
- words.splice(i,j-i+1,filtrarProducto?'filtroProducto':'filtroCliente');
- return {q:words.join(' '),busca,filtrarProducto};
-}
 function responder(d,rows){
  const modo=rows?'todos':filtroEntregaActual(),fecha=d.fecha==='manana'?sumarDias(hoyArg(),1):d.fecha==='hoy'?hoyArg():'';
  const dias=rows?[]:diasVisibles();
@@ -202,7 +183,7 @@ async function informe(plan){
   const confirmadas=x.confirmadas+' '+(x.confirmadas===1?'entrega confirmada':'entregas confirmadas')+' en ruta';
   const despachos=x.despachos+' despachos ('+(x.despachos-x.retiros)+' de reparto y '+x.retiros+' retiros)';
   const nombres=tipo==='entrega'?x.clientes:tipo==='retiro'?x.retiraron:x.nombres;
-  const resumen=tipo==='entrega'?confirmadas+'\n'+despachos:tipo==='retiro'?x.retiros+' retiros despachados':despachos+'\n'+confirmadas;
+  plan.grupo=nombres.map(nombre=>({nombre}));const resumen=tipo==='entrega'?confirmadas+'\n'+despachos:tipo==='retiro'?x.retiros+' retiros despachados':despachos+'\n'+confirmadas;
   return periodoTxt+' · Todo el equipo\n'+resumen+(tipo!=='retiro'?'\nSon registros distintos. No se suman.'+(x.pendientes?'\nDe las entregas confirmadas, '+x.pendientes+' todavía figuran pendientes en Pedidos.':''):'')+(plan.detalle&&nombres.length?'\n'+listar(nombres):'');
  }
  if(tipo==='importe'){
@@ -216,12 +197,12 @@ async function informe(plan){
   const corte=dias(h,1-lapso);
   filas=filas.filter(f=>f.dias.length>=2&&ultimo(f)<corte).sort((a,b)=>ultimo(b).localeCompare(ultimo(a)));
   titulo=filas.length+' clientes para revisar'+(producto?' · '+producto:'')+'\nAl menos 2 días de compra en '+3*lapso+' días y ninguno en los últimos '+lapso+'.';
-  lineas=filas.map(f=>f.nombre+' · última '+fechaAR(ultimo(f))+' · '+f.pedidos+' pedidos');
+  plan.grupo=filas.slice().sort((a,b)=>b.pedidos-a.pedidos);lineas=filas.map(f=>f.nombre+' · última '+fechaAR(ultimo(f))+' · '+f.pedidos+' pedidos');
  }else if(tipo==='menos'){
   const corte=dias(h,1-lapso);
   for(const f of filas){f.ahora=f.dias.filter(t=>t>=corte).length;f.antes=f.dias.length-f.ahora}
   titulo='Menos días con compra · últimos '+lapso+' días frente a los '+lapso+' anteriores';
-  lineas=filas.filter(f=>f.antes>f.ahora).map(f=>f.nombre+' · '+f.antes+' → '+f.ahora);
+  plan.grupo=orden(filas.filter(f=>f.antes>f.ahora));lineas=filas.filter(f=>f.antes>f.ahora).map(f=>f.nombre+' · '+f.antes+' → '+f.ahora);
  }else if(tipo==='habituales'){
   const lunes=periodo('esta semana',h)[0];
   const {data:pend,error:e}=await sb.from('pedidos').select('cliente').eq('estado','Pendiente').is('eliminado_en',null).gte('fecha_entrega',lunes).lte('fecha_entrega',dias(lunes,6));
@@ -231,12 +212,12 @@ async function informe(plan){
   lineas=filas.filter(f=>!activos.has(normal(f.nombre))&&ultimo(f)<lunes&&[1,2,3,4].every(n=>f.dias.some(t=>t>=dias(lunes,-7*n)&&t<dias(lunes,7-7*n)))).map(f=>f.nombre);
  }else if(tipo==='ranking'){
   titulo='Clientes por cantidad de pedidos despachados';
-  lineas=filas.slice(0,plan.n).map((f,i)=>(i+1)+'. '+f.nombre+' · '+f.pedidos);
+  plan.grupo=filas.slice(0,plan.n);lineas=filas.slice(0,plan.n).map((f,i)=>(i+1)+'. '+f.nombre+' · '+f.pedidos);
  }else{
   titulo='Historial de despachos';
   lineas=filas.map(f=>f.nombre+' · último '+fechaAR(ultimo(f))+' · '+f.pedidos+' pedidos');
  }
- plan.restantes=lineas.slice(20);
+ if(tipo==='habituales')plan.grupo=filas.filter(f=>lineas.includes(f.nombre)).sort((a,b)=>b.pedidos-a.pedidos);plan.restantes=lineas.slice(20);
  return titulo+'\n'+(lineas.length?truncar(lineas):'Ningún cliente cumple el criterio.')+fuente;
 }
 
@@ -244,52 +225,183 @@ function cerrarChat(){
  gen++;dlg.close();input.value='';$('form button').disabled=false;
  log.querySelectorAll('.espera').forEach(n=>n.remove());
 }
+
+const lexico=new Set('que quienes quien cuantos cuantas cuanto cuanta necesito llevo tengo tienen hay hoy manana me pasas decis podes listar lista mostrar mostrame dame decime ver faltan falta quedan queda envio envios entrega entregar reparto repartir llevar salen sale buscar busca vienen viene retira retirar retiran retiro retiros local deposito pedidos pedido pendientes pendiente clientes cliente encargo pidio pidieron encargaron productos producto mercaderia preparar juntar armar despachar unidades total cantidad resumen sumar suma del el la las los por a en de con para mis se un una y solo dia favor va van tenemos les son hace haria quiero saber toca pasame contame cuales cual ando necesitando podrias podre precisan precisa solicitaron cargaron ordenes tendria tendriamos sacar entregas programados traer mostrarme hacer necesitamos armado armaron mandar enviar deben ir al pasar fueron lo detalla detalle porfavor filtroproducto filtrocliente che onda anda andan ves mira mirame fijate averigua averiguame revisa revisame analiza aver si como ultimamente andamos estoy estamos vendiendo vendo vendemos vendi vendimos ventas venta vender baja bajo bajaron bajando cayo cayeron caida cayendo subio subieron subiendo mas menos poco mucho mal bien raro mejor peor siento parece creo capaz medio flojo flojas flojos frenado no puede ser esta estas este estos esos esas ese esa esto eso mismo misma mismos mismas respecto contra frente comparar compara comparame diferencia anterior anteriores pasado pasada ultimo ultima ultimos ultimas semana semanas mes meses dias ayer anteayer durante desde hasta ahora antes principio fin facturamos facture facturacion plata pesos importe monto hice hicimos hiciste hicieron hubo tuve tuvimos entrego entregue entregamos entregaron entregaste entregados entregadas entregada entregado confirmados confirmadas ruta rutas repartimos reparti despache despacho despachos despachamos despacharon despachados despachadas retiraron retirados salieron quedaron sin nombres listado ellos primero primeras primeros priorizar priorizarias prioriza ordena ordenalos empezarias empezamos arrancarias conviene deberia podria hablar hablarle hablarles hablarias contactar contactarias escribo escribir escribirle escribirles escribirias llamar llamarias recomendame consejo recuperarlos recuperar recomendar ofrecer ofrecerles sugeris sugerime sugerencias ofrecerias dejaron dejo comprar comprarme compraron compra compras compro compraba compraban compran piden pedian pedir pedirme pidiendo perdi perdimos inactivos perdidos habituales frecuente frecuencia todas cada semanal seguido todavia aun nada rato tiempo tanto mejores top ranking importantes direccion zona barrio localidad cuando vez veces precio precios cuesta vale mensaje mensajes mensajito mensajitos whatsapp texto borrador borradores respuesta armame arma redacta redactame escribi escribime mandame dejame prepara preparame uno todos tono corto cortito informal formal amable profesional cercano comercial natural relajado directo buena tranqui presionar parezca desesperado sea insistente pesado saludo saludalos preguntar preguntarles invitarlos necesitan algo compromiso envia mandalo mandalos borra elimina cancelar modifica cambiar actualiza datos ayuda hola gracias buen buenas tardes noches conversar otra otro tema analizar paso pasando pasa notando noto vi bajamos metele dale ok dar fijar mirar porfa ojo le mi nos yo vos entre tenga tuvo unos unas pero porque motivo explicame explicas ejemplo haceme decir sabes te donde anduvo quedo aire tan enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' '));
+const contexto=[];
+function cerca(a,b){
+ if(a===b)return true;
+ if(a.length<5||Math.abs(a.length-b.length)>1)return false;
+ if(a.length>b.length)[a,b]=[b,a];
+ let i=0;while(a[i]===b[i]&&i<a.length)i++;
+ if(a.length!==b.length)return a.slice(i)===b.slice(i+1);
+ return a.slice(i+1)===b.slice(i+1)||a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2)
+}
+function ocultar(q){
+ const dic=new Set([...state.products||[],...state.clientes||[]].flatMap(p=>normal(p.n).split(' ')).filter(w=>w.length>=3&&!lexico.has(w)));
+ const alias={q:'que',xq:'porque',tmb:'tambien',pa:'para',podes:'podes',msj:'mensaje',msjs:'mensajes',xfa:'porfa',decim:'decime',entrege:'entregue',entreguee:'entregue',entregue:'entregue',entreguehoy:'entregue hoy'};
+ const tokens=[],privados=[];let grupo=[];
+ function cerrar(){if(grupo.length){privados.push(grupo.join(' '));tokens.push('X'+privados.length);grupo=[]}}
+ for(let w of normal(q).split(' ')){
+  if(!w)continue;
+  if(/^\d+$/.test(w)){cerrar();tokens.push('N');continue}
+  if(Object.hasOwn(alias,w))w=alias[w];
+  if(!dic.has(w)&&!lexico.has(w)&&w.length>=5){
+    const candidatos=[...dic].filter(x=>cerca(w,x));
+    if(candidatos.length===1)w=candidatos[0];
+    else if(!candidatos.length&&w.length>=6)w=[...lexico].find(x=>x.slice(0,3)===w.slice(0,3)&&cerca(w,x))||w;
+  }
+  if(lexico.has(w)||w==='entregue hoy'){cerrar();tokens.push(...w.split(' '))}
+  else grupo.push(w);
+ }
+ cerrar();
+ return {q:tokens.join(' '),privados};
+}
+const vistaFecha={hoy:'hoy',ayer:'ayer',anteayer:'anteayer',semana:'esta semana',anterior:'semana pasada',mes:'este mes',pasado:'mes pasado'};
+const esRuta=t=>['entrega','despacho','retiro'].includes(t);
+const esPendiente=t=>['pendientes','clientes','productos'].includes(t);
+function ventasPeriodo(t,p,anterior){
+ const h=hoyArg(),n=Number(t.match(/\b(\d+) dias?\b/)?.[1]||30);
+ if(p.fecha==='mantener'&&anterior?.r)return anterior.r;
+ if(p.fecha==='manana')return [dias(h,1),dias(h,1)];
+ if(vistaFecha[p.fecha])return periodo(vistaFecha[p.fecha],h);
+ if(meses.some(m=>t.split(' ').includes(m))||/\b(ayer|hoy|anteayer|semana pasada|mes pasado|esta semana|este mes)\b/.test(t))return periodo(t,h);
+ if(/\b\d+ dias?\b/.test(t))return [dias(h,1-Math.min(365,n)),h];
+ if(esRuta(p.accion))return [h,h];
+ if(p.accion==='ranking')return [h.slice(0,8)+'01',h];
+ if(['frecuencia','ultima','importe'].includes(p.accion))return [dias(h,-364),h];
+ return [dias(h,-29),h];
+}
+function orden(filas){return filas.slice().sort((a,b)=>(b.antes-b.ahora)-(a.antes-a.ahora)||b.antes-a.antes||a.nombre.localeCompare(b.nombre,'es'))}
+async function comparar(plan){
+ const {producto,r}=plan,[corte,fin]=r;
+ const largo=Math.round((Date.parse(fin)-Date.parse(corte))/86400000)+1;
+ if(largo<1||largo>183||fin>hoyArg())return 'Elegí entre 1 y 183 días pasados para comparar.';
+ const inicio=dias(corte,-largo);
+ const ejecutar=async producto=>{
+  const {data,error}=await sb.rpc('marcial_comparar_pedidos_v3',{p_producto:producto,p_inicio:inicio,p_corte:corte,p_fin:fin});
+  if(error||!data)throw Error();return data;
+ };
+ const d=await ejecutar(producto);
+ if(d.error)return denegado;
+ if(!d.clientes.length)return 'No encontré despachos de '+(producto||'productos')+' en esos períodos. ¿Probamos con otra descripción?';
+ const suma=k=>d.clientes.reduce((n,x)=>n+x[k],0),a=suma('antes'),b=suma('ahora');
+ const bajan=orden(d.clientes.filter(c=>c.antes>c.ahora));
+ plan.grupo=bajan;
+ let res=[(producto||'Todos los productos')+' · '+(a===b?'Se mantuvo la cantidad de pedidos':b>a?'Subió la cantidad de pedidos':'Bajó la cantidad de pedidos')+(a?' ('+Math.round((b-a)*100/a)+' %)':''),
+ etiqueta([inicio,dias(corte,-1)])+': '+a+' despachos',
+ etiqueta(r)+': '+b+' despachos',
+ 'Comparo pedidos despachados, no facturación.' ];
+ if(d.inicio&&d.inicio>inicio)res.push('Historial incompleto. Hay registros desde '+fechaAR(d.inicio)+'.');
+ if(producto)res.push('Cantidades por presentación (antes → ahora)\n'+d.productos.slice(0,6).map(z=>z.producto+' · '+z.medida+': '+z.antes+' → '+z.ahora).join('\n'));
+ res.push(bajan.length+' clientes redujeron pedidos, '+bajan.filter(x=>!x.ahora).length+' no repitieron.');
+ if(bajan.length)res.push(bajan.slice(0,5).map(x=>x.nombre+' · '+x.antes+' → '+x.ahora).join('\n'));
+ if(producto.includes(' ')&&bajan.length){
+  const familia=producto.split(' ')[0];
+  if(familia.length>=4){
+   const general=await ejecutar(familia);
+   const cambios=bajan.filter(c=>!c.ahora&&general.clientes?.some(g=>normal(g.nombre)===normal(c.nombre)&&g.ahora>0));
+   if(cambios.length)res.push('Posible cambio de producto. Siguieron pidiendo '+familia+' sin «'+producto+'»: '+cambios.slice(0,5).map(c=>c.nombre).join(', ')+'.');
+  }
+ }
+ if(bajan.length)res.push('¿Querés que priorice a quién contactar o prepare mensajes?');
+ return res.join('\n');
+}
+
+async function pendientesV3(p,plan){
+ let rows;
+ if(!enPedidos()&&admin()){
+  const {data,error}=await sb.from('pedidos').select('id,cliente,estado,fecha_entrega,retiro,pedido_items(producto,cantidad,orden,medida,en_unidades)').eq('estado','Pendiente').is('eliminado_en',null).limit(1000);
+  if(error||data.length>=1000)throw Error();
+  rows=data.map(mapPedido_);
+ }
+ const busca=plan.filtro;
+ const visibles=new Set([...document.querySelectorAll('#pedidosList [data-pid]')].filter(e=>e.getClientRects().length).map(e=>e.dataset.pid));
+ const lista=rows||pedidosPorBusqueda().filter(x=>visibles.has(String(x.id))&&x.estado==='Pendiente'&&!x.eliminado_en&&!x.enCola&&!x.errorCola);
+ const match=s=>(' '+normal(s)+' ').includes(' '+busca+' ');
+ const producto=!!busca&&lista.some(x=>x.items.some(i=>match(i.prod)));
+ const cliente=!!busca&&lista.some(x=>match(x.cliente));
+ if(busca&&producto&&cliente)return '¿«'+busca+'» es un cliente o un producto? Escribí el nombre más completo.';
+ if(busca&&!producto&&!cliente)return 'No encontré «'+busca+'» entre los pendientes de esta vista. ¿Querés revisar el historial de despachos?';
+ if(!['auto','mantener','hoy','manana'].includes(p.fecha))return 'Para pendientes puedo consultar hoy, mañana o la vista actual. ¿Buscabas los despachos de ese período?';
+ return responder({tipo:p.accion,fecha:plan.fecha,entrega:p.modo,busca,filtrarProducto:producto},rows);
+}
+async function ejecutarPaso(p,t,privados,prev,frase){
+ let tipo=p.accion;
+ const h=hoyArg(),n=Number(t.match(/\b(\d+) dias?\b/)?.[1]||30);
+ let filtro=p.filtro==='anterior'?prev?.filtro||'':privados[Number(p.filtro.slice(1))-1]||'';
+ if(!filtro&&privados.length===1&&['precio','importe','ultima','frecuencia','zona','perdida','comparar','menos'].includes(tipo))filtro=privados[0];
+ if(tipo==='denegar')return {texto:'Solo leo datos y preparo borradores. No envío mensajes ni hago cambios.'};
+ if(tipo==='ayuda'||tipo==='aclarar')return {texto:frase||'¿Te interesa lo pendiente, lo entregado o cómo vienen las ventas de algún producto?',plan:prev};
+ if(tipo==='detalle'&&prev){
+  if(prev.grupo?.length)return {texto:listar(prev.grupo.map(x=>x.nombre)),plan:prev};
+  if(esRuta(prev.tipo)){const plan={...prev,detalle:true};return {texto:await informe(plan),plan}}
+  if(esPendiente(prev.tipo)){tipo='clientes';p={...p,accion:tipo,fecha:'mantener',modo:prev.modo};filtro=prev.filtro}
+ }
+ if(tipo==='detalle')return {texto:'¿Qué lista querés que detalle?'};
+ if(!admin()&&!esPendiente(tipo))return {texto:denegado};
+ if(tipo==='prioridad'||tipo==='borradores'){
+  if(!PuestosMarcial.accion('menu.clientes'))return {texto:denegado};
+  const grupo=prev?.grupo||[];
+  const cuantos=Math.min(20,Number(t.match(/\b(\d{1,2})\b/)?.[1]||(/todos|cada uno/.test(t)?20:5)));
+  const seleccion=grupo.slice(0,cuantos);
+  if(tipo==='prioridad'){
+   if(!seleccion.length)return {texto:'¿De qué producto querés recuperar clientes? Puedo revisar quién dejó de comprarlo.',plan:prev};
+   return {texto:'Empezaría por '+seleccion.map((c,i)=>(i+1)+'. '+c.nombre+(c.antes!=null?' · '+c.antes+' → '+c.ahora+' pedidos':c.pedidos?' · '+c.pedidos+' pedidos':'')).join('\n').replace(/^/,'\n')+'\n'+(seleccion[0].antes!=null?'Ordené por caída en pedidos.':seleccion[0].pedidos?'Tomé primero a los de mayor frecuencia registrada.':'Conservé el orden de la lista.')+' ¿Preparo los mensajes?',plan:{...prev,grupo:seleccion}};
+  }
+  const msg=frase||'¡Buenas! ¿Cómo va todo? ¿Necesitás que te anote algo para esta semana?';
+  return {texto:'Borradores · No envié nada.\n'+(seleccion.length?seleccion.map((c,i)=>c.nombre+'\n'+(i===0?msg:['¡Buenas! ¿Cómo venís esta semana? ¿Te reservo algo para el próximo reparto?','¡Hola! ¿Todo bien? Estoy organizando los pedidos, ¿necesitás algo estos días?',msg][(i-1)%3])).join('\n\n'):msg)+(grupo.length>seleccion.length?'\nMostré '+seleccion.length+' de '+grupo.length+'.':''),plan:prev};
+ }
+ if(['precio','zona','importe','ultima','frecuencia'].includes(tipo)&&!filtro)return {texto:tipo==='precio'?'¿De qué producto querés el precio?':tipo==='zona'?'¿En qué localidad?':'¿De qué cliente?',plan:{tipo,esperando:true,r:ventasPeriodo(t,p,prev)}};
+ if(esRuta(tipo)&&filtro)return {texto:'Puedo contar las entregas del equipo completo. ¿Querés ese dato o la última compra de un cliente?'};
+ const r=ventasPeriodo(t,p,prev);
+ const plan={tipo,r,producto:['perdida','menos','comparar'].includes(tipo)?filtro:'',nombre:['frecuencia','ultima','importe','precio','zona'].includes(tipo)?filtro:'',detalle:p.detalle==='si',lapso:n,n:Math.min(50,Number(t.match(/\d+/)?.[0]||20)),filtro,modo:p.modo,fecha:p.fecha==='mantener'?prev?.fecha||'todas':p.fecha==='auto'?'todas':p.fecha};
+ if(tipo==='perdida'||tipo==='menos'){
+   if(n<1||n>120)return {texto:'Elegí un plazo de 1 a 120 días.'};
+   plan.r=[dias(h,1-n*(tipo==='menos'?2:3)),h];
+ }
+ if(tipo==='habituales')plan.r=[dias(h,-35),h];
+ if(tipo==='ultima')plan.r=[dias(h,-364),h];
+ if(prev?.esperando&&tipo===prev.tipo&&filtro&&p.fecha==='auto')plan.r=prev.r;
+ const texto=esPendiente(tipo)?await pendientesV3(p,plan):tipo==='comparar'?await comparar(plan):await informe(plan);
+ return {texto,plan};
+}
 async function consultar(q,id){
  const t=normal(q);
- if(/\b(borra|borrar|elimina|eliminar|cancela|cambiar|modifica|crea|agrega|anula|marca|envia|mandale|carga|registrar|registra|clave|contrasena|pin|costo|margen|ganancia|deuda|saldo)\b/.test(t))return 'Solo puedo consultar. No hago cambios, envíos ni operaciones con información privada.';
- if(t==='mas'&&memoria?.plan?.restantes?.length){
-  const filas=memoria.plan.restantes;const res=truncar(filas);filas.splice(0,20);return res;
- }
- if(/^(hola|ayuda|que sabes hacer|que puedo preguntar|que podes hacer)$/.test(t))return 'Probá con «¿Cuántos pedidos entregué hoy?», «¿Qué preparo mañana?», «¿Qué clientes dejaron de comprarme papas Swift?» o «Mis 10 mejores clientes del mes». Después podés preguntar «¿Y ayer?» para cambiar el día de una consulta de entregas.';
- const plan=intencion(t);
- if(plan&&['entrega','despacho','retiro'].includes(plan.tipo)){
-  const resto=t.split(' ').filter(w=>!meses.includes(w)&&!/^\d+$/.test(w)&&!('y el la las los de en del durante ultimos ultimo dias dia entre para al se por con a que quienes quien cuantos cuantas cuanto cual cuales son fueron clientes pedidos pedido entrega entregas entregadas entregada entregados entregado entregue entregamos entregaron entrego entregaste repartidos repartido reparti repartimos reparto despachado despachados despachos despacho despache despachamos despacharon retiros retiro retiraron confirmadas realizadas completadas hice hicimos tuve tuvimos hicieron registraron hay hubo hoy ayer anteayer esta semana este mes pasada pasado me podes decir decime mostrar mostrame saber quiero necesito total dame por favor numero cantidad tenes figuran estan registrados'.split(' ').includes(w)));
-  if(resto.length||/\b\d{1,2} (?:de )?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/.test(t))return 'Puedo contar las entregas de todo el equipo por fecha. Por ejemplo, «¿Cuántos pedidos entregué ayer?».';
- }
- if(plan){
-  if(!['precio','zona','aclarar'].includes(plan.tipo)&&(/\b\d{1,2} \d{1,2} \d{2,4}\b/.test(t)||/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo|ano pasado)\b/.test(t)))return 'Indicá hoy, ayer, esta semana, el mes o los últimos 7 días.';
-
-  const texto=await informe(plan);
-  return {texto,plan};
- }
- let pregunta=q;
- if(memoria?.pregunta&&/^y (para )?(hoy|ayer|manana)$/.test(t)){
-  if(t.includes('ayer'))return 'Para ver el historial, preguntá por las entregas o los despachos de ayer.';
-  pregunta=normal(memoria.pregunta).replace(/\b(hoy|manana)\b/g,'')+' '+t.split(' ').pop();
- }
- const global=admin()&&!enPedidos();
- let rows;
- if(global){
-   const {data,error}=await sb.from('pedidos').select('id,cliente,estado,fecha_entrega,retiro,pedido_items(producto,cantidad,orden,medida,en_unidades)').eq('estado','Pendiente').is('eliminado_en',null).limit(1000);
-   if(error||data.length>=1000)throw Error();
-   rows=data.map(mapPedido_);
- }
+ if(t==='mas'&&memoria?.plan?.restantes?.length){const filas=memoria.plan.restantes;const res=truncar(filas);filas.splice(0,20);return res}
+ if(/\b(borra|borrar|elimina|eliminar|cancela|modifica|anula|mandalos|envialos|clave|contrasena|pin)\b/.test(t))return 'Solo puedo consultar y preparar borradores. Nada se envió ni se modificó.';
+ const {q:segura,privados}=ocultar(q);
+ if(!segura||privados.length>6)return '¿Podés separar la consulta en dos partes? Hay varios términos que no pude distinguir.';
+ let data;
+ try{
+  const r=await sb.functions.invoke('asistente-marcial-v3',{body:{q:segura,h:contexto.slice(-5)},signal:AbortSignal.timeout(25000)});
+  if(!r.error)data=r.data;
+ }catch{}
  if(id!==gen)return '';
- const filtro=preparar(pregunta,rows);
- if(!filtro)return 'No identifiqué el producto o cliente entre los pendientes. Probá «¿Quién pidió papas Swift?» o «¿Cuántos pedidos despaché hoy?».';
- const {data:d,error}=await sb.functions.invoke('asistente-pedidos',{body:{q:filtro.q},signal:AbortSignal.timeout(26000)});
- if(error||!d)throw Error();
- const avisos={consulta:'No entendí la consulta de pendientes. Probá «¿Qué tengo que preparar mañana?».',permiso:denegado,cupo:'Se alcanzó el límite de Gemini. Las consultas de entregas e historial siguen disponibles.'};
- if(d.error)return avisos[d.error]||'Gemini no respondió correctamente. Probá de nuevo.';
- const tokens=filtro.q.split(' ');
- const fecha=tokens.includes('manana')?'manana':tokens.includes('hoy')?'hoy':'todas';
- if(d.fecha!==fecha||!['todos','retiro','reparto'].includes(d.entrega)||!['pedidos','clientes','productos'].includes(d.tipo))return 'No pude validar la interpretación de Gemini.';
- return {texto:responder({...d,...filtro},rows),pregunta};
+ if(data?.error==='permiso')return denegado;
+ if(!Array.isArray(data?.pasos)){
+  const aviso=data?.error==='cupo'?'Gemini alcanzó el cupo.':'Gemini no pudo interpretar la consulta.';
+  const plan=intencion(t);
+  if(plan&&admin()&&esRuta(plan.tipo)&&/^(cuantos pedidos |cuantas entregas )?(entregue|despache|hicimos|hice)( hoy| ayer)?$/.test(t))return {texto:aviso+' Consulta directa de Marcial:\n'+await informe(plan),plan};
+  return aviso+' '+(data?.error==='cupo'?'Probá más tarde.':'Probá de nuevo en un momento.');
+ }
+ let prev=memoria?.plan;
+ const partes=[],acciones=[];
+ for(const p of data.pasos.slice(0,3)){
+  if(id!==gen)break;
+  if(prev?.esperando&&privados.length===1&&segura==='X1')Object.assign(p,{accion:prev.tipo,filtro:'X1',fecha:'auto'});
+  if(p.accion==='aclarar'&&prev?.grupo?.length&&/\b(priorizarias|primero|contactarias)\b/.test(t))p.accion='prioridad';
+  const result=await ejecutarPaso(p,t,privados,prev,data.frase);
+  partes.push(result.texto);
+  if(result.plan)prev=result.plan;
+  if(!['ayuda','denegar','aclarar'].includes(p.accion))acciones.push(p.accion);
+  if(result.texto===denegado||result.plan?.esperando)break;
+ }
+ return {texto:partes.join('\n\n'),plan:prev,acciones};
 }
 async function enviar(q){
  revisar();if(!dlg.open||!q.trim()||$('form button').disabled)return;
  const id=gen;$('form button').disabled=true;input.value='';burbuja(q,true);
- const espera=crear('p','Consultando…','bot espera');log.append(espera);log.scrollTop=log.scrollHeight;
+ const espera=crear('p','Interpretando con Gemini…','bot espera');log.append(espera);log.scrollTop=log.scrollHeight;
  try{
   const vigente=await PuestosMarcial.actualizar();revisar();
   if(id!==gen||!dlg.open)return;
@@ -301,7 +413,7 @@ async function enviar(q){
   if(actualizado!==true){limpiar();return}
   espera.remove();
   if(typeof respuesta==='string')burbuja(respuesta);
-  else{memoria=respuesta;burbuja(respuesta.texto)}
+  else{contexto.push(...(respuesta.acciones||[]));contexto.splice(0,Math.max(0,contexto.length-5));memoria=respuesta;burbuja(respuesta.texto)}
  }catch{if(gen===id)burbuja('No pude verificar los datos. Revisá la conexión y volvé a intentar.')}
  finally{espera.remove();if(id===gen){$('form button').disabled=false;input.focus()}}
 }
@@ -311,13 +423,13 @@ btn.onclick=()=>{
  $('small').textContent=seccion+' · Solo lectura';
  $('footer').textContent=enPedidos()?'Pendientes de esta vista · Historial de toda la app':'Consultas de toda la app · Solo lectura';
  dlg.showModal();input.focus();
- if(!log.childElementCount)burbuja('¿Qué necesitás saber? Puedo contar entregas, sumar pendientes o buscar clientes que dejaron de pedir un producto.');
+ if(!log.childElementCount)burbuja('¿Qué querés revisar? Podés decirme «Che, ¿cómo vienen las papas?» y después «¿A quién le escribirías primero?».');
  log.scrollTop=log.scrollHeight;
 };
 $('#cerrar').onclick=cerrarChat;dlg.oncancel=e=>{e.preventDefault();cerrarChat()};
 $('#nuevo').onclick=()=>{limpiar();btn.click()};
 $('form').onsubmit=e=>{e.preventDefault();enviar(input.value)};
-for(const [t,q] of [['Entregas hoy','¿Cuántos pedidos entregué hoy?'],['Pendientes','Pendientes'],['Preparar mañana','¿Qué tengo que preparar para mañana?'],['Clientes inactivos','¿Qué clientes dejaron de comprarme?']]){
+for(const [t,q] of [['Entregas hoy','¿Cuántos pedidos entregué hoy?'],['Pendientes','Pendientes'],['Preparar mañana','¿Qué tengo que preparar para mañana?'],['Analizar ventas','¿Cómo vienen las ventas en los últimos 30 días?']]){
  const b=crear('button',t);b.onclick=()=>enviar(q);$('#atajos').append(b)
 }
 window.addEventListener('marcial-permisos',()=>{limpiar();revisar()});
