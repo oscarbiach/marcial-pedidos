@@ -47,7 +47,7 @@
     root.querySelectorAll('thead th').forEach((th,i)=>th.textContent=headers[i]);
     root.querySelectorAll('#pe-filter option').forEach(o=>o.hidden=base&&['publicos','internos'].includes(o.value));
     root.querySelector('.pe-tools a').href=base?SHEET.split('#')[0]+'#gid=0':SHEET;
-    root.querySelector('.pe-help').textContent=base?'Guardás directamente en Hoja 1. El margen es sobre la venta. Bonificaciones se sincroniza cada 5 minutos.':'Publicación · Los importes se calculan en Hoja 1. Usá Editar precio para cambiar el costo o el margen.';
+    root.querySelector('.pe-help').textContent=base?'Guardás directamente en Hoja 1. El margen es sobre la venta. Bonificaciones se sincroniza cada 5 minutos.':'Publicación · Los importes se calculan en Hoja 1. Tocá el importe con lápiz para editar costo y margen.';
   }
   function baseCells(p,values){
     return ['costo','margen'].map(k=>{
@@ -143,6 +143,84 @@
     };
     $('adm-precios').append(dialog);render();dialog.showModal();
   }
+  function popup(title,content,label,submit){
+    if(state.busy||state.loading||window.PuestosMarcial?.permite('precios.editar')===false)return;
+    if(state.pending.size){state.error='Guardá o descartá los cambios pendientes primero.';feedback();return;}
+    const dialog=document.createElement('dialog'), owner=state.owner;
+    dialog.className='pe-batch pe-quick';dialog.setAttribute('aria-label',title);
+    dialog.innerHTML='<header><h3>'+esc(title)+'</h3><button class="adm-btn" aria-label="Cerrar">×</button></header>'+content+
+      '<p role="status"></p><footer><button class="adm-btn">Cancelar</button><button class="adm-btn primario">'+label+'</button></footer>';
+    const [close,cancel,ok]=dialog.querySelectorAll('button'),msg=dialog.querySelector('[role=status]');
+    let sending=false,attempt=null;
+    close.onclick=cancel.onclick=()=>{if(!sending)dialog.close();};
+    dialog.oncancel=e=>{if(sending)e.preventDefault();};
+    dialog.onkeydown=e=>e.stopPropagation();
+    dialog.onclose=()=>dialog.remove();
+    ok.onclick=async()=>{
+      if(sending)return;
+      if(!attempt)attempt=submit(dialog);
+      if(!attempt)return;
+      const top=$('pe-list').scrollTop;
+      sending=state.busy=true;state.generation++;ok.disabled=cancel.disabled=close.disabled=true;
+      dialog.querySelectorAll('input').forEach(i=>i.disabled=true);msg.textContent='Guardando en Hoja 1…';
+      try{
+        const result=await api(attempt.action,attempt.payload);
+        if(state.owner!==owner)return;
+        if(attempt.action==='deshacer'&&result.cantidad!==attempt.count)throw Error('No se pudo confirmar la restauración.');
+        dialog.close();state.busy=false;state.loaded=0;
+        if(state.open){
+          await load();
+          if(state.owner!==owner||!state.open)return;
+          $('pe-list').scrollTop=top;
+          state.saved=attempt.action==='deshacer'?'Aumento deshecho · '+result.cantidad+' precios restaurados en Hoja 1.':'Precio guardado en Hoja 1.';
+          if(state.error)state.error=state.saved+' Actualizá para ver los cambios.';
+          feedback();
+        }
+      }catch(e){
+        if(owner!==state.owner)return;
+        msg.textContent=e.message;
+        const stop=['CONFLICTO','VALOR','FORMULA','PERMISO','SOLICITUD','IDENTIDAD','COMPROBAR'].includes(e.code);
+        ok.hidden=stop;ok.disabled=false;ok.textContent='Reintentar';cancel.textContent='Cerrar';
+      }finally{sending=false;if(state.owner===owner)state.busy=false;cancel.disabled=close.disabled=false;}
+    };
+    $('adm-precios').append(dialog);dialog.showModal();return {dialog,ok,msg};
+  }
+  function quickPrice(p){
+    if(!p)return;
+    const values=draftOf(p);
+    const content='<p>'+esc(p.identidad.codigo+' · '+p.identidad.rubro+' · '+(p.medida||'Hoja 1'))+'</p>'+
+      '<div class="pe-filters">'+['costo','margen'].map(k=>{
+        const label=k==='margen'?'Margen (%)':p.neto?'Costo sin IVA':'Costo con IVA';
+        return '<label>'+label+'<input inputmode="decimal" aria-label="'+label+' · '+esc(p.identidad.nombre)+'" value="'+esc(values[k])+'" name="'+k+'" '+(p.bloqueados[k]?'disabled':'')+'></label>';
+      }).join('')+'</div><div class="pe-preview">Venta con IVA <strong>'+money(p.precios.venta)+'</strong></div>';
+    const ui=popup(p.identidad.nombre,content,'Guardar precio',()=>({action:'guardar',payload:{origen:'1',operacion:crypto.randomUUID(),identidad:p.identidad,version:p.version,cambios:changes(p,values)}}));
+    if(!ui)return;
+    const {dialog,ok,msg}=ui;ok.disabled=true;
+    dialog.oninput=e=>{
+      values[e.target.name]=e.target.value;
+      ok.disabled=true;const preview=dialog.querySelector('strong');
+      try{
+        const patch=changes(p,values),v={...p.precios,...patch};
+        ok.disabled=!Object.keys(patch).length;
+        preview.textContent=money(p.precios.venta)+(ok.disabled?'':' → '+money(v.costo*(p.neto?1.21:1)/(1-v.margen/100)));
+        msg.textContent='';
+      }catch(error){msg.textContent=error.message;preview.textContent='—';}
+    };
+    dialog.querySelector('input:enabled')?.select();
+  }
+  function restore(op){
+    const n=op.filas.length;
+    popup('¿Deshacer el aumento del '+op.aumento+' %?',
+      '<p>Se restaurarán los costos anteriores de '+n+' productos en Hoja 1 y se recalcularán los precios de venta. Si alguno cambió, se cancela todo el lote.</p>'+
+      '<section>'+op.filas.map(f=>'<article><b>'+esc(f.nombre)+'</b><small>Costo '+(f.despues.neto?'sin':'con')+' IVA · '+money(f.despues.costo)+' → '+money(f.antes.costo)+' · Venta anterior '+money(f.antes.venta)+'</small></article>').join('')+'</section>',
+      'Restaurar precios',()=>({action:'deshacer',count:n,payload:{operacion:crypto.randomUUID(),loteOriginal:op.id}}));
+  }
+  function batchEntry(e){
+    const canUndo=e.aumento&&!e.deshecho&&e.filas.every(f=>f.despues.control&&f.despues.total===e.filas.length)&&window.PuestosMarcial?.permite('precios.editar')!==false;
+    return '<article class="pe-history pe-group"><div><b>'+(e.revierte?'Restauración':('Aumento +'+esc(e.aumento)+' %'))+' · '+e.filas.length+' productos</b><small>'+esc(new Date(e.en).toLocaleString('es-AR'))+' · '+esc(e.autor)+'</small></div>'+
+      (e.deshecho?'<strong>Deshecho</strong>':canUndo?'<button class="adm-btn" data-undo="'+esc(e.id)+'">Deshacer aumento</button>':e.aumento?'<small>Restauración no disponible</small>':'')+
+      '<details><summary>Ver productos</summary>'+e.filas.map(f=>'<div>'+esc(f.nombre)+' · '+money(f.antes.costo)+' → '+money(f.despues.costo)+'</div>').join('')+'</details></article>';
+  }
   function mount() {
     const root = $('adm-precios');
     if (root.firstChild) return;
@@ -180,11 +258,12 @@
       const action = event.target.closest('[data-pe]')?.dataset.pe;
       const link=event.target.closest('[data-edit-price]');
       const target=link&&state.items[Number(link.dataset.editPrice)];
-      const source=target?'1':event.target.closest('[data-source]')?.dataset.source;
+      if(target){quickPrice(target.editor);return;}
+      const source=event.target.closest('[data-source]')?.dataset.source;
       if(source && (source==='1')!==state.base && !state.loading && !state.busy){
         if(state.pending.size){state.error='Guardá o descartá los cambios antes de cambiar de vista.';feedback();return;}
         state.base=source==='1';state.items=[];state.rows.clear();state.loaded=0;state.page=0;
-        state.query=state.category='';state.filter='todos';$('adm-precios').replaceChildren();mount();load(target);return;
+        state.query=state.category='';state.filter='todos';$('adm-precios').replaceChildren();mount();load();return;
       }
       if (action === 'clear') {
         state.query = $('pe-search').value = ''; state.category = $('pe-category').value = '';
@@ -238,12 +317,17 @@
     body.innerHTML = matches.slice(offset, offset + PAGE_SIZE).map(index => {
       const p = state.items[index], d = state.pending.get(index), values = d?.values || draftOf(p);
       const name = p.identidad.nombre;
+      const quick=p.editor&&!p.editor.motivo&&window.PuestosMarcial?.permite('precios.editar')!==false;
       const cells = p.base?baseCells(p,values):fields.map(key => {
         const label = (key === 'caja' && p.tipoCaja === 'PACK' ? 'Precio por pack' : labels[key]) + ' · ' + name;
+        if(quick&&p.bloqueados[key]){
+          const active=values[key]||!fields.some(k=>values[k])&&key==='kilo';
+          return '<td data-label="'+esc(label.split(' · ')[0])+'">'+(active?'<button type="button" class="pe-amount" data-edit-price="'+index+'" aria-label="Editar precio · '+esc(name)+' · '+key+'">'+(values[key]?money(p.precios[key]):'Editar')+' ✎</button>':'—')+'</td>';
+        }
         return '<td data-label="' + esc(label.split(' · ')[0]) + '"><div class="pe-number"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-pe-field="' + key + '" aria-label="' + esc(label) + '" value="' + esc(values[key]) + '"></div>' +
           (p.bloqueados[key] ? '<small>Fórmula de Sheets</small>' : '') + '</td>';
       }).join('');
-      return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + '</small>' + (!p.base&&p.filaBase&&window.PuestosMarcial?.permite('precios.editar')!==false?'<button type="button" class="adm-btn chico" data-edit-price="'+index+'">Editar precio</button>':'') + '</th>' + cells + (p.base?'</tr>':
+      return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + '</small></th>' + cells + (p.base?'</tr>':
         '<td class="pe-publish" data-label="Publicar"><label class="pe-switch"><input type="checkbox" data-pe-field="publicar" aria-label="Publicar · ' + esc(name) + '" ' + (values.publicar ? 'checked' : '') + '><span></span><b></b></label></td><td class="pe-row-status"></td></tr>');
     }).join('') || '<tr><td colspan="6" class="pe-empty">No hay productos para esta búsqueda.</td></tr>';
     state.rows = new Map([...body.querySelectorAll('tr[data-index]')].map(row => [Number(row.dataset.index),row]));
@@ -317,7 +401,7 @@
     if (!$('pe-history')) return;
     $('pe-history').hidden = true; $('pe-list').hidden = false; $('pe-pager').hidden = false;
   }
-  async function load(target) {
+  async function load() {
     if (state.loading || state.busy) return;
     if (state.pending.size) {state.error = 'Guardá o descartá las filas pendientes antes de actualizar.'; feedback(); return;}
     const generation = ++state.generation;
@@ -325,18 +409,12 @@
     state.loading = true; state.error = ''; state.saved = ''; feedback();
     for (const index of state.rows.keys()) updateRow(index);
     try {
-      const data = await api('listar',{origen:state.base?'1':'Lista'});
+      const data = await api('listar',{editor:true,origen:state.base?'1':'Lista'});
       if (generation !== state.generation) return;
       state.base=data.origen==='1';if(state.open)mode();
       state.items = data.productos.map(p => ({...p, search:norm(p.identidad.nombre + ' ' + p.identidad.codigo)}));
       state.statuses.clear(); state.loaded = Date.now();
       if (state.open) {
-        if(target&&state.base){
-          const found=state.items.find(p=>p.filaBase===target.filaBase&&(target.identidad.codigo?p.identidad.codigo===target.identidad.codigo:norm(p.identidad.nombre).startsWith(norm(target.identidad.nombre))));
-          state.query=$('pe-search').value=found?.identidad.nombre||target.identidad.codigo||target.identidad.nombre;
-          if(found)state.category=found.identidad.rubro;
-          else state.saved='Verificá el producto en Hoja 1 antes de editar.';
-        }
         categories();showGrid();
       }
     } catch (error) {if (generation === state.generation) state.error = error.message;}
@@ -428,11 +506,15 @@
     $('pe-history').innerHTML = '<button type="button" class="adm-btn" data-pe="back">Volver a la lista</button><h3>Últimos cambios</h3><p>Cargando historial…</p>';
     const generation = state.generation;
     try {
-      const entries = await api('historial');
+      const entries = await api('historial',{agrupar:true});
       if (!state.open || generation !== state.generation || $('pe-history').hidden) return;
       $('pe-history').innerHTML = '<button type="button" class="adm-btn" data-pe="back">Volver a la lista</button><h3>Últimos cambios</h3>' +
-        (entries.map(e => '<article class="pe-history"><b>' + esc(e.nombre) + '</b><small>' + esc(new Date(e.en).toLocaleString('es-AR')) + ' · ' + esc(e.autor) + '</small>' +
+        (entries.map(e => e.filas?batchEntry(e):'<article class="pe-history"><b>' + esc(e.nombre) + '</b><small>' + esc(new Date(e.en).toLocaleString('es-AR')) + ' · ' + esc(e.autor) + '</small>' +
           e.campos.map(c => '<div>' + esc({costo:e.despues.neto?'Costo sin IVA':'Costo con IVA',margen:'Margen',kilo:'Kilo',unidad:'Unidad',caja:'Caja / pack',publicar:'Publicar'}[c]) + ' · ' + (c === 'publicar' ? (e.antes[c] ? 'Sí' : 'No') : c==='margen'?esc(e.antes[c])+' %':money(e.antes[c])) + ' → ' + (c === 'publicar' ? (e.despues[c] ? 'Sí' : 'No') : c==='margen'?esc(e.despues[c])+' %':money(e.despues[c])) + '</div>').join('') + '</article>').join('') || '<p>No hay cambios registrados desde la app.</p>');
+      $('pe-history').onclick=event=>{
+        const id=event.target.closest('[data-undo]')?.dataset.undo;
+        if(id)restore(entries.find(e=>e.id===id));
+      };
     } catch (error) {if (state.open && generation === state.generation) {state.error = error.message; feedback();}}
   }
   function close() {
@@ -462,9 +544,9 @@
     if(state.refreshing)return;
     state.refreshing=true;
     try{
-      const data=await api('listar',{origen:base?'1':'Lista'});
+      const data=await api('listar',{editor:true,origen:base?'1':'Lista'});
       if(document.querySelector('.pe-batch')||gen!==state.generation||!state.open||state.busy||state.pending.size||!$('pe-history')?.hidden||$('pe-body').contains(document.activeElement))return;
-      if(state.items.length!==data.productos.length||data.productos.some((p,i)=>p.version!==state.items[i].version)){
+      if(state.items.length!==data.productos.length||data.productos.some((p,i)=>p.version!==state.items[i].version||p.editor?.version!==state.items[i].editor?.version)){
         state.items=data.productos.map(p=>({...p,search:norm(p.identidad.nombre+' '+p.identidad.codigo)}));
         state.statuses.clear();state.publication.clear();categories();renderPage();
       }

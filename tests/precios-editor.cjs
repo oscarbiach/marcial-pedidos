@@ -140,3 +140,21 @@ console.log('Precios · guardado atómico, movimientos, conflictos, fórmulas, d
  assert.equal(data.rows[0][8],127.05);assert.equal(data.rows[1][7],105);
  assert.equal(data.formulas[0][9],'=I1/0.8');assert.equal(data.formulas[1][9],'=I2/0.75');assert.equal(data.log.length,3);
 }
+
+{
+ const {data,call,save}=fixture();data.base=true;
+ data.rows=Array.from({length:76},(_,i)=>['K'+i,'Pan','','','','','',100,121,151.25]);
+ data.formulas=data.rows.map((_,i)=>['','','','','','','','',i?'':'=H1+H1*21%','=I'+(i+1)+'/0.8']);
+ const req={origen:'1',operacion:crypto.randomUUID(),aumento:5,lote:call('leerCostos_').productos.map(p=>p.version)};
+ const original=clone(data.rows);
+ save(req);
+ const undo={accion:'deshacer',operacion:crypto.randomUUID(),loteOriginal:req.operacion};
+ assert.equal(call('historialAgrupado_')[0].filas.length,76);
+ data.rows[40][8]=200;assert.throws(()=>save(undo),/Pan/);assert.equal(data.batches,1);
+ data.rows[40][8]=127.05;data.formulas[40][9]='=I41/0.75';assert.throws(()=>save(undo),/Pan/);
+ data.formulas[40][9]='=I41/0.8';
+ const last=data.log.pop();assert.throws(()=>save(undo));data.log.push(last);
+ assert.equal(save(undo).cantidad,76);assert.deepEqual(data.rows,original);
+ assert.equal(save(undo).repetido,true);assert.throws(()=>save({...undo,operacion:crypto.randomUUID()}));
+ assert.equal(data.batches,2);assert.equal(call('historialAgrupado_')[1].deshecho,true);
+}
