@@ -21,7 +21,7 @@ function draw(){
  const valid=active.filter(r=>!r.revisar), totals=new Map();
  for(const r of valid)totals.set(r.moneda,(totals.get(r.moneda)||0)+Math.round(r.importe*100));
  $('.stats').innerHTML='<button data-f="">Total confirmado<b>'+([...totals].map(([moneda,v])=>esc(money({moneda,importe:v/100}))).join('<br>')||'—')+'</b></button><button data-f="ok">Confirmados<b>'+valid.length+'</b></button><button data-f="rev">Por revisar<b>'+(active.length-valid.length)+'</b></button><button data-f="trash">Papelera<b>'+(list.length-active.length)+'</b></button>';
- $('.rows').innerHTML=shown.map((r,i)=>`<button class="row" data-r="${r.registro}" aria-pressed="${selected===r.registro}" style="animation-delay:${Math.min(i,8)*20}ms"><span class="avatar">${esc((r.cliente||'?').slice(0,2).toUpperCase())}</span><span>${esc(displayClient(r))}<small>${esc(r.ordenante||'Sin ordenante')} · ${esc(r.hora?.slice(0,5)||r.recibido)}</small><small>${esc(r.transaccion||'ID pendiente')}</small></span><span class="right">${esc(money(r))}<small>${automatic(r)?'WhatsApp · ':''}${status(r)}</small></span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
+ $('.rows').innerHTML=shown.map((r,i)=>`<button class="row" data-r="${r.registro}" aria-pressed="${selected===r.registro}" style="animation-delay:${Math.min(i,8)*20}ms"><span class="avatar">${esc((r.cliente||'?').slice(0,2).toUpperCase())}</span><span>${esc(displayClient(r))}<small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small><small>${esc(r.hora?.slice(0,5)||r.recibido)} · ${esc(r.transaccion||'ID pendiente')}</small></span><span class="right">${esc(money(r))}<small>${automatic(r)?'WhatsApp · ':''}${status(r)}</small></span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
  d.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.f===filter)));
  return shown;
 }
@@ -143,6 +143,17 @@ async function refreshWA(v){
  panel.append(details);
 }
 
+async function appendIncoming(v,latest){
+ const {data,error}=await table().select('*').eq('captura_kapso',true).is('eliminado_en',null)
+  .order('creado',{ascending:false}).limit(100);
+ if(error||!data?.some(r=>r.registro===latest)||v!==session||busy||!permitido()||!d.children.length||$('.workspace').hidden)return false;
+ const seen=new Set(rows.map(r=>r.registro));
+ const incoming=data.filter(r=>!seen.has(r.registro));
+ rows=[...incoming,...rows].sort((a,b)=>b.recibido.localeCompare(a.recibido)||String(b.creado).localeCompare(String(a.creado)));
+ const shown=draw();
+ if(!selected&&shown.length)detail(shown[0]);
+ return shown.some(r=>r.registro===latest);
+}
 async function refreshSummary(){
  if(busy||document.hidden||!d.children.length||$('.workspace').hidden)return;
  if(!permitido()){close();return}
@@ -160,8 +171,15 @@ async function refreshSummary(){
   if(data.duplicados)parts.push(data.duplicados+' posibles duplicados en las últimas 24 h');
   box.textContent=parts.length?'WhatsApp · '+parts.join(' · '):'';
   if(data.ultimo && !rows.some(r=>r.registro===data.ultimo)){
+   let visible=false;
+   try{visible=await appendIncoming(v,data.ultimo)}catch{}
+   if(v!==session||busy||!d.children.length||$('.workspace').hidden)return;
+   if(visible){await refreshWA(v);return}
    const b=document.createElement('button');b.textContent='Ver comprobantes nuevos';
-   b.onclick=()=>{if(!busy&&!$('.workspace').hidden)load()};box.append(b);
+   b.onclick=()=>{if(!busy&&!$('.workspace').hidden){
+     for(const el of d.querySelectorAll('nav input,nav select'))el.value='';
+     selected=data.ultimo;load()
+   }};box.append(b);
   }
   await refreshWA(v);
  }catch{/* El circuito manual sigue disponible. */}
@@ -276,7 +294,7 @@ function start(){
  close();selected=id;
  d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
  <div class="workspace"><div class="stats"></div><div class="notice" role="status"></div><div id="cp-wa"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, titular o ID…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="rows">Consultando…</div></section><article></article></div></div><div class="editor" hidden></div>`;
- timer=setInterval(refreshSummary,45000);
+ timer=setInterval(refreshSummary,20000);
  $('#cp-refresh').onclick=()=>{if(!busy){notice('');load()}};
  $('#cp-new').onclick=()=>edit();
  $('#cp-history').onclick=()=>{
