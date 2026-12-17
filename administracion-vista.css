@@ -69,3 +69,45 @@
 .bc-pie{margin-top:12px}.bc-pie button{flex-shrink:0}.bc-generales{font-size:13px;margin-top:18px;color:#50665a}.bc-generales summary{cursor:pointer}
 @media(prefers-reduced-motion:no-preference){.bc-grilla tr.bc-modificada{transition:background-color .25s}.bc-grilla tbody tr:last-child{animation:av-entrar .32s ease-out}}
 @container(max-width:520px){.bc-grilla,.bc-grilla tbody{display:block}.bc-grilla thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.bc-grilla tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:12px}.bc-grilla tr+tr{border-top:1px solid #c8dacf}.bc-grilla tbody th,.bc-grilla tbody td{width:auto;border:0;padding:0}.bc-grilla tbody th{grid-column:1/-1}.bc-grilla td[data-etiqueta]:before{content:attr(data-etiqueta);font-size:12px;color:#526b5e;display:block;margin-bottom:4px}.bc-grilla .bc-vacia td{grid-column:1/-1}.bc-cab{align-items:start;flex-wrap:wrap;gap:3px}.bc-alta{flex-wrap:wrap}.bc-alta label{min-width:min(165px,100%)}.bc-pie{align-items:start}.bc-grilla .bc-modificada th{box-shadow:none}.bc-grilla .bc-modificada{box-shadow:inset 3px 0 #5d9e7c}}
+
+/* Acuerdos por cliente */
+#adm-bonificaciones{container-type:inline-size;color:#193b36}
+#adm-bonificaciones .bc-buscar{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:14px;padding:14px 16px;background:#eff5f1;border:1px solid #dbe7df;border-radius:12px}
+.bc-buscar label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:650;color:#406054}
+#admin-modal .bc-buscar :is(input,select){width:100%;height:42px;background:white;font:500 14px var(--m-fuente);border:1px solid #c6d4ce;padding:0 10px;color:#173e35}
+.bc-titulo{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:20px}
+#adm-bonificaciones h3{font-size:21px;margin:0;color:#183934;letter-spacing:-.025em}
+.bc-titulo span,.bc-sin-resultados{font-size:13px;color:#587467}
+#adm-bonificaciones .bc-cab{margin:8px 0 14px}
+#adm-bonificaciones .bc-cab h4{margin:0;letter-spacing:normal;text-transform:none;color:#416555;font-size:14px}
+.bc-valor{font-variant-numeric:tabular-nums;font-size:13px;font-weight:600;color:#234f40}
+.bc-grilla tbody td.bc-valor{padding:10px 7px}
+.bc-grilla td[data-valor=precio]{background:#eff7f1}
+#adm-bonificaciones .bc-contenedor{overflow:auto}
+#adm-bonificaciones .bc-grilla{min-width:882px}
+#adm-bonificaciones .bc-grilla thead th{width:11.3%;font-size:12px;padding:10px 5px}
+#adm-bonificaciones .bc-grilla thead th:first-child{width:19%;padding-left:12px}
+#adm-bonificaciones .bc-grilla thead th:nth-child(7){width:9%}
+#adm-bonificaciones .bc-grilla thead th:nth-child(8){width:10%}
+#adm-bonificaciones .bc-grilla thead th:last-child{width:5.5%}
+#adm-bonificaciones .bc-grilla td:last-child{text-align:center}
+#adm-bonificaciones .bc-grilla input[type=checkbox]{accent-color:#117658;width:18px;height:18px;cursor:pointer}
+#adm-bonificaciones .bc-grilla td:nth-child(4) .bc-num{background:white}
+#adm-bonificaciones .bc-grilla td:nth-child(5) .bc-num{background:#eff7f1}
+#adm-bonificaciones .bc-grilla tr[hidden]{display:none}
+#adm-bonificaciones .bc-grilla tbody tr:hover{background:#f7faf8}
+#adm-bonificaciones .bc-pie{position:sticky;bottom:0;background:white;padding:10px 0;border-top:1px solid #dbe7df;z-index:1}
+@container(max-width:880px){
+ #adm-bonificaciones .bc-buscar{grid-template-columns:1fr 1fr}
+ .bc-buscar label:first-child{grid-column:1/-1}
+ #adm-bonificaciones .bc-grilla{min-width:0}
+ #adm-bonificaciones .bc-grilla,#adm-bonificaciones .bc-grilla tbody{display:block}
+ #adm-bonificaciones .bc-grilla thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #adm-bonificaciones .bc-grilla tbody tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(44%,148px),1fr));gap:12px;padding:14px}
+ #adm-bonificaciones .bc-grilla tbody tr[hidden]{display:none}
+ #adm-bonificaciones .bc-grilla tr+tr{border-top:1px solid #c8dacf}
+ #adm-bonificaciones .bc-grilla tbody :is(td,th){width:auto;border:0;padding:0;text-align:left}
+ #adm-bonificaciones .bc-grilla tbody th,#adm-bonificaciones .bc-vacia td{grid-column:1/-1}
+ #adm-bonificaciones .bc-grilla td[data-etiqueta]:before{content:attr(data-etiqueta);font-size:12px;color:#526b5e;display:block;margin-bottom:4px}
+}
+@container(max-width:460px){#adm-bonificaciones .bc-buscar{grid-template-columns:1fr}}

@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v257-asistente-usuario';
+const CACHE = 'dm-pedidos-v258-bonificaciones';
 
 const SHELL = [
   './comprobantes-revisiones.js?v=1',
@@ -89,17 +89,17 @@ const SHELL = [
   './reparto-red.js?v=117',
   './gestion.js?v=250',
   './gestion.css?v=250',
-  './bonificaciones-cliente.js?v=194',
-  './puestos.js?v=257',
+  './bonificaciones-cliente.js?v=258',
+  './puestos.js?v=258',
   './asistente.js?v=257',
-  './admin.js?v=240',
+  './admin.js?v=258',
   './precios-editor.js?v=239',
   './precios-editor.css?v=2',
   './auditoria.js?v=239',
   './auditoria.css?v=149',
   './admin.css?v=240',
   './puestos.css?v=250',
-  './administracion-vista.css?v=194',
+  './administracion-vista.css?v=258',
   './reparto-fotos.js?v=165',
   './reparto-fotos.css?v=165',
   './armado-pedido.js?v=249',

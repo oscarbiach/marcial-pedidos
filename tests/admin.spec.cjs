@@ -33,11 +33,12 @@ function setup(opts={}){
   }
   if(q.name==='admin_clientes_con_bonif')return {data:['c1']};
   if(q.table==='prep_cola'&&opts.reparto)return {data:[{pedido_id:'p1',etapa:'preparando',version:1}]};
-  if(q.name==='admin_bonif_guardar'){
+  if(q.name==='admin_bonif_general')return {data:{edicion:'prueba',acuerdos:(db.acuerdos||[]).filter(r=>r.cliente===null)}};
+  if(q.name==='admin_bonif_panel_guardar'){
    const a=q.args;
    const otras=(db.acuerdos||[]).filter(r=>r.cliente!==a.p_cliente||r.producto!==a.p_producto);
    const lista=a.p_lista,porcentaje=a.p_modo==='precio'?100*(1-a.p_valor/lista):a.p_valor;
-   db.acuerdos=[...otras,{cliente:a.p_cliente,clave:norm(a.p_producto),producto:a.p_producto,modo:a.p_modo,iva:a.p_iva,lista,
+   db.acuerdos=[...otras,{cliente:a.p_cliente,clave:norm(a.p_producto),producto:a.p_producto,modo:a.p_modo,iva:a.p_iva,lista,costo:a.p_costo,por_caja:a.p_por_caja,
     objetivo:a.p_modo==='precio'?a.p_valor:Math.round(lista*(1-porcentaje/100)*100)/100,porcentaje,version:a.p_version}];
    return {data:null};
   }
@@ -214,28 +215,33 @@ test('botón solo para Oscar y Joaquín; Productos sale de la navegación y vive
  await abrir(browser,s,'Thiago').then(async page=>{await page.evaluate(()=>goTab('productos'));await expect(page.locator('#adminPanel')).not.toHaveClass(/open/);await page.close();});
 });
 
-test('bonificaciones solo en ficha administrativa, importes con IVA y rechazo sin rol',async({browser})=>{
+test('bonificaciones de solo lectura en ficha administrativa, importes con IVA y rechazo sin rol',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Joaquin');
  await page.locator('#adminBtn').click();await page.locator('#adm-tab-clientes').click();await page.locator('#adm-cli-lista .adm-fila').first().click();
  await page.locator('[data-vista-ficha=acuerdos]').click();
  const box=page.locator('#adm-cli-bonificaciones'),row=box.locator('tr').filter({hasText:'Carne'});
- await expect(row.locator('[data-col=bonif]')).toHaveValue('5');
- await expect(row.locator('[data-col=precio]')).toHaveValue('10.497,50');
- await expect(row.locator('[data-col=lista]')).toHaveValue('11.050,00');
+ await expect(box.locator('input,select,button')).toHaveCount(0);await expect(row).toContainText('5 %');
+ await expect(row).toContainText('$ 10.497,50');
+ await expect(row).toContainText('$ 11.050,00');
  await expect(box.locator('thead th').filter({hasText:'Respaldo'})).toHaveCount(0);
  await box.scrollIntoViewIfNeeded();await shot(page,'bonificaciones-admin');expect(page.errors).toEqual([]);await page.close();
  const denied=await abrir(browser,s,'Juan Marcos');await expect(denied.locator('#adminBtn')).toBeHidden();
  const r=await denied.evaluate(()=>sb.rpc('admin_bonif_ficha_sheet',{p_cliente:'c1'}));expect(r.error.code).toBe('42501');await expect(denied.locator('#adm-cli-bonificaciones')).toHaveCount(0);await expect(denied.locator('[data-ficha-nombre]')).toHaveCount(0);await denied.close();
 });
 
-test('desde el pedido se edita el precio con IVA y se filtran clientes',async({browser})=>{
+test('bonificaciones en la ruedita, ganancia sobre costo y ficha de consulta',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Oscar');
  await page.evaluate(()=>{goTab('pedidos');openPedidoDetail('p1');});
  await page.locator('#detailBody [data-ficha-nombre]').click();
  await expect(page.locator('#adm-ficha-h')).toHaveText('Almacén del Centro');
- const box=page.locator('#adm-cli-bonificaciones');
+ const box=page.locator('#adm-bonificaciones');
  await page.locator('[data-vista-ficha=acuerdos]').click();
+ await expect(page.locator('#adm-cli-bonificaciones')).toContainText('10.497,50');
+ await page.locator('#adm-tab-bonificaciones').click();
+ await page.setViewportSize({width:1360,height:768});
  const row=box.locator('tr').filter({hasText:'Carne'});
+ await row.locator('[data-col=costo]').fill('8000');
+ await row.locator('[data-col=caja]').check();
  await row.locator('[data-col=iva]').selectOption('10.5');
  await row.locator('[data-col=bonif]').fill('15');await expect(row.locator('[data-col=precio]')).toHaveValue('9.392,50');
  await row.locator('[data-col=precio]').fill('9.945,00');
@@ -243,16 +249,25 @@ test('desde el pedido se edita el precio con IVA y se filtran clientes',async({b
  await expect(row.locator('[data-col=lista]')).toHaveValue('11.050,00');
  await box.getByRole('button',{name:'Guardar cambios'}).click();
  await expect(box.getByRole('status')).toHaveText('Cambios guardados.');
+ await expect(row.locator('[data-valor=ganancia]')).toHaveText('$ 1.945,00');
+ await expect(row.locator('[data-valor=margen]')).toHaveText('24,31 %');
+ expect(s.db.acuerdos[0].costo).toBe(8000);
+ await shot(page,'bonificaciones-panel');
  expect(s.db.acuerdos[0].objetivo).toBe(9945);expect(s.db.acuerdos[0].lista).toBe(11050);
  await box.locator('.bc-alta input').fill('Queso por caja');await box.locator('.bc-alta button').click();
  const nueva=box.locator('tr').filter({hasText:'Queso por caja'});
  await nueva.locator('[data-col=lista]').fill('20000');await nueva.locator('[data-col=bonif]').fill('12,5');await nueva.locator('[data-col=iva]').selectOption('21');
  await box.getByRole('button',{name:'Guardar cambios'}).click();await expect(box.getByRole('status')).toHaveText('Cambios guardados.');
  for(const id of ['c2','c1']){
-  await page.locator('#adm-cli-lista [data-id="'+id+'"]').click();await page.locator('[data-vista-ficha=acuerdos]').click();
+  await box.locator('.bc-buscar select').selectOption(id);
   await expect(box.locator('.bc-grilla')).toBeVisible();
   if(id==='c2')await expect(nueva).toHaveCount(0);else await expect(nueva.locator('[data-col=precio]')).toHaveValue('17.500,00');
  }
+ await expect(row.locator('[data-col=caja]')).toBeChecked();
+ await box.locator('.bc-buscar select').selectOption('general');
+ await expect(box.locator('.bc-titulo h3')).toHaveText('General');
+ await page.locator('#adm-tab-clientes').click();
+ await expect(page.locator('#adm-cli-bonificaciones')).toContainText('9.945,00');
  await page.locator('#adm-cli-con-bonif').check();
  await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);
  await expect(page.locator('#adm-cli-lista')).toContainText('Almacén del Centro');
