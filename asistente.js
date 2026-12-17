@@ -2,7 +2,7 @@
 'use strict';
 const normal = s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const unico = a=>[...new Set(a)].filter(Boolean).sort((a,b)=>a.localeCompare(b,'es'));
-const permiso=()=>typeof state!=='undefined' && state.who && state.pin && (window.PuestosMarcial?.accion('menu.pedidos')===true || (window.PuestosMarcial?.valor('menu.pedidos')==null && window.PuestosMarcial?.accion('puestos.administrar')===true)) && (admin()||enPedidos()) && !document.querySelector('#tab-sin-acceso.active');
+const permiso=()=>typeof state!=='undefined' && !!state.who && !!state.pin && window.PuestosMarcial?.accion('asistente.usar')===true;
 const enPedidos=()=>!!document.querySelector('#tab-pedidos.active')?.getClientRects().length;
 const diasVisibles=()=>[...document.querySelectorAll('#pedidosList .cal-dia[data-cal-drop]')].filter(n=>n.getClientRects().length).map(n=>n.dataset.calDrop);
 const turno=()=>[state.who,state.pin,hoyArg()];
@@ -90,7 +90,6 @@ function responder(d,rows){
 }
 
 let memoria=null;
-const admin=()=>window.PuestosMarcial?.accion('puestos.administrar')===true;
 const fechaAR=s=>s?s.split('-').reverse().join('/'):'sin fecha';
 const dias=(s,n)=>sumarDias(s,n);
 const meses='enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
@@ -157,17 +156,16 @@ function intencion(q){
 
 async function informe(plan){
  const {tipo,r,producto,nombre,lapso}=plan,h=hoyArg();
- if(!admin())return denegado;
+ if(!permiso())return denegado;
  if(tipo==='aclarar'||r&&(r[0]>r[1]||r[1]>h))return 'Elegí un período pasado o preguntá por los pedidos pendientes para mañana.';
  if(tipo==='precio'){
-  if(!PuestosMarcial.accion('admin.precios')||!window.WhatsAppPrecios)return denegado;
+  if(!window.WhatsAppPrecios)return denegado;
   const res=await fetch('https://docs.google.com/spreadsheets/d/e/2PACX-1vThGdsJrx-_3bcXPMHJELbIgY7zBB9fksN1d1W09bWzbxpxUM1-8l1Y-tgflTs1d6njrAuBn3AD821S/pub?gid=0&single=true&output=csv',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
   if(!res.ok)throw Error();
   const items=WhatsAppPrecios._leer(await res.text()).filter(p=>nombre.length>=3&&nombre.split(' ').every(k=>normal(p.nombre+' '+p.cat).includes(k)));
   return items.length?'Lista pública actual\n'+listar(items.map(x=>WhatsAppPrecios._texto(x))):'No encontré ese producto con precio. Probá con otra marca o presentación.';
  }
  if(tipo==='zona'){
-  if(!PuestosMarcial.accion('menu.clientes'))return denegado;
   const {data,error}=await sb.from('clientes').select('nombre,direccion').is('eliminado_en',null).limit(1000);
   if(error)throw Error();
   const nombres=unico(data.filter(x=>normal(x.direccion).includes(nombre)).map(x=>x.nombre));
@@ -309,7 +307,7 @@ async function comparar(plan){
 
 async function pendientesV3(p,plan){
  let rows;
- if(!enPedidos()&&admin()){
+ if(!enPedidos()&&permiso()){
   const {data,error}=await sb.from('pedidos').select('id,cliente,estado,fecha_entrega,retiro,pedido_items(producto,cantidad,orden,medida,en_unidades)').eq('estado','Pendiente').is('eliminado_en',null).limit(1000);
   if(error||data.length>=1000)throw Error();
   rows=data.map(mapPedido_);
@@ -338,9 +336,8 @@ async function ejecutarPaso(p,t,privados,prev,frase){
   if(esPendiente(prev.tipo)){tipo='clientes';p={...p,accion:tipo,fecha:'mantener',modo:prev.modo};filtro=prev.filtro}
  }
  if(tipo==='detalle')return {texto:'¿Qué lista querés que detalle?'};
- if(!admin()&&!esPendiente(tipo))return {texto:denegado};
+ if(!permiso())return {texto:denegado};
  if(tipo==='prioridad'||tipo==='borradores'){
-  if(!PuestosMarcial.accion('menu.clientes'))return {texto:denegado};
   const grupo=prev?.grupo||[];
   const cuantos=Math.min(20,Number(t.match(/\b(\d{1,2})\b/)?.[1]||(/todos|cada uno/.test(t)?20:5)));
   const seleccion=grupo.slice(0,cuantos);
@@ -387,7 +384,7 @@ async function consultar(q,id){
    return {...x,texto:directo+x.texto}
   }
   const plan=intencion(t);
-  if(plan&&admin()&&((esRuta(plan.tipo)&&(/^(cuantos pedidos |cuantas entregas )?(entregue|despache|hicimos|hice)( hoy| ayer)?$/.test(t)||/^(y )?(ayer|hoy|anteayer|quienes fueron)$/.test(t)))||['perdida','ranking','ultima','precio','habituales','frecuencia','importe','zona'].includes(plan.tipo))){
+  if(plan&&permiso()&&((esRuta(plan.tipo)&&(/^(cuantos pedidos |cuantas entregas )?(entregue|despache|hicimos|hice)( hoy| ayer)?$/.test(t)||/^(y )?(ayer|hoy|anteayer|quienes fueron)$/.test(t)))||['perdida','ranking','ultima','precio','habituales','frecuencia','importe','zona'].includes(plan.tipo))){
    if(plan.producto)plan.filtro=plan.producto;
    return {texto:directo+await informe(plan),plan,acciones:[plan.tipo]};
   }

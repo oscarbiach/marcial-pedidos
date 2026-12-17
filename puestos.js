@@ -273,6 +273,7 @@ function aplicarControles(){
   }
 
   const categorias=[
+    ['Asistente Marcial','users','asistente'],
     ['Mapa','map-pin','menu.mapa mapa'],
     ['Pedidos','shopping-cart','menu.pedidos menu.cargar pedido pedidos renglones'],
     ['Reparto','truck','menu.reparto reparto'],
@@ -320,6 +321,7 @@ function aplicarControles(){
       });
       seguir.classList.add('per-peligro');
       const cancelar=accion('Cancelar',()=>dlg.close());pie.append(cancelar,seguir);
+      if(cambios.some(c=>c.clave==='asistente.usar'&&c.valor===true))lista.append(el('li','Incluye consultas de clientes, precios e importes disponibles aunque esos módulos estén bloqueados. No habilita cambios ni envíos.'));
       dlg.append(paso,titulo,el('p',destino),lista,pie);
       dlg.onclose=()=>{dlg.remove();resolve(dlg.returnValue==='si')};
       dlg.addEventListener('keydown',e=>e.stopPropagation());
@@ -332,7 +334,7 @@ function aplicarControles(){
     const nuevo=!persona&&!ficha;
     const inicial=persona?ficha.excepciones:ficha?.reglas;
     const reglasForm={...(copia?.reglas||inicial)};
-    if(nuevo&&!copia)for(const k of Object.keys(datos.catalogo))reglasForm[k]=false;
+    if(nuevo&&!copia)for(const k of Object.keys(datos.catalogo))if(k!=='asistente.usar')reglasForm[k]=false;
     let puestoId=persona?ficha.puesto:null, filtro='todo',ocupado=false;
     const soloLectura=!reglas['puestos.administrar'];
     const miembros=datos.usuarios.filter(u=>u.puesto===elegido);
@@ -389,6 +391,7 @@ function aplicarControles(){
     const controles=[],items=[],catalogo=datos.catalogo;
     const resolver=(k,u)=>{
       const p=persona?datos.puestos.find(p=>p.id===puestoId)?.reglas:reglasForm;
+      if(k==='asistente.usar')return persona&&reglasForm[k]===true;
       const valor=reglasForm[k]??p?.[k];
       if(valor!==undefined)return valor;
       const base=datos.detalle?.[k]?.base;
@@ -419,7 +422,7 @@ function aplicarControles(){
       const valores=new Set(miembros.map(u=>resolver(k,u)));
       return valores.size===1?[...valores][0]:undefined;
     }
-    const claves=Object.keys(catalogo);
+    const claves=Object.keys(catalogo).filter(k=>persona||k!=='asistente.usar');
     const tipo=k=>categorias.find(([_,__,pat])=>pat.split(' ').some(p=>k===p||k.split('.')[0]===p))?.[0]||'Otros';
     // Los módulos con un segundo control propio no se habilitan con el menú.
     function limite(k,u){
@@ -489,6 +492,7 @@ function aplicarControles(){
           const limitado=!fijo&&v===true&&(!!restriccion||pendientes.size>0);
           if(limitado)estado.textContent='Limitado';
           origen.textContent=(persona?(propio?'Excepción individual':Object.hasOwn(datos.puestos.find(p=>p.id===puestoId)?.reglas||{},k)?'Heredado del puesto':'Valor automático'):(propio?'Configurado en el puesto':'Valor inicial'));
+          if(k==='asistente.usar')origen.textContent='Permiso individual · Independiente del puesto';
           fila.classList.toggle('per-incompleto',limitado);
           vinculo.replaceChildren();vinculo.hidden=true;
           if(fijo){
@@ -509,7 +513,7 @@ function aplicarControles(){
             if(restriccion&&limitado)vinculo.append(el('span',restriccion));
           }
           item.limitado=limitado;
-          restaurar.hidden=soloLectura||!!fijo||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
+          restaurar.hidden=k==='asistente.usar'||soloLectura||!!fijo||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
           fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=fijo||limitado?false:v;
         });
       }
