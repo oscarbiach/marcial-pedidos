@@ -118,3 +118,32 @@
 .bc-cab .bc-sincro.bc-alerta,.bc-grilla th small.bc-alerta{color:#8e4909;background:#fff0d4}
 .bc-cab:has(.bc-sincro){flex-wrap:wrap;gap:8px}
 .bc-cab .bc-sincro{font-size:12px}
+
+#admin-modal .bc-desde{min-height:42px;padding:8px 16px}
+#admin-modal .bc-cab:has(.bc-desde) h4{display:none}
+#admin-modal .bc-enlace{background:#eef7f2;color:#116249;border:1px solid #bfdccc;border-radius:7px;padding:6px 10px;font:650 12px var(--m-fuente);cursor:pointer;margin-top:6px}
+#admin-modal .bc-grilla th:has(.bc-enlace) .bc-manual{display:none}
+#admin-modal .bc-selector{width:min(610px,95vw);height:min(680px,93dvh);padding:20px;border:none;background:#fff;border-radius:20px;color:#183934;box-shadow:0 22px 74px #0a302833;box-sizing:border-box;margin:auto;overflow:auto}
+.bc-selector[open]{display:flex;flex-direction:column;gap:10px}
+.bc-selector::backdrop{background:rgba(9,32,37,.54)}
+.bc-selector header,.bc-resultados button{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bc-selector header small{color:#307362;letter-spacing:.09em;font-size:11px;font-weight:700}
+.bc-selector header h3{overflow-wrap:anywhere}
+.bc-selector small{display:block;color:#577266;font-size:13px}
+#admin-modal .bc-selector input{width:100%;background:white;border:1px solid #bad3c7;font:500 16px var(--m-fuente);padding:10px 12px;min-height:44px}
+.bc-resultados{flex:1;min-height:115px;overflow:auto;overscroll-behavior:contain;border:1px solid #d5e4db;border-radius:12px}
+#admin-modal .bc-resultados button{background:white;border:none;border-bottom:1px solid #dfebe3;padding:12px 14px;color:#224439;width:100%;cursor:pointer;text-align:left;font:500 14px var(--m-fuente)}
+#admin-modal .bc-resultados button:is(:hover,[aria-pressed=true]){background:#e2f4eb}
+.bc-resultados strong{white-space:nowrap}
+.bc-resultados small{margin-top:4px}
+.bc-previa:not([hidden]){display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;background:#eef7f1;border:1px solid #cfe6da;border-radius:12px;padding:14px;font-size:13px}
+.bc-previa>b,.bc-previa>span{grid-column:1/-1}
+.bc-previa strong{display:block;min-height:36px;margin-top:7px;font-size:17px;color:#056848}
+.bc-previa label input{margin-top:4px}
+#admin-modal .bc-previa button{min-height:44px}
+@media(max-width:550px){
+ #admin-modal .bc-selector{padding:12px}
+ .bc-previa:not([hidden]){grid-template-columns:1fr 1fr}
+ .bc-previa button{grid-column:1/-1}
+ #admin-modal .bc-resultados button{padding:10px;font-size:13px}
+}
