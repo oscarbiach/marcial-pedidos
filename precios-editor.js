@@ -11,8 +11,8 @@
   const labels = {kilo:'Precio por kilo',unidad:'Precio por unidad',caja:'Precio por caja'};
   const priceFormat = new Intl.NumberFormat('es-AR', {useGrouping:false,minimumFractionDigits:2,maximumFractionDigits:2});
   const inputValue = value => value === null ? '' : priceFormat.format(value);
-  const draftOf = p => ({kilo:inputValue(p.precios.kilo),unidad:inputValue(p.precios.unidad),caja:inputValue(p.precios.caja),publicar:p.precios.publicar});
-  const state = {items:[], pending:new Map(), statuses:new Map(), publication:new Map(), rows:new Map(),
+  const draftOf = p => p.base?{costo:inputValue(p.precios.costo),margen:inputValue(p.precios.margen)}:({kilo:inputValue(p.precios.kilo),unidad:inputValue(p.precios.unidad),caja:inputValue(p.precios.caja),publicar:p.precios.publicar});
+  const state = {base:true,items:[], pending:new Map(), statuses:new Map(), publication:new Map(), rows:new Map(),
     query:'', category:'', filter:'todos', page:0, busy:false, loading:false, error:'', saved:'',
     open:false, owner:null, generation:0, visit:0, loaded:0, searchTimer:null, timer:null, checking:false};
 
@@ -39,10 +39,40 @@
       throw error;
     } finally { clearTimeout(timeout); }
   }
+  function mode(){
+    const root=$('adm-precios'), base=state.base;
+    root.classList.toggle('pe-base',base);
+    root.querySelectorAll('[data-source]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.source==='1')===base)));
+    const headers=base?['Producto','Costo de compra','Margen','Venta con IVA','Medida','Estado']:['Producto','Kilo','Unidad','Caja / pack','Publicar','Estado'];
+    root.querySelectorAll('thead th').forEach((th,i)=>th.textContent=headers[i]);
+    root.querySelectorAll('#pe-filter option').forEach(o=>o.hidden=base&&['publicos','internos'].includes(o.value));
+    root.querySelector('.pe-tools a').href=base?SHEET.split('#')[0]+'#gid=0':SHEET;
+    root.querySelector('.pe-help').textContent=base?'Guardás directamente en Hoja 1. El margen es sobre la venta. Bonificaciones se sincroniza cada 5 minutos.':'Pestaña Lista · Elegí qué publicar. Los precios calculados se editan en Costos y márgenes.';
+  }
+  function baseCells(p,values){
+    return ['costo','margen'].map(k=>{
+      const label=k==='margen'?'Margen':p.neto?'Costo sin IVA':'Costo con IVA';
+      return '<td data-label="'+label+'"><div class="pe-number"><span>'+(k==='margen'?'%':'$')+'</span><input type="text" inputmode="decimal" autocomplete="off" data-pe-field="'+k+'" aria-label="'+label+' · '+esc(p.identidad.nombre)+'" value="'+esc(values[k])+'"></div>'+
+        (k==='costo'?'<small>'+(p.bloqueados.costo?'Calculado en Sheets':p.neto?'Sin IVA · se suma 21 %':'IVA incluido')+'</small>':'')+'</td>';
+    }).join('')+'<td data-label="Venta con IVA"><strong class="pe-sale"></strong><small class="pe-before"></small></td><td data-label="Medida">'+esc(p.medida||'—')+'</td><td class="pe-row-status"></td>';
+  }
+  function baseChanges(p,values){
+    const patch={};
+    for(const k of ['costo','margen']){
+      const raw=values[k].trim();
+      if(raw===inputValue(p.precios[k]))continue;
+      if(!/^\d+(?:[.,]\d{1,2})?$/.test(raw))throw Error('Usá números con hasta dos decimales.');
+      const n=Number(raw.replace(',','.'));
+      if(k==='margen'&&n>99.99)throw Error('El margen debe estar entre 0 y 99,99 %.');
+      if(k==='costo'&&(!n||n>1e9))throw Error('Revisá el costo de compra.');
+      if(inputValue(n)!==inputValue(p.precios[k]))patch[k]=n;
+    }
+    return patch;
+  }
   function mount() {
     const root = $('adm-precios');
     if (root.firstChild) return;
-    root.innerHTML = '<div class="pe-tools">' +
+    root.innerHTML = '<div class="pe-modes"><button type="button" data-source="1">Costos y márgenes · Hoja 1</button><button type="button" data-source="Lista">Publicación</button></div><div class="pe-tools">' +
       '<label>Producto<input id="pe-search" type="search" placeholder="Buscar producto o código Dubix…" aria-label="Buscar precio"></label>' +
       '<label>Rubro<select id="pe-category" aria-label="Rubro"></select></label>' +
       '<label>Estado<select id="pe-filter" aria-label="Publicación"><option value="todos">Todos</option><option value="publicos">Publicados</option><option value="internos">Internos</option><option value="revisar">Para revisar</option><option value="pendientes">Sin guardar</option></select></label><button type="button" class="adm-btn" data-pe="clear">Limpiar filtros</button>' +
@@ -54,7 +84,7 @@
       '<div class="pe-pager" id="pe-pager"><span id="pe-range"></span><button type="button" class="adm-btn chico" data-pe="prev">Anterior</button><button type="button" class="adm-btn chico" data-pe="next">Siguiente</button></div>' +
       '<div class="pe-footer"><span id="pe-pending" role="status"></span><button type="button" class="adm-btn" data-pe="cancel">Descartar cambios</button><button type="button" class="adm-btn primario" data-pe="save">Guardar cambios</button></div>' +
       '<p class="pe-help">Pestaña «Lista» de Google Sheets · Publicar muestra el producto en la lista pública. Dejá vacías las presentaciones que no vendés. Bonificaciones usa la Hoja 1.</p>';
-    $('pe-search').value = state.query;
+    mode();$('pe-search').value = state.query;
     $('pe-filter').value = state.filter;
     categories();
     // Asignar los eventos una sola vez evita acumularlos al reabrir Administración.
@@ -74,6 +104,12 @@
     };
     root.onclick = event => {
       const action = event.target.closest('[data-pe]')?.dataset.pe;
+      const source=event.target.closest('[data-source]')?.dataset.source;
+      if(source && (source==='1')!==state.base && !state.loading && !state.busy){
+        if(state.pending.size){state.error='Guardá o descartá los cambios antes de cambiar de vista.';feedback();return;}
+        state.base=source==='1';state.items=[];state.rows.clear();state.loaded=0;state.page=0;
+        state.query=state.category='';state.filter='todos';mount();load();return;
+      }
       if (action === 'clear') {
         state.query = $('pe-search').value = ''; state.category = $('pe-category').value = '';
         state.filter = $('pe-filter').value = 'todos'; state.page = 0; showGrid(); renderPage();
@@ -122,13 +158,13 @@
     body.innerHTML = matches.slice(offset, offset + PAGE_SIZE).map(index => {
       const p = state.items[index], d = state.pending.get(index), values = d?.values || draftOf(p);
       const name = p.identidad.nombre;
-      const cells = fields.map(key => {
+      const cells = p.base?baseCells(p,values):fields.map(key => {
         const label = (key === 'caja' && p.tipoCaja === 'PACK' ? 'Precio por pack' : labels[key]) + ' · ' + name;
         return '<td data-label="' + esc(label.split(' · ')[0]) + '"><div class="pe-number"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-pe-field="' + key + '" aria-label="' + esc(label) + '" value="' + esc(values[key]) + '"></div>' +
           (p.bloqueados[key] ? '<small>Fórmula de Sheets</small>' : '') + '</td>';
       }).join('');
-      return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + '</small></th>' + cells +
-        '<td class="pe-publish" data-label="Publicar"><label class="pe-switch"><input type="checkbox" data-pe-field="publicar" aria-label="Publicar · ' + esc(name) + '" ' + (values.publicar ? 'checked' : '') + '><span></span><b></b></label></td><td class="pe-row-status"></td></tr>';
+      return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + '</small></th>' + cells + (p.base?'</tr>':
+        '<td class="pe-publish" data-label="Publicar"><label class="pe-switch"><input type="checkbox" data-pe-field="publicar" aria-label="Publicar · ' + esc(name) + '" ' + (values.publicar ? 'checked' : '') + '><span></span><b></b></label></td><td class="pe-row-status"></td></tr>');
     }).join('') || '<tr><td colspan="6" class="pe-empty">No hay productos para esta búsqueda.</td></tr>';
     state.rows = new Map([...body.querySelectorAll('tr[data-index]')].map(row => [Number(row.dataset.index),row]));
     for (const index of state.rows.keys()) updateRow(index);
@@ -150,10 +186,24 @@
         if (field === 'publicar') input.checked = value; else input.value = value;
       }
     });
-    const text = d?.error || p.motivo || (d ? 'Sin guardar' : state.statuses.get(index) || '');
+    if(p.base){
+      let sale=p.precios.venta;
+      if(d)try{
+        const v={...p.precios,...baseChanges(p,d.values)};
+        sale=v.costo*(p.neto?1.21:1)/(1-v.margen/100);
+      }catch(_){sale=null;}
+      row.querySelector('.pe-sale').textContent=money(sale);
+      row.querySelector('.pe-before').textContent=d?'Antes '+money(p.precios.venta):'';
+    }
+    const text = d?.error || p.motivo || (d ? 'Sin guardar' : state.statuses.get(index) || (p.base&&p.precios.costo===0?'Falta costo':''));
     row.querySelector('.pe-row-status').textContent = text;
   }
   function changes(p, values) {
+    if(p.base){
+      const patch=baseChanges(p,values);
+      if(p.precios.costo===0&&patch.margen!==undefined&&!patch.costo)throw Error('Completá el costo de compra.');
+      return patch;
+    }
     const patch = {};
     for (const key of fields) {
       const value = values[key].trim();
@@ -195,8 +245,9 @@
     state.loading = true; state.error = ''; state.saved = ''; feedback();
     for (const index of state.rows.keys()) updateRow(index);
     try {
-      const data = await api('listar');
+      const data = await api('listar',{origen:state.base?'1':'Lista'});
       if (generation !== state.generation) return;
+      state.base=data.origen==='1';if(state.open)mode();
       state.items = data.productos.map(p => ({...p, search:norm(p.identidad.nombre + ' ' + p.identidad.codigo)}));
       state.statuses.clear(); state.loaded = Date.now();
       if (state.open) {categories(); showGrid();}
@@ -211,10 +262,10 @@
     for (const [index,d] of queue) {
       try {
         if (d.conflict) throw new Error('Descartá los cambios y actualizá la lista para revisar la versión nueva.');
-        if (!d.operation) d.operation = {operacion:crypto.randomUUID(),identidad:state.items[index].identidad,version:state.items[index].version,cambios:changes(state.items[index],d.values)};
+        if (!d.operation) d.operation = {origen:state.base?'1':'Lista',operacion:crypto.randomUUID(),identidad:state.items[index].identidad,version:state.items[index].version,cambios:changes(state.items[index],d.values)};
       } catch (error) {d.error = error.message; state.error = state.items[index].identidad.nombre + ': ' + error.message; updateRow(index); feedback(); return;}
     }
-    state.busy = true; state.error = ''; state.saved = 'Guardando 1 de ' + queue.length + ' filas…';
+    state.generation++;state.busy = true; state.error = ''; state.saved = 'Guardando 1 de ' + queue.length + ' filas…';
     for (const index of state.rows.keys()) updateRow(index);
     feedback(); let saved = 0;
     try {
@@ -227,8 +278,10 @@
           const p = result.producto;
           state.items[index] = {...p,search:norm(p.identidad.nombre + ' ' + p.identidad.codigo)};
           state.pending.delete(index); saved++;
+          if(p.base)state.statuses.set(index,'Guardado en Hoja 1');
+          else {
           state.statuses.set(index,'Guardado en Sheets. Comprobando publicación…');
-          state.publication.set(index,{version:p.version,identidad:p.identidad,attempts:0,next:0});
+          state.publication.set(index,{version:p.version,identidad:p.identidad,attempts:0,next:0});}
           updateRow(index,true);
         } catch (error) {
           if (state.owner !== owner) return;
@@ -245,6 +298,7 @@
     } finally {
       if (state.owner === owner) {
         state.busy = false;
+        if(state.open&&(state.base||state.filter==='pendientes'))renderPage();
         for (const index of state.rows.keys()) updateRow(index);
         feedback(); checkPublication();
       }
@@ -290,7 +344,7 @@
       if (!state.open || generation !== state.generation || $('pe-history').hidden) return;
       $('pe-history').innerHTML = '<button type="button" class="adm-btn" data-pe="back">Volver a la lista</button><h3>Últimos cambios</h3>' +
         (entries.map(e => '<article class="pe-history"><b>' + esc(e.nombre) + '</b><small>' + esc(new Date(e.en).toLocaleString('es-AR')) + ' · ' + esc(e.autor) + '</small>' +
-          e.campos.map(c => '<div>' + esc({kilo:'Kilo',unidad:'Unidad',caja:'Caja / pack',publicar:'Publicar'}[c]) + ' · ' + (c === 'publicar' ? (e.antes[c] ? 'Sí' : 'No') : money(e.antes[c])) + ' → ' + (c === 'publicar' ? (e.despues[c] ? 'Sí' : 'No') : money(e.despues[c])) + '</div>').join('') + '</article>').join('') || '<p>No hay cambios registrados desde la app.</p>');
+          e.campos.map(c => '<div>' + esc({costo:e.despues.neto?'Costo sin IVA':'Costo con IVA',margen:'Margen',kilo:'Kilo',unidad:'Unidad',caja:'Caja / pack',publicar:'Publicar'}[c]) + ' · ' + (c === 'publicar' ? (e.antes[c] ? 'Sí' : 'No') : c==='margen'?esc(e.antes[c])+' %':money(e.antes[c])) + ' → ' + (c === 'publicar' ? (e.despues[c] ? 'Sí' : 'No') : c==='margen'?esc(e.despues[c])+' %':money(e.despues[c])) + '</div>').join('') + '</article>').join('') || '<p>No hay cambios registrados desde la app.</p>');
     } catch (error) {if (state.open && generation === state.generation) {state.error = error.message; feedback();}}
   }
   function close() {
@@ -306,6 +360,7 @@
     const owner = session.data?.session?.user?.id;
     if (!owner) return;
     if (owner !== state.owner) {
+      state.base=true;state.query=state.category='';state.page=0;state.filter='todos';
       state.generation++; state.owner = owner; state.items = []; state.pending.clear(); state.statuses.clear(); state.publication.clear();
       state.loaded = 0; state.busy = false; state.loading = false; state.error = ''; state.saved = '';
     }
@@ -313,6 +368,22 @@
     if (!state.loaded || Date.now() - state.loaded > 60000 && !state.pending.size && !state.busy) load();
     else {renderPage(); feedback(); checkPublication();}
   }
+  setInterval(async()=>{
+    if(!state.open||document.hidden||state.busy||state.loading||state.pending.size||!$('pe-history')?.hidden||Date.now()-state.loaded<60000)return;
+    const gen=state.generation,base=state.base;
+    if(state.refreshing)return;
+    state.refreshing=true;
+    try{
+      const data=await api('listar',{origen:base?'1':'Lista'});
+      if(gen!==state.generation||!state.open||state.busy||state.pending.size||!$('pe-history')?.hidden||$('pe-body').contains(document.activeElement))return;
+      if(state.items.length!==data.productos.length||data.productos.some((p,i)=>p.version!==state.items[i].version)){
+        state.items=data.productos.map(p=>({...p,search:norm(p.identidad.nombre+' '+p.identidad.codigo)}));
+        state.statuses.clear();state.publication.clear();categories();renderPage();
+      }
+      state.loaded=Date.now();
+    }catch(_){if(gen===state.generation&&state.open&&!state.pending.size){state.error='No se pudo actualizar la lista. Reintentá con Actualizar.';feedback();}}
+    finally{state.refreshing=false;}
+  },30000);
   window.addEventListener('beforeunload', event => {
     if (state.pending.size || state.busy) {event.preventDefault(); event.returnValue = '';}
   });

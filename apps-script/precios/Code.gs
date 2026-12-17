@@ -24,7 +24,7 @@ function doPost(evento) {
     const usuario = autenticar_(solicitud.token,solicitud.accion);
     let resultado;
     switch (solicitud.accion) {
-      case 'listar': resultado = listar_(); break;
+      case 'listar': resultado = solicitud.origen==='1'?{origen:'1',productos:leerCostos_().productos.map(visible_)}:listar_(); break;
       case 'guardar': resultado = guardar_(solicitud, usuario); break;
       case 'historial': resultado = historial_(); break;
       case 'estado': resultado = estado_(solicitud.identidad); break;
@@ -111,6 +111,48 @@ function productos_(valores, formulas, primeraFila) {
   });
   return productos;
 }
+// Solo se editan entradas y fórmulas reconocidas de la misma fila.
+function costos_(valores, formulas) {
+  let rubro = '';
+  const filas = [], vistos = new Map();
+  valores.forEach((v,i)=>{
+    const n=i+1, f=formulas[i], codigo=normalizar_(v[0]);
+    if (normalizar_(v[9]).toUpperCase()==='PRECIO VENTA') {rubro=normalizar_(v[1]);return;}
+    const nombre=normalizar_(v[11])||normalizar_(v[1]);
+    if (!nombre || (!codigo && !f[9] && !v[9])) return;
+    const identidad={nombre,codigo,rubro};
+    const limpio=x=>normalizar_(x).toUpperCase().replace(/[\s$]/g,'');
+    const neto=limpio(f[8])==='=H'+n+'+H'+n+'*21%';
+    const col=neto?7:8;
+    const venta=limpio(f[9]), prefijo='=I'+n;
+    const div=venta.match(new RegExp('^'+prefijo+'/(0[.]\\d+|1)$'));
+    const rec=venta.match(new RegExp('^'+prefijo+'[+]I'+n+'[*](\\d+(?:[.]\\d+)?)%$'));
+    const factor=div?Number(div[1]):rec?100/(100+Number(rec[1])):0;
+    const positivo=x=>Number.isFinite(x)&&x>0;
+    const medida=['kg','unidad','caja'].filter((_,j)=>positivo(v[17+j])&&Math.abs(v[17+j]-v[9])<.01).join(' / ');
+    const precios={costo:Number.isFinite(v[col])?v[col]:null,margen:factor?Number(((1-factor)*100).toFixed(8)):null,venta:positivo(v[9])?v[9]:null};
+    const bloqueados={costo:!!f[col]||!Number.isFinite(v[col])||v[col]<0,margen:!factor};
+    const motivo=!factor||!(positivo(v[8])&&positivo(v[9])||v[col]===0&&v[8]===0&&v[9]===0)?'Cálculo especial. Revisá en Hoja 1.':'';
+    const p={identidad,precios,bloqueados,neto,medida,base:true,motivo,fila:n,
+      version:hash_(['1',identidad,v.slice(7,10),f.slice(7,10),medida])};
+    const key=clave_(identidad);
+    if(vistos.has(key)) vistos.get(key).motivo=p.motivo='Producto repetido. Revisá en Hoja 1.';
+    vistos.set(key,p);filas.push(p);
+  });
+  return filas;
+}
+function leerCostos_(){
+  const archivo=SpreadsheetApp.openById(PRECIOS.archivo), hoja=archivo.getSheetByName('1');
+  if(!hoja||hoja.getSheetId()!==0) fallo_('CONFIGURACION','No se encontró la Hoja 1.');
+  const r=hoja.getRange(1,1,hoja.getLastRow(),20);
+  return {archivo,hoja,productos:costos_(r.getValues(),r.getFormulas())};
+}
+function celdaBase_(p,campo,valor){
+  const col=campo==='margen'?9:p.neto?7:8;
+  const entrada=campo==='margen'?{formulaValue:'=I'+p.fila+'/'+Number((1-valor/100).toFixed(6))}:{numberValue:valor};
+  return {updateCells:{range:{sheetId:0,startRowIndex:p.fila-1,endRowIndex:p.fila,startColumnIndex:col,endColumnIndex:col+1},
+    rows:[{values:[{userEnteredValue:entrada}]}],fields:'userEnteredValue'}};
+}
 function leer_() {
   const archivo = SpreadsheetApp.openById(PRECIOS.archivo);
   const hoja = archivo.getSheetByName(PRECIOS.hoja);
@@ -137,6 +179,14 @@ function validarCambio_(producto, solicitud) {
   const cambios = solicitud.cambios;
   if (!cambios || typeof cambios !== 'object' || Array.isArray(cambios)) fallo_('VALOR', 'Faltan los cambios.');
   Object.keys(cambios).forEach(function (campo) {
+    if(producto.base){
+      if(producto.precios.costo===0&&!cambios.costo)fallo_('VALOR','Completá el costo de compra.');
+      const valor=cambios[campo];
+      if(!['costo','margen'].includes(campo)||producto.bloqueados[campo])fallo_('FORMULA','Campo protegido en Hoja 1.');
+      if(!Number.isFinite(valor)||(campo==='margen'?(valor<0||valor>99.99):(valor<=0||valor>1000000000))||Number(valor.toFixed(2))!==valor)
+        fallo_('VALOR','Revisá el costo y el margen. Usá hasta dos decimales.');
+      return;
+    }
     if (!Object.prototype.hasOwnProperty.call(CAMPOS_PRECIO, campo)) fallo_('VALOR', 'Campo no editable.');
     if (producto.bloqueados[campo]) fallo_('FORMULA', 'Ese valor se calcula con una fórmula. Actualizá su origen en Sheets.');
     const valor = cambios[campo];
@@ -153,7 +203,8 @@ function guardar_(solicitud, usuario) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) fallo_('OCUPADO', 'Hay otro guardado en curso. Reintentá.');
   try {
-    const datos = leer_();
+    const leer=solicitud.origen==='1'?leerCostos_:leer_;
+    const datos = leer();
     const historial = datos.archivo.getSheetByName(PRECIOS.historial);
     if (!historial) fallo_('CONFIGURACION', 'Falta preparar el historial de precios.');
     const firma = hash_([usuario.id, solicitud.identidad, solicitud.version, solicitud.cambios]);
@@ -169,10 +220,11 @@ function guardar_(solicitud, usuario) {
     const despues = Object.assign({}, producto.precios, solicitud.cambios);
     const ahora = new Date().toISOString();
     // Se vuelve a leer justo antes de escribir. Las filas reordenadas se localizan por su identidad.
-    const actual = localizar_(leer_().productos, solicitud.identidad);
+    const actual = localizar_(leer().productos, solicitud.identidad);
     validarCambio_(actual, solicitud);
     const requests = campos.map(function (campo) {
       const valor = solicitud.cambios[campo];
+      if(actual.base)return celdaBase_(actual,campo,valor);
       const celda = campo === 'publicar' ? {stringValue: valor ? 'Sí' : 'No'} :
         (valor === null ? {stringValue: '-'} : {numberValue: valor});
       return {updateCells: {range: {sheetId: datos.hoja.getSheetId(), startRowIndex: actual.fila - 1,
@@ -180,14 +232,14 @@ function guardar_(solicitud, usuario) {
         rows: [{values: [{userEnteredValue: celda}]}], fields: 'userEnteredValue'}};
     });
     const registro = [solicitud.operacion, ahora, usuario.id, usuario.nombre, producto.identidad.codigo,
-      producto.identidad.nombre, producto.identidad.rubro, JSON.stringify(producto.precios), JSON.stringify(despues), firma,
+      producto.identidad.nombre, producto.identidad.rubro, JSON.stringify(producto.precios), JSON.stringify(producto.base?{costo:despues.costo,margen:despues.margen,neto:producto.neto}:despues), firma,
       JSON.stringify(campos)];
     requests.push({appendCells: {sheetId: historial.getSheetId(), rows: [{values: registro.map(function (v) {
       return {userEnteredValue: {stringValue: String(v)}};
     })}], fields: 'userEnteredValue'}});
     escribir_(requests);
     SpreadsheetApp.flush();
-    const comprobado = localizar_(leer_().productos, solicitud.identidad);
+    const comprobado = localizar_(leer().productos, solicitud.identidad);
     if (campos.some(function (c) { return comprobado.precios[c] !== despues[c]; })) {
       fallo_('COMPROBAR', 'El guardado quedó registrado, pero hubo otro cambio en Sheets. Actualizá para comprobar el resultado.');
     }

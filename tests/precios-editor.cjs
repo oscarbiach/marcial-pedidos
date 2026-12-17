@@ -14,7 +14,7 @@ function fixture() {
     if(typeof row==='string')return {createTextFinder:value=>({matchEntireCell(){return this;},findNext(){const i=data.log.findIndex(r=>r[0]===value);return i<0?null:{getRow:()=>i+1};}})};
     return {getValues:()=>clone(data.log.slice(row-1,row-1+count).map(r=>r.slice(col-1,col-1+width)))};
   }};
-  const sheet={getSheetId:()=>2,getLastRow:()=>data.rows.length+24,getRange(){return {
+  const sheet={getSheetId:()=>data.base?0:2,getLastRow:()=>data.rows.length+24,getRange(){return {
     getValues(){data.reads++;if(data.onRead)data.onRead(data.reads);return clone(data.rows);},getFormulas:()=>clone(data.formulas)
   };}};
   const context=vm.createContext({console,SpreadsheetApp:{openById:()=>({getSheetByName:name=>name==='Historial precios app'?history:sheet}),flush(){}},
@@ -31,7 +31,13 @@ function fixture() {
       if(data.failBefore){data.failBefore=false;return result(500,{});}
       const {requests}=JSON.parse(options.payload);
       for(const request of requests){
-        if(request.updateCells){const u=request.updateCells;assert.equal(u.fields,'userEnteredValue');const value=u.rows[0].values[0].userEnteredValue;data.rows[u.range.startRowIndex-24][u.range.startColumnIndex]=value.numberValue??value.stringValue;}
+        if(request.updateCells){const u=request.updateCells;assert.equal(u.fields,'userEnteredValue');const value=u.rows[0].values[0].userEnteredValue;if(data.base){
+          const n=u.range.startRowIndex,col=u.range.startColumnIndex;
+          if(col===9)data.formulas[n][9]=value.formulaValue;
+          else data.rows[n][col]=value.numberValue;
+          continue;
+        }
+        data.rows[u.range.startRowIndex-24][u.range.startColumnIndex]=value.numberValue??value.stringValue;}
         if(request.appendCells)data.log.push(request.appendCells.rows[0].values.map(v=>v.userEnteredValue.stringValue));
       }
       if(data.failAfter){data.failAfter=false;return result(500,{});}
@@ -94,3 +100,19 @@ f=fixture();assert.equal(JSON.parse(f.call('doPost',{postData:{contents:JSON.str
 f.data.denied=true;assert.equal(JSON.parse(f.call('doPost',{postData:{contents:JSON.stringify({accion:'guardar',token:'test.jwt.signature',...f.request()})}})).codigo,'PERMISO');
 assert.equal(f.data.batches,0);
 console.log('Precios · guardado atómico, movimientos, conflictos, fórmulas, duplicados, validación, reintentos y permisos verificados');
+
+{
+ const {data,call,save}=fixture();data.base=true;
+ data.rows=[['','Quesos','','','','','','','','PRECIO VENTA'],['A','Queso','','','','','',100,121,151.25]];
+ data.formulas=[[],['','','','','','','','','=H2+H2*21%','=I2/0.8']];
+ const get=()=>call('leerCostos_').productos[0];
+ const op=cambios=>({origen:'1',operacion:crypto.randomUUID(),identidad:get().identidad,version:get().version,cambios});
+ assert.equal(get().precios.margen,20);
+ for(const cambios of [{margen:100},{costo:null},{venta:20},{publicar:true}])assert.throws(()=>save(op(cambios)));
+ const old=op({costo:120});data.rows[1][7]=105;assert.throws(()=>save(old));assert.equal(data.batches,0);
+ const req=op({costo:110,margen:25});save(req);save(req);assert.equal(data.batches,1);
+ assert.equal(data.rows[1][7],110);assert.equal(data.formulas[1][8],'=H2+H2*21%');assert.equal(data.formulas[1][9],'=I2/0.75');
+ data.formulas[1][8]='';data.formulas[1][9]='=I2+I2*50%';save(op({costo:150}));
+ assert.equal(data.rows[1][8],150);assert.equal(data.formulas[1][9],'=I2+I2*50%');
+ data.formulas[1][9]='=I3/0.8';assert.throws(()=>save(op({margen:10})));
+}
