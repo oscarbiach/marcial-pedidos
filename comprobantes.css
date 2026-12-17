@@ -264,7 +264,9 @@ body:has(.cp-modal[open]){overflow:hidden}
 .cp .cp-bank fieldset>button{justify-self:end}
 .cp .cp-bank [role=alert]:empty{display:none}
 @container(max-width:390px){.cp .cp-pair{grid-template-columns:minmax(0,1fr)}.cp .cp-side{grid-template-rows:auto}.cp .cp-bank dd:first-of-type{min-height:0}}
-.cp .cp-options{border:0;padding:0 18px 18px;border-radius:16px;max-width:min(650px,92vw);width:100%;box-sizing:border-box;max-height:86dvh;color:#173754}
+/* Error frecuente: el reset global de index.html anula el margen automático de dialog.
+   Centrar cada ventana explícitamente y probar con contenido expandido en PC y móvil. */
+.cp .cp-options{position:fixed;inset:0;margin:auto;overflow:auto;overscroll-behavior:contain;border:0;padding:0 18px 18px;border-radius:16px;max-width:min(650px,92vw);width:100%;box-sizing:border-box;max-height:86dvh;color:#173754}
 .cp .cp-options::backdrop{background:#0b203a99}
 .cp .cp-options .cp-top{padding-inline:0}
 .cp .cp-options details{margin-top:12px;padding:15px;border:1px solid #dce6ef;border-radius:12px}
