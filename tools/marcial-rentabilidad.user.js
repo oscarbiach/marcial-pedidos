@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.4.4
+// @version      1.4.5
 // @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -446,13 +446,13 @@ async function transfer(task){
   }
   return [...new Set([...res,...txt(s)])].filter((e,i,arr)=>!arr.some(m=>m!==e&&e.contains(m)));
  };
- const editor=()=>document.querySelector('input[placeholder*="documento/CUIT" i],input[placeholder*="razón social" i]');
- const scanToggle=()=>first('Código de barra')?.closest('label')||first('Código de barra');
+ const editor=()=>[...document.querySelectorAll('input')].find(e=>visible(e)&&/razón social|documento\/CUIT/i.test(e.placeholder||e.getAttribute('aria-label')||''));
+ const scanToggle=()=>first('Código de barra')?.closest('label,[role=checkbox],.dx-checkbox')||first('Código de barra');
  const product=()=>[...document.querySelectorAll('input')].find(e=>visible(e)&&/Agregar producto o servicio/i.test(e.placeholder));
  const type=(el,value)=>{
   el.click();el.focus();el.select();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(value));
-  el.dispatchEvent(new Event('input',{bubbles:true}));
+  el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:String(value).slice(-1)}));
  };
  const step=s=>{stage=s;report(s+'…')};
  const clean=s=>C.norm(s).replace(/\s*\[(CUIT|CUIL|DNI|CDI|DOC)[^\]]*\]\s*$/,'').trim();
@@ -488,8 +488,8 @@ async function transfer(task){
   await until(()=>listing()||editor(),60000);
   if(!editor()){
   step('Buscando el botón Factura');
-  const create=await until(()=>[...document.querySelectorAll('button')].find(e=>visible(e)&&C.norm(e.innerText||e.getAttribute('aria-label'))==='FACTURA'));
-  create.click();}
+  const create=await until(()=>[...document.querySelectorAll('button,[role=button],.dx-button')].find(e=>visible(e)&&[e.innerText,e.getAttribute('aria-label'),e.title].some(t=>C.norm(t)==='FACTURA'))||first('Factura'));
+  tap(create);}
   step('Esperando el formulario vacío');
   const input=await until(editor);await pause(850);
   const empty=await until(()=>getOrder());
@@ -510,7 +510,7 @@ async function transfer(task){
   let trail=option;
   for(let i=0;i<5&&trail.parentElement&&trail.parentElement.innerText.length<250&&!/Nuevo cliente/i.test(trail.parentElement.innerText);i++)trail=trail.parentElement;
   const identity=C.norm(trail.innerText);
-  tap(option);await pause(650);
+  tap(option.closest('[role=option],.dx-list-item')||option);await pause(650);
   const selected=clean(editor()?.value);
   if(!selected||selected==='CONSUMIDOR FINAL'||!(selected===C.norm(task.client)||selected===alias||identity.includes(selected)))throw Error('Verificá el cliente seleccionado. No se cargaron productos.');
   if(!product()&&scanToggle()){scanToggle().click();scan=true;await pause(500)}
@@ -520,10 +520,10 @@ async function transfer(task){
    if(clean(editor()?.value)!==selected||getOrder()?.rows.length!==i)throw Error('Cambió el comprobante. Revisá los renglones.');
    type(field,line.query);await pause(700);
    const found=await until(()=>{
-    const matches=exactText(line.code).filter(e=>!e.closest('button')&&!e.closest('[data-marcial-row-profit]'));
+    const matches=exactText(line.code).filter(e=>!e.closest('[data-marcial-row-profit]')&&!e.closest('header,nav'));
     return matches.length===1&&matches[0];
    },4000);
-   tap(found);
+   tap(found.closest('[role=option],.dx-list-item')||found);
    step('Verificando '+line.code);
    const row=await until(()=>findRows().find(r=>r.code===line.code),5000);
    const qtyNode=()=>[...row.el.querySelectorAll('span,div,td,p')].find(n=>qtyRe.test(n.innerText||'')&&visible(n));
@@ -536,7 +536,7 @@ async function transfer(task){
     const {top:rowTop,left:rowLeft}=q.getBoundingClientRect();tap(q);await pause(350);
     const active=await until(()=>[...document.querySelectorAll('input')].find(e=>visible(e)&&(e.inputMode==='decimal'||e.inputMode==='numeric'||e.role==='spinbutton'||e.getAttribute('role')==='spinbutton'||e.type==='number')&&Math.abs(e.getBoundingClientRect().top-rowTop)<65&&Math.abs(e.getBoundingClientRect().left-rowLeft)<155),2500);
     type(active,String(line.amount).replace('.',active.type==='number'?'.':','));await pause(300);
-    active.blur();first('General')?.click();await pause(600);
+    active.dispatchEvent(new Event('change',{bubbles:true}));active.blur();first('General')?.click();await pause(600);
    }
    step('Verificando cantidad de '+line.name);
    await until(()=>getOrder()?.rows.some(r=>r.code===line.code&&Math.abs(r.qty-line.amount)<0.00001),4000);
