@@ -24,8 +24,7 @@
 .pt-wide #pt-ring svg{display:block}
 #pt-ring line{stroke:#508e96;stroke-width:.55;opacity:.64}
 #pt-ring circle{fill:#6ba6a6}
-dialog.pt-review{position:fixed;inset:0;margin:auto;transform:none;padding:21px;width:min(470px,94vw);max-height:90dvh;overflow:auto;border:1px solid #dbe7ec;border-radius:20px;background:white;color:#193854;box-shadow:0 16px 64px #0e345733;font:14px/1.45 system-ui;text-align:left}
-.pt-review::backdrop{background:#112e4b80}
+.form-card .pt-review{box-sizing:border-box;grid-column:1/-1;width:100%;min-width:0;margin:0 0 14px;padding:16px;background:#f6fbfa;color:#193854;font:14px/1.45 system-ui;text-align:left;border:1px solid #c6e3df;border-radius:15px}
 .pt-review header,.pt-review footer,.pt-review .ptr-line{display:flex;align-items:center;justify-content:space-between;gap:10px;background:none;color:inherit;position:static;padding:0;height:auto}
 .pt-review strong{font-size:19px}
 .pt-review section{padding:12px 0;border-bottom:1px solid #e4edf1}
@@ -45,6 +44,4 @@ dialog.pt-review{position:fixed;inset:0;margin:auto;transform:none;padding:21px;
 .pt-review summary{cursor:pointer}
 .pt-review [data-ignore]{margin-top:8px;color:#9d4038}
 
-#pt-ring [data-pendientes]{color:#0c605f;background:#f0fcf9;border-color:#bddfdc}
-.pt-review.ptr-all>button{display:block;width:100%;text-align:left;margin-top:10px;padding:13px}
-.pt-review.ptr-all>button:hover{background:#edfaf6}
+#pt-ring .ptr-card.ptr-flight{position:fixed;pointer-events:none;z-index:6;transform:none;left:var(--fx);top:var(--fy)}
