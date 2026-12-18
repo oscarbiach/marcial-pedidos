@@ -339,6 +339,14 @@
  #vj .modos .accion{transition:background-color .14s,color .14s}
 }
 
+#vj .control .bulto:not(.hecho) .marca{background:white;border-width:3px;border-radius:13px}
+#vj .tarea .bulto .marca{flex:none}
+#vj .ticket .fotos-rec small{font-size:13px;text-align:center}
+#vj .cargado .vj-line svg{color:#006b50}
+#vj .vj-head strong{overflow-wrap:anywhere}
+#vj .cobros .accion[aria-pressed=true]{background:#005d48;color:white}
+#vj .cobros [data-i=Pendiente][aria-pressed=true]{background:#92420b;color:white}
+
 /* Resumen de fin de ruta. Los valores se pintan antes de la animación. */
 #vj #vj-main .rr-stats {
   --rr-blue:#1753ba;

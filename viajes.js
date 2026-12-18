@@ -353,7 +353,7 @@ const order=p=>p.pos?'<span class="n">'+p.pos+'</span> ':'';
 const sector=['Frío','Secos','Freezer'];
 const base=()=>prueba?lista.libres.filter(p=>p.prueba):lista.libres.filter(p=>!p.prueba);
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
-function close(){epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';editando=false}
+function close(){epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const ensayo=new URLSearchParams(location.search).get('ensayo');
 function equipo(w=h){
@@ -364,7 +364,7 @@ function equipo(w=h){
 }
 const esTablet=()=>equipo()==='ipad',esPC=()=>equipo()==='pc',cel=()=>equipo()==='iphone';
 const trabajo=()=>!esPC();
-const accionRuta=w=>w.estado==='Regreso'?(w.finalizado_en?(equipo(w)==='pc'&&lista.oficina?'Rendir':'Resumen'):w.retorno_en?'Volviendo':'Regreso'):w.estado==='En la calle'?(equipo(w)==='iphone'?'Continuar':'Ver avance'):equipo(w)==='ipad'?'Preparar':'Ver pedidos';
+const accionRuta=w=>equipo(w)==='ipad'&&w.estado!=='Preparando'?(w.finalizado_en?'Finalizado':'En el celular'):equipo(w)==='iphone'&&w.estado==='Preparando'?'Esperando salida':w.estado==='Regreso'?(w.finalizado_en?(equipo(w)==='pc'&&lista.oficina?'Rendir':'Resumen'):w.retorno_en?'Volviendo':'Regreso'):w.estado==='En la calle'?(equipo(w)==='iphone'?'Continuar':'Ver avance'):equipo(w)==='ipad'?'Preparar':'Ver pedidos';
 let listaAnterior=null,revisando='',recibo=false;
 let ficha='',última='',consultando=false;
 function put(t,body,keep=false){
@@ -391,7 +391,7 @@ async function listado(auto=false,background=false){
  if(entrante)return detalle(entrante.id);
  const ofrecer=sinPrueba.filter(w=>equipo(w)==='ipad'?w.estado==='Preparando':equipo(w)==='iphone'&&w.estado!=='Preparando');
  if(ofrecer.length===1&&(auto||background&&!antes?.viajes.some(w=>w.id===ofrecer[0].id&&w.estado===ofrecer[0].estado)))return detalle(ofrecer[0].id);
- const route=w=>'<button class="salida" data-a2="ver" data-k="'+esc(w.id)+'"><span><b>'+label(w)+'</b> · '+esc(w.finalizado_en?'Para rendir':w.estado)+(w.avisos?' · '+w.avisos+' novedades':'')+'</span><span>'+w.terminadas+'/'+w.total+' · '+accionRuta(w)+' →</span></button>';
+ const route=w=>'<button class="salida" data-a2="ver" data-k="'+esc(w.id)+'"><span><b>'+label(w)+'</b> · '+esc(w.finalizado_en?'Para rendir':w.estado==='Regreso'?(w.retorno_en?'Volviendo':'Paradas resueltas'):w.estado)+(w.avisos?' · '+w.avisos+' novedades':'')+'</span><span>'+w.terminadas+'/'+w.total+' · '+accionRuta(w)+' →</span></button>';
  const historial=lista.viajes.filter(w=>w.estado==='Rendido');
  const acciones=!esPC()?'':(lista.plan?B('real','Armar ruta'):'')+(lista.plan?B('test','Probar con pedidos ficticios','','','soft'):'');
  const otros=(historial.length?historial.map(w=>B('ver',label(w)+' · Rendido',w.id,'','soft')).join(''):'')+(ok('reparto.hojas')?B('anteriores','Hojas de reparto','','','soft'):'');
@@ -447,7 +447,7 @@ const ico=(key,size=24)=>{
 const act=(a,t,icon,k='',i='',style='go')=>'<button type="button" class="accion '+style+'" data-a2="'+esc(a)+'" data-k="'+esc(k)+'" data-i="'+esc(i)+'">'+ico(icon)+'<span>'+esc(t)+'</span></button>';
 const fotoBtn=(p,f,t,i='',style='blue')=>ok('reparto.foto')?'<label class="accion take '+style+'">'+ico('camera')+esc(t)+'<input aria-label="'+esc(t)+'" type="file" accept="image/*" capture="environment" data-f="'+f+'" data-i="'+esc(i)+'" data-k="'+esc(p.pedido)+'"></label>':'';
 const allowed=k=>window.PuestosMarcial?.accion?window.PuestosMarcial.accion(k)===true:ok(k);
-const verMapa=()=>cel()&&!h.finalizado_en&&['En la calle','Regreso'].includes(h.estado)&&allowed('reparto.ruta')&&allowed('reparto.mi_ruta');
+const verMapa=()=>cel()&&!h.finalizado_en&&['En la calle','Regreso'].includes(h.estado)&&allowed('reparto.ruta')&&(lista.plan||allowed('reparto.mi_ruta')||allowed('reparto.cargar'));
 const puedeVolver=()=>allowed('reparto.ruta')&&allowed('reparto.volver');
 const vuelta=()=>({cliente:'Marcial',direccion:'Depósito',geo:[RepartoMapa.origen.latitud,RepartoMapa.origen.longitud]});
 const ir=(p,label='Cómo llegar')=>{
@@ -603,7 +603,7 @@ function checkFila(p,t,tipo){
  const detalle=[t.detalle,t.peso&&t.medida!=='kg'?t.peso+' kg':'',t.sustituto_de?'Por '+t.sustituto_de:''].filter(Boolean).join(' · ');
  return '<button type="button" class="bulto '+(ok?'hecho':'')+(dif?' parcial':'')+'" aria-pressed="'+ok+'" data-a2="marcar" data-k="'+esc(p.pedido)+'" data-i="'+esc(t.id)+'">'+
  '<span><b>'+esc(cant)+(dif?' de '+esc(t.cantidad):'')+' '+esc(unidad(t.medida,t.cantidad))+'</b> '+esc(t.producto)+(detalle?' <em>'+esc(detalle)+'</em>':'')+'</span>'+
- '<span class="marca">'+(ok?ico('check',22):ico(control?'clipboard':baja?'box':'truck',21))+(control?'':dif?'Diferencia':baja?(ok?'Bajado':'Bajar'):(ok?'Cargado':'Cargar'))+'</span></button>'
+ '<span class="marca">'+(ok?ico('check',22):control?'<span class="casilla"></span>':ico(baja?'box':'truck',21))+(control?'':dif?'Diferencia':baja?(ok?'Bajado':'Bajar'):(ok?'Cargado':'Cargar'))+'</span></button>'
 }
 function listaProductos(p,tipo){
  const m=marcas(p,tipo);
@@ -684,7 +684,7 @@ function calle(p){
  const pago=cobrar?'<div class="pagos"><input type="hidden" id="vj-pago" value=""><div>'+medios.map(([v,l,i])=>act('pago',l,i,k,v,'pale')).join('')+'</div></div><div id="vj-captura" hidden>'+fotoBtn(p,'comprobante',p.comprobante?'Comprobante guardado · Repetir':'Fotografiar comprobante')+'</div>':'';
  const foto=Object.values(p.bajas).some(b=>b.n>0)?fotoBtn(p,'foto',p.foto?'Foto guardada · Repetir':'Foto de entrega · Opcional','','pale'):'';
  return guia('clipboard',llegada,cobrar?'Registrá el cobro':'Confirmá la entrega',cual+estado+pago+nota+foto+
- act('volverBaja','Revisar productos','back',k,'','pale')+act('entrega','Confirmar entrega','check',k),'','entregar cobros')
+ act('volverBaja','Revisar productos','back',k,'','pale')+act('entrega',dif?'Confirmar diferencia':'Confirmar entrega','check',k),'','entregar cobros')
 }
 function pagoElegido(value){
  if(!ref('pago'))return;
@@ -694,7 +694,7 @@ function pagoElegido(value){
  ajustarPantalla()
 }
 function problemaEntrega(p){
- const puedeAusente=!Object.values(marcas(p,"bajas")).some(b=>b.n>0);
+ const puedeAusente=![...Object.values(marcas(p,'bajas')),...Object.values(p.bajas)].some(b=>b.n>0);
  const filas=p.items.map(t=>act('cantidad',medida(t.cantidad,t.medida)+' · '+t.producto,'box',p.pedido,t.id,'pale')).join('');
  const prev=ref('nota')?.value||'';
  panel('Diferencia','<p>¿Cuánto recibió?</p>'+filas+'<label>Nota opcional<textarea id="vj-inc" placeholder="Ej. devuelve una caja anterior">'+esc(prev)+'</textarea></label>'+act('nota','Guardar nota','check',p.pedido)+(puedeAusente?act('ausente','No se entregó el pedido','problem',p.pedido,'','amber'):''))
@@ -728,7 +728,7 @@ function ticket(p,fin=false){
  (arm?act('galeria','Armado · '+arm,'camera',p.pedido,'','pale'):small('Sin foto de armado'))+
  (p.foto?act('imagen','Entrega','camera',p.pedido,'foto','pale'):small('Sin foto de entrega'))+
  (p.comprobante?act('imagen','Comprobante','money',p.pedido,'comprobante','pale'):'')+'</div>':'';
- const detalle=p.items.map(t=>{const n=p.bajas[t.id]?.n??0,dist=Number((t.cantidad-n).toFixed(3));return '<div class="renglon '+(dist?'falla':'ok')+'">'+ico(dist?'problem':'check',20)+'<div>'+desc(t)+(dist?small('Recibió '+n+' · Vuelven '+medida(dist,t.medida)):'')+'</div></div>'}).join('');
+ const detalle=p.items.map(t=>{const n=p.bajas[t.id]?.n??0,dist=Number((t.cantidad-n).toFixed(3));return '<div class="renglon '+(dist?'falla':'ok')+'">'+ico(dist?'problem':'check',20)+'<div>'+desc(t)+(dist?small('Recibió '+n+' · '+(dist===1?'Vuelve ':'Vuelven ')+medida(dist,t.medida)):'')+'</div></div>'}).join('');
  return '<section class="ticket '+color+'"><h3>'+order(p)+esc(p.cliente)+'</h3><div class="dinero"><span>'+esc(p.resultado)+'</span><b>'+esc(medio(p))+(p.importe&&p.pago!=='Revisar'&&p.pago!=='Sin cobro'?' · '+cash(p.importe):'')+'</b></div>'+
  (p.novedad?'<div class="vj-warn">'+esc(p.novedad)+'</div>':'')+
  '<details data-ped="'+esc(p.pedido)+'" '+(err?'open':'')+'><summary>Productos · '+p.items.length+'</summary>'+detalle+'</details>'+fotos+
@@ -822,8 +822,17 @@ async function detalle(v,keep=false,dato=null,externo=false){
 }
 async function enviar(x){
  const v=h?.id,req={...x,v,version:h?.version,op:crypto.randomUUID(),detalle:'si'};
- const r=await rpc(req);
- if(['cancelar','reiniciar'].includes(x.a)){limpiarMarcas();return listado()}
+ let r;
+ try{r=await rpc(req)}
+ catch(err){
+  // Otra parada puede avanzar mientras se guarda una foto o un remito.
+  // Reintentar solo si la parada propia sigue idéntica y el viaje no cambió de etapa.
+  if(!v||!x.k||!/viaje cambió/i.test(err.message)||!['pesada','separar','consigna','controlPedido','cargaPedido','ajustar'].includes(x.a))throw err;
+  const fresh=await rpc({a:'detalle',v}),actual=w=>w?.paradas.find(g=>g.pedido===x.k);
+  if(fresh?.estado!==h.estado||!actual(fresh)||JSON.stringify(actual(fresh))!==JSON.stringify(actual(h)))throw err;
+  r=await rpc({...req,version:fresh.version})
+ }
+ if(['cancelar','reiniciar'].includes(x.a)){limpiarMarcas();actualizarEstados();return listado()}
  if(['controlPedido','cargaPedido','bajaPedido','revisar','entrega','ausente'].includes(x.a)){limpiarMarcas();revisando=''}
  if(x.a==='consigna')ficha='';
  await detalle(r.v,['pesada','comprobante','foto','verificar','recibir','resolver','ajustar'].includes(x.a),r.detalle);
@@ -982,6 +991,7 @@ function montar(panel){
  panel.prepend(d);window.TecladoReparto.montar(d);run(()=>listado(true))
 }
 function pedido(k){run(async()=>{
+ if(!lista)await listado();
  for(const w of lista.viajes.filter(w=>active(w)&&!w.prueba)){
  const r=await rpc({a:'detalle',v:w.id});
  if(r.paradas.some(p=>p.pedido===k)){h=r;modo='viaje';vista=trabajo()?'trabajo':'oficina';ficha=vista==='oficina'&&h.estado==='Preparando'?k:'';pintar();return}
