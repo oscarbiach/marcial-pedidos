@@ -5,70 +5,97 @@ if(!form||$('pt-ring'))return
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const ring=document.createElement('section')
 ring.id='pt-ring';ring.hidden=true;ring.setAttribute('aria-label','Pretomas pendientes')
-ring.innerHTML='<div class="ptr-tools"><b></b><button type="button" data-pause></button><button type="button" aria-label="Anteriores">‹</button><span></span><button type="button" aria-label="Siguientes">›</button><button type="button" data-release hidden>Soltar borrador</button></div><svg aria-hidden="true"></svg><div class="ptr-rail"></div>'
+ring.innerHTML='<div class="ptr-tools"><button type="button" data-pendientes aria-label="Ver pedidos pendientes"></button><button type="button" aria-label="Anteriores">‹</button><span></span><button type="button" aria-label="Siguientes">›</button><button type="button" data-release hidden>Soltar borrador</button></div><svg aria-hidden="true"></svg><div class="ptr-rail"></div>'
 tab.prepend(ring)
-const rail=ring.lastElementChild,svg=ring.querySelector('svg'),[pause,prev,next,release]=ring.querySelectorAll('button')
-let cards=[],page=0,chosen=null,modal,owner=null,tick=0,phase=0,speed=0,prevTime=0,pointer,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,loading=false,mark='',epoch=0,writing=false
+const rail=ring.lastElementChild,svg=ring.querySelector('svg'),[all,prev,next,release]=ring.querySelectorAll('button')
+let cards=[],page=0,chosen=null,modal,owner=null,tick=0,phase=.085,speed=1,prevTime=0,pointer,slow=matchMedia('(prefers-reduced-motion: reduce)').matches,loading=false,mark='',epoch=0,writing=false
 const visible=()=>activeTab==='cargar'&&state.pin==='ok'&&!document.hidden&&window.PuestosMarcial?.permite('pedido.crear')!==false&&window.PuestosMarcial?.visibleTab('cargar')!==false
 const api=async(name,args={})=>{const {data,error}=await sb.rpc(name,args);if(error)throw error;return data}
 const action=(x,p_op,extras={})=>api('pt_accion',{p_id:x.id,p_op,p_nombre:x.nombre,...extras})
 function run(){if(!tick&&!ring.hidden&&visible())tick=requestAnimationFrame(frame)}
+// Cada centro recorre una circunferencia. Comparten avance angular para no cruzarse.
+const offsets=[0,2.82,4.16,1.14],lanes=[.38,1,0,.70]
+let inner=0,spread=0
 function frame(t){
  tick=0
  if(!visible()||ring.hidden)return
- const wide=tab.classList.contains('pt-wide')
- if(pause.hidden!==!wide)pause.hidden=!wide;const label=paused?'▷ Mover':'Ⅱ Pausar';if(pause.textContent!==label)pause.textContent=label
- if(!wide){for(const b of rail.children)b.style.transform='';return}
+ if(!tab.classList.contains('pt-wide')){for(const b of rail.children)b.style.transform='';prevTime=0;return}
  const a=ring.getBoundingClientRect(),b=form.getBoundingClientRect()
  const cx=b.left-a.left+b.width/2,cy=b.top-a.top+b.height/2
- const w=b.width+254,h=b.height+126,r=46,X=w-2*r,Y=h-2*r,Q=Math.PI*r/2,L=2*(X+Y)+4*Q
  const dt=prevTime?Math.max(0,Math.min(t-prevTime,65)):0;prevTime=t
  let near=1
  for(const card of rail.children)if(pointer){
   const box=card.getBoundingClientRect()
   const dist=Math.hypot(Math.max(box.left-pointer.x,0,pointer.x-box.right),Math.max(box.top-pointer.y,0,pointer.y-box.bottom))
-  near=Math.min(near,dist/135)
+  near=Math.min(near,dist/155)
  }
- const target=paused||modal||ring.contains(document.activeElement)&&document.activeElement.matches('.ptr-card:focus-visible')?0:near*near*(3-2*near)
- speed=target===0?0:speed+(target-speed)*(1-Math.exp(-dt/190))
- phase=(phase+dt*speed*0.019/L)%1
+ const target=.045+.955*near*near*(3-2*near)
+ speed+=(target-speed)*(1-Math.exp(-dt/(target<speed?65:280)))
+ phase=(phase+dt*speed*(slow?.000012:.000053))%(2*Math.PI)
  for(let i=0;i<rail.children.length;i++){
-  const card=rail.children[i]
-  let z=((phase+i/rail.children.length)*L+X/2)%L,x=0,y=0
-  for(let side=0;side<4;side++){
-   const len=side%2?Y:X
-   if(z<len){x=[r+z,w,w-r-z,0][side];y=[0,r+z,h,h-r-z][side];break}
-   z-=len
-   if(z<Q){const rad=(side-1)*Math.PI/2+z/r;x=[w-r,w-r,r,r][side]+r*Math.cos(rad);y=[r,h-r,h-r,r][side]+r*Math.sin(rad);break}
-   z-=Q
-  }
-  const dx=x-w/2,dy=y-h/2,scale=Math.max(Math.abs(dx)/(b.width/2+2),Math.abs(dy)/(b.height/2+2))
+  const card=rail.children[i],angle=phase+offsets[i],radius=inner+lanes[i]*spread
+  const dx=Math.cos(angle)*radius,dy=Math.sin(angle)*radius
+  const scale=Math.max(Math.abs(dx)/(b.width/2+2),Math.abs(dy)/(b.height/2+2))
   const ax=cx+dx/scale,ay=cy+dy/scale
   card.style.transform='translate3d('+(cx+dx-101)+'px,'+(cy+dy-42)+'px,0)'
   const line=svg.children[i*2],dot=svg.children[i*2+1]
   for(const [key,val] of Object.entries({x1:ax,y1:ay,x2:cx+dx,y2:cy+dy}))line.setAttribute(key,val)
   dot.setAttribute('cx',ax);dot.setAttribute('cy',ay)
  }
- if(!paused&&!modal&&rail.children.length)run()
+ if(rail.children.length)run()
 }
 function resize(){
  const side=['histCli','pac'].some(id=>$(id)?.offsetWidth>0)
- const can=!ring.hidden&&rail.children.length>0&&!side&&Math.min(form.getBoundingClientRect().left,innerWidth-form.getBoundingClientRect().right)>=242&&form.offsetWidth>0&&innerHeight>=Math.min(form.offsetHeight+282,720)
- tab.classList.toggle('pt-wide',can);run()
+ const box=form.getBoundingClientRect(),cx=box.left+box.width/2
+ const max=Math.min(cx,document.documentElement.clientWidth-cx)-115
+ const min=Math.hypot(box.width/2+107,box.height/2+50)+14
+ const can=!ring.hidden&&rail.children.length>0&&!side&&box.width>0&&max>=min+26&&innerWidth>=1120
+ if(can){
+  inner=Math.min(max-26,min+Math.min(64,(max-min)*.25))
+  spread=Math.min(max-inner,118)
+  const gap=Math.ceil(inner+spread+57-box.height/2)+'px'
+  if(tab.style.getPropertyValue('--ptr-gap')!==gap)tab.style.setProperty('--ptr-gap',gap)
+ }
+ const entering=can&&!tab.classList.contains('pt-wide')
+ tab.classList.toggle('pt-wide',can)
+ if(entering&&scrollY<40){
+  const y=form.getBoundingClientRect().top
+  const center=Math.max(120,(innerHeight-box.height)/2+30)
+  if(y>center)window.scrollBy({top:y-center,behavior:'instant'})
+ }
+ run()
 }
 const ro=new ResizeObserver(resize);ro.observe(form);ro.observe(tab)
 const mo=new MutationObserver(resize);mo.observe(tab,{childList:true,attributes:true,subtree:true,attributeFilter:['hidden']})
 window.addEventListener('resize',resize)
 window.addEventListener('pointermove',e=>{if(!ring.hidden&&e.pointerType==='mouse')pointer={x:e.clientX,y:e.clientY}},{passive:true})
 document.addEventListener('pointerleave',()=>pointer=null)
-pause.onclick=()=>{paused=!paused;run()}
+all.onclick=()=>{
+ if(modal||!visible())return
+ const list=cards.filter(x=>x.id!==chosen?.id)
+ if(list.length===1){open(list[0]);return}
+ if(!list.length)return
+ const m=modal=document.createElement('dialog')
+ m.className='pt-review ptr-all'
+ m.setAttribute('aria-label','Pretomas pendientes')
+ m.innerHTML='<header><strong>Pedidos pendientes</strong><button type="button">Cerrar</button></header>'
+ m.querySelector('button').onclick=()=>m.close()
+ m.onclose=()=>{m.remove();if(modal===m)modal=null}
+ for(const x of list){
+  const btn=document.createElement('button');btn.type='button';btn.disabled=!!x.ocupado
+  btn.textContent=x.nombre+' · '+x.hora+(x.ocupado?' · En uso':'')
+  btn.onclick=()=>{m.close();modal=null;open(x)}
+  m.append(btn)
+ }
+ document.body.append(m);m.showModal()
+}
 prev.onclick=()=>{page--;draw()};next.onclick=()=>{page++;draw()}
 function draw(){
  const list=cards.filter(x=>x.id!==chosen?.id)
  const pages=Math.ceil(list.length/4)
  page=Math.max(0,Math.min(page,pages-1))
  ring.hidden=!list.length&&!chosen;tab.classList.toggle('pt-live',!ring.hidden)
- ring.querySelector('b').textContent='Pretoma · '+list.length
+ all.textContent='Pretoma · '+list.length;all.hidden=!list.length
  release.hidden=!chosen;prev.hidden=next.hidden=pages<2
  prev.disabled=page===0;next.disabled=page>=pages-1
  ring.querySelector('.ptr-tools span').textContent=pages<2?'':(page+1)+' / '+pages
