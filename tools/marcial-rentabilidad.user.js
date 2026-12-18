@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.4.3
+// @version      1.4.4
 // @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -462,20 +462,34 @@ async function transfer(task){
   if(editor())throw Error('Ya hay un comprobante abierto. Se conservó sin cambios.');
   await pause(900);
   if(editor())throw Error('Ya hay un comprobante abierto.');
-  const nav=first('Ventas');
-  if(!first('Comprobantes'))nav.click();
-  await pause(700);
-  step('Buscando Comprobantes de Venta');
-  if(!first('Comprobantes')&&first('Ventas'))tap(first('Ventas'));
-  await pause(600);
-  const menu=await until(()=>first('Comprobantes'),12000);
-  step('Abriendo listado de ventas');
-  menu.click();await pause(1000);
-  if(first('Comprobantes')&&!document.body.innerText.includes('Comprobantes de Venta'))tap(first('Comprobantes'));
-  await until(()=>/comprobantes de venta/i.test(document.body.innerText)||[...document.querySelectorAll('button')].some(b=>visible(b)&&C.norm(b.innerText)==='FACTURA'));
+  const listing=()=>/comprobantes de venta/i.test(document.body.innerText)||[...document.querySelectorAll('button')].some(b=>visible(b)&&C.norm(b.innerText)==='FACTURA');
+  const salesMenu=()=>exactText('Comprobantes').find(e=>{
+   let p=e;for(let i=0;i<7&&p&&p!==document.body;i++,p=p.parentElement){
+    if(p.innerText?.length>650)break;
+    if(/Presupuestos/i.test(p.innerText)&&/Recibos/i.test(p.innerText))return true;
+   }
+   return false;
+  });
+  for(let i=0;i<3&&!listing()&&!editor();i++){
+   step('Abriendo Ventas '+(i+1));
+   const nav=first('Ventas');
+   if(!salesMenu()&&nav)tap(nav);
+   await pause(500);
+   const menu=salesMenu();
+   if(menu){
+    step('Seleccionando Comprobantes de Ventas');
+    const r=menu.getBoundingClientRect(),target=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    const el=target&&C.norm(target.innerText)==='COMPROBANTES'?target:menu;
+    if(i===0)tap(el);else if(i===1)el.click();else (el.closest('a,button,[role=menuitem]')||el).click();
+    await pause(1550);
+   }
+  }
+  if(!listing()&&!editor())step('Elegí Ventas y Comprobantes para continuar');
+  await until(()=>listing()||editor(),60000);
+  if(!editor()){
   step('Buscando el botón Factura');
   const create=await until(()=>[...document.querySelectorAll('button')].find(e=>visible(e)&&C.norm(e.innerText||e.getAttribute('aria-label'))==='FACTURA'));
-  create.click();
+  create.click();}
   step('Esperando el formulario vacío');
   const input=await until(editor);await pause(850);
   const empty=await until(()=>getOrder());
@@ -489,7 +503,7 @@ async function transfer(task){
   const alias=(settings.terms||[]).find(d=>d.client===C.norm(task.client))?.alias;
   type(input,task.client);await pause(800);
   const option=await until(()=>{
-   const choices=exactText(task.client).filter(n=>!n.closest('button')&&!/NUEVO CLIENTE/.test(C.norm(n.innerText)));
+   const choices=exactText(task.client).filter(n=>!n.closest('header,nav')&&!/NUEVO CLIENTE/.test(C.norm(n.innerText)));
    const unique=choices.filter(n=>!choices.some(m=>n!==m&&n.contains(m)));
    return unique.length===1&&unique[0];
   },4000);
@@ -499,7 +513,7 @@ async function transfer(task){
   tap(option);await pause(650);
   const selected=clean(editor()?.value);
   if(!selected||selected==='CONSUMIDOR FINAL'||!(selected===C.norm(task.client)||selected===alias||identity.includes(selected)))throw Error('Verificá el cliente seleccionado. No se cargaron productos.');
-  if(!product()&&scanToggle()){scanToggle().click();scan=true;await pause(350)}
+  if(!product()&&scanToggle()){scanToggle().click();scan=true;await pause(500)}
   for(const [i,line] of planned.entries()){
    step('Buscando '+line.name);
    const field=await until(product,3500);
