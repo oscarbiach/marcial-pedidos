@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.0.0
+// @version      1.1.0
 // @description  Calcula el margen de venta en Dubix con una planilla de costos autorizada.
 // @match        https://app.dubix.com.ar/*
 // @run-at       document-idle
@@ -72,7 +72,7 @@ function parseTextRow(text,code){
  const m=t.slice(code.length).trim().match(/^(.+?)\s+([0-9][0-9.,]*)\s*\[\s*([^\]]+)\s*\]\s*\$\s*([0-9.,]+)\s*([0-9.,]+)\s*%\s*([0-9.,]+)\s*%\s*\$\s*([0-9.,]+)$/i);
  if(!m)return null;
  const qty=C.num(m[2]),vat=C.num(m[6]),gross=C.num(m[7]);
- if(qty>0&&Number.isFinite(gross)&&Number.isFinite(vat))return {code,name:settings.catalog[code]?.name||m[1],qty,vat,gross};
+ if(qty>0&&Number.isFinite(gross)&&Number.isFinite(vat))return {code,name:settings.catalog[code]?.name||m[1],rawName:m[1],qty,vat,gross};
  return null;
 }
 function visibleRows(t){
@@ -90,14 +90,67 @@ function visibleRows(t){
  }
  return rows;
 }
-function parseCandidate(e,anchor){const alt=parseTextRow(e.innerText||"",C.norm(anchor.textContent));if(alt)return {...alt,el:e};let p=parts(e);if(p.length<5||p.length>30)return null;const code=C.norm(anchor.textContent);let qidx=p.findIndex(s=>qtyRe.test(s)),qmatch=qidx>=0?p[qidx].match(qtyRe):null;if(!qmatch){qidx=p.findIndex((s,i)=>/^\d[\d.,]*$/.test(s)&&/^\[[^\]]+\]$/.test(p[i+1]||''));if(qidx>=0)qmatch=[null,p[qidx]]}if(!qmatch)return null;const joined=p.slice(qidx+1).join(' '),mon=joined.match(money)||[],rates=joined.match(/[-\d.,]+\s*%/g)||[];if(mon.length!==2||rates.length!==2)return null;const qty=C.num(qmatch[1]),vat=C.num(rates[1]),gross=C.num(mon[1]);if(!(qty>0)||!Number.isFinite(gross)||!Number.isFinite(vat))return null;return {code,name:settings.catalog[code]?.name||p.slice(1,qidx).join(' ')||code,qty,vat,gross,el:e}}
-function findRows(){const arr=[],seen=new Set();const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=tw.nextNode()){let t=C.norm(n.textContent);if(!t||t.length>40||!(settings.catalog[t]||/^PROD[- ]?[0-9]+$/.test(t)))continue;let a=n.parentElement;if(!visible(a))continue;for(let e=a,i=0;e&&e!==document.body&&i<8;e=e.parentElement,i++){let r=parseCandidate(e,a);if(r){if(!seen.has(e)){arr.push(r);seen.add(e)}break}}}return arr}
+function parseCandidate(e,anchor){const alt=parseTextRow(e.innerText||"",C.norm(anchor.textContent));if(alt)return {...alt,el:e};let p=parts(e);if(p.length<5||p.length>30)return null;const code=C.norm(anchor.textContent);let qidx=p.findIndex(s=>qtyRe.test(s)),qmatch=qidx>=0?p[qidx].match(qtyRe):null;if(!qmatch){qidx=p.findIndex((s,i)=>/^\d[\d.,]*$/.test(s)&&/^\[[^\]]+\]$/.test(p[i+1]||''));if(qidx>=0)qmatch=[null,p[qidx]]}if(!qmatch)return null;const joined=p.slice(qidx+1).join(' '),mon=joined.match(money)||[],rates=joined.match(/[-\d.,]+\s*%/g)||[];if(mon.length!==2||rates.length!==2)return null;const qty=C.num(qmatch[1]),vat=C.num(rates[1]),gross=C.num(mon[1]);if(!(qty>0)||!Number.isFinite(gross)||!Number.isFinite(vat))return null;return {code,name:settings.catalog[code]?.name||p.slice(1,qidx).join(' ')||code,rawName:p.slice(1,qidx).join(' '),qty,vat,gross,el:e}}
+function findRows(){const arr=[],seen=new Set();const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=tw.nextNode()){let t=C.norm(n.textContent);if(!t||t.length>40||!(settings.catalog[t]||/^PROD[- ]?[0-9]+$/.test(t)))continue;let a=n.parentElement;if(!visible(a))continue;for(let e=a,i=0;e&&e!==document.body&&i<8;e=e.parentElement,i++){let r=parseCandidate(e,a);if(r){if(!seen.has(e)){arr.push({...r,anchor:a});seen.add(e)}break}}}return arr}
 function extractTotal(t){const m=t.match(/Subtotal\s+ítems\s*\$\s*([-\d.,]+)/i);return m?C.num(m[1]):null}
 function extractDiscount(t){const m=t.match(/Bonificaci[oó]n general\s*(?:Porcentaje|Importe|%|\$|[−\d.,\s-])*?\$\s*([-\d.,]+)/i);return m?C.num(m[1]):null}
 function getOrder(){const t=document.body.innerText;if(!/Subtotal\s+ítems/i.test(t)||!/Bonificaci[oó]n general/i.test(t)||!/Precio Unit\./i.test(t))return null;const total=extractTotal(t),discount=extractDiscount(t);let rows=findRows();const expected=t.match(/Detalles\s+(\d+)\s+[íi]tems?/i),count=expected?+expected[1]:null;const alternate=visibleRows(t);const matches=rs=>total!==null&&Math.abs(total-rs.reduce((s,r)=>s+r.gross,0))<=Math.max(1,total*0.0001)&&(count===null||count===rs.length);if(!matches(rows)&&matches(alternate))rows=alternate;const rowTotal=rows.reduce((s,r)=>s+r.gross,0);let issues=[];if(total===null)issues.push('No se pudo verificar el subtotal.');else if(Math.abs(total-rowTotal)>Math.max(1,total*0.0001))issues.push('Hay renglones o cambios todavía sin interpretar.');if(count!==null&&count!==rows.length)issues.push('No se reconocieron todos los renglones.');if(discount===null&&total>0)issues.push('No se pudo verificar la bonificación general.');if(discount!==null&&total>0&&(discount<0||discount>total))issues.push('Bonificación general inválida.');const ratio=total>0&&discount!==null?discount/total:0;return {total,discount,rows,issues,ratio}}
+// Attach a small isolated, non-interactive badge to the product name cell.
+// Shadow DOM keeps these values out of the order parser and Dubix's submitted data.
+const rowBadges=new Map();
+function removeBadges(){for(const b of rowBadges.values())b.remove();rowBadges.clear()}
+function nameElement(item,used){
+ const target=C.norm(item.rawName||item.name);
+ const root=item.el||document.body;
+ const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+ let n,best=null;while(n=walk.nextNode()){
+  if(C.norm(n.textContent)!==target)continue;
+  const e=n.parentElement;if(!visible(e)||used.has(e)||e.closest('#marcial-profit-overlay'))continue;
+  if(item.anchor){
+   const a=item.anchor.getBoundingClientRect(),r=e.getBoundingClientRect();
+   if(Math.abs(a.top-r.top)>Math.max(a.height,r.height,10))continue;
+  }else{
+   // When only the visible-text fallback recovered a row, match the name and exact
+   // code in the same small visible ancestor so a search dropdown cannot be decorated.
+   let valid=false;
+   for(let a=e,i=0;a&&a!==document.body&&i<7;a=a.parentElement,i++){
+    const t=(a.innerText||'').replace(/\s+/g,' ').trim();
+    if(t.length>1000)break;
+    const r=parseTextRow(t,item.code);
+    if(r&&Math.abs(r.gross-item.gross)<0.01&&r.qty===item.qty){valid=true;break}
+   }
+   if(!valid)continue;
+  }
+  best=e;break;
+ }
+ return best;
+}
+function showBadges(items,usable){
+ const used=new Set();
+ for(const item of items){
+  const el=nameElement(item,used);if(!el)continue;used.add(el);
+  let b=rowBadges.get(el);
+  if(!b||!b.isConnected){
+   b=document.createElement('span');b.dataset.marcialRowProfit='1';
+   b.style.cssText='display:inline-flex;vertical-align:middle;margin-inline-start:7px;white-space:nowrap;pointer-events:none;max-width:100%;';
+   b.attachShadow({mode:'open'});el.appendChild(b);rowBadges.set(el,b);
+  }
+  const known=usable&&Number.isFinite(item.profit)&&Number.isFinite(item.margin);
+  const tone=known?C.status(item.profit,item.margin,settings.threshold):'unknown';
+  const palette={green:['#166534','#dcfce7'],orange:['#9a3412','#ffedd5'],red:['#991b1b','#fee2e2'],unknown:['#475569','#e2e8f0']};
+  const [fg,bg]=palette[tone];
+  const label=known?ars(item.profit)+' · '+pct(item.margin):'Sin margen verificado';
+  const title=known?'Ganancia bruta total del renglón, con IVA y bonificaciones':'No se pudo verificar la ganancia del renglón';
+  if(b.dataset.label!==label||b.dataset.tone!==tone){
+   b.dataset.label=label;b.dataset.tone=tone;
+   b.shadowRoot.innerHTML='<span aria-label="'+title+': '+label+'" style="display:inline-block;font:600 11px system-ui;line-height:1.4;padding:2px 6px;border-radius:5px;color:'+fg+';background:'+bg+'">'+label+'</span>';
+  }
+ }
+ for(const [e,b] of rowBadges){if(!used.has(e)||!e.isConnected){b.remove();rowBadges.delete(e)}}
+}
 function make(){host=document.createElement('div');host.id='marcial-profit-overlay';host.style.cssText='position:fixed;right:18px;bottom:82px;z-index:2147483640;width:310px;max-width:calc(100vw - 28px);';shadow=host.attachShadow({mode:'open'});shadow.innerHTML=`<style>:host{font:13px system-ui;color:#17243c}*{box-sizing:border-box}section{background:#fff;border:1px solid #b8c4d6;border-radius:14px;box-shadow:0 8px 30px #11224030;overflow:hidden}header{background:#132b55;color:white;padding:11px 12px;display:flex;align-items:center;gap:8px;cursor:grab;user-select:none;font-weight:650}header span{flex:1}button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit;padding:3px 6px}.inside{padding:12px}.big{font-size:25px;font-weight:750;letter-spacing:-.5px}.small{font-size:11px;color:#62718a}.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0}.amount{text-align:right;font-weight:650;font-variant-numeric:tabular-nums}.red{color:#b91c1c}.orange{color:#b45309}.green{color:#15803d}.unknown{color:#64748b}.risk{padding:8px;background:#fff7ed;color:#9a3412;border-radius:7px;margin:7px 0;font-size:11px}.sub{border-top:1px solid #e2e8f0;margin-top:8px;padding-top:8px;max-height:150px;overflow:auto}.foot{border-top:1px solid #e2e8f0;margin-top:7px;padding-top:7px;display:flex;justify-content:space-between;align-items:center;gap:4px}.foot button{color:#2457a5;text-decoration:underline}.off{display:none}</style><section><header><span>MARCIAL · RENTABILIDAD</span><button id="min" aria-label="Minimizar">−</button></header><div class="inside" id="body"></div></section>`;document.body.appendChild(host);const head=shadow.querySelector('header');shadow.querySelector('#min').onclick=()=>{collapsed=!collapsed;shadow.querySelector('#body').classList.toggle('off',collapsed);shadow.querySelector('#min').textContent=collapsed?'+':'−'};head.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;head.setPointerCapture(e.pointerId);let r=host.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;const move=e=>{host.style.right='auto';host.style.bottom='auto';host.style.left=Math.max(0,Math.min(innerWidth-r.width,e.clientX-dx))+'px';host.style.top=Math.max(0,Math.min(innerHeight-r.height,e.clientY-dy))+'px'};head.addEventListener('pointermove',move);head.addEventListener('pointerup',()=>head.removeEventListener('pointermove',move),{once:true})})}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function render(){let order=getOrder();if(!order){if(host)host.style.display='none';return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;let lead=valid?ars(result.profit):'—';let cls=valid?C.status(result.profit,result.margin,settings.threshold):'unknown';const html=`<div class="small">GANANCIA BRUTA · ${settings.basis==='gross'?'CON IVA':'SIN IVA'}</div><div class="big ${cls}">${lead}</div><div class="row"><span>Venta de mercadería</span><span class="amount">${valid?ars(result.revenue):'—'}</span></div><div class="row"><span>Costo de mercadería</span><span class="amount">${valid?ars(result.cost):'—'}</span></div><div class="row"><span>Margen sobre venta</span><span class="amount ${cls}">${valid?pct(result.margin):'—'}</span></div>${issues.length?`<div class="risk">${issues.map(esc).join('<br>')}</div>`:''}${order.total===0?'Agregá productos para calcular.':''}<div class="sub">${result.items.map(it=>`<div class="row"><span>${esc(it.name)}</span><span class="amount ${(valid?C.status(it.profit,it.margin,settings.threshold):'unknown')}">${ars(it.profit)}</span></div>`).join('')}<div class="small">${result.known}/${order.rows.length} renglones con costo</div></div><div class="foot"><span class="small">${settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar'} · ${settings.source||'Google Sheets'}</span><button id="config" title="Configurar enlace de la planilla">Configurar</button><button id="sync">Actualizar</button></div>`;if(last!==html){shadow.querySelector('#body').innerHTML=html;shadow.querySelector('#sync').onclick=()=>sync(true);shadow.querySelector('#config').onclick=()=>{if(setSheet()){settings={...settings,catalog:{},syncedAt:0,syncError:''};sync(true)}};last=html}if(Date.now()-lastSync>60000)sync(false)}
+function render(){let order=getOrder();if(!order){if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;showBadges(result.items,!order.issues.length&&!stale&&!settings.syncError);let lead=valid?ars(result.profit):'—';let cls=valid?C.status(result.profit,result.margin,settings.threshold):'unknown';const html=`<div class="small">GANANCIA BRUTA · ${settings.basis==='gross'?'CON IVA':'SIN IVA'}</div><div class="big ${cls}">${lead}</div><div class="row"><span>Venta de mercadería</span><span class="amount">${valid?ars(result.revenue):'—'}</span></div><div class="row"><span>Costo de mercadería</span><span class="amount">${valid?ars(result.cost):'—'}</span></div><div class="row"><span>Margen sobre venta</span><span class="amount ${cls}">${valid?pct(result.margin):'—'}</span></div>${issues.length?`<div class="risk">${issues.map(esc).join('<br>')}</div>`:''}${order.total===0?'Agregá productos para calcular.':''}<div class="sub">${result.items.map(it=>`<div class="row"><span>${esc(it.name)}</span><span class="amount ${(valid?C.status(it.profit,it.margin,settings.threshold):'unknown')}">${ars(it.profit)}</span></div>`).join('')}<div class="small">${result.known}/${order.rows.length} renglones con costo</div></div><div class="foot"><span class="small">${settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar'} · ${settings.source||'Google Sheets'}</span><button id="config" title="Configurar enlace de la planilla">Configurar</button><button id="sync">Actualizar</button></div>`;if(last!==html){shadow.querySelector('#body').innerHTML=html;shadow.querySelector('#sync').onclick=()=>sync(true);shadow.querySelector('#config').onclick=()=>{if(setSheet()){settings={...settings,catalog:{},syncedAt:0,syncError:''};sync(true)}};last=html}if(Date.now()-lastSync>60000)sync(false)}
 async function sync(force){lastSync=Date.now();try{let r=await loadCosts(force);settings={...settings,...r};render()}catch(e){settings.syncError=String(e);render()}}
 settings={...settings,...localSettings()};if(settings.catalogVersion!==2){settings.catalog={};settings.syncedAt=0}render();setInterval(render,500);document.addEventListener('input',()=>setTimeout(render,50),true);document.addEventListener('change',()=>setTimeout(render,50),true);
 })();
