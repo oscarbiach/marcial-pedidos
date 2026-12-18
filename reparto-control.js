@@ -23,7 +23,7 @@
   let r=$('rc-raiz');
   if(!r){r=document.createElement('section');r.id='rc-raiz';r.className='rc';r.setAttribute('role','dialog');r.setAttribute('aria-modal','true');r.setAttribute('aria-labelledby','rc-title');r.addEventListener('click',clic);r.addEventListener('pointerdown',e=>{S.interacting=true;S.backdropDown=e.target===r;});document.body.appendChild(r);}
   S.interacting=false;S.repaint=false;
-  r.hidden=false;$('appShell').inert=true;document.body.classList.add('rc-abierto');pintar();r.querySelector('[data-rc="cerrar"]')?.focus();cargar();
+  r.hidden=false;window.TecladoReparto?.montar(r);$('appShell').inert=true;document.body.classList.add('rc-abierto');pintar();r.querySelector('[data-rc="cerrar"]')?.focus();cargar();
   clearInterval(S.timer);S.timer=setInterval(cargar,15000);
  }
  function cerrar(force=false){
@@ -170,7 +170,7 @@
   v.innerHTML=`<div class="rc-weight-panel"><button class="rc-weight-close" data-review="cerrar" aria-label="Cerrar revisión">✕</button><h3>Revisar peso</h3>${url?`<button class="rc-weight-photo" data-review="foto" aria-label="Ampliar foto del peso"><img src="${esc(url)}" alt="Foto del peso a revisar"></button>`:'<div class="rc-weight-no-photo">Sin foto</div>'}<div class="rc-weight-step"></div><p class="rc-weight-error" role="alert"></p></div>`;
   const step=v.querySelector('.rc-weight-step'),error=v.querySelector('.rc-weight-error');
   const cerrarRevision=()=>{if(S.busy)return;v.remove();pintar();$('rc-raiz').querySelector('[data-rc="peso"]')?.focus();};
-  const editar=()=>{step.innerHTML=`<form><label for="rc-peso-real">Peso real en kg</label><input id="rc-peso-real" inputmode="decimal" autocomplete="off" type="text" value="${peso?esc(qty(peso)):''}" placeholder="0,000"><button class="rc-weight-yes" type="submit" aria-label="Guardar peso corregido">✓</button></form>`;step.querySelector('form').addEventListener('submit',e=>{e.preventDefault();guardar(step.querySelector('input').value.replace(',','.'));});step.querySelector('input').focus();step.querySelector('input').select();};
+  const editar=()=>{step.innerHTML=`<form><label for="rc-peso-real">Peso real en kg</label><input id="rc-peso-real" inputmode="decimal" autocomplete="off" type="text" value="${peso?esc(qty(peso)):''}" placeholder="0,000"><button class="rc-weight-yes" type="submit" aria-label="Guardar peso corregido">✓</button></form>`;step.querySelector('form').addEventListener('submit',e=>{e.preventDefault();guardar(step.querySelector('input').value.replace(',','.'));});if(window.TecladoReparto){window.TecladoReparto.montar($('rc-raiz'));step.querySelector('input').click()}else{step.querySelector('input').focus();step.querySelector('input').select()}};
   const guardar=async value=>{
    const n=Number(value);if(!Number.isFinite(n)||n<=0||n>150){error.textContent='Ingresá un peso válido en kg.';return;}if(S.busy)return;
    S.busy=true;S.revision++;error.textContent='';v.querySelectorAll('button,input').forEach(b=>b.disabled=true);
@@ -205,7 +205,7 @@
   if(['cargar','remito','control'].includes(a))accion(id,a);
  }
  document.addEventListener('keydown',e=>{
-  if(!S.open||window.AdminUI?.abierto())return;const r=$('rc-raiz'),v=r.querySelector('.rc-viewer')||r.querySelector('.rc-weight-dialog');
+  if(!S.open||window.AdminUI?.abierto()||document.querySelector('#vj-numpad[open]'))return;const r=$('rc-raiz'),v=r.querySelector('.rc-viewer')||r.querySelector('.rc-weight-dialog');
   if(e.key==='Escape'){e.preventDefault();if(v){v.remove();r.querySelector('[data-rc="cerrar"]')?.focus();}else cerrar();}
   if(e.key==='Tab'){
    const b=[...(v||r).querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(x=>x.getClientRects().length),first=b[0],last=b[b.length-1];

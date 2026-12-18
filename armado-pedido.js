@@ -20,7 +20,7 @@
   const row = it => S.items.get(it.id) || {};
   const pesa = it => !!S.productos.get(it.prod)?.se_pesa;
   const editable = () => S.ready && S.p?.estado === 'Pendiente' && !S.p.retiro;
-  const editando = () => $('ap-raiz')?.contains(document.activeElement) && document.activeElement.matches('input:not([type="file"])');
+  const editando = () => !!document.querySelector('#vj-numpad[open][data-owner="ap-raiz"]') || $('ap-raiz')?.contains(document.activeElement) && document.activeElement.matches('input:not([type="file"])');
   function listo(it) {
     const x = row(it);
     if (!x.separado || (x.falta && (x.enviado == null || Number(x.enviado)<0 || Number(x.enviado)>Number(it.qty)))) return false;
@@ -55,7 +55,7 @@
       r.addEventListener('pointerdown',e=>{S.interacting=true;S.backdropDown=e.target===r;});
       document.body.appendChild(r);
     }
-    r.hidden=false; document.body.classList.add('ap-abierto'); $('appShell').inert=true;
+    r.hidden=false;window.TecladoReparto?.montar(r); document.body.classList.add('ap-abierto'); $('appShell').inert=true;
     pintar(); $('ap-cerrar')?.focus(); cargar();
     clearInterval(S.timer); S.timer=setInterval(cargar,15000);
   }
@@ -410,7 +410,7 @@
   const soltar=()=>setTimeout(()=>{S.interacting=false;if(S.repaint)pintar();},0);
   document.addEventListener('pointerup',soltar);document.addEventListener('pointercancel',soltar);
   document.addEventListener('focusout',()=>{if(S.open&&S.repaint)setTimeout(pintar,0);});
-  document.addEventListener('keydown',e=>{
+  document.addEventListener('keydown',e=>{if(document.querySelector('#vj-numpad[open]'))return;
     if(!S.open)return;
     const visor=$('ap-selector')||$('ap-raiz').querySelector('.ap-viewer');
     if(e.key==='Escape'){e.preventDefault();if(visor)visor.remove();else cerrar();}
