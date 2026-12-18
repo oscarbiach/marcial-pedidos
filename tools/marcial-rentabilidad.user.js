@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.4.0
+// @version      1.4.1
 // @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -423,7 +423,15 @@ async function transfer(task){
   throw Error(stage);
  };
  const txt=(s,parent=document.body)=>[...parent.querySelectorAll('button,a,span,div,li,p,strong,b,small,label,h1,h2,h3,h4,td')].filter(el=>el.childElementCount<5&&el.textContent.length<180&&C.norm(el.textContent)===C.norm(s)&&visible(el)).reverse();
- const first=s=>txt(s).at(-1);
+ const first=s=>exactText(s)[0];
+ const tap=el=>{
+  const rect=el.getBoundingClientRect();
+  for(const type of ['pointerover','mouseover','mouseenter','pointerdown','mousedown','pointerup','mouseup','click']){
+   if(!el.isConnected)break;
+   const E=type.startsWith('pointer')?PointerEvent:MouseEvent;
+   el.dispatchEvent(new E(type,{view:window,bubbles:type!=='mouseenter',cancelable:true,clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2,button:0,buttons:type.endsWith('down')?1:0}));
+  }
+ };
  const exactText=s=>{
   const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),res=[];
   let node;while(node=w.nextNode()){
@@ -434,7 +442,7 @@ async function transfer(task){
   return [...new Set([...res,...txt(s)])].filter((e,i,arr)=>!arr.some(m=>m!==e&&e.contains(m)));
  };
  const editor=()=>document.querySelector('input[placeholder*="documento/CUIT" i],input[placeholder*="razón social" i]');
- const scanToggle=()=>txt('Código de barra')[0];
+ const scanToggle=()=>first('Código de barra')?.closest('label')||first('Código de barra');
  const product=()=>[...document.querySelectorAll('input')].find(e=>visible(e)&&/Agregar producto o servicio/i.test(e.placeholder));
  const type=(el,value)=>{
   el.focus();el.select();
@@ -447,12 +455,14 @@ async function transfer(task){
   report(stage+'…');
   await until(()=>editor()||first('Ventas'),18000);
   if(editor())throw Error('Ya hay un comprobante abierto. Se conservó sin cambios.');
-  if(!first('Comprobantes'))first('Ventas').click();
+  await pause(900);
+  if(editor())throw Error('Ya hay un comprobante abierto.');
+  if(!first('Comprobantes'))tap(first('Ventas'));
   step('Buscando Comprobantes de Venta');
-  (await until(()=>first('Comprobantes'))).click();
-  await until(()=>first('Comprobantes de Venta'));
+  const menu=await until(()=>first('Comprobantes'),20000);step('Abriendo listado de ventas');tap(menu);
+  await until(()=>first('Comprobantes de Venta')||document.body.innerText.includes('Comprobantes de Venta'));
   step('Buscando el botón Factura');
-  const create=await until(()=>[...document.querySelectorAll('button')].find(e=>visible(e)&&C.norm(e.innerText)==='FACTURA'));
+  const create=await until(()=>[...document.querySelectorAll('button')].find(e=>visible(e)&&C.norm(e.innerText||e.getAttribute('aria-label'))==='FACTURA'));
   create.click();
   step('Esperando el formulario vacío');
   const input=await until(editor);await pause(850);
@@ -474,7 +484,7 @@ async function transfer(task){
   let trail=option;
   for(let i=0;i<5&&trail.parentElement&&trail.parentElement.innerText.length<250&&!/Nuevo cliente/i.test(trail.parentElement.innerText);i++)trail=trail.parentElement;
   const identity=C.norm(trail.innerText);
-  option.click();await pause(650);
+  tap(option);await pause(650);
   const selected=clean(editor()?.value);
   if(!selected||selected==='CONSUMIDOR FINAL'||!(selected===C.norm(task.client)||selected===alias||identity.includes(selected)))throw Error('Verificá el cliente seleccionado. No se cargaron productos.');
   if(!product()&&scanToggle()){scanToggle().click();scan=true;await pause(350)}
@@ -487,7 +497,7 @@ async function transfer(task){
     const matches=exactText(line.code).filter(e=>!e.closest('button')&&!e.closest('[data-marcial-row-profit]'));
     return matches.length===1&&matches[0];
    },4000);
-   found.click();
+   tap(found);
    step('Verificando '+line.code);
    const row=await until(()=>findRows().find(r=>r.code===line.code),5000);
    const qtyNode=()=>[...row.el.querySelectorAll('span,div,td,p')].find(n=>qtyRe.test(n.innerText||'')&&visible(n));
@@ -497,7 +507,7 @@ async function transfer(task){
    if(row.qty!==line.amount){
     step('Cargando cantidad de '+line.name);
     if(!q)throw Error(stage);
-    const {top:rowTop,left:rowLeft}=q.getBoundingClientRect();q.click();await pause(350);
+    const {top:rowTop,left:rowLeft}=q.getBoundingClientRect();tap(q);await pause(350);
     const active=await until(()=>[...document.querySelectorAll('input')].find(e=>visible(e)&&(e.inputMode==='decimal'||e.inputMode==='numeric'||e.role==='spinbutton'||e.getAttribute('role')==='spinbutton'||e.type==='number')&&Math.abs(e.getBoundingClientRect().top-rowTop)<65&&Math.abs(e.getBoundingClientRect().left-rowLeft)<155),2500);
     type(active,String(line.amount).replace('.',active.type==='number'?'.':','));await pause(300);
     active.blur();first('General')?.click();await pause(600);
