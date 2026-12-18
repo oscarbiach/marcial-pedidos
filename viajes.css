@@ -832,3 +832,16 @@ body:has(#tab-reparto.active) #marcial-asistente{--marcial-flotante:none}
  @keyframes rt-elegir{from{transform:scale(.76);opacity:.65}to{transform:scale(1);opacity:1}}
  @keyframes rt-pulso{to{opacity:.48}}
 }
+
+/* La misma guía de armado, con el pedido completo como una sola superficie táctil. */
+#vj button.reunir{background:transparent;color:inherit;padding:0;margin:0;font:inherit;text-align:left;touch-action:manipulation}
+#vj .reunir .subzona{display:block;font-size:18px;font-weight:750;margin:16px 0 6px;color:var(--zone)}
+#vj .reunir .actual{background:var(--tint);color:var(--zone);font-size:clamp(18px,2.6vw,22px)}
+#vj .reunir .corte{display:block;font-weight:750;color:var(--m-error-tinta,#ac253b)}
+#vj .reunir .instruccion{display:block;white-space:pre-line}
+#vj .reunir .accion{width:100%}
+#vj .reunir svg{flex:none}
+#vj .rt-card .sumar-ruta{width:auto;min-height:36px;font-size:.92em;padding:.4em .85em;margin:.55em 0 0}
+#vj .rt-revisar.nueva{background:var(--m-azul-50);border-color:var(--m-azul-300)}
+#vj .vj-head #vj-herr{flex-wrap:wrap;justify-content:flex-end}
+#vj[aria-busy] #vj-bultos[data-tipo="cargas"] .bulto,#vj[aria-busy] #vj-bultos[data-tipo="cargas"]~#vj-paso button{pointer-events:auto}
