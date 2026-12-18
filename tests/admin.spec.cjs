@@ -260,12 +260,13 @@ test('bonificaciones en la ruedita, ganancia sobre costo y ficha de consulta',as
  await nueva.locator('[data-col=lista]').fill('20000');await nueva.locator('[data-col=bonif]').fill('12,5');await nueva.locator('[data-col=iva]').selectOption('21');
  await box.getByRole('button',{name:'Guardar cambios'}).click();await expect(box.getByRole('status')).toHaveText('Cambios guardados.');
  for(const id of ['c2','c1']){
-  await box.locator('.bc-buscar select').selectOption(id);
+  await box.locator('.bc-buscar input').first().fill(id==='c2'?'Mitre':'');
+  await expect(box.locator('.bc-buscar select')).toHaveValue(id);
   await expect(box.locator('.bc-grilla')).toBeVisible();
   if(id==='c2')await expect(nueva).toHaveCount(0);else await expect(nueva.locator('[data-col=precio]')).toHaveValue('17.500,00');
  }
  await expect(row.locator('[data-col=caja]')).toBeChecked();
- await box.locator('.bc-buscar select').selectOption('general');
+ await box.locator('[data-general]').click();
  await expect(box.locator('.bc-titulo h3')).toHaveText('General');
  await page.locator('#adm-tab-clientes').click();
  await expect(page.locator('#adm-cli-bonificaciones')).toContainText('9.945,00');
@@ -899,5 +900,32 @@ test('bonificaciones desde hoja 1, búsqueda, vínculo, deshacer y guardado',asy
  await te.locator('[data-bc-accion=eliminar]').click();await expect(te).toHaveCount(0);
  await carne.getByText('Cambiar').click();await buscar.fill('A01');await dlg.locator('[data-indice]').click();
  await dlg.getByText('Guardar reemplazo').click();await expect(te.locator('[data-col=precio]')).toHaveValue('7.600,00');
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+test('bonificaciones filtra la lista inicial y abre la planilla completa desde el buscador',async({browser})=>{
+ const s=setup(),base=s.request;let ids=['c1'];
+ s.request=q=>q.name==='admin_clientes_con_bonif'?{data:ids}:base(q);
+ const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
+ await p.locator('#adminBtn').click();await p.locator('#adm-tab-bonificaciones').click();
+ const box=p.locator('#adm-bonificaciones'),lista=box.locator('.bc-buscar select'),buscar=box.locator('.bc-buscar input').first();
+ await expect(lista.locator('option')).toHaveCount(1);await expect(lista).toHaveValue('c1');
+ await buscar.fill('La esquina');await expect(lista).toHaveValue('c2');
+ await expect(box.locator('.bc-desde')).toBeVisible();
+ await buscar.fill('a');await expect(lista.locator('option')).toHaveCount(2);
+ await buscar.fill('');await expect(lista.locator('option')).toHaveCount(1);
+ await expect(box.locator('.bc-titulo h3')).toHaveText('Almacén del Centro');
+ await shot(p,'bonif-filtro');
+ ids=['c1','c2'];
+ await box.getByText('Ver todos',{exact:true}).click();
+ const d=box.locator('dialog.bc-resumen');
+ await expect(d.locator('[role=status]')).toContainText('2 clientes');
+ await expect(d.locator('tbody')).toHaveCount(2);await expect(d.locator('tbody').first()).toContainText('10.497,50');
+ await expect(d.locator('table input')).toHaveCount(0);await shot(p,'bonif-planilla');
+ await d.locator('input').first().fill('mitre');await d.locator('input').last().fill('carne');
+ await expect(d.locator('tbody tr')).toHaveCount(1);
+ await p.setViewportSize({width:390,height:844});await shot(p,'bonif-planilla-movil');
+ await d.getByText(/La Esquina/).click();await expect(lista).toHaveValue('c2');
+ await expect(box.locator('.bc-titulo h3')).toHaveText('La Esquina');
  expect(p.errors).toEqual([]);await p.close();
 });

@@ -76,7 +76,7 @@
   if(editable)borradores.set(cliente,pendientes);
   for(const [k,r] of pendientes)filas.set(k,r);
   const cols=panel?nombres:etiqueta;
-  el.innerHTML='<div class="bc-cab"><h4>'+(panel?'Precios y bonificaciones':'Precios especiales')+'</h4><span>Precios con IVA incluido'+(editable?'':' · Solo lectura')+'</span></div><div class="bc-contenedor"><table class="bc-grilla"><thead><tr><th>Producto</th>'+Object.values(cols).map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody></tbody></table></div><p class="bc-sin-resultados" hidden>Sin coincidencias para ese producto.</p>'+(editable?
+  el.innerHTML='<div class="bc-cab"><h4>'+(panel?'Precios y bonificaciones':'Precios especiales')+'</h4>'+(editable?'':'<span>Solo lectura</span>')+'</div><div class="bc-contenedor"><table class="bc-grilla"><thead><tr><th>Producto</th>'+Object.values(cols).map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody></tbody></table></div><p class="bc-sin-resultados" hidden>Sin coincidencias para ese producto.</p>'+(editable?
    '<form class="bc-alta" hidden><label><span>Producto manual y presentación</span><input name="producto" list="bc-opciones" maxlength="200" placeholder="Elegí o escribí un producto" autocomplete="off" required></label><datalist id="bc-opciones"></datalist><button type="submit" class="adm-btn">Agregar manualmente</button></form>'+
    '<div class="bc-pie"><span role="status"></span><button type="button" class="adm-btn primario" data-guardar>Guardar cambios</button></div>':'');
   if(editable)el.querySelector('.bc-contenedor').insertAdjacentHTML('beforebegin','<p class="bc-ayuda">Activá «Solo por caja» si el descuento requiere comprar la caja completa. El precio sigue expresado en la medida indicada.</p>');
@@ -352,6 +352,70 @@
     }
   };
  }
+ function verTodos(el,obtener,seleccionar){
+  const dialog=document.createElement('dialog');
+  dialog.className='bc-resumen';dialog.setAttribute('aria-label','Todas las bonificaciones');
+  dialog.innerHTML='<header><div><small>ADMINISTRACIÓN</small><h2>Todas las bonificaciones</h2></div>'+
+   '<button class="adm-btn" type="button" aria-label="Cerrar vista general">×</button></header>'+
+   '<div class="bc-filtros"><label>Cliente<input type="search" placeholder="Nombre o dirección"></label>'+
+   '<label>Producto<input type="search" placeholder="Producto, presentación o código"></label>'+
+   '<button type="button" class="adm-btn">Actualizar</button></div>'+
+   '<div role="status"></div><div class="bc-planilla"></div>'+
+   '<small>Datos guardados · Tocá el nombre de un cliente para abrir sus bonificaciones.</small>';
+  const [cerrar,recargar]=dialog.querySelectorAll('button'),[cliente,producto]=dialog.querySelectorAll('input');
+  const tabla=dialog.querySelector('.bc-planilla'),estado=dialog.querySelector('[role=status]');
+  const vigente=()=>dialog.open&&dialog.isConnected;
+  let grupos=[],fallos=0;
+  function render(){
+   const q=clave(cliente.value),texto=clave(producto.value);
+   let cantidad=0,total=0;
+   const cuerpo=grupos.map(({c,filas})=>{
+    if(!clave(c.nombre+' '+(c.direccion||'')).includes(q))return '';
+    const visibles=filas.filter(r=>clave(r.producto+' '+(r.fuente||'')).includes(texto));
+    if(!visibles.length)return '';
+    cantidad++;total+=visibles.length;
+    const nombre='<th scope="rowgroup" rowspan="'+visibles.length+'"><button type="button" data-cliente="'+escapar(c.id)+'">'+escapar(c.nombre)+' ↗</button><small>'+escapar(c.direccion)+'</small></th>';
+    return '<tbody>'+visibles.map((r,i)=>'<tr>'+(i?'':nombre)+'<th scope="row">'+escapar(r.producto)+
+      '<small>'+escapar(r.alerta?'Revisar · Último precio válido':r.fuente||r.origen||'Manual')+'</small></th>'+
+      columnas.map(k=>'<td data-col="'+k+'" data-label="'+nombres[k]+'">'+escapar(valor(r,k))+'</td>').join('')+'</tr>').join('')+'</tbody>';
+   }).join('');
+   tabla.innerHTML=cuerpo?'<table><thead><tr><th>Cliente</th><th>Producto</th>'+columnas.map(k=>'<th>'+nombres[k]+'</th>').join('')+'</tr></thead>'+cuerpo+'</table>':'<p>Sin coincidencias.</p>';
+   estado.textContent=cantidad+(cantidad===1?' cliente':' clientes')+' · '+total+(total===1?' producto':' productos')+
+    (fallos?' · Faltan '+fallos+' fichas. Tocá Actualizar para reintentar.':'');
+   tabla.scrollTop=0;
+  }
+  async function cargar(){
+   recargar.disabled=cliente.disabled=producto.disabled=true;
+   tabla.replaceChildren();estado.textContent='Cargando bonificaciones…';
+   try{
+    const clientes=await obtener();
+    let indice=0;
+    fallos=0;grupos=new Array(clientes.length);
+    async function leer(){
+     while(vigente()&&indice<clientes.length){
+      const i=indice++,c=clientes[i];
+      try{
+       const ficha=await rpc('admin_bonif_ficha_sheet',{p_cliente:c.id});
+       if(!ficha?.edicion)throw Error();
+       grupos[i]={c,filas:[...filasDe(ficha).values()]};
+      }catch{fallos++;}
+     }
+    }
+    await Promise.all(Array.from({length:Math.min(4,clientes.length)},leer));
+    if(vigente())render();
+   }catch{estado.textContent='No se pudo cargar la lista. Tocá Actualizar para reintentar.';}
+   finally{recargar.disabled=cliente.disabled=producto.disabled=false;}
+  }
+  tabla.onclick=e=>{
+   const b=e.target.closest('[data-cliente]');if(!b)return;
+   dialog.close();seleccionar(b.dataset.cliente);
+  };
+  recargar.onclick=cargar;cerrar.onclick=()=>dialog.close();
+  cliente.oninput=producto.oninput=render;
+  dialog.onkeydown=e=>e.stopPropagation();
+  dialog.onclose=()=>dialog.remove();
+  el.append(dialog);dialog.showModal();cargar();
+ }
  async function abrir(el,preferido){
   const actual=sesion;
   if(el.firstChild&&el.dataset.editar===String(puedeEditar())){
@@ -361,7 +425,7 @@
   }
   el.dataset.preferido=preferido||'';
   el.dataset.editar=String(puedeEditar());
-  el.innerHTML='<div class="bc-buscar"><label>Cliente<select aria-label="Cliente para bonificaciones"></select></label><label>Buscar cliente<input type="search" placeholder="Nombre o dirección"></label><label>Filtrar productos<input type="search" placeholder="Producto o presentación"></label></div><div class="bc-hoja"></div>';
+  el.innerHTML='<div class="bc-buscar"><div class="bc-vistas"><button type="button" class="adm-btn primario" data-todos>Ver todos</button><button type="button" class="adm-btn" data-general>General</button></div><label>Cliente<select aria-label="Cliente para bonificaciones"></select></label><label>Buscar en todos los clientes<input type="search" placeholder="Nombre o dirección"></label><label>Filtrar productos<input type="search" placeholder="Producto o presentación"></label></div><div class="bc-hoja"></div>';
   const lista=el.querySelector('select'),[buscar,filtrar]=el.querySelectorAll('input'),hoja=el.querySelector('.bc-hoja');
   hoja.textContent='Cargando clientes…';
   const vigente=()=>actual===sesion&&hoja.isConnected;
@@ -370,15 +434,30 @@
    [clientes,ids]=await Promise.all([rpc('admin_clientes_listar',{p_q:'',p_bajas:false}),rpc('admin_clientes_con_bonif',{})]);
   }catch{if(vigente()){hoja.textContent='No se pudieron cargar los clientes. Volvé a abrir Bonificaciones.';delete el.dataset.editar;}return;}
   if(!vigente())return;
-  const con=new Set(ids||[]);
-  const todos=[{id:'general',nombre:'General'},...clientes.filter(c=>!c.fusionado_en&&!c.eliminado_en).sort((a,b)=>Number(con.has(b.id))-Number(con.has(a.id))||a.nombre.localeCompare(b.nombre,'es'))];
+  let con=new Set(ids||[]);
+  const todos=clientes.filter(c=>!c.fusionado_en&&!c.eliminado_en).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+  const general=el.querySelector('[data-general]');
+  let revision=0;
+  async function actualizar(){
+   const turno=++revision;
+   await Promise.all([...escrituras.values()]);
+   const datos=await rpc('admin_clientes_con_bonif',{});
+   if(vigente()&&turno===revision){
+    con=new Set(datos||[]);
+    opciones(lista.value,false);
+   }
+   return todos.filter(c=>con.has(c.id));
+  }
+  el.actualizarBonif=()=>actualizar().catch(()=>{});
   function productos(){
    const q=clave(filtrar.value);let n=0;
    hoja.querySelectorAll('tbody tr[data-clave]').forEach(tr=>{tr.hidden=!tr.dataset.clave.includes(q);if(!tr.hidden)n++;});
    const aviso=hoja.querySelector('.bc-sin-resultados');if(aviso)aviso.hidden=!q||n>0;
   }
-  async function elegir(){
-   const c=todos.find(x=>x.id===lista.value);if(!c)return;
+  async function elegir(esGeneral=false){
+   const c=esGeneral?{id:'general',nombre:'General'}:todos.find(x=>x.id===lista.value);if(!c)return;
+   general.setAttribute('aria-pressed',String(esGeneral));
+   if(esGeneral)lista.selectedIndex=-1;
    filtrar.value='';
    const titulo=document.createElement('div'),contenido=document.createElement('div');
    titulo.className='bc-titulo';titulo.innerHTML='<h3>'+escapar(c.nombre)+'</h3><span>'+escapar(c.id==='general'?'Referencia general. No modifica los acuerdos individuales.':c.direccion||'')+'</span>';
@@ -386,12 +465,18 @@
    await montar(contenido,c.id,true);
    if(contenido.isConnected)productos();
   }
-  function opciones(id){
+  function opciones(id,abrirFicha=true){
    const q=clave(buscar.value);
-   const visibles=todos.filter(c=>clave(c.nombre+' '+(c.direccion||'')).includes(q));
-   lista.innerHTML=visibles.map(c=>'<option value="'+escapar(c.id)+'">'+escapar(c.nombre)+(con.has(c.id)?' · Con bonificación':'')+'</option>').join('');
-   if(!visibles.length){hoja.textContent='No hay clientes con ese nombre o dirección.';return;}
+   const visibles=todos.filter(c=>q?clave(c.nombre+' '+(c.direccion||'')).includes(q):con.has(c.id));
+   lista.innerHTML=visibles.map(c=>'<option value="'+escapar(c.id)+'">'+escapar(c.nombre)+(q&&con.has(c.id)?' · Con bonificación':'')+'</option>').join('');
+   lista.disabled=!visibles.length;
    if(visibles.some(c=>c.id===id))lista.value=id;
+   else if(!abrirFicha)lista.selectedIndex=-1;
+   if(!abrirFicha)return;
+   if(!visibles.length){
+    general.setAttribute('aria-pressed','false');
+    hoja.textContent=q?'No hay clientes con ese nombre o dirección.':'Todavía no hay clientes con bonificación. Buscá un cliente para agregar la primera.';return;
+   }
    elegir();
   }
   let timer;
@@ -400,8 +485,11 @@
   filtrar.oninput=productos;
   hoja.addEventListener('submit',()=>{filtrar.value='';productos();});
   el.seleccionar=id=>{clearTimeout(timer);buscar.value='';opciones(id);};
-  opciones(preferido||todos[1]?.id);
+  general.onclick=()=>{clearTimeout(timer);buscar.value='';opciones('',false);elegir(true);};
+  el.querySelector('[data-todos]').onclick=()=>verTodos(el,actualizar,el.seleccionar);
+  opciones(preferido);
  }
+ document.addEventListener('bonificacion-guardada',()=>document.getElementById('adm-bonificaciones')?.actualizarBonif?.());
  function revisarLista(){
   if(document.hidden)return;
   document.querySelectorAll('#adminPanel.open .bc-sincro').forEach(info=>{
@@ -410,5 +498,5 @@
  }
  setInterval(revisarLista,60000);
  document.addEventListener('visibilitychange',revisarLista);
- window.BonificacionesCliente={montar:(el,id)=>montar(el,id),abrir,cerrar(){sesion++;borradores.clear();const panel=document.getElementById('adm-bonificaciones');if(panel){panel.seleccionar=null;panel.replaceChildren();}}};
+ window.BonificacionesCliente={montar:(el,id)=>montar(el,id),abrir,cerrar(){sesion++;borradores.clear();const panel=document.getElementById('adm-bonificaciones');if(panel){panel.seleccionar=null;panel.actualizarBonif=null;panel.replaceChildren();}}};
 })();
