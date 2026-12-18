@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.2.0
+// @version      1.3.0
 // @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @run-at       document-idle
@@ -31,13 +31,20 @@ function status(profit,margin,threshold){return !Number.isFinite(profit)||!Numbe
 const key=s=>norm(s).replace(/(\d),(\d)/g,'$1.$2').replace(/[^A-Z0-9.]+/g,' ').trim();
 function deals(rows){
  if(norm(rows[0]?.[0])!=='CLIENTE'||norm(rows[0]?.[4])!=='BONIFICACION'||norm(rows[0]?.[5])!=='PRECIO FINAL') throw Error('Formato de acuerdos desconocido');
- let client='',out=[];
+ let client='',alias='',out=[];const cols=rows[0].map(norm),k=cols.indexOf('CODIGO DUBIX'),l=cols.indexOf('CLIENTE DUBIX'),m=cols.indexOf('PRODUCTO SIN CODIGO');
  for(const r of rows.slice(1)){
-  if(norm(r[0]))client=norm(r[0]);
+  if(norm(r[0])){client=norm(r[0]);alias=norm(r[l])}
   const name=String(r[1]||'').trim(),rate=sheetNum(String(r[4]||'').replace('%','')),price=sheetNum(r[5]),base=sheetNum(r[3]);
-  if(client&&name&&((rate>0&&rate<=100)||(price>0&&price<base)))out.push({client,name,rate,price,sku:norm(rows[0][9])==='CODIGO'?norm(r[9]):'',note:String(r[8]||'').trim()});
+  if(client&&name&&((rate>0&&rate<=100)||(price>0&&price<base)))out.push({client,name,rate,price,alias,sku:norm(r[k]||(norm(rows[0][9])==='CODIGO'?r[9]:'')),raw:norm(r[m]),note:String(r[8]||'').trim()});
  }
+ for(const d of out)if(d.sku.startsWith('?')){d.sku=d.sku.slice(1);d.note='Confirmar si corresponde';d.pending=true}
  return out;
+}
+function matchesDeal(d,code){return !!code&&!!d.code&&d.code.split('|').map(norm).includes(code)}
+function selectTerms(terms,client){
+ if(!client||client==='GENERAL')return [];
+ const candidates=terms.filter(d=>d.client!=='GENERAL'&&(d.alias===client||d.client===client));
+ return new Set(candidates.map(d=>d.client)).size===1?candidates:[];
 }
 function advise(items,cat,terms,history,ratio){
  const alerts=[],tips=[],seen=new Map(),names=new Map();
@@ -45,12 +52,12 @@ function advise(items,cat,terms,history,ratio){
   if(!p.name)continue;
   const k=key(p.name);names.set(k,names.has(k)?null:p.code);
  }
- const linked=terms.map(d=>({...d,code:d.sku?cat[d.sku]?.code:cat[norm(d.name)]?.code||names.get(key(d.name))}));
+ const linked=terms.map(d=>({...d,code:d.sku?d.sku:d.raw?'@'+d.raw:cat[norm(d.name)]?.code||names.get(key(d.name))}));
  for(const i of items)seen.set(i.code,(seen.get(i.code)||0)+1);
  for(const [code,count] of seen)if(count>1)alerts.push(code+' repetido en '+count+' renglones');
  for(const i of items){
   const unit=i.gross*(1-ratio)/i.qty,list=cat[i.code]?.list;
-  const match=linked.filter(d=>d.code===i.code&&!d.note);
+  const match=linked.filter(d=>matchesDeal(d,i.code)&&!d.note);
   if(cat[i.code]&&i.profit<0)alerts.push(i.code+' por debajo del costo');
   if(match.length>1)alerts.push(i.code+' tiene varios acuerdos. Revisar');
   else if(match.length===1&&match[0].price>0){
@@ -69,7 +76,7 @@ function advise(items,cat,terms,history,ratio){
   if(!seen.has(code))tips.push(cat[code].name+' · en '+qty.length+' de '+history.length+' compras');
   else if(qty.length>=3&&items.filter(i=>i.code===code).reduce((a,i)=>a+i.qty,0)>=3*mid)alerts.push(code+' llega al triple de lo habitual o más');
  }
- for(const d of linked)if(d.code&&!seen.has(d.code)&&!d.note&&!previous.has(d.code))tips.push(d.name+' · con acuerdo');
+ for(const d of linked)if(d.code&&!d.code.includes('|')&&!seen.has(d.code)&&!d.note&&!previous.has(d.code))tips.push(d.name+' · con acuerdo');
  const basket=key(items.map(i=>i.name).join(' '));
  for(const [trigger,offer,label] of [[/HAMBURG|BLEND|PAN LISO/,/CHEDDAR/,'Cheddar'],[/HAMBURG|BLEND|CHEDDAR/,/PAPAS|SIMPLOT|SWIFT|MCCAIN/,'Papas fritas'],[/MOZZARELLA|MUZZARELLA|HARINA/,/TOMATE/,'Tomate triturado'],[/TOMATE TRITURADO|PIZZA/,/OREGANO/,'Orégano'],[/PAPAS|SIMPLOT|MCCAIN/,/MAYONESA|KETCHUP|ADEREZO/,'Aderezos']]){
   if(trigger.test(basket)&&!offer.test(basket)&&!tips.some(t=>offer.test(key(t))))tips.push(label+' · complemento');
@@ -77,7 +84,7 @@ function advise(items,cat,terms,history,ratio){
  return {alerts:[...new Set(alerts)],tips:tips.slice(0,4),linked};
 }
 
-g.MarcialCore={advise,deals,norm,num,sheetNum,csv,catalog,calc,status};
+g.MarcialCore={selectTerms,matchesDeal,advise,deals,norm,num,sheetNum,csv,catalog,calc,status};
 })(globalThis);
 
 
@@ -92,7 +99,7 @@ function setSheet(){
  const m=value.trim().match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/|$)/);
  if(!m){alert('El enlace no corresponde a una planilla de Google Sheets.');return false;}
  GM_setValue(SHEET,'https://docs.google.com/spreadsheets/d/'+m[1]+'/edit');
- GM_setValue(CACHE,{catalog:{},syncedAt:0,catalogVersion:3});
+ GM_setValue(CACHE,{catalog:{},syncedAt:0,catalogVersion:4});
  return true;
 }
 GM_registerMenuCommand('Configurar planilla de costos',()=>{if(setSheet())location.reload()});
@@ -100,7 +107,7 @@ function getCsv(url){return new Promise((resolve,reject)=>GM_xmlhttpRequest({met
 async function loadCosts(force){
  const cache=localSettings(),sheet=GM_getValue(SHEET,'');
  if(!sheet)return {...cache,syncError:'Configurá el enlace privado de costos.'};
- if(!force&&cache.catalogVersion===3&&cache.catalog&&Date.now()-cache.syncedAt<300000)return cache;
+ if(!force&&cache.catalogVersion===4&&cache.catalog&&Date.now()-cache.syncedAt<300000)return cache;
  if(running)return running;
  running=(async()=>{try{
   const id=sheet.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)\/edit$/)?.[1];
@@ -111,7 +118,7 @@ async function loadCosts(force){
   let terms=null;
   try{terms=MarcialCore.deals(MarcialCore.csv(await getCsv('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid=639232046')))}catch{}
   if(GM_getValue(SHEET,'')!==sheet)throw Error('Cambió la planilla. Actualizá nuevamente.');
-  const result={catalog,terms,catalogVersion:3,syncedAt:Date.now(),source:'Google Sheets',syncError:''};
+  const result={catalog,terms,catalogVersion:4,syncedAt:Date.now(),source:'Google Sheets',syncError:''};
   GM_setValue(CACHE,result);return {...result,basis:'gross',threshold:10};
  }catch(e){return {...cache,syncError:String(e.message||e)}}finally{running=null}})();return running;
 }
@@ -120,6 +127,7 @@ async function loadCosts(force){
 const money=/\$\s*[-\d.,]+/g,qtyRe=/^\s*([-\d.,]+)\s*\[[^\]]+\]\s*$/;const visible=e=>e?.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
 function parts(e){const list=[];const walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT,{acceptNode(n){if(n.nodeType===1){if(n.matches('script,style,[aria-hidden=true],button,svg'))return NodeFilter.FILTER_REJECT;if(n.matches('input,select'))return NodeFilter.FILTER_ACCEPT;return NodeFilter.FILTER_SKIP}return n.textContent.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_SKIP}});let n;while(n=walker.nextNode()){let t=n.nodeType===1?n.value:n.textContent;for(const s of String(t??'').split(/\n/)){if(s.trim())list.push(s.trim())}}return list}
 function parseTextRow(text,code){
+ if(code.startsWith('@'))text=code+' '+text;
  const t=text.replace(/[\u200b\u200e\u200f\u00ad]/g,'').replace(/\s+/g,' ').trim();
  if(t.length>1000||!C.norm(t).startsWith(code+' '))return null;
  const m=t.slice(code.length).trim().match(/^(.+?)\s+([0-9][0-9.,]*)\s*\[\s*([^\]]+)\s*\]\s*\$\s*([0-9.,]+)\s*([0-9.,]+)\s*%\s*([0-9.,]+)\s*%\s*\$\s*([0-9.,]+)$/i);
@@ -128,14 +136,26 @@ function parseTextRow(text,code){
  if(qty>0&&Number.isFinite(gross)&&Number.isFinite(vat))return {code,name:settings.catalog[code]?.name||m[1],rawName:m[1],qty,vat,gross};
  return null;
 }
+function codeFor(t){
+ if(!t)return '';
+ if(settings.catalog[t]||/^PROD[- ]?[0-9]+$/.test(t)||mapped.has(t))return t;
+ return rawMap.get(t)||'';
+}
+let mapped=new Set(),rawMap=new Map();
+function prepareCodes(){
+ mapped.clear();rawMap.clear();
+ for(const d of settings.terms||[]){
+  if(d.sku)for(const sku of d.sku.split('|').map(C.norm))mapped.add(sku);
+  if(d.raw)rawMap.set(d.raw,'@'+d.raw);
+ }
+}
 function visibleRows(t){
  const segment=t.match(/Precio\s+Unit\.\s+Bonif\.\s+Al[ií]c\.\s+IVA\s+Subtotal\s+([\s\S]*?)Subtotal\s+ítems/i);
  if(!segment)return [];
  const lines=segment[1].split(/\n+/).map(x=>x.replace(/[\u200b\u200e\u200f\u00ad]/g,'').trim()).filter(Boolean);
  const rows=[];
  for(let i=0;i<lines.length;i++){
-  const code=C.norm(lines[i]);
-  if(!(settings.catalog[code]||/^PROD[- ]?[0-9]+$/.test(code)))continue;
+  const code=codeFor(C.norm(lines[i]));if(!code)continue;
   for(let j=i+1;j<=Math.min(i+12,lines.length);j++){
    const row=parseTextRow(lines.slice(i,j).join(' '),code);
    if(row){rows.push(row);break}
@@ -143,11 +163,11 @@ function visibleRows(t){
  }
  return rows;
 }
-function parseCandidate(e,anchor){const alt=parseTextRow(e.innerText||"",C.norm(anchor.textContent));if(alt)return {...alt,el:e};let p=parts(e);if(p.length<5||p.length>30)return null;const code=C.norm(anchor.textContent);let qidx=p.findIndex(s=>qtyRe.test(s)),qmatch=qidx>=0?p[qidx].match(qtyRe):null;if(!qmatch){qidx=p.findIndex((s,i)=>/^\d[\d.,]*$/.test(s)&&/^\[[^\]]+\]$/.test(p[i+1]||''));if(qidx>=0)qmatch=[null,p[qidx]]}if(!qmatch)return null;const joined=p.slice(qidx+1).join(' '),mon=joined.match(money)||[],rates=joined.match(/[-\d.,]+\s*%/g)||[];if(mon.length!==2||rates.length!==2)return null;const qty=C.num(qmatch[1]),vat=C.num(rates[1]),gross=C.num(mon[1]);if(!(qty>0)||!Number.isFinite(gross)||!Number.isFinite(vat))return null;return {code,name:settings.catalog[code]?.name||p.slice(1,qidx).join(' ')||code,rawName:p.slice(1,qidx).join(' '),qty,vat,gross,el:e}}
-function findRows(){const arr=[],seen=new Set();const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=tw.nextNode()){let t=C.norm(n.textContent);if(!t||t.length>40||!(settings.catalog[t]||/^PROD[- ]?[0-9]+$/.test(t)))continue;let a=n.parentElement;if(!visible(a))continue;for(let e=a,i=0;e&&e!==document.body&&i<8;e=e.parentElement,i++){let r=parseCandidate(e,a);if(r){if(!seen.has(e)){arr.push({...r,anchor:a});seen.add(e)}break}}}return arr}
+function parseCandidate(e,anchor){const alt=parseTextRow(e.innerText||"",codeFor(C.norm(anchor.textContent)));if(alt)return {...alt,el:e};let p=parts(e);if(p.length<5||p.length>30)return null;const code=codeFor(C.norm(anchor.textContent));if(code.startsWith("@"))p.unshift(code);let qidx=p.findIndex(s=>qtyRe.test(s)),qmatch=qidx>=0?p[qidx].match(qtyRe):null;if(!qmatch){qidx=p.findIndex((s,i)=>/^\d[\d.,]*$/.test(s)&&/^\[[^\]]+\]$/.test(p[i+1]||''));if(qidx>=0)qmatch=[null,p[qidx]]}if(!qmatch)return null;const joined=p.slice(qidx+1).join(' '),mon=joined.match(money)||[],rates=joined.match(/[-\d.,]+\s*%/g)||[];if(mon.length!==2||rates.length!==2)return null;const qty=C.num(qmatch[1]),vat=C.num(rates[1]),gross=C.num(mon[1]);if(!(qty>0)||!Number.isFinite(gross)||!Number.isFinite(vat))return null;return {code,name:settings.catalog[code]?.name||p.slice(1,qidx).join(' ')||code,rawName:p.slice(1,qidx).join(' '),qty,vat,gross,el:e}}
+function findRows(){const arr=[],seen=new Set();const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=tw.nextNode()){let t=C.norm(n.textContent);if(!t||t.length>180||!codeFor(t))continue;let a=n.parentElement;if(!visible(a))continue;for(let e=a,i=0;e&&e!==document.body&&i<8;e=e.parentElement,i++){let r=parseCandidate(e,a);if(r){if(!seen.has(e)){arr.push({...r,anchor:a});seen.add(e)}break}}}return arr}
 function extractTotal(t){const m=t.match(/Subtotal\s+ítems\s*\$\s*([-\d.,]+)/i);return m?C.num(m[1]):null}
 function extractDiscount(t){const m=t.match(/Bonificaci[oó]n general\s*(?:Porcentaje|Importe|%|\$|[−\d.,\s-])*?\$\s*([-\d.,]+)/i);return m?C.num(m[1]):null}
-function getOrder(){const t=document.body.innerText;if(!/Subtotal\s+ítems/i.test(t)||!/Bonificaci[oó]n general/i.test(t)||!/Precio Unit\./i.test(t))return null;const total=extractTotal(t),discount=extractDiscount(t);let rows=findRows();const expected=t.match(/Detalles\s+(\d+)\s+[íi]tems?/i),count=expected?+expected[1]:null;const alternate=visibleRows(t);const matches=rs=>total!==null&&Math.abs(total-rs.reduce((s,r)=>s+r.gross,0))<=Math.max(1,total*0.0001)&&(count===null||count===rs.length);if(!matches(rows)&&matches(alternate))rows=alternate;const rowTotal=rows.reduce((s,r)=>s+r.gross,0);let issues=[];if(total===null)issues.push('No se pudo verificar el subtotal.');else if(Math.abs(total-rowTotal)>Math.max(1,total*0.0001))issues.push('Hay renglones o cambios todavía sin interpretar.');if(count!==null&&count!==rows.length)issues.push('No se reconocieron todos los renglones.');if(discount===null&&total>0)issues.push('No se pudo verificar la bonificación general.');if(discount!==null&&total>0&&(discount<0||discount>total))issues.push('Bonificación general inválida.');const ratio=total>0&&discount!==null?discount/total:0;return {total,discount,rows,issues,ratio}}
+function getOrder(){prepareCodes();const t=document.body.innerText;if(!/Subtotal\s+ítems/i.test(t)||!/Bonificaci[oó]n general/i.test(t)||!/Precio Unit\./i.test(t))return null;const total=extractTotal(t),discount=extractDiscount(t);let rows=findRows();const expected=t.match(/Detalles\s+(\d+)\s+[íi]tems?/i),count=expected?+expected[1]:null;const alternate=visibleRows(t);const matches=rs=>total!==null&&Math.abs(total-rs.reduce((s,r)=>s+r.gross,0))<=Math.max(1,total*0.0001)&&(count===null||count===rs.length);if(!matches(rows)&&matches(alternate))rows=alternate;const rowTotal=rows.reduce((s,r)=>s+r.gross,0);let issues=[];if(total===null)issues.push('No se pudo verificar el subtotal.');else if(Math.abs(total-rowTotal)>Math.max(1,total*0.0001))issues.push('Hay renglones o cambios todavía sin interpretar.');if(count!==null&&count!==rows.length)issues.push('No se reconocieron todos los renglones.');if(discount===null&&total>0)issues.push('No se pudo verificar la bonificación general.');if(discount!==null&&total>0&&(discount<0||discount>total))issues.push('Bonificación general inválida.');const ratio=total>0&&discount!==null?discount/total:0;return {total,discount,rows,issues,ratio}}
 // Attach a small isolated, non-interactive badge to the product name cell.
 // Shadow DOM keeps these values out of the order parser and Dubix's submitted data.
 const rowBadges=new Map();
@@ -178,6 +198,15 @@ function nameElement(item,used){
  }
  return best;
 }
+function dealBadge(item){
+ const terms=settings.terms||[];
+ const clientTerms=C.selectTerms(terms,customer());
+ const matches=arr=>arr.filter(d=>C.matchesDeal({code:d.sku||(d.raw?'@'+d.raw:'')},item.code));
+ const own=matches(clientTerms),options=own.length?own:matches(terms.filter(d=>d.client==='GENERAL'));
+ if(options.length!==1)return options.length?' · Revisar acuerdos':'';
+ const d=options[0];
+ return ' · '+(d.pending?'Confirmar ':d.note?'Por caja ':'Acuerdo ')+(d.rate>0?d.rate+'%':ars(d.price));
+}
 function showBadges(items,usable){
  const used=new Set();
  for(const item of items){
@@ -192,7 +221,8 @@ function showBadges(items,usable){
   const tone=known?C.status(item.profit,item.margin,settings.threshold):'unknown';
   const palette={green:['#166534','#dcfce7'],orange:['#9a3412','#ffedd5'],red:['#991b1b','#fee2e2'],unknown:['#475569','#e2e8f0']};
   const [fg,bg]=palette[tone];
-  const label=known?ars(item.profit)+' · '+pct(item.margin):'Sin margen verificado';
+  const agreement=prefs.deals&&usable?dealBadge(item):'';
+  const label=(known?ars(item.profit)+' · '+pct(item.margin):'Sin margen verificado')+agreement;
   const title=known?'Ganancia bruta total del renglón, con IVA y bonificaciones':'No se pudo verificar la ganancia del renglón';
   if(b.dataset.label!==label||b.dataset.tone!==tone){
    b.dataset.label=label;b.dataset.tone=tone;
@@ -207,25 +237,28 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const prefs=GM_getValue('marcial.options',{deals:true,tips:true,checks:true});
 function customer(){
  const input=[...document.querySelectorAll('input[placeholder*="Razón social" i],input[aria-label="Cliente" i],input[placeholder*="documento/CUIT" i]')].find(visible);
- const name=C.norm(input?.value);
+ const name=C.norm(input?.value).replace(/\s*\[(?:CUIT|CUIL|DNI|CDI|DOC)[^\]]*\]\s*$/,'').trim();
  return !name||name.includes('CONSUMIDOR FINAL')||input===document.activeElement?'':name;
 }
 function assistant(order,result,ready){
  const client=customer(),id='marcial.orders.'+GM_getValue(SHEET,'')+'|'+client;
  const history=client?GM_getValue(id,[]):[];
  const terms=ready?settings.terms||[]:[];
- const own=terms.filter(d=>client&&client!=='GENERAL'&&d.client===client);
- const general=terms.filter(d=>d.client==='GENERAL');
+ const own=C.selectTerms(terms,client);
+ const general=terms.filter(d=>d.client==='GENERAL').map(d=>({...d,code:d.sku||(d.raw?'@'+d.raw:'')}));
+ const present=d=>order.rows.some(i=>C.matchesDeal(d,i.code));
+ const active=general.filter(present);
  const check=!order.issues.length;
  const {alerts,tips,linked}=C.advise(check?result.items:[],ready?settings.catalog:{},own,history,order.ratio);
- const line=d=>'<div class="row"><span>'+esc(d.name)+(d.note?' · '+esc(d.note):'')+'</span><b>'+ (d.rate>0?esc(d.rate)+'% ':'')+(d.price>0?ars(d.price):'')+'</b></div>';
+ const line=d=>(present(d)?'<div class="small" style="color:#1d4ed8">En el comprobante'+(d.note?' · confirmar condición':'')+'</div>':'')+'<div class="row"><span>'+esc(d.name)+(d.note?' · '+esc(d.note):'')+'</span><b>'+ (d.rate>0?esc(d.rate)+'% ':'')+(d.price>0?ars(d.price):'')+'</b></div>';
  const block=(title,content)=>'<div class="group"><strong>'+title+'</strong>'+content+'</div>';
  const options=Object.entries({deals:'Acuerdos',tips:'Sugerencias',checks:'Control'}).map(([k,v])=>'<label><input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'>'+v+'</label>').join('');
  let html='<div class="opts">'+options+'</div>';
+ if(linked.some(d=>d.pending&&present(d)))alerts.push('Confirmá qué productos incluye el acuerdo antes de bonificar');
  if(prefs.checks)html+=block('Control de errores',!check||!ready||result.missing.length?'<div>Control parcial. Revisá los avisos de arriba.</div>':'')+(alerts.length?'<div class="risk">'+alerts.map(esc).join('<br>')+'</div>':check&&ready&&result.complete?'<div class="green">Sin alertas en los controles disponibles</div>':'');
- if(prefs.deals)html+=block('Bonificaciones · '+esc(client||'sin cliente identificado'),!ready||!settings.terms?'<div>Acuerdos sin verificar</div>':
+ if(prefs.deals)html+=block('Bonificaciones · '+esc(own[0]?.client||client||'sin cliente identificado'),!ready||!settings.terms?'<div>Acuerdos sin verificar</div>':
  (own.length?linked.map(d=>line(d)+(!d.code?'<div class="small">Verificar producto a mano</div>':'')).join(''):client?'<div>Sin coincidencia exacta en la hoja</div>':'')+
- (general.length?'<details><summary>Generales · revisar condiciones ('+general.length+')</summary>'+general.map(line).join('')+'</details>':''));
+ active.map(line).join('')+(general.length>active.length?'<details><summary>Otros acuerdos generales ('+(general.length-active.length)+')</summary>'+general.filter(d=>!present(d)).map(line).join('')+'</details>':''));
  if(prefs.tips)html+=block('Venta sugerida',(!check?'Revisá los renglones':tips.length?tips.map(esc).join('<br>'):'Sin sugerencias por ahora')+
  (client?'<div class="small">'+history.length+' compras guardadas en este navegador</div>':'')+
  (client&&check&&result.complete?'<button id="remember">Guardar compra de '+esc(client)+'</button>':''));
@@ -241,7 +274,7 @@ function assistant(order,result,ready){
  }};
 }
 
-function render(){let order=getOrder();if(!order){if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;showBadges(result.items,!order.issues.length&&!stale&&!settings.syncError);let lead=valid?ars(result.profit):'—';let cls=valid?C.status(result.profit,result.margin,settings.threshold):'unknown';const panel=assistant(order,result,!stale&&!settings.syncError);const html=`<div class="small">GANANCIA BRUTA · ${settings.basis==='gross'?'CON IVA':'SIN IVA'}</div><div class="big ${cls}">${lead}</div><div class="row"><span>Venta de mercadería</span><span class="amount">${valid?ars(result.revenue):'—'}</span></div><div class="row"><span>Costo de mercadería</span><span class="amount">${valid?ars(result.cost):'—'}</span></div><div class="row"><span>Margen sobre venta</span><span class="amount ${cls}">${valid?pct(result.margin):'—'}</span></div>${issues.length?`<div class="risk">${issues.map(esc).join('<br>')}</div>`:''}${order.total===0?'Agregá productos para calcular.':''}<div class="sub">${result.items.map(it=>`<div class="row"><span>${esc(it.name)}</span><span class="amount ${(valid?C.status(it.profit,it.margin,settings.threshold):'unknown')}">${ars(it.profit)}</span></div>`).join('')}<div class="small">${result.known}/${order.rows.length} renglones con costo</div></div>${panel.html}<div class="foot"><span class="small">${settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar'} · ${settings.source||'Google Sheets'}</span><button id="config" title="Configurar enlace de la planilla">Configurar</button><button id="sync">Actualizar</button></div>`;if(last!==html){const body=shadow.querySelector('#body'),open=body.querySelector('details')?.open,scroll=body.scrollTop;body.innerHTML=html;if(open&&body.querySelector('details'))body.querySelector('details').open=true;body.scrollTop=scroll;
+function render(){let order=getOrder();if(!order){if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.map(x=>x.replace(/^@/,'')).join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;showBadges(result.items,!order.issues.length&&!stale&&!settings.syncError);let lead=valid?ars(result.profit):'—';let cls=valid?C.status(result.profit,result.margin,settings.threshold):'unknown';const panel=assistant(order,result,!stale&&!settings.syncError);const html=`<div class="small">GANANCIA BRUTA · ${settings.basis==='gross'?'CON IVA':'SIN IVA'}</div><div class="big ${cls}">${lead}</div><div class="row"><span>Venta de mercadería</span><span class="amount">${valid?ars(result.revenue):'—'}</span></div><div class="row"><span>Costo de mercadería</span><span class="amount">${valid?ars(result.cost):'—'}</span></div><div class="row"><span>Margen sobre venta</span><span class="amount ${cls}">${valid?pct(result.margin):'—'}</span></div>${issues.length?`<div class="risk">${issues.map(esc).join('<br>')}</div>`:''}${order.total===0?'Agregá productos para calcular.':''}<div class="sub">${result.items.map(it=>`<div class="row"><span>${esc(it.name)}</span><span class="amount ${(valid?C.status(it.profit,it.margin,settings.threshold):'unknown')}">${ars(it.profit)}</span></div>`).join('')}<div class="small">${result.known}/${order.rows.length} renglones con costo</div></div>${panel.html}<div class="foot"><span class="small">${settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar'} · ${settings.source||'Google Sheets'}</span><button id="config" title="Configurar enlace de la planilla">Configurar</button><button id="sync">Actualizar</button></div>`;if(last!==html){const body=shadow.querySelector('#body'),open=body.querySelector('details')?.open,scroll=body.scrollTop;body.innerHTML=html;if(open&&body.querySelector('details'))body.querySelector('details').open=true;body.scrollTop=scroll;
  for(const el of body.querySelectorAll('[data-pref]'))el.onchange=()=>{prefs[el.dataset.pref]=el.checked;GM_setValue('marcial.options',prefs);render()};
  
  shadow.querySelector('#sync').onclick=()=>sync(true);shadow.querySelector('#config').onclick=()=>{if(setSheet()){settings={...settings,catalog:{},syncedAt:0,syncError:''};sync(true)}};last=html}
@@ -249,7 +282,7 @@ function render(){let order=getOrder();if(!order){if(host)host.style.display='no
  if(host.style.top)host.style.top=Math.max(0,Math.min(parseFloat(host.style.top),innerHeight-host.offsetHeight))+'px';
  if(Date.now()-lastSync>60000)sync(false)}
 async function sync(force){lastSync=Date.now();try{let r=await loadCosts(force);settings={...settings,...r};render()}catch(e){settings.syncError=String(e);render()}}
-settings={...settings,...localSettings()};if(settings.catalogVersion!==3){settings.catalog={};settings.syncedAt=0}render();setInterval(render,500);document.addEventListener('input',()=>setTimeout(render,50),true);document.addEventListener('change',()=>setTimeout(render,50),true);
+settings={...settings,...localSettings()};if(settings.catalogVersion!==4){settings.catalog={};settings.syncedAt=0}render();setInterval(render,500);document.addEventListener('input',()=>setTimeout(render,50),true);document.addEventListener('change',()=>setTimeout(render,50),true);
 })();
 
 })();
