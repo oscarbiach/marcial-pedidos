@@ -29,7 +29,14 @@
 #tab-cargar.pt-wide .form-card{margin-inline:auto!important;width:min(660px,100%);flex:none}
 #tab-cargar.pt-live .form-card{position:relative;transition:box-shadow .24s}
 #tab-cargar .form-card.ptr-hover{box-shadow:0 0 0 4px #14ab9470,0 12px 40px #12605726}
-#tab-cargar .ptr-water{position:absolute;inset:0;z-index:30;border-radius:inherit;pointer-events:none;transform-origin:bottom;background:linear-gradient(0deg,#128a8340,#2edcba59 96%,#91ffedab);box-shadow:inset 0 3px #22c1a9}
+#tab-cargar .form-card.ptr-hover::after,#tab-cargar .ptr-water{position:absolute;inset:0;z-index:30;border-radius:inherit;pointer-events:none;transform-origin:bottom;background:linear-gradient(0deg,#10998038 0%,#19cfa768 88%,#63ecd7a8 99%,#d3fff8cf);box-shadow:inset 0 4px #0bb49d}
+#tab-cargar .form-card.ptr-hover::after{content:"";animation:ptr-rise .68s linear both}
+@keyframes ptr-rise{from{transform:scaleY(0)}to{transform:scaleY(.32)}}
+@media(prefers-reduced-motion:reduce){#tab-cargar .form-card.ptr-hover::after{animation:none;opacity:.18}}
+#tab-cargar .form-card>.field:has(>.ptr-clear){position:relative}
+#tab-cargar .form-card .ptr-clear{position:absolute;right:0;top:-5px;z-index:2;display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:24px;margin:0;padding:3px 8px;border:1px solid #c9d7df;border-radius:8px;background:#f7fafb;color:#486277;font:600 10px/1.2 system-ui;letter-spacing:.045em;cursor:pointer;box-shadow:none}
+#tab-cargar .form-card .ptr-clear:hover{background:#eaf1f6;color:#173654}
+#tab-cargar .form-card .ptr-clear:focus-visible{outline:2px solid #098a7d;outline-offset:2px}
 #pt-ring .ptr-copy{position:fixed!important;pointer-events:none;z-index:70;opacity:.84;cursor:grabbing;filter:drop-shadow(0 12px 12px #14375928)}
 #pt-ring .ptr-copy .ptr-inner{transform:rotate(-3deg) scale(.94)}
 #pt-ring .ptr-bin{display:flex;align-items:center;gap:5px;position:fixed;left:20px;bottom:max(24px,env(safe-area-inset-bottom));z-index:35;border:1px solid #ccd9e3;color:#4b6377;background:#ffffffed;padding:12px;border-radius:18px;box-shadow:0 5px 22px #18344c20;cursor:pointer;pointer-events:auto;transition:transform .18s,background .18s}

@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-viajes-18141-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf';
+const CACHE = 'dm-viajes-18141-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg';
 
 const SHELL = [
   './viajes.js?v=18141', './viajes.css?v=18141',
@@ -111,8 +111,8 @@ const SHELL = [
   './reparto-control.css?v=241',
   './cargar-pedido.css?v=174',
   './cargar-pedido.js?v=186',
-  './pretoma-viva.css?v=1812f',
-  './pretoma-viva.js?v=1812f',
+  './pretoma-viva.css?v=1812g',
+  './pretoma-viva.js?v=1812g',
   './calendario.css?v=209',
   './calendario.js?v=216',
   './pantallas-compactas.css?v=209',
