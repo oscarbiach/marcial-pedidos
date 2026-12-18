@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.3.0
+// @version      2.4.0
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -114,9 +114,32 @@ g.MarcialCore={boxes,addUncodedCosts,selectTerms,matchesDeal,advise,deals,norm,n
 
 
 
+// Solo nombres completos. No inferir códigos a partir de coincidencias parciales.
+const equivalences=new Map([
+ ['Mozzarella Barra - Carassai','PROD-023','Mozzarella',/MOZZARELLA BARRA/],
+ ['Tybo - Carassai','PROD-020','Tybo',/\bTYBO\b/],
+ ['Salame de Campo - Bosio','PROD-130','Salame',/SALAME DE CAMPO TIRA/],
+ ['Panceta Ahumada c/Cuero Entera - Nahuel','580','Panceta',/PANCETA AHUMADA (?:C\/|CON )CUERO/],
+ ['Panceta Ahumada c/Cuero Mitad Nahuel','580','Panceta',/PANCETA AHUMADA (?:C\/|CON )CUERO/],
+ ['Panceta Ahumada c/Cuero Mitad - Nahuel','580','Panceta',/PANCETA AHUMADA (?:C\/|CON )CUERO/],
+ ['Queso Azul Don Cristobaal 1/2 horma','PROD-493','Roquefort',/ROQUEFORT/],
+ ['Carne picada Comun 5kg - La Morena','MO-002','Picada',/LA MORENA CARNE PICADA(?! BLEND)/],
+ ['Pan Liso XL Clasico - Kalis','PROD-473','Liso',/LISO XL - CLASICO/]
+].map(([name,code,query,pattern])=>[MarcialCore.norm(name),{code,query,pattern}]));
+function knownItem(line){return equivalences.get(MarcialCore.norm(line.name))}
+function mappedProduct(line,cat,rule){
+ const p=cat[rule.code],kg=rule.code!=='PROD-473';
+ if(!p||p.ambiguous||!rule.pattern.test(MarcialCore.norm(p.name)))return null;
+ const box=/^cajas?$/i.test(line.unit),weighed=/^(kg|kilos?)$/i.test(line.unit);
+ if(!weighed&&!box&&!/^(unidad|unidades|piezas?|un\.?)$/i.test(line.unit))return null;
+ if(box&&(kg||line.expectedUnits!==undefined&&line.expectedUnits!==line.qty*28))return null;
+ if(!kg&&(weighed||!Number.isInteger(line.qty)))return null;
+ return {...line,code:p.code,query:rule.query,amount:box?line.qty*28:line.qty,verifyKg:kg,verifyPack:box};
+}
 function resolveProduct(line,cat){
  const words=s=>MarcialCore.norm(s).replace(/(\d),(\d)/g,'$1.$2').replace(/(\d)(KG|GR|U)\b/g,'$1 $2').replace(/[^A-Z0-9.]+/g,' ').trim().split(' ').filter(Boolean);
  if(!line.name||!Number.isFinite(line.qty)||line.qty<=0)return null;
+ const rule=knownItem(line);if(rule)return mappedProduct(line,cat,rule);
  const segments=line.name.split(/\s+-\s+/);
  const [title,brand]=segments;
  const eq=(a,b)=>words(a).sort().join(' ')===words(b).sort().join(' ');
@@ -191,7 +214,7 @@ function actualLine(row){
  if(!m)return;
  const qty=Number(m[1].replace(/\./g,'').replace(',','.'));
  if(!Number.isFinite(qty)||qty<=0)return;
- return {name,note,qty,unit:m[2]==='un.'?'unidad':m[2]};
+ return {name,note,qty,unit:m[2]==='un.'?'unidad':m[2],measured:!!kg};
 }
 function cardData(card){
  if(!readyOrder(card))return;
@@ -204,14 +227,12 @@ function cardData(card){
 function sendSummary(card,button){
  const task=cardData(card);
  if(!task)return alert('Revisá los pesos, faltantes y productos en el resumen para remito.');
- for(const line of task.lines.filter(l=>l.review)){
-  const answer=prompt('Verificá la foto de '+line.name+'. Ingresá el peso real en kg para Dubix. Cancelá para revisar la foto en Marcial.');
-  if(answer===null)return;
-  if(!/^\d+(?:[.,]\d{1,3})?$/.test(answer.trim())||!(Number(answer.replace(',','.'))>0))return alert('Ingresá kilos positivos, con hasta tres decimales.');
-  line.qty=Number(answer.replace(',','.'));delete line.review;
- }
- if(!card.isConnected||!readyOrder(card))return alert('El pedido cambió. Revisá el resumen actualizado.');
- launchTask(task,button);
+ const photos=()=>[...card.querySelectorAll('.rc-table-wrap tbody tr')].map(row=>[...row.querySelectorAll('[data-rc="foto"] img')].map(img=>img.src));
+ const before=photos();
+ reviewWeights(task,before,()=>{
+  const current=cardData(card);
+  return current?.ref===task.ref&&current.client===task.client&&JSON.stringify(current.lines)===JSON.stringify(task.lines)&&JSON.stringify(photos())===JSON.stringify(before);
+ },button);
 }
 function launchTask(task,b){
    const cache=GM_getValue('marcial.catalog.v2',{});
@@ -263,6 +284,166 @@ function fromReady(view,b){
   measured:!!l.kg,requested:!l.kg&&/^(kg|kilos?)$/i.test(l.unit)}));
  launchTask({...order,lines,created:Date.now()},b);
 }
+function photoKg(text){
+ const values=[];
+ for(const row of text.split(/\r?\n/)){
+  if(/precio|importe|tara|bruto|[$€]|\/\s*kg|kg\s*\/|por kg/i.test(row))continue;
+  const matches=[...row.matchAll(/(?:^|[^\d.,])(\d{1,3}[.,]\d{1,3})\s*(kg|kgs|kilos?)\b/gi)];
+  if(!matches.length&&/^(?:peso(?: neto)?\s*:?\s*|kg\s*:?\s*)?\d{1,2}[.,]\d{3}$/i.test(row.trim()))matches.push(row.trim().match(/(\d{1,2}[.,]\d{3})$/));
+  for(const m of matches)values.push(Number(m[1].replace(',','.')));
+ }
+ return values.length===1&&values[0]>0&&values[0]<=150?values[0]:null;
+}
+// El motor se descarga sin credenciales. Solo el worker aislado recibe píxeles.
+async function localReader(frame,signal){
+ const files=await Promise.all(['tesseract.js@5.1.1/dist/worker.min.js','tesseract.js-core@5.1.1/tesseract-core-lstm.wasm.js','@tesseract.js-data/eng@1.0.0/4.0.0_best_int/eng.traineddata.gz'].map(async path=>{
+  const r=await fetch('https://cdn.jsdelivr.net/npm/'+path,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache'});
+  if(!r.ok)throw Error('Motor no disponible');
+  return r.arrayBuffer();
+ }));
+ if(signal.aborted)throw Error();
+ const chan=new MessageChannel(),port=chan.port1;
+ const exchange=(msg,transfer=[])=>new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(Error('Tiempo agotado')),18000);
+  port.onmessage=e=>{if(e.data.id!==msg.id)return;clearTimeout(timer);e.data.error?reject(Error()):resolve(e.data.text)};
+  port.postMessage(msg,transfer);
+ });
+ function sandbox(){
+  addEventListener('message',e=>{
+   if(e.source!==parent||!e.ports.length)return;
+   const port=e.ports[0],files=e.data;
+   const url=URL.createObjectURL(new Blob([files[1],'\n;\n',files[0]],{type:'text/javascript'}));
+   const w=new Worker(url);
+   let id=0;
+   function call(action,payload){
+    return new Promise((resolve,reject)=>{
+     const jobId=String(++id);
+     w.onerror=()=>reject(Error());
+     w.onmessage=({data:m})=>{
+      if(m.jobId!==jobId)return;
+      if(m.status==='resolve')resolve(m.data);
+      if(m.status==='reject')reject(Error());
+     };
+     w.postMessage({workerId:'local',jobId,action,payload});
+    });
+   }
+   port.onmessage=async({data:m})=>{
+    try{
+     let text='';
+     if(!m.id){
+      await call('load',{options:{lstmOnly:true,logging:false}});
+      await call('loadLanguage',{langs:[{code:'eng',data:new Uint8Array(files[2])}],options:{cacheMethod:'none',gzip:true,lstmOnly:true}});
+      await call('initialize',{langs:'eng',oem:1,config:{}});
+      await call('setParameters',{params:{tessedit_pageseg_mode:'11'}});
+     }else{
+      const r=await call('recognize',{image:new Uint8Array(m.bytes),options:{},output:{text:true,blocks:false,hocr:false,tsv:false}});
+      text=r.text||'';
+     }
+     port.postMessage({id:m.id,text});
+    }catch{port.postMessage({id:m.id,error:true})}
+   };
+  },{once:true});
+ }
+ frame.hidden=true;frame.setAttribute('sandbox','allow-scripts');
+ frame.srcdoc='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'wasm-unsafe-eval\' blob:; worker-src blob:; connect-src \'none\'"><script>('+sandbox.toString()+')()</script>';
+ frame.onload=()=>frame.contentWindow?.postMessage(files,'*',[chan.port2,...files]);
+ document.body.append(frame);
+ signal.addEventListener('abort',()=>port.close(),{once:true});
+ await exchange({id:0});
+ let id=0;
+ return async url=>{
+  const u=new URL(url,location.href);
+  if(u.protocol!=='blob:'&&!(u.protocol==='https:'&&u.hostname.endsWith('.supabase.co')&&u.pathname.startsWith('/storage/v1/object/sign/preparacion/')))throw Error();
+  const r=await fetch(u,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal});
+  if(!r.ok)throw Error();
+  const blob=await r.blob();
+  if(blob.size>16000000||!/^image\/(jpeg|png|webp)$/i.test(blob.type))throw Error();
+  const bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');
+  const scale=Math.min(1.6,1900/Math.max(bitmap.width,bitmap.height));
+  canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
+  const c=canvas.getContext('2d');c.filter='grayscale(1) contrast(1.4)';c.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+  const bytes=await (await new Promise(ok=>canvas.toBlob(ok,'image/png'))).arrayBuffer();
+  return photoKg(await exchange({id:++id,bytes},[bytes]));
+ };
+}
+function reviewWeights(task,photos,check,btn){
+ const indices=task.lines.map((l,i)=>!l.measured&&knownItem(l)?.code!=='PROD-473'&&
+  (l.review||photos[i].length&&(knownItem(l)||l.unit==='kg'))?i:-1).filter(i=>i>=0);
+ if(!indices.length)return launchTask(task,btn);
+ if(document.querySelector('dialog[data-mv-check]'))return;
+ const dialog=document.createElement('dialog'),frame=document.createElement('iframe'),controller=new AbortController();
+ dialog.dataset.mvCheck='1';
+ dialog.style.cssText='position:fixed;inset:0;margin:auto;width:min(580px,92vw);max-height:88dvh;overflow:auto;background:white;color:#142f4d;border:0;border-radius:16px;padding:18px;box-sizing:border-box;box-shadow:0 12px 45px #112c4b40;font:14px system-ui';
+ function el(tag,parent,text,style=''){const n=document.createElement(tag);n.textContent=text;n.style.cssText=style;if(tag==='button')n.type='button';parent.append(n);return n}
+ el('h3',dialog,'Revisar pesos · '+task.client,'margin:0 0 6px;font-size:18px');
+ el('p',dialog,'Confirmá el total en kg de cada renglón. Tocá la foto para ampliarla. Los cambios solo van al borrador de Dubix.','margin:0 0 12px');
+ const fields=indices.map(i=>{
+  const line=task.lines[i],box=el('div',dialog,'','border-top:1px solid #dce4ed;padding:12px 0');
+  const unit=line.unit==='unidad'&&line.qty!==1?'unidades':line.unit;
+  el('b',box,line.name+(line.qty?' · '+String(line.qty).replace('.',',')+' '+unit:''));
+  const strip=el('div',box,'','display:flex;gap:6px;overflow:auto;margin:7px 0');
+  for(const src of photos[i]){
+   const img=el('img',strip,'','height:86px;max-width:100%;object-fit:contain;border-radius:7px;cursor:zoom-in');
+   img.alt='Foto de '+line.name;img.src=src;img.referrerPolicy='no-referrer';
+   img.onclick=()=>{img.style.height=img.style.height==='86px'?'auto':'86px';img.style.cursor=img.style.height==='auto'?'zoom-out':'zoom-in'};
+  }
+  const input=el('input',box,'','font:600 17px system-ui;width:115px;border-radius:8px;border:1px solid #8ba2b8;padding:8px');
+  input.placeholder='kg';input.inputMode='decimal';input.setAttribute('aria-label',line.name+' en kg');
+  const status=el('span',box,photos[i].length===1?'Leyendo foto…':'Ingresá el total en kg','display:inline-block;margin:6px;color:#895300');
+  const f={i,input,status,urls:photos[i],edited:false};
+  input.oninput=()=>{f.edited=true;status.textContent='kg · manual'};
+  return f;
+ });
+ const foot=el('div',dialog,'','position:sticky;bottom:0;background:white;display:flex;gap:8px;justify-content:flex-end;padding:10px 0');
+ const style='padding:10px 14px;border:0;border-radius:10px;cursor:pointer;font:600 14px system-ui;';
+ el('button',foot,'Cancelar',style+'color:#153052;background:#edf3f8').onclick=()=>dialog.close();
+ const go=el('button',foot,'Confirmar y abrir Dubix ↗',style+'background:#12355b;color:white');
+ go.onclick=e=>{
+  if(!e.isTrusted)return;
+  try{
+   const lines=task.lines.slice();
+   for(const {i,input,status} of fields){
+    const raw=input.value.trim(),qty=Number(raw.replace(',','.'));
+    if(!/^\d+(?:[.,]\d{1,3})?$/.test(raw)||!(qty>0&&qty<=10000)){status.textContent='Revisá los kg';input.focus();return}
+    lines[i]={...lines[i],qty,unit:'kg',measured:true,review:false,requested:false,expectedUnits:undefined};
+   }
+   if(!check())throw Error('El pedido o las fotos cambiaron. Volvé a abrir el pedido.');
+   dialog.close();launchTask({...task,lines,created:Date.now()},btn);
+  }catch(err){alert(err.message)}
+ };
+ dialog.onclose=()=>{controller.abort();frame.remove();dialog.remove()};
+ document.body.append(dialog);dialog.showModal();
+ const pending=fields.filter(f=>f.urls.length===1);
+ if(!pending.length)return;
+ const timeout=setTimeout(()=>controller.abort(),90000);
+ const manual=f=>{if(!f.edited)f.status.textContent='Sin lectura segura · ingresá kg'};
+ controller.signal.onabort=()=>pending.forEach(f=>{if(!f.input.value)manual(f)});
+ (async()=>{
+  const read=await localReader(frame,controller.signal);
+  for(const f of pending){
+   if(controller.signal.aborted)return;
+   if(f.edited)continue;
+   try{
+    const v=await read(f.urls[0]);
+    if(f.edited||controller.signal.aborted)continue;
+    if(!v){manual(f);continue}
+    f.input.value=String(v).replace('.',',');f.status.textContent='kg sugeridos · revisá la foto';
+   }catch{manual(f)}
+  }
+ })().catch(()=>pending.forEach(manual)).finally(()=>{clearTimeout(timeout);frame.remove()});
+}
+function pickupPhotos(ctx){
+ return [...ctx.dlg.querySelectorAll('.rx-body .rx-product')].map(row=>[...row.querySelectorAll('[data-rx-view] img')].map(img=>img.src));
+}
+function reviewPickup(ctx,btn){
+ const task=pickupTask(ctx),photos=pickupPhotos(ctx);
+ const same=()=>{
+  const next=pickupContext();
+  return next?.dlg===ctx.dlg&&next.id===ctx.id&&next.client===ctx.client&&
+   JSON.stringify(pickupTask(next).lines)===JSON.stringify(task.lines)&&JSON.stringify(pickupPhotos(next))===JSON.stringify(photos);
+ };
+ return reviewWeights(task,photos,same,btn);
+}
 const pickupSelector='.order-card.retiro.Pendiente[data-pid],.pedido-blk.retiro.Pendiente[data-pid]';
 function eligiblePickup(card){
  if(!card?.isConnected||!card.matches(pickupSelector)||card.matches('.en-cola,.es-repo,.desp-ok,.desp-sel,.blk-error')||card.closest('[aria-hidden="true"]'))return false;
@@ -310,12 +491,14 @@ function pickupTask(ctx){
    if(!/^\d+(?:[.,]\d{1,3})?$/.test(entered)||!(num(entered)>0&&num(entered)<=10000))error('Revisá los kilos de '+name);
    return {name,note,qty:num(entered),unit:'kg',measured:true};
   }
+  if(knownItem({name})?.code==='PROD-493'&&/^×\s*0[.,]5$/.test(measure))return {name,note,qty:0.5,unit:"horma",review:true};
   const m=measure.match(/^(\d+(?:[.,]\d+)?)\s*(kg|un\.?|unidades?|unidad|cajas?|tiras?|piezas?|bolsas?|potes?|botellas?|latas?)(?:\s*\(=\s*(\d+(?:[.,]\d+)?)\s*(kg|un\.?)\))?$/i);
   if(!m||!(num(m[1])>0))error('Confirmá la cantidad o el peso de '+name);
   let qty=num(m[1]),unit=/^un\.?$/i.test(m[2])?'unidad':m[2].toLowerCase();
   if(m[3]&&(/^tiras?$/.test(unit)||m[4]==='kg')){
    qty=num(m[3]);unit=m[4]==='kg'?'kg':'unidad';
   }
+  if(knownItem({name})?.code==='PROD-493'&&unit!=='kg')return {name,note,qty,unit,review:true};
   return {name,note,qty,unit,requested:unit==='kg',expectedUnits:m[3]&&/^cajas?$/.test(unit)?num(m[3]):undefined};
  });
  return {client,label:client,ref:id,lines,created:Date.now()};
@@ -335,7 +518,7 @@ async function openPickup(card,btn){
    if(!next||next.id!==id||!next.dlg)return;
    if(next.dlg.querySelector('.rx-product')){
     if(navigator.userActivation?.isActive===false){attachPickups();return}
-    launchTask(pickupTask(next),btn);return;
+    reviewPickup(next,btn);return;
    }
    await new Promise(resolve=>setTimeout(resolve,100));
   }
@@ -418,6 +601,11 @@ function setSheet(){
 }
 GM_registerMenuCommand('Configurar planilla de costos',()=>{if(setSheet())location.reload()});
 function getCsv(url){return new Promise((resolve,reject)=>GM_xmlhttpRequest({method:'GET',url,anonymous:false,nocache:true,timeout:20000,onload:r=>{if(r.status!==200||/^\s*<!?html/i.test(r.responseText)||/<title>.*Sign in/i.test(r.responseText))reject(Error('Google no permitió leer la planilla. Iniciá sesión con una cuenta autorizada.'));else resolve(r.responseText)},onerror:()=>reject(Error('No hay conexión con Google Sheets.')),ontimeout:()=>reject(Error('Google tardó demasiado en responder.'))}))}
+function readClientLinks(rows){
+ const cols=rows[0].map(MarcialCore.norm),a=cols.indexOf('CLIENTE MARCIAL'),b=cols.indexOf('RAZON SOCIAL DUBIX');
+ if(a<0||b<0)return [];
+ return rows.slice(1).filter(r=>r[a]?.trim()&&r[b]?.trim()).map(r=>({client:MarcialCore.norm(r[a]),alias:MarcialCore.norm(r[b])}));
+}
 async function loadCosts(force){
  const cache=localSettings(),sheet=GM_getValue(SHEET,'');
  if(!sheet)return {...cache,syncError:'Configurá el enlace privado de costos.'};
@@ -429,11 +617,14 @@ async function loadCosts(force){
   const t=await getCsv('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid=0');
   const catalog=MarcialCore.catalog(MarcialCore.csv(t));
   if(Object.keys(catalog).length<10)throw Error('La pestaña 1 no tiene la estructura esperada.');
-  let terms=null;
-  try{terms=MarcialCore.deals(MarcialCore.csv(await getCsv('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid=639232046')))}catch{}
+  let terms=null,clientLinks=[];
+  try{
+   const rows=MarcialCore.csv(await getCsv('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid=639232046'));
+   terms=MarcialCore.deals(rows);clientLinks=readClientLinks(rows);
+  }catch{}
   if(GM_getValue(SHEET,'')!==sheet)throw Error('Cambió la planilla. Actualizá nuevamente.');
   MarcialCore.addUncodedCosts(catalog,terms);
-  const result={catalog,terms,catalogVersion:7,syncedAt:Date.now(),source:'Google Sheets',syncError:''};
+  const result={catalog,terms,clientLinks,catalogVersion:7,syncedAt:Date.now(),source:'Google Sheets',syncError:''};
   GM_setValue(CACHE,result);return {...result,basis:'gross',threshold:10};
  }catch(e){return {...cache,syncError:String(e.message||e)}}finally{running=null}})();return running;
 }
@@ -806,6 +997,7 @@ async function transfer(task){
   await sync(true);
   guard();if(stop)return;
   if(settings.syncError||settings.catalogVersion!==7||Date.now()-settings.syncedAt>=900000)throw Error('No hay costos actualizados. Actualizá la planilla.');
+  if(!Array.isArray(settings.terms))throw Error('No se pudieron verificar los acuerdos de clientes. Actualizá la planilla.');
   const preflight=validatePlan(task,settings.catalog);
   if(preflight.error)throw Error(preflight.error);
   step('Abriendo Ventas');
@@ -849,7 +1041,7 @@ async function transfer(task){
   if(plan.error)throw Error(plan.error);
   const planned=plan.planned;
   step('Buscando el cliente '+task.client);
-  const aliases=[...new Set((settings.terms||[]).filter(d=>d.client===C.norm(task.client)&&d.alias).map(d=>d.alias))];
+  const aliases=[...new Set([...(settings.terms||[]),...(settings.clientLinks||[])].filter(d=>d.client===C.norm(task.client)&&d.alias).map(d=>d.alias))];
   if(aliases.length>1)throw Error('Cliente con varias equivalencias');
   const alias=aliases[0];
   const lookup=alias||task.client;type(input,lookup);await pause(800);
@@ -905,6 +1097,8 @@ async function transfer(task){
    const row=await until(()=>findRows().find(r=>r.code===line.code),5000);
    const qtyNode=()=>[...row.el.querySelectorAll('span,div,td,p')].find(n=>qtyRe.test(n.innerText||'')&&visible(n));
    const q=qtyNode()||exactText(row.qty+' [kg]').find(e=>row.el.contains(e)),byWeight=/\[\s*kg\s*\]/i.test(row.el.innerText);
+   if(line.verifyKg!==undefined&&byWeight!==line.verifyKg)throw Error('La unidad de Dubix no coincide con '+line.name);
+   if(line.verifyPack&&!/\b28\s*U(?:NIDADES)?\s*X\s*CAJA\b/.test(C.norm(row.rawName)))throw Error('Revisá el pan XL. Se esperaban 28 por caja en Dubix.');
    if(byWeight&&!line.countedPack&&!/^(kg|kilos?)$/i.test(line.unit)){
     line.weight=true;
     report('Peso pendiente de '+line.name+'. El valor de Dubix es provisional.');continue;
