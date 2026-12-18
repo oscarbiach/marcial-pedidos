@@ -143,3 +143,114 @@
  #vj .cap .accion{padding:8px 4px}
  #vj .recaudado{margin:10px 0;padding:12px 0}
 }
+
+/* El cliente identifica cada tanda. El paso queda como instrucción breve. */
+#vj .guia .tarea:has(.destino){display:flex;flex-direction:column;align-items:stretch}
+#vj .guia .tarea .destino,#vj .panel-body .destino{order:-1;display:block;color:#0a2948;letter-spacing:-.035em;font-size:clamp(29px,4.75vw,40px);font-weight:810;line-height:1.08;margin:0 0 9px;text-wrap:balance}
+#vj .guia .tarea .destino svg{display:none}
+#vj .guia .tarea:has(.destino) h2{font-size:clamp(17px,2.5vw,21px);font-weight:620;color:#455f77;letter-spacing:-.01em;line-height:1.25;margin:0 0 8px}
+#vj .guia .mercaderia{margin:10px 0 4px;padding:18px;gap:10px 16px}
+#vj .guia .suplente{background:#e4f4ee;border-color:#a3d6c6}
+#vj .diferencia{background:#fff1d1;color:#733b08;border-radius:10px;padding:10px 12px;font-size:16px;line-height:1.32;font-weight:650;margin:8px 0 4px}
+#vj .par-ajuste{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#vj .par-ajuste label{min-width:0}
+#vj .panel-body label{display:block;font-weight:660;margin:12px 0 6px}
+#vj .panel-body input,#vj .panel-body select{font-size:18px;min-height:52px}
+#vj #vj-resto{font-size:16px;color:#415b72}
+#vj .secundarias{flex-wrap:wrap}
+#vj .secundarias .accion{flex:1 1 125px}
+#vj figure{margin:8px 0 22px}
+#vj figcaption{margin:8px 0;font-size:17px}
+#vj figure img{display:block;width:100%;object-fit:contain;background:#f2f6fa;border-radius:14px}
+#vj .bultos{display:grid;gap:9px;margin:8px 0;min-width:0}
+#vj .bulto{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;margin:0;background:#f3f7fd;border:1.5px solid #c6d6e7;color:#112e4b;border-radius:14px;font-size:20px;line-height:1.23;padding:12px 14px;font-weight:625;min-height:66px;touch-action:manipulation}
+#vj .bulto>span:first-child{min-width:0}
+#vj .bulto b{display:inline-block;margin-right:4px;font-weight:825;color:#144b9b}
+#vj .bulto em{font-size:.9em;color:#425a71;font-style:normal}
+#vj .bulto .marca{display:flex;align-items:center;justify-content:center;gap:4px;flex:none;background:#1954bf;color:#fff;font-size:16px;font-weight:750;min-width:86px;padding:12px;border-radius:10px}
+#vj .bulto.hecho{background:#e5f7ef;border-color:#83c8b0}
+#vj .bulto.hecho .marca{background:#006949}
+#vj .bulto.hecho b{color:#006949}
+#vj .bulto.parcial{background:#fff2d6;border-color:#dfbf74}
+#vj .bulto.parcial .marca{background:#854207}
+#vj .paginar{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#vj .paginar .accion{width:auto;font-size:15px;padding:8px;min-height:44px;margin:2px 0}
+#vj .paginar .accion:disabled{opacity:.48}
+#vj .paginar .accion svg{width:17px}
+#vj .pagos>div{grid-template-columns:1fr 1.3fr 1fr}
+#vj .pagos .accion{flex-direction:column;gap:6px;font-size:16px;padding:12px 3px;margin:2px 0}
+#vj .vj-head #vj-herr{gap:7px}
+#vj .vj-head .accion{white-space:nowrap}
+#vj .vj-head .accion.pale{color:#143e76}
+#vj .vj-head strong{word-break:normal;overflow-wrap:normal}
+#vj .guia .fotos{display:flex}
+#vj .guia .switch{margin-bottom:0}
+#vj .entregar .vj-pay,#vj .entregar .vj-warn{margin:6px 0;font-size:18px}
+@media(max-width:660px){
+ #vj .vj-head .accion{padding:9px 10px;gap:5px}
+ #vj .vj-head{gap:5px}
+ #vj .vj-head strong{font-size:13px}
+ #vj .guia .tarea .destino{font-size:27px}
+ #vj .guia .mercaderia{padding:14px}
+ #vj .bulto{padding:9px;font-size:17px;min-height:56px;gap:6px}
+ #vj .bulto .marca{font-size:14px;min-width:64px;padding:10px 7px}
+ #vj .bulto .marca svg{width:16px}
+ #vj .pagos .accion{font-size:14px}
+ #vj .secundarias .accion{flex-basis:116px}
+ #vj .secundarias .take{display:flex}
+ #vj .vj-head:has([data-a2=galeria]) strong{display:none}
+ #vj .vj-head #vj-herr{margin-left:auto}
+}
+/* Pantalla dedicada al reparto; el bloqueo se limita al módulo visible. */
+@media(max-width:660px),(max-height:510px) and (pointer:coarse){
+ html:has(#tab-reparto.active #vj.en-calle:not([hidden])),body:has(#tab-reparto.active #vj.en-calle:not([hidden])){overflow:hidden!important;overscroll-behavior:none}
+ body:has(#tab-reparto.active #vj.en-calle:not([hidden])) #installBar{display:none!important}
+ #tab-reparto.active #vj.en-calle{position:fixed;inset:0;margin:0;max-width:none;width:100%;height:100vh;height:100dvh;padding:calc(6px + env(safe-area-inset-top)) 12px calc(8px + env(safe-area-inset-bottom));background:#f0f5fa;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:none;z-index:2147483645}
+ #vj.en-calle .vj-head{padding-bottom:5px}
+ #vj.en-calle #vj-main{display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden}
+ #vj.en-calle #vj-aviso{position:absolute;top:54px;left:8px;right:8px;z-index:10;box-shadow:0 4px 15px #17324d20}
+ #vj.en-calle #vj-aviso:not([hidden]){pointer-events:none}
+ #vj.en-calle[aria-busy] #vj-aviso{position:fixed;top:auto;bottom:8px;left:50%;right:auto;transform:translateX(-50%)}
+ #vj.en-calle .guia{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+ #vj.en-calle .zona{flex:none;padding:11px 14px}
+ #vj.en-calle .tarea{min-height:0;flex:1;display:flex;flex-direction:column;padding:16px;overflow:hidden}
+ #vj.en-calle .tarea>*{flex-shrink:0}
+ #vj.en-calle .tarea .bultos{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+ #vj.en-calle .bultos .bulto{flex:none}
+ #vj.en-calle .descargar [data-a2=devolucion]{margin-top:auto}
+ #vj.en-calle .tarea .paginar{margin:0 0 4px}
+ #vj.en-calle .tarea #vj-chico{flex:1 1 auto;height:auto;min-height:84px;margin:6px 0}
+ #vj.en-calle .prueba{margin:0 auto 5px;padding:4px 8px;font-size:12px}
+ #vj.en-calle .tarea .domicilio{margin:3px 0 10px;font-size:17px}
+ #vj.en-calle .tarea .vj-pay,#vj.en-calle .tarea .vj-warn{padding:10px 12px;margin:4px 0 7px;font-size:17px}
+ #vj.en-calle .switch{flex:none;font-size:14px;min-height:40px;padding:6px;margin:2px auto}
+ #vj.en-calle .tarea .pagos{margin:6px 0 2px}
+ #vj.en-calle .tarea [data-a2=entrega]{margin-top:auto}
+ #vj.en-calle .tarea .take{margin:6px 0 10px}
+ #vj.en-calle .tarea .accion{min-height:52px}
+ #vj.en-calle .tarea .pagos .accion{min-height:64px}
+ #vj.en-calle .regreso .tarea small{margin:2px 0;font-size:14px}
+ #vj.en-calle.apretado .zona{padding:7px 12px}
+ #vj.en-calle.apretado .tarea{padding:10px 12px}
+ #vj.en-calle.apretado .tarea .destino{font-size:23px;margin-bottom:4px}
+ #vj.en-calle.apretado .tarea .accion{min-height:44px;padding:7px;font-size:15px;margin-top:5px}
+ #vj.en-calle.apretado .tarea .pagos .accion{padding:6px 2px;font-size:13px}
+ #vj.en-calle.apretado .tarea .bulto{min-height:46px;padding:5px 8px;font-size:16px}
+ #vj.en-calle.apretado .bulto .marca{padding:6px}
+ #vj.en-calle.apretado .tarea .vj-pay,#vj.en-calle.apretado .tarea .vj-warn{padding:6px 9px;margin:0}
+ #vj.en-calle.minimo .tarea .bulto{font-size:15px}
+ #vj.en-calle.minimo .tarea .bultos{gap:4px}
+ #vj.en-calle.minimo .tarea .destino{font-size:21px}
+ #vj.en-calle.minimo .tarea .pagos button svg{display:none}
+ #vj.en-calle.minimo .tarea h2{font-size:15px;margin-bottom:4px}
+ #vj.en-calle.minimo .tarea .bulto .marca{min-width:53px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #vj .accion,#vj .bulto{transition:transform .12s ease,background-color .14s ease}
+ #vj .bulto:active{transform:scale(.982)}
+ #vj .guia .mercaderia,#vj .guia .destino,#vj .tarea .go{animation:vj-aparece .2s ease-out both}
+ #vj .bulto.reciente .marca,#vj .pagos [aria-pressed=true] svg{animation:vj-hecho .24s ease-out}
+ #vj-panel[open]{animation:vj-aparece .16s ease-out}
+ @keyframes vj-aparece{from{opacity:.5;transform:translateY(5px)}to{opacity:1;transform:none}}
+ @keyframes vj-hecho{0%{transform:scale(.86)}65%{transform:scale(1.06)}100%{transform:scale(1)}}
+}
