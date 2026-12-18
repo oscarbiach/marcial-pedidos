@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.2.1
+// @version      2.2.2
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -379,7 +379,19 @@ function parseCandidate(e,anchor){const alt=parseTextRow(e.innerText||"",codeFor
 function findRows(){const arr=[],seen=new Set();const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=tw.nextNode()){let t=C.norm(n.textContent);if(!t||t.length>180||!codeFor(t))continue;let a=n.parentElement;if(!visible(a))continue;for(let e=a,i=0;e&&e!==document.body&&i<8;e=e.parentElement,i++){let r=parseCandidate(e,a);if(r){if(!seen.has(e)){arr.push({...r,anchor:a});seen.add(e)}break}}}return arr}
 function extractTotal(t){const m=t.match(/Subtotal\s+ítems\s*\$\s*([-\d.,]+)/i);return m?C.num(m[1]):null}
 function extractDiscount(t){const m=t.match(/Bonificaci[oó]n general\s*(?:Porcentaje|Importe|%|\$|[−\d.,\s-])*?\$\s*([-\d.,]+)/i);return m?C.num(m[1]):null}
-function getOrder(){prepareCodes();const t=document.body.innerText;if(!/Subtotal\s+ítems/i.test(t)||!/Bonificaci[oó]n general/i.test(t)||!/Precio Unit\./i.test(t))return null;const total=extractTotal(t),discount=extractDiscount(t);let rows=findRows();const expected=t.match(/Detalles\s+(\d+)\s+[íi]tems?/i),count=expected?+expected[1]:null;const alternate=visibleRows(t);const matches=rs=>total!==null&&Math.abs(total-rs.reduce((s,r)=>s+r.gross,0))<=Math.max(1,total*0.0001)&&(count===null||count===rs.length);if(!matches(rows)&&matches(alternate))rows=alternate;const rowTotal=rows.reduce((s,r)=>s+r.gross,0);let issues=[];if(total===null)issues.push('No se pudo verificar el subtotal.');else if(Math.abs(total-rowTotal)>Math.max(1,total*0.0001))issues.push('Hay renglones o cambios todavía sin interpretar.');if(count!==null&&count!==rows.length)issues.push('No se reconocieron todos los renglones.');if(discount===null&&total>0)issues.push('No se pudo verificar la bonificación general.');if(discount!==null&&total>0&&(discount<0||discount>total))issues.push('Bonificación general inválida.');const ratio=total>0&&discount!==null?discount/total:0;return {total,discount,rows,issues,ratio}}
+function documentKind(text=document.body.innerText){
+ // La búsqueda por razón social y las columnas de importes existen en ambas pantallas.
+ const head=text.split(/(?:^|\n)\s*Detalles(?:\s|$)|Precio\s+Unit\./i,1)[0];
+ const lines=head.split(/\n|\t/).map(C.norm);
+ const fields=[...document.querySelectorAll('input:not([type=hidden]),[role=combobox]')].filter(visible);
+ const labels=fields.flatMap(e=>[e.getAttribute('aria-label'),e.getAttribute('placeholder'),...[...(e.labels||[])].map(l=>l.innerText)]).filter(Boolean).map(C.norm);
+ const tokens=lines.concat(labels);
+ if(tokens.some(t=>/^(?:PROVEEDOR(?:A)?(?:\s*[:*]|\s|$)|(?:BUSCAR|SELECCIONAR|ELEGIR) PROVEEDOR\b)|\b(?:FACTURA|REMITO|NOTA DE (?:CREDITO|DEBITO)|COMPROBANTES?) (?:DE )?COMPRAS?\b/.test(t)))return 'purchase';
+ const client=tokens.some(t=>/^CLIENTE\s*[:*]?(?:\s|$)|^(?:BUSCAR|SELECCIONAR|ELEGIR) CLIENTE\b/.test(t));
+ const sales=lines.some(t=>/\b(?:FACTURA|REMITO|NOTA DE (?:CREDITO|DEBITO)|COMPROBANTE) DE VENTA\b/.test(t));
+ return client||sales?'sale':'unknown';
+}
+function getOrder(){const t=document.body.innerText;if(documentKind(t)!=='sale')return null;prepareCodes();if(!/Subtotal\s+ítems/i.test(t)||!/Bonificaci[oó]n general/i.test(t)||!/Precio Unit\./i.test(t))return null;const total=extractTotal(t),discount=extractDiscount(t);let rows=findRows();const expected=t.match(/Detalles\s+(\d+)\s+[íi]tems?/i),count=expected?+expected[1]:null;const alternate=visibleRows(t);const matches=rs=>total!==null&&Math.abs(total-rs.reduce((s,r)=>s+r.gross,0))<=Math.max(1,total*0.0001)&&(count===null||count===rs.length);if(!matches(rows)&&matches(alternate))rows=alternate;const rowTotal=rows.reduce((s,r)=>s+r.gross,0);let issues=[];if(total===null)issues.push('No se pudo verificar el subtotal.');else if(Math.abs(total-rowTotal)>Math.max(1,total*0.0001))issues.push('Hay renglones o cambios todavía sin interpretar.');if(count!==null&&count!==rows.length)issues.push('No se reconocieron todos los renglones.');if(discount===null&&total>0)issues.push('No se pudo verificar la bonificación general.');if(discount!==null&&total>0&&(discount<0||discount>total))issues.push('Bonificación general inválida.');const ratio=total>0&&discount!==null?discount/total:0;return {total,discount,rows,issues,ratio}}
 // Attach a small isolated, non-interactive badge to the product name cell.
 // Shadow DOM keeps these values out of the order parser and Dubix's submitted data.
 const rowBadges=new Map();
@@ -571,7 +583,7 @@ function assistant(order,result,ready){
  }};
 }
 
-function render(){let order=getOrder();if(!order){selected=-1;if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo en la planilla. Se excluyen de la venta y la ganancia mostradas: '+result.items.filter(i=>!Number.isFinite(i.cost)).map(i=>i.code.replace(/^@/,'')+' · '+i.name+' ('+ars(i.gross*(1-order.ratio))+')').join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const usable=!order.issues.length&&!stale&&!settings.syncError;
+function render(){let order=getOrder();if(!order){selected=-1;if(host){host.style.display='none';if(last){shadow.querySelector('#body').replaceChildren();last=''}}removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo en la planilla. Se excluyen de la venta y la ganancia mostradas: '+result.items.filter(i=>!Number.isFinite(i.cost)).map(i=>i.code.replace(/^@/,'')+' · '+i.name+' ('+ars(i.gross*(1-order.ratio))+')').join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const usable=!order.issues.length&&!stale&&!settings.syncError;
 const partial=usable&&!result.complete&&result.known>0;
 const valid=usable&&result.known>0;
 if(privateView)removeBadges();else showBadges(result.items,usable);
@@ -633,6 +645,7 @@ function agreed(row,client,terms,cat){
  return {rate,price:!custom.length?unit*(1-rate/100):d.price};
 }
 async function transfer(task){
+ if(documentKind()==='purchase')return;
  const box=document.createElement('div');
  box.style.cssText='position:fixed;top:12px;right:18px;z-index:2147483645;width:320px;max-width:90vw';
  const root=box.attachShadow({mode:'open'});
@@ -643,7 +656,9 @@ async function transfer(task){
  const warn=s=>{const p=root.querySelector('p');p.style.cssText='color:#863400;background:#fff1dc;padding:8px;border-radius:6px;font-weight:600';report(s)};
  root.querySelector('button').onclick=()=>{stop=true;box.remove()};
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
- const pause=async ms=>{await wait(ms);if(stop)throw Error('Detenido')};
+ let onForm=false;
+ const guard=()=>{const kind=documentKind();if(kind==='purchase'||onForm&&kind!=='sale'){stop=true;box.remove();throw Error('Fuera de Ventas')}};
+ const pause=async ms=>{await wait(ms);guard();if(stop)throw Error('Detenido')};
  const until=async(fn,ms=9000)=>{
   const end=Date.now()+ms;
   while(Date.now()<end){if(stop)throw Error('Detenido');const v=fn();if(v)return v;await pause(150)}
@@ -656,7 +671,7 @@ async function transfer(task){
   return top&&(e===top||e.contains(top)||top.contains(e));
  };
  const first=s=>exactText(s).find(hit);
- const tap=el=>{
+ const tap=el=>{guard();
   const rect=el.getBoundingClientRect();
   for(const type of ['pointerover','mouseover','mouseenter','pointerdown','mousedown','pointerup','mouseup','click']){
    if(!el.isConnected)break;
@@ -676,7 +691,7 @@ async function transfer(task){
  const editor=()=>[...document.querySelectorAll('input')].find(e=>visible(e)&&/razón social|documento\/CUIT/i.test(e.placeholder||e.getAttribute('aria-label')||''));
  const scanToggle=()=>first('Código de barra')?.closest('label,[role=checkbox],.dx-checkbox')||first('Código de barra');
  const product=()=>[...document.querySelectorAll('input')].find(e=>visible(e)&&/Agregar producto o servicio/i.test(e.placeholder));
- const type=(el,value)=>{
+ const type=(el,value)=>{guard();
   el.click();el.focus();el.select();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(value));
   el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:String(value).slice(-1)}));
@@ -686,7 +701,7 @@ async function transfer(task){
  try{
   step('Verificando catálogo y cantidades');
   await sync(true);
-  if(stop)return;
+  guard();if(stop)return;
   if(settings.syncError||settings.catalogVersion!==7||Date.now()-settings.syncedAt>=900000)throw Error('No hay costos actualizados. Actualizá la planilla.');
   const preflight=validatePlan(task,settings.catalog);
   if(preflight.error)throw Error(preflight.error);
@@ -695,7 +710,7 @@ async function transfer(task){
   if(editor())throw Error('Ya hay un comprobante abierto. Se conservó sin cambios.');
   await pause(900);
   if(editor())throw Error('Ya hay un comprobante abierto.');
-  const listing=()=>/comprobantes de venta/i.test(document.body.innerText)||[...document.querySelectorAll('button')].some(b=>visible(b)&&C.norm(b.innerText)==='FACTURA');
+  const listing=()=>documentKind()!=='purchase'&&/comprobantes de venta/i.test(document.body.innerText);
   const salesMenu=()=>exactText('Comprobantes').find(e=>{
    let p=e;for(let i=0;i<7&&p&&p!==document.body;i++,p=p.parentElement){
     if(p.innerText?.length>650)break;
@@ -726,6 +741,7 @@ async function transfer(task){
   const input=await until(editor);await pause(850);
   const empty=await until(()=>getOrder());
   if(!/Nueva Factura/i.test(document.body.innerText)||empty.rows.length||empty.total!==0||empty.issues.length||!['','CONSUMIDOR FINAL'].includes(clean(input.value)))throw Error('El comprobante ya tenía datos. No se modificó.');
+  onForm=true;guard();
   const plan=validatePlan(task,settings.catalog);
   if(plan.error)throw Error(plan.error);
   const planned=plan.planned;
@@ -858,12 +874,13 @@ async function transfer(task){
   else report(summary+'Revisá los pesos y precios antes de emitir.');
  }catch(e){warn('Carga detenida. '+e.message+' Revisá lo cargado antes de continuar.')}
  finally{
-  if(scan&&product()&&scanToggle())scanToggle().click();
+  if(scan&&documentKind()==='sale'&&product()&&scanToggle())scanToggle().click();
   root.querySelector('button').textContent='Cerrar';
+  if(documentKind()==='purchase')box.remove();
   const displayed=editor();
   if(displayed){
    const initial=clean(displayed.value);
-   const clearOld=setInterval(()=>{if(!box.isConnected||!displayed.isConnected||clean(displayed.value)!==initial){box.remove();clearInterval(clearOld)}},500);
+   const clearOld=setInterval(()=>{if(documentKind()!=='sale'||!box.isConnected||!displayed.isConnected||clean(displayed.value)!==initial){box.remove();clearInterval(clearOld)}},500);
   }
  }
 }
