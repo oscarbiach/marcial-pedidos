@@ -113,11 +113,19 @@ const tokens=s=>key(s).replace(/\b(muzzas?|muzas?|mozzas?|muzzarellas?|mozzarell
 function match(x,l){
  const raw=l.literal||l.producto||'',ctx=x.contexto||{},hist=ctx.hist||{}
  const learned=ctx.apr?.[raw]||Object.entries(ctx.apr||{}).find(([a])=>key(a)===key(raw))?.[1],parts=tokens(raw)
+ const refuerzo=new Map()
+ if(parts.length&&!learned){
+  const concepto=parts.join(' ')
+  for(const [alias,n] of Object.entries(ctx.aciertos||{})){
+   const nombre=ctx.apr?.[alias]
+   if(nombre&&tokens(alias).join(' ')===concepto)refuerzo.set(nombre,(refuerzo.get(nombre)||0)+Number(n))
+  }
+ }
  const choices=(state.products||[]).filter(p=>p.act!==false&&p.n).map(p=>{
   const exact=key(p.n)===key(raw),has=learned===p.n
   const t=tokens(p.n)
   if(!has&&!exact&&(!parts.length||!parts.every(w=>t.includes(w))))return null
-  return {p,score:(has?1e6:0)+(exact?1e5:0)+(hist[p.n]||0)*100+(l.sugerencia?.producto===p.n?10:0)-(/\d+\s*kg/i.test(p.n)&&!/[0-9]/.test(raw)?12:0)-t.length}
+  return {p,score:(has?1e6:0)+(exact?1e5:0)+Math.min(8,refuerzo.get(p.n)||0)*250+(hist[p.n]||0)*100+(l.sugerencia?.producto===p.n?10:0)-(/\d+\s*kg/i.test(p.n)&&!/[0-9]/.test(raw)?12:0)-t.length}
  }).filter(Boolean).sort((a,b)=>b.score-a.score||a.p.n.localeCompare(b.p.n,'es'))
  const p=choices[0]?.p
  const qty=Number(l.cantidad)>0?Number(l.cantidad):''
@@ -265,6 +273,14 @@ async function absorb(held){
   await pulse.finished
  }finally{layer.remove();waveLayer=null}
 }
+function firmaPedido(){
+ const campos=['n_cliente','n_fecha','n_turno','n_direccion','n_notas'].map(id=>$(id).value.trim())
+ const filas=[...$('cargarItemRows').querySelectorAll('.item-row')].map(row=>[
+  row.querySelector('.ac-input').value.trim(),Number(row.querySelector('.qty-input').value),
+  row.dataset.unidades||'',!!row.querySelector('.fetear-input')?.checked,!!row.querySelector('.sincuero-input')?.checked
+ ])
+ return JSON.stringify([campos,$('n_retiro').checked,filas])
+}
 function typeFields(){
  const jobs=[],animations=[]
  function add(el,box=el,typing=true){
@@ -350,7 +366,7 @@ async function open(x,btn,held=false){
    if(nombre)selectCliente({preventDefault(){},target:$('n_cliente')},nombre)
    delivery(x)
   }catch(err){lista.replaceChildren(...old);throw err}
-  chosen={...x,nombre,token,checked};token=null
+  chosen={...x,nombre,token,checked,original:firmaPedido()};token=null
   draw()
   resize();typeFields()
   if(!nombre)$('n_cliente').placeholder='Elegí el cliente · '+x.nombre
@@ -398,7 +414,7 @@ window.PretomaViva={
   if(!chosen)return null
   if(!visible()||owner!==state.who||(!chosen.sinCliente&&nombre!==chosen.nombre)||!nombre){toast('Revisá el cliente de la pretoma.');return false}
   writing=true
-  const x=chosen
+  const x=chosen,final=firmaPedido()
   try{
    if([...$('cargarItemRows').querySelectorAll('.item-row')].some(row=>{
     const n=row.querySelector('.ac-input').value.trim(),q=row.querySelector('.qty-input')
@@ -415,7 +431,8 @@ window.PretomaViva={
     x.nombre=nombre
    }
    if(!x.token||chosen!==x||!visible()||owner!==state.who||$('n_cliente').value.trim()!==nombre)return false
-   const filas=[...$('cargarItemRows').querySelectorAll('.item-row')].filter(row=>row.querySelector('.ac-input').value.trim()).map(row=>({indice:row.dataset.ptrIndex,propuesto:row.dataset.ptrProposed}))
+   if(final!==firmaPedido()){toast('La carga cambió. Revisala y volvé a guardar.');return false}
+   const filas=[...$('cargarItemRows').querySelectorAll('.item-row')].filter(row=>row.querySelector('.ac-input').value.trim()).map(row=>({indice:row.dataset.ptrIndex,propuesto:row.dataset.ptrProposed,sin_cambios:x.original===final}))
    const r=await api('pt_guardar',{p_id:x.id,p_token:x.token,p_nombre:nombre,p_revisado:x.checked,p_filas:filas})
    if(!r.id||chosen!==x||!visible()||owner!==state.who||$('n_cliente').value.trim()!==nombre)return false
    $('n_cliente').placeholder=original;chosen=null;cards=cards.filter(t=>t.id!==x.id);draw();return r.id
