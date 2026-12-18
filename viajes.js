@@ -11,7 +11,13 @@ const ref=id=>d.querySelector('#vj-'+id);
 const field=(id,ph,type='text')=>'<input id="vj-'+id+'" placeholder="'+esc(ph)+'" aria-label="'+esc(ph)+'" type="'+type+'">';
 const turno=p=>p.turno==='manana'?'Mañana':p.turno==='tarde'?'Tarde':'Sin turno';
 const title=p=>esc(p.cliente)+small([p.direccion,turno(p)].filter(Boolean).join(' · '));
-const desc=t=>'<b>'+esc(t.cantidad)+' '+esc(t.medida)+'</b> · '+esc(t.producto)+' '+esc(t.detalle||'')+(t.sustituto_de?small('En lugar de '+t.sustituto_de):'')+(t.peso&&t.medida!=='kg'?small(t.peso+' kg'):'');
+const unidad=(u,n)=>{
+ const formas={unidad:'unidades',caja:'cajas',paquete:'paquetes',pomo:'pomos',barra:'barras',pieza:'piezas',lata:'latas',tira:'tiras',bolsa:'bolsas',pote:'potes',botella:'botellas'};
+ const base=Object.keys(formas).find(k=>k===u||formas[k]===u);
+ return base?(Number(n)===1?base:formas[base]):u
+};
+const medida=(n,u)=>n+' '+unidad(u,n);
+const desc=t=>'<b>'+esc(medida(t.cantidad,t.medida))+'</b> · '+esc(t.producto)+' '+esc(t.detalle||'')+(t.sustituto_de?small('En lugar de '+t.sustituto_de):'')+(t.peso&&t.medida!=='kg'?small(t.peso+' kg'):'');
 const num=id=>{const s=ref(id).value.trim().replace(',','.');if(!/^\d+(\.\d{1,3})?$/.test(s))throw Error('Ingresá una cantidad válida.');return Number(s)};
 async function rpc(x){const e=epoch;let {data,error}=await sb.rpc('marcial_viajes',{x});if(e!==epoch||!d?.isConnected||state.who!==user)throw Error('Sesión cambiada');if(error)throw Error(error.message);return data}
 let vista='',editando=false,mapa=null,origen='',previa=false;
@@ -161,14 +167,19 @@ function guia(icon,sector,titulo,contenido,num='',tone=''){
  return '<div class="guia '+tone+'"><div class="zona"><span>'+ico(icon,23)+esc(sector)+'</span><b>'+esc(num)+'</b></div><div class="tarea"><h2 aria-live="polite">'+esc(titulo)+'</h2>'+contenido+'</div></div>'
 }
 function mercaderia(p,t){
- return '<div class="destino">'+ico('pin',21)+'<span>'+esc(p.cliente)+'</span></div><div class="mercaderia"><b>'+esc(t.cantidad)+' '+esc(t.medida)+'</b><div>'+esc(t.producto)+'</div>'+(t.detalle?'<em>'+esc(t.detalle)+'</em>':'')+(t.peso&&t.medida!=='kg'?'<em>'+esc(t.peso)+' kg</em>':'')+'</div>'
+ return '<div class="destino">'+ico('pin',21)+'<span>'+esc(p.cliente)+'</span></div><div class="mercaderia"><b>'+esc(medida(t.cantidad,t.medida))+'</b><div>'+esc(t.producto)+'</div>'+(t.detalle?'<em>'+esc(t.detalle)+'</em>':'')+(t.sustituto_de?'<em>En lugar de '+esc(t.sustituto_de)+'</em>':'')+(t.peso&&t.medida!=='kg'?'<em>'+esc(t.peso)+' kg</em>':'')+'</div>'
 }
 const aviso=(p)=>ok('reparto.faltante')||(!h.prueba&&ok('reparto.armado'))?act('problema','Informar problema','problem',p.pedido,'','amber'):'';
 
 const remitido=t=>t.falta&&t.enviado!=null?Number(t.enviado):Number(t.cantidad);
 const fotosDe=t=>[...(t.imagenes||[]),...(t.subfotos||[])];
 const nombreNegocio=p=>'<div class="destino">'+esc(p.cliente)+'</div>';
-const diferenciaArmado=t=>!t.falta?'':'<div class="diferencia">Faltan '+esc(Number((Number(t.cantidad)-remitido(t)).toFixed(3)))+' '+esc(t.medida)+' de '+esc(t.producto)+(t.sustituto?' · Reemplazo por '+esc(t.sustituto_cantidad)+' '+esc(t.sustituto_medida)+' de '+esc(t.sustituto):' · Sin sustituto')+'</div>';
+const diferenciaArmado=t=>{
+ if(!t.falta)return '';
+ const n=Number((Number(t.cantidad)-remitido(t)).toFixed(3));
+ return '<div class="diferencia">'+(n===1?'Falta ':'Faltan ')+esc(medida(n,t.medida))+' de '+esc(t.producto)+(t.sustituto?' · Sustituto · '+esc(medida(t.sustituto_cantidad,t.sustituto_medida))+' de '+esc(t.sustituto):' · Sin sustituto')+'</div>'
+};
+const paraRemito=t=>!t.falta?desc(t):desc({...t,cantidad:remitido(t)})+(t.sustituto?'<br>'+desc({cantidad:t.sustituto_cantidad,medida:t.sustituto_medida,producto:t.sustituto,peso:t.sustituto_peso}):'')+small('Pedido original · '+medida(t.cantidad,t.medida)+' de '+t.producto+' · Faltante sin cubrir '+medida(Number((t.cantidad-remitido(t)-Number(t.sustituye||0)).toFixed(3)),t.medida));
 const revisarFotos=(p,t)=>allowed('reparto.ver_foto')&&fotosDe(t).length?act('galeria','Ver fotos ('+fotosDe(t).length+')','camera',p.pedido,t.id,'pale'):'';
 async function galeria(k='',i=''){
  if(!allowed('reparto.ver_foto'))return;
@@ -192,19 +203,19 @@ async function galeria(k='',i=''){
 function ajuste(p,t,sub){
  const max=Number(t.cantidad),falta=Number((max-remitido(t)).toFixed(3))||max;
  const campo=(id,label,v)=>'<label>'+esc(label)+'<input id="vj-'+id+'" inputmode="decimal" value="'+esc(v)+'"></label>';
- const opciones=['unidad','kg','caja','tira'].map(m=>'<option '+(m===(t.sustituto_medida||t.medida)?'selected':'')+'>'+m+'</option>').join('');
+ const opciones=['unidad','kg','caja','tira'].map(m=>'<option '+(m===(t.sustituto_medida||unidad(t.medida,1))?'selected':'')+'>'+m+'</option>').join('');
  const prods=(state.products||[]).filter(x=>x.act!==false&&x.n!==t.producto).map(x=>'<option value="'+esc(x.n)+'"></option>').join('');
  const cambia=sub?'<label>Producto sustituto<input list="vj-productos" autocomplete="off" id="vj-sub" maxlength="160" placeholder="Buscá o escribí el producto" value="'+esc(t.sustituto||'')+'"></label><datalist id="vj-productos">'+prods+'</datalist>'+
  '<div class="par-ajuste">'+campo('subcant','Cantidad a enviar',t.sustituto_cantidad||falta)+'<label>Medida<select id="vj-submed">'+opciones+'</select></label></div>'+
- campo('cubre','Cuántas de las '+t.medida+' faltantes cubre',t.sustituye||falta):'';
+ campo('cubre','Cuánto reemplaza del original ('+t.medida+')',t.sustituye||falta):'';
  panel(sub?'Producto sustituto':'Producto faltante',nombreNegocio(p)+line(desc(t))+
- campo('faltan','Cuánto falta ('+t.medida+')',falta)+'<div id="vj-resto">'+small('Enviás '+Number((max-falta).toFixed(3))+' '+t.medida+' del original')+'</div>'+cambia+
+ campo('faltan','Cuánto falta ('+t.medida+')',falta)+'<div id="vj-resto">'+small('Enviás '+medida(Number((max-falta).toFixed(3)),t.medida)+' del original')+'</div>'+cambia+
  (fotosDe(t).length?small('Si cambiás un producto o su cantidad, volvé a fotografiarlo.'):'')+
  act('ajustar',sub?'Guardar sustituto':'Guardar faltante sin sustituto','check',p.pedido,t.id)+
  (t.falta?act('completo','Volver al pedido original','reload',p.pedido,t.id,'pale'):''));
  ref('faltan').oninput=()=>{
  const n=Number(ref('faltan').value.replace(',','.'));
- ref('resto').textContent=n>0&&n<=max?'Enviás '+Number((max-n).toFixed(3))+' '+t.medida+' del original':'Indicá cuánto falta, hasta '+max;
+ ref('resto').textContent=n>0&&n<=max?'Enviás '+medida(Number((max-n).toFixed(3)),t.medida)+' del original':'Indicá cuánto falta, hasta '+max;
  if(sub){ref('cubre').value=n||'';ref('subcant').value=n||''}
  }
 }
@@ -222,7 +233,7 @@ function preparar(ps){
  const area=frio?'Cámara de frío':freezer?'Freezer':'Depósito · Secos';
  const last=pend.length===1&&!ps.some(x=>x.incidencia);
  const okText=last?'Finalizar armado':sin?'Confirmar faltante':freezer?'Reservado · Siguiente':'Listo · Siguiente';
- const reemplazo=sub?'<div class="mercaderia suplente"><b>'+esc(t.sustituto_cantidad)+' '+esc(t.sustituto_medida)+'</b><div>'+esc(t.sustituto)+'</div><em>Sustituto de '+esc(t.producto)+'</em></div>':'';
+ const reemplazo=sub?'<div class="mercaderia suplente"><b>'+esc(medida(t.sustituto_cantidad,t.sustituto_medida))+'</b><div>'+esc(t.sustituto)+'</div><em>Sustituto de '+esc(t.producto)+'</em></div>':'';
  return guia(zona==='Secos'?'box':'cold',area,titulo,
  (orig?mercaderia(p,{...t,cantidad:remitido(t)}):nombreNegocio(p))+reemplazo+diferenciaArmado(t)+(p.notas?'<p class="instruccion">'+esc(p.notas)+'</p>':'')+
  (faltan?cam(!faltanOrig):!p.items.length?'<p class="vj-warn">No queda mercadería para enviar. Avisá a oficina o elegí un sustituto.</p>'+aviso(p):act('separar',okText,'check',p.pedido,t.id))+
@@ -260,7 +271,7 @@ function listaProductos(p,carga=false){
  const ok=!!hecho[t.id],cant=carga||!ok?t.cantidad:hecho[t.id].n,distinto=Number(cant)!==Number(t.cantidad);
  const detalle=[t.detalle,t.peso&&t.medida!=='kg'?t.peso+' kg':'',t.sustituto_de?'En lugar de '+t.sustituto_de:''].filter(Boolean).join(' · ');
  return '<button type="button" class="bulto '+(ok?'hecho':'')+(distinto?' parcial':'')+'" data-a2="'+(ok?'verLinea':a)+'" data-k="'+esc(p.pedido)+'" data-i="'+esc(t.id)+'">'+
- '<span><b>'+esc(cant)+(distinto?' de '+esc(t.cantidad):'')+' '+esc(t.medida)+'</b> '+esc(t.producto)+(detalle?' <em>'+esc(detalle)+'</em>':'')+'</span>'+
+ '<span><b>'+esc(cant)+(distinto?' de '+esc(t.cantidad):'')+' '+esc(unidad(t.medida,t.cantidad))+'</b> '+esc(t.producto)+(detalle?' <em>'+esc(detalle)+'</em>':'')+'</span>'+
  '<span class="marca">'+(ok?ico('check',20):'')+(ok?distinto?'Parcial':carga?'Subido':'Bajado':carga?'Subí':'Bajé')+'</span></button>'
  };
  return '<div class="bultos" id="vj-bultos">'+p.items.map(btn).join('')+'</div><div class="paginar" id="vj-paginar" hidden>'+act('pagina','Anterior','back','','-1','pale')+'<span id="vj-num"></span>'+act('pagina','Siguiente','arrow','','1','pale')+'</div>'
@@ -321,7 +332,7 @@ function pagoElegido(value){
 }
 function problemaEntrega(p){
  const puedeAusente=!Object.values(p.bajas).some(b=>b.n>0);
- const filas=p.items.map(t=>act('cantidad',t.cantidad+' '+t.medida+' · '+t.producto,'box',p.pedido,t.id,'pale')).join('');
+ const filas=p.items.map(t=>act('cantidad',medida(t.cantidad,t.medida)+' · '+t.producto,'box',p.pedido,t.id,'pale')).join('');
  const prev=ref('nota')?.value||'';
  panel('Devolución o problema','<p>Elegí un producto para indicar cuánto recibió.</p>'+filas+'<label>Nota opcional<textarea id="vj-inc" placeholder="Ej. devuelve una caja anterior">'+esc(prev)+'</textarea></label>'+act('nota','Guardar nota','check',p.pedido)+(puedeAusente?act('ausente','No se entregó el pedido','problem',p.pedido,'','amber'):''))
 }
@@ -348,12 +359,12 @@ function rendicion(ps,detalle,efectivo){
 }
 function oficina(ps){
  const columnas=[['Preparando',false],['Listos',true]];
- const ver=p=>'<button class="cliente" data-a2="ficha" data-k="'+esc(p.pedido)+'"><strong>'+esc(p.cliente)+'</strong>'+small(p.direccion)+p.tareas.map(t=>'<div class="mini"><span>'+desc(t)+diferenciaArmado(t)+'</span><span>'+(fotosDe(t).length?'Fotos · '+fotosDe(t).length:t.hecho?'✓':'')+'</span></div>').join('')+
+ const ver=p=>'<button class="cliente" data-a2="ficha" data-k="'+esc(p.pedido)+'"><strong>'+esc(p.cliente)+'</strong>'+small(p.direccion)+p.tareas.map(t=>'<div class="mini"><span>'+paraRemito(t)+'</span><span>'+(fotosDe(t).length?'Fotos · '+fotosDe(t).length:t.hecho?'✓':'')+'</span></div>').join('')+
  '<div class="pie">'+esc(p.incidencia?'Revisar incidencia':p.resultado||(!p.remito?(p.etapa==='listo'?'Hacer remito':'Ver preparación'):!p.instruccion?'Definir cobro':cobro(p)))+'  →</div></button>';
  const sel=ps.find(p=>p.pedido===ficha);
  if(sel){
  const p=sel;
- const fotos=p.tareas.map(t=>line(desc(t)+diferenciaArmado(t)+revisarFotos(p,t))).join('');
+ const fotos=p.tareas.map(t=>line(paraRemito(t)+revisarFotos(p,t))).join('');
  const pago='<select aria-label="Cobro" id="vj-instruccion">'+['','Cobrar','Cuenta corriente','WhatsApp verificado','Ya pagó'].map(v=>'<option value="'+v+'" '+(v===p.instruccion?'selected':'')+'>'+(v==='WhatsApp verificado'?'Transferencia verificada':v||'¿Tiene que cobrar?')+'</option>').join('')+'</select><input id="vj-monto" '+(p.instruccion==='Cobrar'?'':'hidden')+' value="'+esc(p.importe||'')+'" inputmode="decimal" placeholder="Importe en pesos">';
  const r=p.etapa==='listo'&&!p.incidencia&&!p.remito;
  return '<div class="simple">'+B('ficha','← Clientes','','','soft')+card(title(p),alertas(p)+fotos+(!h.prueba?B('detalleRemito','Ver detalle del pedido y pesos',p.pedido,'','soft'):'')+(lista.oficina&&!p.resultado?(p.remito?small('✓ Remito hecho'):!r?small('En preparación'):'')+pago+B('guardarDoc',r?'Marcar remito hecho y guardar':'Guardar cobro',p.pedido):consigna(p)))+'</div>';
@@ -406,7 +417,7 @@ async function accion(b){
  if(a==='pagina')return ajustarPantalla(Number(i));
  if(a==='verLinea'){
  const t=p.items.find(t=>t.id===i);
- return panel(t.producto,line(desc(t))+(h.estado==='En la calle'?small('Recibió '+p.bajas[i].n+' '+t.medida)+act('cantidad','Cambiar cantidad','box',k,i,'pale'):small('Ya se cargó en la camioneta.')))
+ return panel(t.producto,line(desc(t))+(h.estado==='En la calle'?small('Recibió '+medida(p.bajas[i].n,t.medida))+act('cantidad','Cambiar cantidad','box',k,i,'pale'):small('Ya se cargó en la camioneta.')))
  }
  if(a==='faltante'||a==='sustituto')return ajuste(p,p.tareas.find(t=>t.id===i),a==='sustituto');
  if(a==='ajustar'||a==='completo'){
