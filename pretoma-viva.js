@@ -74,7 +74,7 @@ function draw(){
  ring.querySelector('.ptr-tools span').textContent=pages<2?'':(page+1)+' / '+pages
  const batch=list.slice(page*4,page*4+4)
  rail.innerHTML=batch.map(x=>{
-  const tag=x.ocupado?'En uso':x.coincide?'Posible duplicado':x.estado==='borrador'?'Identificado':'Revisar'
+  const tag=x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':x.estado==='borrador'?'Identificado':'Revisar'
   const brief=(x.lineas||[]).map(l=>[l.cantidad,l.producto].filter(Boolean).join(' × ')).join(' · ')||x.motivo||'Revisar mensaje'
   return '<button type="button" class="ptr-card" '+(x.ocupado?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
  }).join('')
@@ -92,6 +92,7 @@ function open(x){
  const alerta=x.coincide?'Ya hay un pedido reciente. Revisalo antes de cargar otro.':x.motivo
  m.className='pt-review';m.setAttribute('aria-label','Revisar pretoma')
  m.innerHTML='<header><strong>'+esc(x.nombre)+'</strong><button type="button" data-close>Cerrar</button></header><small>WhatsApp · '+esc(x.hora)+'</small>'+
+ (x.sinCliente?'<label class="ptr-customer">Cliente del pedido · chat terminado en '+esc(x.terminacion)+'<input type="text" list="ptr-names" autocomplete="off" placeholder="Buscá un cliente de Marcial"><datalist id="ptr-names">'+state.clientes.map(c=>'<option value="'+esc(c.n)+'"></option>').join('')+'</datalist></label><small>Se asigna solo a este pedido. Si es un cliente nuevo, creá su ficha primero.</small>':'')+
  (alerta?'<p class="ptr-alert">'+esc(alerta)+'</p>':'')+
  lines.map((l,i)=>'<section><div class="ptr-line"><b>'+esc(l.producto||'Sin identificar')+'</b><span>'+esc(l.cantidad||'?')+' '+esc(l.unidad||'')+'</span></div>'+
  (l.duda?'<small>'+esc(l.duda)+'</small>':'')+
@@ -100,21 +101,29 @@ function open(x){
  (l.corte?'<small>'+esc(l.corte)+'</small>':'')+'</section>').join('')+
  (x.entrega?'<p>Entrega solicitada · '+esc(x.entrega)+'</p>':'')+(x.observacion?'<p>'+esc(x.observacion)+'</p>':'')+
  (x.coincide?'<label><input type="checkbox"> Verifiqué que es otro pedido</label>':'')+
- '<p role="status"></p><footer><button data-skip>Descartar</button><button class="ptr-use" '+(!lines.length||x.motivo?'disabled':'')+'>Pasar a carga →</button></footer>'
+ '<details><summary>Opciones del chat</summary><button type="button" data-ignore>Ignorar este contacto</button></details><p role="status"></p><footer><button data-skip>Descartar</button><button class="ptr-use" '+(!lines.length||x.motivo?'disabled':'')+'>Pasar a carga →</button></footer>'
  document.body.appendChild(m);m.showModal()
+ m.querySelector('.ptr-customer input')?.addEventListener('input',()=>{const cb=m.querySelector('input[type=checkbox]');if(cb)cb.checked=false})
  const msg=m.querySelector('[role=status]'),skip=m.querySelector('[data-skip]'),use=m.querySelector('.ptr-use')
  m.onclose=()=>{m.remove();if(modal===m)modal=null;run()}
  m.querySelector('[data-close]').onclick=()=>m.close()
+ const ignore=m.querySelector('[data-ignore]')
+ ignore.onclick=async()=>{
+  if(!confirm('¿Ignorar este contacto en Pretoma? También se retirarán sus borradores pendientes.'))return
+  ignore.disabled=skip.disabled=use.disabled=true
+  try{await action(x,'ignorar');m.close();await refresh()}catch{msg.textContent='No se pudo excluir el contacto. Actualizá la bandeja.'}
+ }
  skip.onclick=async()=>{
   if(!skip.dataset.sure){skip.dataset.sure='1';skip.textContent='Confirmar descarte';return}
   skip.disabled=use.disabled=true
   try{await action(x,'descartar');m.close();await refresh()}catch{msg.textContent='Actualizá la bandeja para volver a intentar.'}
  }
  use.onclick=async()=>{
-  const checked=!!m.querySelector('input')?.checked
+  const checked=!!m.querySelector('input[type=checkbox]')?.checked
   if(x.coincide&&!checked){msg.textContent='Revisá el pedido existente primero.';return}
   if(!clean()){msg.textContent='Terminá la carga actual antes de abrir otra.';return}
-  if(state.clientes.filter(c=>c.n===x.nombre).length!==1){msg.textContent='Revisá el cliente en la agenda.';return}
+  const nombre=x.sinCliente?m.querySelector('.ptr-customer input').value.trim():x.nombre
+  if(!nombre||state.clientes.filter(c=>c.n===nombre).length!==1){msg.textContent='Revisá el cliente en la agenda.';return}
   const rows=[]
   for(const [i,l] of lines.entries()){
    const n=m.querySelector('[data-row="'+i+'"]')?.value??l.producto,p=n&&prodInfo(n)
@@ -126,7 +135,7 @@ function open(x){
   use.disabled=skip.disabled=true
   let token
   try{
-   token=(await action(x,'tomar',{p_revisado:checked})).token
+   token=(await action(x,'tomar',{p_revisado:checked,p_nombre:nombre})).token
    if(!token||!visible()||who!==state.who||!m.open||!clean())throw Error()
    const lista=$('cargarItemRows'),old=[...lista.childNodes]
    lista.replaceChildren()
@@ -135,13 +144,14 @@ function open(x){
     const out=getItemRows('cargar')
     if(out.length!==rows.length||out.some((r,i)=>r.prod!==rows[i].prod||r.qty!==rows[i].qty||(r.unidades||prodInfo(r.prod).u)!==rows[i].unidades))throw Error()
    }catch{lista.replaceChildren(...old);throw Error()}
-   chosen={...x,token,checked};token=null
-   selectCliente({preventDefault(){},target:$('n_cliente')},x.nombre)
+   chosen={...x,nombre,token,checked};token=null
+   selectCliente({preventDefault(){},target:$('n_cliente')},nombre)
    const notas=[x.entrega&&'Entrega solicitada · '+x.entrega,x.observacion,...lines.filter(l=>l.corte).map(l=>l.producto+' · '+l.corte)].filter(Boolean).join(' · ')
    $('n_notas').value=notas
    if(notas)setExtrasOpen('n',true)
    m.close();draw();toast('Revisá fecha, cantidades y cortes antes de guardar.')
-  }catch{
+  }catch(err){
+   if(err?.message==='coincidencia'&&x.sinCliente){if(!m.querySelector('input[type=checkbox]'))msg.insertAdjacentHTML('beforebegin','<label><input type="checkbox"> Verifiqué que es otro pedido de este cliente</label>');msg.textContent='Ya hay un pedido reciente de este cliente.';return}
    if(token)void action(x,'liberar',{p_token:token}).catch(()=>{})
    msg.textContent='Verificá si ya se cargó o si otra persona tomó el pedido. Cerrá y volvé a intentar.'
   }finally{use.disabled=skip.disabled=false}
@@ -195,6 +205,6 @@ window.PretomaViva={
 }
 document.addEventListener('visibilitychange',refresh)
 window.addEventListener('online',refresh)
-setInterval(refresh,15000)
+setInterval(refresh,10000)
 refresh()
 })()

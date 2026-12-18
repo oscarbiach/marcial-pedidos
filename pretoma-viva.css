@@ -38,3 +38,9 @@ dialog.pt-review{position:fixed;inset:0;margin:auto;transform:none;padding:21px;
 .pt-review .ptr-alert{color:#874b0a;background:#fff3d8;padding:9px;border-radius:9px}
 .pt-review [role=status]{color:#a43636}
 @media(prefers-reduced-motion:reduce){#pt-ring .ptr-inner{transition:none!important;transform:none!important}}
+
+.pt-review .ptr-customer{display:block;margin:15px 0 6px;font-weight:650}
+.pt-review .ptr-customer input{display:block;font:inherit;font-weight:400;border:1px solid #b3cdd5;border-radius:10px;margin-top:6px;width:100%;padding:11px}
+.pt-review details{margin-top:14px;font-size:12px;color:#52687b}
+.pt-review summary{cursor:pointer}
+.pt-review [data-ignore]{margin-top:8px;color:#9d4038}
