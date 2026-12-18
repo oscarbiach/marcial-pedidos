@@ -355,7 +355,7 @@ const sector=['Frío','Freezer','Secos'];
 let viendoPreparado=null,enCorreccion=null;
 const base=()=>prueba?lista.libres.filter(p=>p.prueba):lista.libres.filter(p=>!p.prueba);
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
-function close(){soltar();prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';editando=false}
+function close(){soltar();prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const ensayo=new URLSearchParams(location.search).get('ensayo');
 function equipo(w=h){
@@ -1272,7 +1272,7 @@ async function accion(b){
  if(a==='volverBaja'){cobroPrevio={k,firma:JSON.stringify(p.bajas),pago:ref('pago')?.value,monto:ref('monto')?.value};const nota=ref('nota')?.value;revisando=k;pintar(true);if(nota)ref('nota').value=nota;return}
  if(a==='elegirCobro')return elegirCobro(i);
  if(a==='recibo'){recibo=!recibo;pintar();return}
- if(a==='lista')return listado();
+ if(a==='lista')return listado(!lista);
  if(a==='miRuta')return miRuta();
 
  if(a==='galeria')return galeria(k,i);
@@ -1410,12 +1410,21 @@ async function subir(el){
  if(e!==epoch||h.version!==version)throw Error('Actualizá la ruta antes de repetir la foto');
  return enviar({a:sub?'pesada':el.dataset.f,k:el.dataset.k,i:el.dataset.i,archivo,sub})
 }
-async function run(fn){
+const avisoLectura=a=>['lista','actualizar','otroDia','ver','historial','hoja','detalleRemito'].includes(a)?'Cargando…':'Guardando…';
+function mensajeError(err,lectura){
+ const msg=err?.message||'Revisá la conexión';
+ if(/statement timeout|timed? ?out|failed to fetch|networkerror|load failed/i.test(msg)){
+  if(lectura)return !lista&&!h?'Reconectando…':'No se pudo cargar. Volvé a intentar.';
+  return 'No se pudo confirmar el cambio. Revisá si se guardó antes de repetirlo.'
+ }
+ return msg
+}
+async function run(fn,espera='Guardando…'){
  if(busy||!d)return;
  const e=epoch;busy=true;d.setAttribute('aria-busy','true');status('');
- const demora=setTimeout(()=>{if(e===epoch&&busy)status('Guardando…')},650);
+ const demora=setTimeout(()=>{if(e===epoch&&busy)status(espera)},650);
  try{await fn();if(d&&epoch===e)status('')}
- catch(err){if(d&&epoch===e){const msg=err.message||'Revisá la conexión';if(/viaje cambió/i.test(msg)&&h){try{await detalle(h.id,true,null,true)}catch{}status('La ruta cambió. Revisá y volvé a confirmar.')}else status(msg);invalidar()}}
+ catch(err){if(d&&epoch===e){const msg=mensajeError(err,espera!=='Guardando…');if(/viaje cambió/i.test(msg)&&h){try{await detalle(h.id,true,null,true)}catch{}status('La ruta cambió. Revisá y volvé a confirmar.')}else status(msg);invalidar()}}
  finally{clearTimeout(demora);if(e===epoch){busy=false;d?.removeAttribute('aria-busy')}}
 }
 function montar(panel){
@@ -1431,12 +1440,12 @@ function montar(panel){
  if(fila&&!e.target.closest('summary,button:not(.rt-pick),a,input')&&!busy){elegirLibre(fila.dataset.libre);return}
  let b=e.target.closest('[data-a2]');if(!b||busy)return;
  if(['marcar','elegirCobro','recibo','volverBaja','parcial','pago','miRuta','verPreparado','pagina','verLinea','galeria','faltante','sustituto','problema','devolucion','cerrar','corregir','cantidad','nota'].includes(b.dataset.a2)){status('');accion(b).catch(err=>status(err.message));return}
- run(()=>accion(b))};
+ run(()=>accion(b),avisoLectura(b.dataset.a2))};
  d.onchange=e=>{let el=e.target;
  if(el.id==='vj-efectivo')saldo();
  
- if(el.dataset.f)run(async()=>{try{await subir(el)}finally{el.value=''}});if(el.id==='vj-fecha'){if(el.value)run(()=>diaTablero(el.value));else el.value=fecha}};
- panel.prepend(d);window.TecladoReparto.montar(d);run(()=>listado(true))
+ if(el.dataset.f)run(async()=>{try{await subir(el)}finally{el.value=''}});if(el.id==='vj-fecha'){if(el.value)run(()=>diaTablero(el.value),avisoLectura("otroDia"));else el.value=fecha}};
+ panel.prepend(d);window.TecladoReparto.montar(d);run(()=>listado(true),'Cargando pedidos…')
 }
 function pedido(k){run(async()=>{
  if(!lista)await listado();
@@ -1470,7 +1479,7 @@ async function sincronizar(){
   if(!now||now.estado==='Cancelado')await listado();else await detalle(prev.id,true,now,true);
   if(prev.estado!==now?.estado)actualizarEstados()
  }
- }else if(modo==='lista'){const antes=lista;await listado(false,true);if(lista!==antes)actualizarEstados()}
+ }else if(modo==='lista'){const antes=lista;await listado(!antes,true);if(lista!==antes)actualizarEstados()}
  ultimo=Date.now();
  if(d&&ref('aviso').textContent==='Reconectando…')status('')
  }catch{if(d&&!busy&&h===prev&&!abierto())status('Reconectando…')}
@@ -1490,7 +1499,7 @@ async function actualizarEstados(){
  }catch{}
 }
 setInterval(actualizarEstados,20000);
-window.ViajesMarcial={verEnTablero,volverLista:()=>run(()=>listado()),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
+window.ViajesMarcial={verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
 document.addEventListener('visibilitychange',()=>{if(d&&state.who!==user)close()});
 setInterval(()=>{if(d&&(!state.pin||state.who!==user))close()},1200)
 })();
