@@ -911,9 +911,46 @@
         }catch{}finally{clearTimeout(fin)}
       },420)
     }
+    // Alejar los símbolos que se superponen sin cambiar las coordenadas de la ruta.
+    const guias=L.layerGroup().addTo(m);
+    let anclas=[];
+    function despejar(){
+      if(cerrado||!anclas.length||!box.offsetWidth)return;
+      guias.clearLayers();
+      const real=ll=>m.latLngToContainerPoint(ll);
+      const tam=m.getSize(),ocupados=[real(deposito)];
+      const destinos=anclas.map(a=>real(a.ll));
+      const radios=[41,54,74,94,118,146,180];
+      const opciones=Array.from({length:16},(_,i)=>i*Math.PI/8);
+      anclas.forEach(({pin,ll},i)=>{
+        const p=destinos[i];
+        let pos=p;
+        if(p.x>=-28&&p.y>=-28&&p.x<=tam.x+28&&p.y<=tam.y+28&&ocupados.some(o=>p.distanceTo(o)<39)){
+          let mejor=Infinity;
+          for(const r of radios){
+            if(r>mejor)break;
+            for(const ang of opciones){
+              const q=p.add([Math.round(Math.cos(ang)*r),Math.round(Math.sin(ang)*r)]);
+              if(q.x<24||q.y<25||q.x>tam.x-24||q.y>tam.y-35||ocupados.some(o=>q.distanceTo(o)<39))continue;
+              const costo=r+(destinos.some((o,j)=>j>i&&q.distanceTo(o)<39)?48:0)-Math.min(15,...ocupados.map(o=>q.distanceTo(o)-39))*.25;
+              if(costo<mejor){pos=q;mejor=costo}
+            }
+          }
+        }
+        ocupados.push(pos);
+        const target=pos===p?ll:m.containerPointToLatLng(pos);
+        if(pos!==p){
+          L.polyline([ll,target],{color:'#334a69',weight:1.7,opacity:.9,interactive:false}).addTo(guias);
+          L.circleMarker(ll,{color:'#fff',weight:1.5,fillColor:'#163a64',fillOpacity:1,radius:4,interactive:false}).addTo(guias);
+        }
+        pin.setLatLng(target);
+        const tip=pin.getTooltip();tip.options.direction=pos.y<124?'bottom':'top';tip.options.offset=L.point(0,pos.y<124?19:-19);
+      });
+    }
+    m.on('zoomend moveend resize',despejar);
     function dibujarPedidos(pedidos,seleccion,ajuste=false) {
       if(cerrado)return;
-      marcas.clearLayers();
+      anclas=[];guias.clearLayers();marcas.clearLayers();
       const grupos=new Map(),coordenadas=new Map();
       for(const p of pedidos){
         const key=p.geo.join(',');
@@ -928,6 +965,8 @@
         const n=numeros[0]||0, pin=pinEstado('pendiente',n);
         const title=grupo.map(p=>p.cliente).join(' · ');
         const mk=L.marker(grupo[0].geo,{title,keyboard:true,riseOnHover:true,icon:pin.icon,zIndexOffset:n?900:300}).addTo(marcas);
+        anclas.push({pin:mk,ll:grupo[0].geo});
+        mk.getElement().setAttribute('aria-label',grupo.length>1?grupo.length+' pedidos · '+title:title);
         if(grupo.length>1){
           const badge=document.createElement('b');badge.className='rm-juntos';badge.textContent=grupo.length;mk.getElement().appendChild(badge);
         }
@@ -939,7 +978,7 @@
         const elegir=()=>{mk.closeTooltip();tocar(grupo)};
         mk.on('click',elegir);mk.on('keypress',ev=>{if(ev.originalEvent.key==='Enter')elegir()});
       }
-      lineaRuta(seleccion.map(k=>coordenadas.get(k)).filter(Boolean));
+      despejar();lineaRuta(seleccion.map(k=>coordenadas.get(k)).filter(Boolean));
     }
     return {actualizar:dibujarPedidos,ajustar,remove(){cerrado=true;obs.disconnect();clearTimeout(tiempo);controlador?.abort();m.remove()}};
   }
