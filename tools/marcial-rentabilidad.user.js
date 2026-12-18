@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.4.0
+// @version      2.4.1
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -1071,6 +1071,80 @@ async function transfer(task){
   if(document.body.innerText.includes('+ Nuevo cliente'))throw Error('No se confirmó el cliente');const selected=clean(editor()?.value);
   if(!selected||selected==='CONSUMIDOR FINAL'||!(selected===C.norm(task.client)||selected===alias||identity===selected||identity.startsWith(selected+' ')))throw Error('Verificá el cliente seleccionado. No se cargaron productos.');
   if(alias&&selected!==alias)throw Error('El cliente no coincide con la equivalencia de la planilla');
+  // Solo durante la precarga de una venta nueva, después de que Dubix aplica los datos del cliente.
+  const defaults=[
+   {label:/^PUNTO (?:DE )?VENTA$/,title:'Punto de venta',target:'manual (00099)',match:/^MANUAL\s*\(\s*00099\s*\)$/},
+   {label:/^CONDICION DE VENTA$/,title:'Condición de venta',target:'Cuenta corriente',match:/^CUENTA CORRIENTE$/}
+  ];
+  const labelKey=t=>C.norm(t).replace(/[\s:*]+$/,'');
+  const controlSelector='select,.dx-selectbox,.dx-dropdowneditor,.ng-select,.ant-select,.p-dropdown,[role=combobox],button[aria-haspopup=listbox],input:not([type=hidden])';
+  const fieldFor=spec=>{
+   const find=els=>{
+    const list=[...new Set(els.filter(visible).map(x=>x.closest('.dx-selectbox,.dx-dropdowneditor,.ng-select,.ant-select,.p-dropdown')||x.closest('[role=combobox]')||x))];
+    return list.length===1?list[0]:null;
+   };
+   const fields=[...document.querySelectorAll(controlSelector)].filter(visible);
+   const direct=fields.filter(x=>[x.getAttribute('aria-label'),...[...(x.labels||[])].map(l=>l.innerText)].some(t=>t&&spec.label.test(labelKey(t))));
+   if(direct.length)return find(direct);
+   const labels=[...document.querySelectorAll('label,div,span,p,strong')].filter(x=>x.textContent.length<45&&visible(x)&&spec.label.test(labelKey(x.textContent)));
+   const inner=labels.filter(x=>!labels.some(y=>x!==y&&x.contains(y)));
+   if(inner.length!==1)return null;
+   for(let n=inner[0],i=0;n&&n!==document.body&&i<5;n=n.parentElement,i++){
+    const inside=fields.filter(f=>n.contains(f));
+    if(inside.length)return find(inside);
+   }
+  };
+  const matchesField=spec=>{
+   const el=fieldFor(spec);
+   if(!el)return false;
+   const value=el.tagName==='SELECT'?el.selectedOptions[0]?.textContent:
+    el.matches('input')?el.value:el.querySelector('input:not([type=hidden])')?.value||el.getAttribute('aria-valuetext')||el.querySelector('.ng-value-label,.ant-select-selection-item,.p-dropdown-label')?.innerText||el.innerText;
+   return spec.match.test(C.norm(value));
+  };
+  const ensureClient=()=>{
+   guard();
+   if(stop||clean(editor()?.value)!==selected||getOrder()?.rows.length!==0)throw Error('Cambió el cliente o el comprobante.');
+  };
+  const options=()=>[...document.querySelectorAll('[role=option],.dx-list-item,.dropdown-item,.ng-option,.ant-select-item-option,[role=listbox] li,.dx-list-item-content')].filter(visible);
+  async function preset(spec){
+   step('Seleccionando '+spec.target);
+   ensureClient();
+   if(matchesField(spec))return;
+   const field=fieldFor(spec);
+   if(!field||field.disabled||field.matches('[aria-disabled=true],.dx-state-disabled'))return;
+   if(field.tagName==='SELECT'){
+    const choices=[...field.options].filter(o=>!o.disabled&&!o.closest('optgroup[disabled]')&&spec.match.test(C.norm(o.textContent)));
+    if(choices.length!==1)return;
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,choices[0].value);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+    field.dispatchEvent(new Event('change',{bubbles:true}));
+   }else{
+    const before=new Set(options());
+    const trigger=field.querySelector('.dx-dropdowneditor-button,.ng-arrow-wrapper,.ant-select-selector,.p-dropdown-trigger,[aria-haspopup=listbox]')||field;
+    if(!trigger.matches('.dx-dropdowneditor-button,.ng-arrow-wrapper,.ant-select-selector,.p-dropdown-trigger,[role=combobox],[aria-haspopup=listbox],.dx-selectbox,.dx-dropdowneditor,input[readonly]'))return;
+    tap(trigger);
+    let choice;
+    for(let i=0;i<18;i++){
+     await pause(125);
+     const open=options().filter(o=>!before.has(o)&&!o.closest('[aria-disabled=true],.dx-state-disabled')&&spec.match.test(C.norm(o.innerText)));
+     const distinct=open.filter(o=>!open.some(other=>other!==o&&other.contains(o)));
+     if(distinct.length>1)break;
+     if(distinct.length===1){choice=distinct[0];break}
+    }
+    ensureClient();
+    if(!choice){
+     if(trigger.isConnected&&(field.matches('[aria-expanded=true]')||field.querySelector('[aria-expanded=true]')||options().some(o=>!before.has(o))))tap(trigger);
+     await pause(200);return;
+    }
+    choice.scrollIntoView({block:'nearest'});
+    if(!choice.isConnected||!hit(choice))throw Error('Revisá '+spec.title+' antes de continuar.');
+    tap(choice);
+   }
+   await pause(450);
+   ensureClient();
+  }
+  for(const spec of defaults)await preset(spec);
+  ensureClient();
   if(!product()&&scanToggle()){scanToggle().click();scan=true;await pause(500)}
   for(const [i,line] of planned.entries()){
    step('Buscando '+line.name);
@@ -1164,6 +1238,7 @@ async function transfer(task){
    },3000);
    snapshot();applied.push(l.name+' '+deal.rate+'%');
   }
+  for(const spec of defaults)if(!matchesField(spec))warnings.push('Revisá '+spec.title+' · se esperaba '+spec.target);
   const pending=planned.filter(l=>l.weight||l.requested&&!l.countedPack);
   if(pending.length)warnings.unshift('Peso pendiente de revisión. Verificá los kg reales de '+pending.map(l=>l.name+(l.requested?' (cantidad pedida)':' (valor provisional de Dubix)')).join(', '));
   const summary=applied.length?'Bonificación verificada en '+applied.join(', ')+'. ':'';
