@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.3.0
+// @version      1.3.1
 // @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @run-at       document-idle
@@ -35,6 +35,7 @@ function deals(rows){
  for(const r of rows.slice(1)){
   if(norm(r[0])){client=norm(r[0]);alias=norm(r[l])}
   const name=String(r[1]||'').trim(),rate=sheetNum(String(r[4]||'').replace('%','')),price=sheetNum(r[5]),base=sheetNum(r[3]);
+  if(norm(r[k])==="OMITIR")continue;
   if(client&&name&&((rate>0&&rate<=100)||(price>0&&price<base)))out.push({client,name,rate,price,alias,sku:norm(r[k]||(norm(rows[0][9])==='CODIGO'?r[9]:'')),raw:norm(r[m]),note:String(r[8]||'').trim()});
  }
  for(const d of out)if(d.sku.startsWith('?')){d.sku=d.sku.slice(1);d.note='Confirmar si corresponde';d.pending=true}
@@ -99,7 +100,7 @@ function setSheet(){
  const m=value.trim().match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/|$)/);
  if(!m){alert('El enlace no corresponde a una planilla de Google Sheets.');return false;}
  GM_setValue(SHEET,'https://docs.google.com/spreadsheets/d/'+m[1]+'/edit');
- GM_setValue(CACHE,{catalog:{},syncedAt:0,catalogVersion:4});
+ GM_setValue(CACHE,{catalog:{},syncedAt:0,catalogVersion:5});
  return true;
 }
 GM_registerMenuCommand('Configurar planilla de costos',()=>{if(setSheet())location.reload()});
@@ -107,7 +108,7 @@ function getCsv(url){return new Promise((resolve,reject)=>GM_xmlhttpRequest({met
 async function loadCosts(force){
  const cache=localSettings(),sheet=GM_getValue(SHEET,'');
  if(!sheet)return {...cache,syncError:'Configurá el enlace privado de costos.'};
- if(!force&&cache.catalogVersion===4&&cache.catalog&&Date.now()-cache.syncedAt<300000)return cache;
+ if(!force&&cache.catalogVersion===5&&cache.catalog&&Date.now()-cache.syncedAt<300000)return cache;
  if(running)return running;
  running=(async()=>{try{
   const id=sheet.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)\/edit$/)?.[1];
@@ -118,7 +119,7 @@ async function loadCosts(force){
   let terms=null;
   try{terms=MarcialCore.deals(MarcialCore.csv(await getCsv('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid=639232046')))}catch{}
   if(GM_getValue(SHEET,'')!==sheet)throw Error('Cambió la planilla. Actualizá nuevamente.');
-  const result={catalog,terms,catalogVersion:4,syncedAt:Date.now(),source:'Google Sheets',syncError:''};
+  const result={catalog,terms,catalogVersion:5,syncedAt:Date.now(),source:'Google Sheets',syncError:''};
   GM_setValue(CACHE,result);return {...result,basis:'gross',threshold:10};
  }catch(e){return {...cache,syncError:String(e.message||e)}}finally{running=null}})();return running;
 }
@@ -282,7 +283,7 @@ function render(){let order=getOrder();if(!order){if(host)host.style.display='no
  if(host.style.top)host.style.top=Math.max(0,Math.min(parseFloat(host.style.top),innerHeight-host.offsetHeight))+'px';
  if(Date.now()-lastSync>60000)sync(false)}
 async function sync(force){lastSync=Date.now();try{let r=await loadCosts(force);settings={...settings,...r};render()}catch(e){settings.syncError=String(e);render()}}
-settings={...settings,...localSettings()};if(settings.catalogVersion!==4){settings.catalog={};settings.syncedAt=0}render();setInterval(render,500);document.addEventListener('input',()=>setTimeout(render,50),true);document.addEventListener('change',()=>setTimeout(render,50),true);
+settings={...settings,...localSettings()};if(settings.catalogVersion!==5){settings.catalog={};settings.syncedAt=0}render();setInterval(render,500);document.addEventListener('input',()=>setTimeout(render,50),true);document.addEventListener('change',()=>setTimeout(render,50),true);
 })();
 
 })();
