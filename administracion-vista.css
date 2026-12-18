@@ -283,3 +283,10 @@ body:has(#tar-consulta[open]){overflow:hidden}
 #tar-consulta .pr-buscar{position:sticky;top:0;z-index:2;background:white;padding:8px 0 12px}
 @media(min-width:768px){#tar-consulta #pm-panel{top:92px;max-height:calc(90dvh - 182px)}}
 @media(max-width:767px){.tar-barra .tar-selector{width:100%}#tar-consulta #wa-precios,.tar-encabezado{padding:12px}#tar-consultar{min-height:38px}}
+
+body.tar-consulta-habilitada:not(.tar-con-listas) #pcNav [data-tab="whatsapp"],
+body.tar-consulta-habilitada:not(.tar-con-listas) #bottomNav [data-tab="whatsapp"]{display:inline-flex!important}
+body #pcNav [data-tab="whatsapp"][data-puesto-visible=no],body #bottomNav [data-tab="whatsapp"][data-puesto-visible=no]{display:none!important}
+#tar-mateo{display:none}
+body.usuario-mateo #tar-mateo:not([hidden]){display:block;grid-column:1;grid-row:1;justify-self:start;z-index:1;border:1px solid #cfdae8;border-radius:18px;background:#fff;padding:9px 14px;font-weight:700;color:#173b62}
+body.usuario-mateo:has(#tar-mateo:not([hidden])) #rv-mateo-progress{display:none!important}

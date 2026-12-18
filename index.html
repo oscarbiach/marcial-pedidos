@@ -1647,7 +1647,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="calendario.js?v=216"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=209">
 <link rel="stylesheet" href="hoy.css?v=186">
-<link rel="stylesheet" href="administracion-vista.css?v=tar269">
+<link rel="stylesheet" href="administracion-vista.css?v=tar271">
 <link rel="stylesheet" href="pretoma-viva.css?v=1812d">
 <script defer src="pretoma-viva.js?v=1812d"></script>
 </head>
@@ -1705,6 +1705,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     <span class="m-marca hdr-marca" role="img" aria-label="Marcial Distribuidora"><img src="marca/logo/logo-horizontal.svg" alt="" width="196" height="36"></span>
     <h1 id="appTitle">Cargar Pedido</h1>
     <div id="refreshDot" title="Actualizando…"></div>
+    <button type="button" id="tar-mateo" hidden onclick="goTab(Tarifas.permitido()?'tarifas':'whatsapp')">Precios</button>
     <nav id="pcNav" class="pc-only">
       <button data-tab="cargar" class="on" onclick="goTab('cargar')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-plus"/></svg>Cargar</button>
       <button data-tab="pedidos" onclick="goTab('pedidos')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-shopping-cart"/></svg>Pedidos</button>
@@ -3294,21 +3295,21 @@ const TAB_TITLES = { tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos
 
 function setTab(tab) {
   window.cerrarMenuSecciones?.();
-  if (tab === 'whatsapp' && state.who === 'Thiago' && window.PuestosMarcial?.visibleTab(tab)!==true) tab = 'pedidos';
+  if (tab==='whatsapp'&&!window.Tarifas?.puedeConsultar())tab='pedidos';
   if(tab==='llegadas'&&!window.CalendarioProveedores?.permitido())tab='pedidos';
   if(tab==='comprobantes'&&!window.Comprobantes?.permitido())tab='pedidos';
   if(tab==='pagos'&&!window.ProveedoresPagos?.permitido())tab='pedidos';
   if(tab==='bitacora'&&!window.Bitacora?.permitido())tab='pedidos';
   if(tab==='mapa'&&!window.RepartoMapa?.puede())tab='pedidos';
   if(tab==='tarifas'&&!window.Tarifas?.permitido())tab='pedidos';
-  const delegado=tab==='tarifas'||['reparto','mapa','llegadas','comprobantes','pagos','notas','stock','bitacora'].includes(tab) && window.PuestosMarcial?.visibleTab(tab)===true;
+  const delegado=tab==='tarifas'||tab==='whatsapp'||['reparto','mapa','llegadas','comprobantes','pagos','notas','stock','bitacora'].includes(tab) && window.PuestosMarcial?.visibleTab(tab)===true;
   if (!delegado && state.who === 'Juan Marcos' && !['cargar','pedidos','whatsapp','clientes','bitacora','stock'].includes(tab)) tab = 'pedidos';
   // Productos ya no es una pestaña: vive en el panel de Administración (admin.js).
   if (tab === 'productos') { if (window.AdminUI && window.GestionUI && GestionUI.admin()) { AdminUI.abrir('productos'); return; } tab = 'pedidos'; }
   if(tab==='notas'&&!window.GestionUI?.oficina())tab='pedidos';
   if (!delegado && state.who === 'Mateo' && !['reparto','pedidos'].includes(tab)) tab = 'reparto';
   // Clientes (seguimiento) solo lo ve quien figura en SegClientes.CONFIG.usuarios: para el resto se queda en Pedidos.
-  if ((tab === 'clientes' || tab === 'whatsapp') && !(window.SegUI && SegUI.aplicarAcceso())) tab = 'pedidos';
+  if (tab === 'clientes' && !(window.SegUI && SegUI.aplicarAcceso())) tab = 'pedidos';
   // Clientes y WhatsApp son para PC (decisión del usuario, 15/10/2026): en el celular no se muestran ni se puede entrar.
   // Excepción (19/11/2026): Clientes también en el celular, solo para Oscar y Joaquin (SegClientes.CONFIG.celular).
   if (bloqueadaEnCelular(tab)) tab = 'pedidos';
@@ -3387,7 +3388,7 @@ function goTab(tab) { setTab(tab); }
 function esCelular() { return !!(window.matchMedia && window.matchMedia('(max-width: 767.98px) and (pointer: coarse)').matches); }
 function bloqueadaEnCelular(tab) {
   if (!esCelular()) return false;
-  if (tab === 'whatsapp') return state.who !== 'Juan Marcos';
+  if (tab === 'whatsapp') return state.who !== 'Juan Marcos'&&!window.PuestosMarcial?.accion('precios.consultar');
   return tab === 'clientes' && !(window.SegUI && SegUI.puedeCelular && SegUI.puedeCelular(state && state.who));
 }
 window.addEventListener('resize', () => { if (bloqueadaEnCelular(activeTab)) setTab('pedidos'); });
@@ -6579,11 +6580,11 @@ function abrirInstalar() {
 <script src="turnos.js?v=170"></script>
 <script src="gestion.js?v=250"></script>
 <script src="auditoria.js?v=239"></script>
-<script src="bonificaciones-cliente.js?v=tar268"></script>
+<script src="bonificaciones-cliente.js?v=tar271"></script>
 <script src="precios-editor.js?v=265"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=270"></script><script defer src="asistente.js?v=18140"></script>
-<script src="admin.js?v=tar270"></script>
+<script src="puestos.js?v=tar271"></script><script defer src="asistente.js?v=18140"></script>
+<script src="admin.js?v=tar271"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=3143165"></script>
 <script src="reparto-fotos.js?v=165"></script>

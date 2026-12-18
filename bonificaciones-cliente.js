@@ -444,7 +444,7 @@
   const vigente=()=>actual===sesion&&hoja.isConnected;
   let clientes,ids;
   try{
-   [clientes,ids]=await Promise.all([rpc('admin_clientes_listar',{p_q:'',p_bajas:false}),rpc('admin_clientes_con_bonif',{})]);
+   [clientes,ids]=await Promise.all([rpc('admin_bonif_clientes',{}),rpc('admin_clientes_con_bonif',{})]);
   }catch{if(vigente()){hoja.textContent='No se pudieron cargar los clientes. Volvé a abrir Bonificaciones.';delete el.dataset.editar;}return;}
   if(!vigente())return;
   let con=new Set(ids||[]);

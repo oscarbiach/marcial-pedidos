@@ -83,7 +83,7 @@ const controles={
  'productos.crear':'[data-g=nuevo-producto],[data-g=crear-pendiente]','productos.editar':'[data-g=editar-producto]',
  'productos.eliminar':'[data-g=eliminar-producto]','productos.restaurar':'[data-g=restaurar-producto]',
  'productos.alias':'[data-g=vincular],[data-g=descartar],[data-g=restaurar]','productos.detectar':'[data-g=detectar]',
- 'precios.mensaje':'#pm-panel,[data-pm-add]','precios.copiar':'#pm-copiar','precios.editar':'[data-pe=save]','precios.historial':'[data-pe=history]',
+ 'precios.mensaje':'#pm-panel,#pm-pedido,#pm-ver,[data-pm-add]','precios.copiar':'#pm-copiar','precios.editar':'[data-pe=save]','precios.historial':'[data-pe=history]',
  'whatsapp.leer':'[data-wa=chat]','whatsapp.vincular':'[data-wa=vincular]','whatsapp.reclamo':'[data-wa=reclamo-guardar]',
  'admin.clientes':'[data-ficha-nombre]','admin.pin':'#adm-pasillo form','admin.kiosco':'#pasilloKiosco',
  'admin.historial_editar':'[data-adm=his-reabrir],#adm-ped-guardar,[data-adm=ayer]',
@@ -114,7 +114,7 @@ function aplicarControles(){
   const accion=(texto,fn)=>{
     const n=el('button',texto,{type:'button',className:'adm-btn'});n.onclick=fn;return n;
   };
-  const tabKey=t=>'menu.'+t;
+  const tabKey=t=>t==='whatsapp'&&Object.hasOwn(reglas,'precios.consultar')?'precios.consultar':'menu.'+t;
   let reglas={}, identidad=null, carga=0, datos, modo, elegido;
   const ajustesAdmin=['productos','clientes','historial','auditoria','pasillo'];
   const seccionesAdmin=[...ajustesAdmin,'precios'];
@@ -132,7 +132,7 @@ function aplicarControles(){
     'clientes.nombre':['clientes.editar'],'clientes.direccion':['clientes.editar'],'clientes.observaciones':['clientes.editar'],
     'clientes.baja':['admin.clientes'],'clientes.restaurar':['admin.clientes'],'clientes.fusion':['admin.clientes'],
     'clientes.vendedor':['clientes.editar'],'clientes.historial':['admin.clientes'],
-    'admin.bonificaciones':['admin.clientes'],'clientes.bonif':['admin.bonificaciones'],
+    'clientes.bonif':['admin.bonificaciones'],
     'productos.crear':['admin.productos'],'productos.editar':['admin.productos'],
     'productos.eliminar':['admin.productos'],'productos.restaurar':['admin.productos'],
     'productos.alias':['admin.productos'],'productos.detectar':['admin.productos'],
@@ -162,7 +162,7 @@ function aplicarControles(){
     // Las reglas v4 ya llegan con los requisitos aplicados por el servidor.
     accion:k=>!!state.pin && identidad===state.who && reglas[k]===true,
     abrir,
-    visibleTab:t=>identidad===state.who && state.pin ? reglas[tabKey(t)] : undefined,
+    visibleTab:t=>identidad===state.who && state.pin ? reglas['menu.'+t] : undefined,
     habilitado(t,automatico){
       return !!state.pin && (this.visibleTab(t) ?? automatico);
     },
@@ -225,7 +225,7 @@ function aplicarControles(){
     if(moduloCambia('pagos'))window.ProveedoresPagos?.actualizarPermisos?.();
     if(cambia('menu.bitacora'))window.Bitacora?.iniciar();
     if(cambia('menu.stock'))window.StockUI?.actualizarPermisos?.();
-    document.body.classList.toggle('precios-delegados',reglas['menu.whatsapp']===true);
+    document.body.classList.toggle('precios-delegados',reglas[tabKey('whatsapp')]===true);
     const cambiaRemito=cambia('pedido.remito')||cambia('pedido.desmarcar_remito')||cambia('_permisos_v4');
     if((cambiaRemito||enviaba!==window.PuestosMarcial.envio()||anterior['reparto.enviar']!==reglas['reparto.enviar']||anterior._panel_v2!==reglas._panel_v2)&&state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'){
       window.RepartoVivo?.navegacion();
@@ -279,6 +279,7 @@ function aplicarControles(){
     ['Mapa','map-pin','menu.mapa mapa'],
     ['Pedidos','shopping-cart','menu.pedidos menu.cargar pedido pedidos renglones'],
     ['Reparto','truck','menu.reparto reparto'],
+    ['Precios','tag','precios admin.precios admin.bonificaciones clientes.bonif'],
     ['Clientes','users','menu.clientes seguimiento clientes'],
     ['Comprobantes','file-text','menu.comprobantes comprobantes'],
     ['Llegadas','calendar-days','menu.llegadas llegadas'],
@@ -286,7 +287,7 @@ function aplicarControles(){
     ['Bitácora','clock','menu.bitacora bitacora'],
     ['Stock','boxes','menu.stock stock'],
     ['Productos','package','productos'],
-    ['Precios y WhatsApp','tag','menu.whatsapp precios whatsapp'],
+    ['WhatsApp','message-circle','menu.whatsapp whatsapp'],
     ['Notas','notebook-pen','menu.notas notas'],
     ['Cámaras','video','menu.camara camara'],
     ['Administración','settings','admin puestos']
@@ -403,6 +404,7 @@ function aplicarControles(){
       if(base==='ruta')return u?['Oscar','Thiago','Joaquin'].includes(u.nombre):undefined;
       if(base==='admin')return u?u.admin&&resolver('puestos.administrar',u):undefined;
       if(base)return resolver(base,u);
+      if(k==='precios.consultar')return u?.acceso?.iniciales?.[k]??false;
       if(!u||!k.startsWith('menu.'))return undefined;
       return resolverInicial(k,u);
     };
@@ -433,7 +435,7 @@ function aplicarControles(){
       if(datos.requisitos && (datos.requisitos[k]||['pedido.remito','pedido.desmarcar_remito','pedidos.vaciar_papelera','reparto.enviar','reparto.retiros','reparto.ver_foto','bitacora.diaria','bitacora.semanal'].includes(k)))return '';
       const quien=u.nombre;
       if(k==='admin.puestos_ver'&&datos.detalle?.['admin.clientes']?.base==='panel_original')return '';
-      if(!u.admin&&['admin.precios','precios.editar','precios.historial'].includes(k))return 'El servicio externo de precios todavía requiere administración';
+      if(tipo(k)==='Precios')return '';
       if(['panel_original','envio_original'].includes(datos.detalle[k]?.base))return '';
       if(datos.detalle?.['productos.preparacion']&&Object.hasOwn(requisitos,k))return '';
       if(!datos.detalle?.['productos.preparacion']&&!u.admin&&/^(clientes\.(baja|restaurar|fusion|bonif|historial))$/.test(k))return 'Actualización de permisos pendiente';
@@ -453,7 +455,8 @@ function aplicarControles(){
       const b=accion('',()=>{seccion=titulo;buscar.value='';filtro='todo';filtroSelect.value=filtro;actualizarFilas();grupos.scrollTop=0});
       const badge=el('span','');b.innerHTML=mIco(icono,'ico-sm');b.append(el('span',titulo),badge);menu.append(b);
       const filas=[];
-      const orden=k=>k.startsWith('menu.')?-2:k==='mapa.ubicaciones'?-1:critico(k)?1:0;
+      const ordenPrecios=['precios.consultar','precios.mensaje','precios.copiar','admin.precios','precios.editar','precios.historial','admin.bonificaciones','clientes.bonif'];
+      const orden=k=>titulo==='Precios'?ordenPrecios.indexOf(k):k.startsWith('menu.')?-2:k==='mapa.ubicaciones'?-1:critico(k)?1:0;
       for(const k of claves.filter(k=>tipo(k)===titulo).sort((a,b)=>orden(a)-orden(b)||catalogo[a].localeCompare(catalogo[b],'es'))){
         const fila=el('div',null,{className:'per-fila'+(critico(k)?' per-riesgo':'')});
         fila.dataset.permiso=k;
@@ -469,7 +472,20 @@ function aplicarControles(){
         const llave=el('label',null,{className:'per-llave'}),check=el('input',null,{type:'checkbox',disabled:soloLectura});
         check.setAttribute('role','switch');check.setAttribute('aria-label',catalogo[k]);
         const estado=el('span','');llave.append(check,estado);
-        check.onchange=()=>{reglasForm[k]=check.checked;aviso.textContent='';actualizarFilas()};
+        check.onchange=()=>{
+          reglasForm[k]=check.checked;aviso.textContent='';
+          if(titulo==='Precios'&&check.checked){
+            const activar=key=>{
+              for(const padre of datos.requisitos?.[key]||requisitos[key]||(dependencias[key]?[dependencias[key]]:[])){
+                if(!ordenPrecios.includes(padre))continue;
+                if(valor(padre)!==true)reglasForm[padre]=true;
+                activar(padre);
+              }
+            };
+            activar(k);
+          }
+          actualizarFilas();
+        };
         fila.append(detalle,restaurar,llave);grupo.append(fila);
         const item={fila,k,texto:normalizar([titulo,catalogo[k],ayuda,k].join(' '))};filas.push(item);
         controles.push(()=>{
@@ -515,7 +531,7 @@ function aplicarControles(){
             if(restriccion&&limitado)vinculo.append(el('span',restriccion));
           }
           item.limitado=limitado;
-          restaurar.hidden=k==='asistente.usar'||soloLectura||!!fijo||!propio||(!persona&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
+          restaurar.hidden=k==='asistente.usar'||soloLectura||!!fijo||!propio||(!persona&&k!=='precios.consultar'&&!k.startsWith('menu.')&&!datos.detalle?.[k]?.base);
           fila.classList.toggle('per-pendiente',reglasForm[k]!==inicial?.[k]);item.valor=fijo||limitado?false:v;
         });
       }
