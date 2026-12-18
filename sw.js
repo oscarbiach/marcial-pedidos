@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-viajes-18137-pagos1-pagos2-bonif267-pt1812a';
+const CACHE = 'dm-viajes-18137-pagos1-pagos2-tar268-pt1812a';
 
 const SHELL = [
   './viajes.js?v=18137', './viajes.css?v=18137',
@@ -90,17 +90,17 @@ const SHELL = [
   './reparto-red.js?v=117',
   './gestion.js?v=250',
   './gestion.css?v=250',
-  './bonificaciones-cliente.js?v=267',
+  './bonificaciones-cliente.js?v=tar268',
   './puestos.js?v=258',
   './asistente.js?v=257',
-  './admin.js?v=3143155',
+  './admin.js?v=tar268',
   './precios-editor.js?v=265',
-  './precios-editor.css?v=264',
+  './precios-editor.css?v=tar268',
   './auditoria.js?v=239',
   './auditoria.css?v=149',
   './admin.css?v=240',
   './puestos.css?v=250',
-  './administracion-vista.css?v=267',
+  './administracion-vista.css?v=tar268',
   './reparto-fotos.js?v=165',
   './reparto-fotos.css?v=165',
   './armado-pedido.js?v=18137',
@@ -116,7 +116,7 @@ const SHELL = [
   './calendario.css?v=209',
   './calendario.js?v=216',
   './pantallas-compactas.css?v=209',
-  './navegacion.js?v=173',
+  './navegacion.js?v=tar268',
   './marca/iconos.svg?v=170',
   './pedidos-fijos.js?v=170'
 ];

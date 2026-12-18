@@ -1629,7 +1629,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="admin.css?v=240">
 <link rel="stylesheet" href="puestos.css?v=250">
 <link rel="stylesheet" href="comprobantes.css?v=3143163">
-<link rel="stylesheet" href="precios-editor.css?v=264">
+<link rel="stylesheet" href="precios-editor.css?v=tar268">
 <link rel="stylesheet" href="auditoria.css?v=149">
 <link rel="stylesheet" href="reparto-control.css?v=241">
 <link rel="stylesheet" href="reparto-mapa.css?v=251">
@@ -1647,7 +1647,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="calendario.js?v=216"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=209">
 <link rel="stylesheet" href="hoy.css?v=186">
-<link rel="stylesheet" href="administracion-vista.css?v=267">
+<link rel="stylesheet" href="administracion-vista.css?v=tar268">
 <link rel="stylesheet" href="pretoma-viva.css?v=1812a">
 <script defer src="pretoma-viva.js?v=1812a"></script>
 </head>
@@ -1709,6 +1709,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
       <button data-tab="cargar" class="on" onclick="goTab('cargar')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-plus"/></svg>Cargar</button>
       <button data-tab="pedidos" onclick="goTab('pedidos')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-shopping-cart"/></svg>Pedidos</button>
       <button data-tab="reparto" onclick="goTab('reparto')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-truck"/></svg>Reparto</button>
+      <button hidden data-tab="tarifas" onclick="goTab('tarifas')"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-tag"/></svg>Precios</button>
       <button data-tab="mapa" onclick="goTab('mapa')" hidden><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-map-pin"/></svg>Mapa</button>
       <button data-tab="clientes" onclick="goTab('clientes')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-users"/></svg>Clientes</button>
       <button data-tab="whatsapp" onclick="goTab('whatsapp')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-tag"/></svg>Precios</button>
@@ -1853,6 +1854,14 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     <div id="tab-bitacora" class="tab-panel"><div id="bt-raiz"></div></div>
     <div id="tab-llegadas" class="tab-panel"><section id="cal-proveedores"></section></div>
     <div id="tab-sin-acceso" class="tab-panel"><h2>Sin pantallas disponibles</h2><p>Consultá con administración para revisar tu puesto.</p></div>
+    <div id="tab-tarifas" class="tab-panel">
+      <div class="tar-selector" role="group" aria-label="Precios y bonificaciones">
+        <button type="button" data-tar="precios" aria-controls="adm-precios"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-file-text"/></svg>Lista de precios</button>
+        <button type="button" data-tar="bonificaciones" aria-controls="adm-bonificaciones"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-tag"/></svg>Bonificaciones</button>
+      </div>
+      <section id="adm-precios" aria-label="Lista de precios" hidden></section>
+      <section id="adm-bonificaciones" aria-label="Bonificaciones" hidden></section>
+    </div>
     <div id="tab-comprobantes" class="tab-panel"><div class="cp" id="cp-panel"></div></div>
     <div id="tab-pagos" class="tab-panel"><div id="pgv-raiz"></div></div>
     <div id="tab-notas" class="tab-panel"><div id="gestion-notas" class="gestion"></div></div>
@@ -1864,6 +1873,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     <button data-tab="cargar" class="bn-item on" onclick="goTab('cargar')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-plus"/></svg></span>Cargar</button>
     <button data-tab="pedidos" class="bn-item" onclick="goTab('pedidos')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-shopping-cart"/></svg></span>Pedidos</button>
     <button data-tab="reparto" class="bn-item" onclick="goTab('reparto')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-truck"/></svg></span>Reparto</button>
+    <button hidden data-tab="tarifas" class="bn-item" onclick="goTab('tarifas')"><span><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-tag"/></svg></span>Precios</button>
     <button data-tab="mapa" class="bn-item" onclick="goTab('mapa')" hidden><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-map-pin"/></svg></span>Mapa</button>
     <button data-tab="clientes" class="bn-item" onclick="goTab('clientes')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-users"/></svg></span>Clientes</button>
     <button data-tab="whatsapp" class="bn-item" onclick="goTab('whatsapp')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-tag"/></svg></span>Precios</button>
@@ -1904,9 +1914,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     </aside>
     <div class="adm-cuerpo">
       <section id="adm-productos" role="tabpanel" aria-labelledby="adm-tab-productos"><div id="gestion-productos" class="gestion"></div></section>
-      <section id="adm-bonificaciones" role="tabpanel" aria-labelledby="adm-tab-bonificaciones" hidden></section>
       <section id="adm-clientes" role="tabpanel" aria-labelledby="adm-tab-clientes" hidden></section>
-      <section id="adm-precios" role="tabpanel" aria-labelledby="adm-tab-precios" hidden></section>
       <section id="adm-auditoria" role="tabpanel" aria-labelledby="adm-tab-auditoria" hidden></section>
       <section id="adm-historial" role="tabpanel" aria-labelledby="adm-tab-historial" hidden></section>
       <section id="adm-puestos" role="tabpanel" aria-labelledby="adm-tab-puestos" hidden></section>
@@ -3277,7 +3285,7 @@ window.addEventListener('online', () => refrescarSiCorresponde(20000));
 // ═══════════════════════════════════════════════════════════════
 //  TABS
 // ═══════════════════════════════════════════════════════════════
-const TAB_TITLES = { cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Comprobantes', pagos:'Pagos a proveedores', llegadas:'Llegadas de proveedores' };
+const TAB_TITLES = { tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Comprobantes', pagos:'Pagos a proveedores', llegadas:'Llegadas de proveedores' };
 
 function setTab(tab) {
   window.cerrarMenuSecciones?.();
@@ -3287,7 +3295,8 @@ function setTab(tab) {
   if(tab==='pagos'&&!window.ProveedoresPagos?.permitido())tab='pedidos';
   if(tab==='bitacora'&&!window.Bitacora?.permitido())tab='pedidos';
   if(tab==='mapa'&&!window.RepartoMapa?.puede())tab='pedidos';
-  const delegado=['reparto','mapa','llegadas','comprobantes','pagos','notas','stock','bitacora'].includes(tab) && window.PuestosMarcial?.visibleTab(tab)===true;
+  if(tab==='tarifas'&&!window.Tarifas?.permitido())tab='pedidos';
+  const delegado=tab==='tarifas'||['reparto','mapa','llegadas','comprobantes','pagos','notas','stock','bitacora'].includes(tab) && window.PuestosMarcial?.visibleTab(tab)===true;
   if (!delegado && state.who === 'Juan Marcos' && !['cargar','pedidos','whatsapp','clientes','bitacora','stock'].includes(tab)) tab = 'pedidos';
   // Productos ya no es una pestaña: vive en el panel de Administración (admin.js).
   if (tab === 'productos') { if (window.AdminUI && window.GestionUI && GestionUI.admin()) { AdminUI.abrir('productos'); return; } tab = 'pedidos'; }
@@ -3306,6 +3315,7 @@ function setTab(tab) {
   if (!['reparto','mapa'].includes(tab)) window.RutaRepartidor?.cerrar();
   if(activeTab==='comprobantes'&&tab!=='comprobantes')window.Comprobantes?.cerrar();
   activeTab = tab;
+  document.body.classList.toggle('tarifas-ancho',tab==='tarifas');
   if (window.RepartoVivo) RepartoVivo.navegacion();
   document.body.classList.toggle('reparto-vivo', tab === 'reparto' && !!window.RepartoVivo && RepartoVivo.activo());
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
@@ -3348,6 +3358,7 @@ function setTab(tab) {
   if(tab==='bitacora')Bitacora.abrir();
   if(tab==='llegadas')CalendarioProveedores.abrir();
   if(tab==='pagos')ProveedoresPagos.abrir();
+  if(tab==='tarifas')window.Tarifas.abrir();
   if(tab==='comprobantes')window.Comprobantes?.abrir();
   if(tab==='mapa')RepartoMapa.abrir();
 
@@ -6557,11 +6568,11 @@ function abrirInstalar() {
 <script src="turnos.js?v=170"></script>
 <script src="gestion.js?v=250"></script>
 <script src="auditoria.js?v=239"></script>
-<script src="bonificaciones-cliente.js?v=267"></script>
+<script src="bonificaciones-cliente.js?v=tar268"></script>
 <script src="precios-editor.js?v=265"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
 <script src="puestos.js?v=258"></script><script defer src="asistente.js?v=257"></script>
-<script src="admin.js?v=3143155"></script>
+<script src="admin.js?v=tar268"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=3143165"></script>
 <script src="reparto-fotos.js?v=165"></script>
@@ -6575,7 +6586,7 @@ function abrirInstalar() {
 <link rel="stylesheet" href="viajes.css?v=18137">
 <script src="viajes.js?v=18137"></script>
 <script src="reparto-vivo.js?v=18137"></script>
-<script src="navegacion.js?v=173"></script>
+<script src="navegacion.js?v=tar268"></script>
 <script src="camara-entrada.js?v=243"></script>
 </body>
 </html>

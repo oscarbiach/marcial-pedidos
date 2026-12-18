@@ -535,7 +535,7 @@
  document.addEventListener('bonificacion-guardada',()=>document.getElementById('adm-bonificaciones')?.actualizarBonif?.());
  function revisarLista(){
   if(document.hidden)return;
-  document.querySelectorAll('#adminPanel.open .bc-sincro').forEach(info=>{
+  document.querySelectorAll('#adminPanel.open .bc-sincro,#tab-tarifas.active .bc-sincro').forEach(info=>{
    if(info.getClientRects().length)info.parentElement.parentElement.actualizarLista?.();
   });
  }

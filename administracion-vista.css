@@ -46,8 +46,8 @@
 #adm-productos .av-columnas span:last-child{text-align:right}#adm-productos .g-list{margin:0}#adm-productos .g-row:last-child{border-bottom:0}
 #admin-modal .av-periodos button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #153c3124}
 @media(max-width:767.98px){#adm-productos .av-columnas{display:none}#adm-productos .g-row{display:flex;flex-direction:row;align-items:center;padding:8px;gap:8px}#adm-productos .g-row .g-actions{width:auto;display:flex;flex-direction:row}#adm-productos .g-row .g-actions button{min-width:37px;width:auto;flex:0 0 auto}#adm-productos .g-list .av-producto{min-height:28px}}
-#admin-modal .bc-scroll{overflow:auto;max-width:100%;border:1px solid #d6e2da;border-radius:8px}
-#admin-modal .bc-table{width:100%;border-collapse:collapse;font-size:13px}#admin-modal .bc-table :is(td,th){padding:9px 10px;text-align:left;border-bottom:1px solid #e2eae5}#admin-modal .bc-table th{background:#eff5f1;color:#476156}
+:is(#admin-modal,#tab-tarifas) .bc-scroll{overflow:auto;max-width:100%;border:1px solid #d6e2da;border-radius:8px}
+:is(#admin-modal,#tab-tarifas) .bc-table{width:100%;border-collapse:collapse;font-size:13px}:is(#admin-modal,#tab-tarifas) .bc-table :is(td,th){padding:9px 10px;text-align:left;border-bottom:1px solid #e2eae5}:is(#admin-modal,#tab-tarifas) .bc-table th{background:#eff5f1;color:#476156}
 #admin-modal #adm-cli-bonificaciones h5{margin:16px 0 6px;font-size:14px}.bc-editor summary{display:inline-flex;align-items:center}.bc-form output{background:#e7f4eb;color:#235d45;padding:9px 12px;border-radius:7px}
 @media(prefers-reduced-motion:no-preference){#adm-cli-ficha[data-vista=seguimiento] #adm-cli-seg,#adm-cli-ficha[data-vista=acuerdos] #adm-cli-bonificaciones,#adm-cli-ficha[data-vista=cambios] #adm-cli-hist,#adm-cli-ficha[data-vista=datos] .adm-grid{animation:av-entrar .32s ease-out}}
 .bc-cab,.bc-pie,.bc-alta{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -61,9 +61,9 @@
 .bc-grilla tbody th,.bc-grilla td{padding:10px 5px;border-top:1px solid #dfe8e2;text-align:left;overflow-wrap:anywhere}
 .bc-grilla tbody th{padding-left:12px;font-size:14px;font-weight:650}.bc-grilla tbody th small{display:block;font-size:11px;color:#5c7064;font-weight:500;margin-top:3px}
 .bc-grilla .bc-num{display:flex;align-items:center;border:1px solid #d2ded6;border-radius:7px;padding:0 6px;background:white;gap:3px}
-.bc-grilla .bc-num span{font-size:11px;color:#597263}#admin-modal .bc-num input{font:600 14px var(--m-fuente);min-height:36px;text-align:right;color:#244a3d;border:0;outline:none;border-radius:0;width:100%;min-width:0;padding:0;background:transparent;box-shadow:none}
+.bc-grilla .bc-num span{font-size:11px;color:#597263}:is(#admin-modal,#tab-tarifas) .bc-num input{font:600 14px var(--m-fuente);min-height:36px;text-align:right;color:#244a3d;border:0;outline:none;border-radius:0;width:100%;min-width:0;padding:0;background:transparent;box-shadow:none}
 .bc-num:focus-within{outline:2px solid #31836b;outline-offset:1px}.bc-grilla td:nth-child(4) .bc-num{background:#eff7f1}
-#admin-modal .bc-grilla select{width:100%;font:600 13px var(--m-fuente);min-height:38px;padding:2px;color:#355446;background:white}
+:is(#admin-modal,#tab-tarifas) .bc-grilla select{width:100%;font:600 13px var(--m-fuente);min-height:38px;padding:2px;color:#355446;background:white}
 .bc-grilla .bc-modificada th{box-shadow:inset 3px 0 #5d9e7c}.bc-grilla .bc-vacia td{padding:16px;color:#5f736a;font-size:14px}
 .bc-alta{justify-content:start;align-items:end;border-bottom:1px solid #dce6df;padding:16px 0}.bc-alta label{display:grid;gap:5px;font-size:12px;font-weight:650;color:#4b655a;flex:1}.bc-alta input{width:100%;border:1px solid #cad9ce;min-height:40px;border-radius:8px;padding:7px 10px;font:inherit;font-size:14px}
 .bc-pie{margin-top:12px}.bc-pie button{flex-shrink:0}.bc-generales{font-size:13px;margin-top:18px;color:#50665a}.bc-generales summary{cursor:pointer}
@@ -74,7 +74,7 @@
 #adm-bonificaciones{container-type:inline-size;color:#193b36}
 #adm-bonificaciones .bc-buscar{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:14px;padding:14px 16px;background:#eff5f1;border:1px solid #dbe7df;border-radius:12px}
 .bc-buscar label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:650;color:#406054}
-#admin-modal .bc-buscar :is(input,select){min-width:0;box-sizing:border-box;width:100%;height:42px;background:white;font:500 14px var(--m-fuente);border:1px solid #c6d4ce;padding:0 10px;color:#173e35}
+:is(#admin-modal,#tab-tarifas) .bc-buscar :is(input,select){min-width:0;box-sizing:border-box;width:100%;height:42px;background:white;font:500 14px var(--m-fuente);border:1px solid #c6d4ce;padding:0 10px;color:#173e35}
 .bc-titulo{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:20px}
 #adm-bonificaciones h3{font-size:21px;margin:0;color:#183934;letter-spacing:-.025em}
 .bc-titulo span,.bc-sin-resultados{font-size:13px;color:#587467}
@@ -119,54 +119,54 @@
 .bc-cab:has(.bc-sincro){flex-wrap:wrap;gap:8px}
 .bc-cab .bc-sincro{font-size:12px}
 
-#admin-modal .bc-desde{min-height:42px;padding:8px 16px}
-#admin-modal .bc-cab:has(.bc-desde) h4{display:none}
-#admin-modal .bc-enlace{background:#eef7f2;color:#116249;border:1px solid #bfdccc;border-radius:7px;padding:6px 10px;font:650 12px var(--m-fuente);cursor:pointer;margin-top:6px}
-#admin-modal .bc-grilla th:has(.bc-enlace) .bc-manual{display:none}
-#admin-modal .bc-selector{width:min(610px,95vw);height:min(680px,93dvh);padding:20px;border:none;background:#fff;border-radius:20px;color:#183934;box-shadow:0 22px 74px #0a302833;box-sizing:border-box;margin:auto;overflow:auto}
+:is(#admin-modal,#tab-tarifas) .bc-desde{min-height:42px;padding:8px 16px}
+:is(#admin-modal,#tab-tarifas) .bc-cab:has(.bc-desde) h4{display:none}
+:is(#admin-modal,#tab-tarifas) .bc-enlace{background:#eef7f2;color:#116249;border:1px solid #bfdccc;border-radius:7px;padding:6px 10px;font:650 12px var(--m-fuente);cursor:pointer;margin-top:6px}
+:is(#admin-modal,#tab-tarifas) .bc-grilla th:has(.bc-enlace) .bc-manual{display:none}
+:is(#admin-modal,#tab-tarifas) .bc-selector{width:min(610px,95vw);height:min(680px,93dvh);padding:20px;border:none;background:#fff;border-radius:20px;color:#183934;box-shadow:0 22px 74px #0a302833;box-sizing:border-box;margin:auto;overflow:auto}
 .bc-selector[open]{display:flex;flex-direction:column;gap:10px}
 .bc-selector::backdrop{background:rgba(9,32,37,.54)}
 .bc-selector header,.bc-resultados button{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .bc-selector header small{color:#307362;letter-spacing:.09em;font-size:11px;font-weight:700}
 .bc-selector header h3{overflow-wrap:anywhere}
 .bc-selector small{display:block;color:#577266;font-size:13px}
-#admin-modal .bc-selector input{width:100%;background:white;border:1px solid #bad3c7;font:500 16px var(--m-fuente);padding:10px 12px;min-height:44px}
+:is(#admin-modal,#tab-tarifas) .bc-selector input{width:100%;background:white;border:1px solid #bad3c7;font:500 16px var(--m-fuente);padding:10px 12px;min-height:44px}
 .bc-resultados{flex:1;min-height:115px;overflow:auto;overscroll-behavior:contain;border:1px solid #d5e4db;border-radius:12px}
-#admin-modal .bc-resultados button{background:white;border:none;border-bottom:1px solid #dfebe3;padding:12px 14px;color:#224439;width:100%;cursor:pointer;text-align:left;font:500 14px var(--m-fuente)}
-#admin-modal .bc-resultados button:is(:hover,[aria-pressed=true]){background:#e2f4eb}
+:is(#admin-modal,#tab-tarifas) .bc-resultados button{background:white;border:none;border-bottom:1px solid #dfebe3;padding:12px 14px;color:#224439;width:100%;cursor:pointer;text-align:left;font:500 14px var(--m-fuente)}
+:is(#admin-modal,#tab-tarifas) .bc-resultados button:is(:hover,[aria-pressed=true]){background:#e2f4eb}
 .bc-resultados strong{white-space:nowrap}
 .bc-resultados small{margin-top:4px}
 .bc-previa:not([hidden]){display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;background:#eef7f1;border:1px solid #cfe6da;border-radius:12px;padding:14px;font-size:13px}
 .bc-previa>b,.bc-previa>span{grid-column:1/-1}
 .bc-previa strong{display:block;min-height:36px;margin-top:7px;font-size:17px;color:#056848}
 .bc-previa label input{margin-top:4px}
-#admin-modal .bc-previa button{min-height:44px}
+:is(#admin-modal,#tab-tarifas) .bc-previa button{min-height:44px}
 @media(max-width:550px){
- #admin-modal .bc-selector{padding:12px}
+ :is(#admin-modal,#tab-tarifas) .bc-selector{padding:12px}
  .bc-previa:not([hidden]){grid-template-columns:1fr 1fr}
  .bc-previa button{grid-column:1/-1}
- #admin-modal .bc-resultados button{padding:10px;font-size:13px}
+ :is(#admin-modal,#tab-tarifas) .bc-resultados button{padding:10px;font-size:13px}
 }
 
-#admin-modal .bc-alta[hidden],#admin-modal .bc-modo-manual>:is(input,.bc-resultados,.bc-previa,small){display:none!important}
-#admin-modal .bc-selector.bc-modo-manual{height:auto}
+:is(#admin-modal,#tab-tarifas) .bc-alta[hidden],:is(#admin-modal,#tab-tarifas) .bc-modo-manual>:is(input,.bc-resultados,.bc-previa,small){display:none!important}
+:is(#admin-modal,#tab-tarifas) .bc-selector.bc-modo-manual{height:auto}
 .bc-selector .bc-alta{flex-direction:column;align-items:stretch;border:0}
 .bc-modos{display:flex;padding:4px;background:#edf4ef;border-radius:12px}
-#admin-modal .bc-modos button{flex:1;border:0;border-radius:9px;color:#31564b;background:transparent;cursor:pointer;font:600 14px var(--m-fuente);min-height:38px}
-#admin-modal .bc-modos button[aria-pressed=true]{background:#186151;color:white}
+:is(#admin-modal,#tab-tarifas) .bc-modos button{flex:1;border:0;border-radius:9px;color:#31564b;background:transparent;cursor:pointer;font:600 14px var(--m-fuente);min-height:38px}
+:is(#admin-modal,#tab-tarifas) .bc-modos button[aria-pressed=true]{background:#186151;color:white}
 .bc-ayuda{color:#4c675e;font-size:12px;margin:0 0 10px}
 #adm-bonificaciones .bc-grilla thead th:last-child{width:46px}
 #adm-bonificaciones .bc-grilla thead th:nth-child(9){width:8%;text-align:center}
 #adm-bonificaciones .bc-grilla tbody th{line-height:1.35;padding-block:14px}
 #adm-bonificaciones .bc-grilla tbody th .bc-origen{font-size:12px;color:#587769;margin-top:4px}
 #adm-bonificaciones .bc-grilla tbody th .bc-alerta{color:#95510b}
-#admin-modal .bc-mas{background:#edf5f0;color:#28604f;letter-spacing:1px;cursor:pointer;border:0;border-radius:9px;width:35px;height:35px}
-#admin-modal .bc-mas:hover{background:#d6eadd}
-#admin-modal .bc-menu{position:fixed;inset:auto;margin:0;padding:6px;border:1px solid #cadfd3;border-radius:13px;width:min(245px,85vw);box-shadow:0 12px 36px #17372c30;background:white}
-#admin-modal .bc-menu small{display:block;white-space:normal;color:#517263;font:500 12px/1.45 var(--m-fuente);padding:9px}
-#admin-modal .bc-menu button{display:block;margin:0;width:100%;border:0;border-radius:8px;text-align:left;background:white;color:#205347;font:650 14px var(--m-fuente);cursor:pointer;padding:11px}
-#admin-modal .bc-menu button:hover{background:#ebf5ef}
-#admin-modal .bc-menu button[data-bc-accion=eliminar]{color:#ab332d;border-top:1px solid #e1eae6}
+:is(#admin-modal,#tab-tarifas) .bc-mas{background:#edf5f0;color:#28604f;letter-spacing:1px;cursor:pointer;border:0;border-radius:9px;width:35px;height:35px}
+:is(#admin-modal,#tab-tarifas) .bc-mas:hover{background:#d6eadd}
+:is(#admin-modal,#tab-tarifas) .bc-menu{position:fixed;inset:auto;margin:0;padding:6px;border:1px solid #cadfd3;border-radius:13px;width:min(245px,85vw);box-shadow:0 12px 36px #17372c30;background:white}
+:is(#admin-modal,#tab-tarifas) .bc-menu small{display:block;white-space:normal;color:#517263;font:500 12px/1.45 var(--m-fuente);padding:9px}
+:is(#admin-modal,#tab-tarifas) .bc-menu button{display:block;margin:0;width:100%;border:0;border-radius:8px;text-align:left;background:white;color:#205347;font:650 14px var(--m-fuente);cursor:pointer;padding:11px}
+:is(#admin-modal,#tab-tarifas) .bc-menu button:hover{background:#ebf5ef}
+:is(#admin-modal,#tab-tarifas) .bc-menu button[data-bc-accion=eliminar]{color:#ab332d;border-top:1px solid #e1eae6}
 @container(min-width:881px){
  #adm-bonificaciones .bc-grilla :is(td,th):nth-child(n+2):nth-child(-n+7){text-align:right}
  #adm-bonificaciones .bc-grilla :is(td,th):nth-child(n+8){text-align:center}
@@ -176,8 +176,8 @@
  #adm-bonificaciones .bc-grilla tbody th{padding:0 44px 0 0}
  #adm-bonificaciones .bc-opciones{position:absolute;top:12px;right:12px}
 }
-#admin-modal :is(.bc-switch,.pe-switch){position:relative;display:inline-flex;gap:5px;align-items:center;min-height:36px;cursor:pointer;font:600 12px var(--m-fuente);color:#51675e}
-#admin-modal :is(.bc-switch,.pe-switch) input[type=checkbox]{position:absolute;inset:0;height:100%!important;width:100%!important;margin:0;opacity:0;cursor:pointer;z-index:1}
+:is(#admin-modal,#tab-tarifas) :is(.bc-switch,.pe-switch){position:relative;display:inline-flex;gap:5px;align-items:center;min-height:36px;cursor:pointer;font:600 12px var(--m-fuente);color:#51675e}
+:is(#admin-modal,#tab-tarifas) :is(.bc-switch,.pe-switch) input[type=checkbox]{position:absolute;inset:0;height:100%!important;width:100%!important;margin:0;opacity:0;cursor:pointer;z-index:1}
 :is(.bc-switch,.pe-switch) input+span{display:block;background:#a0afa9;border-radius:16px;width:34px;height:20px;padding:3px;box-sizing:border-box}
 :is(.bc-switch,.pe-switch) input+span:after{display:block;content:"";background:white;width:14px;height:14px;border-radius:50%}
 :is(.bc-switch,.pe-switch) input:checked+span{background:#117658}
@@ -191,9 +191,9 @@
 .bc-estado-hoja{color:#376551;font-size:12px;text-align:right;margin-top:6px;overflow-wrap:anywhere}
 .bc-estado-hoja.bc-alerta{color:#924410;font-weight:600}
 .bc-vistas{display:flex;gap:6px;grid-column:4;grid-row:1}
-#admin-modal .bc-vistas button{min-height:42px;white-space:nowrap}
-#admin-modal .bc-vistas [aria-pressed=true]{background:#d9eee4;color:#145342}
-#admin-modal .bc-resumen{margin:auto;padding:22px;width:96vw;max-width:none;height:94dvh;max-height:none;box-sizing:border-box;border:0;border-radius:18px;background:#fff;color:#193b36;font-family:var(--m-fuente)}
+:is(#admin-modal,#tab-tarifas) .bc-vistas button{min-height:42px;white-space:nowrap}
+:is(#admin-modal,#tab-tarifas) .bc-vistas [aria-pressed=true]{background:#d9eee4;color:#145342}
+:is(#admin-modal,#tab-tarifas) .bc-resumen{margin:auto;padding:22px;width:96vw;max-width:none;height:94dvh;max-height:none;box-sizing:border-box;border:0;border-radius:18px;background:#fff;color:#193b36;font-family:var(--m-fuente)}
 .bc-resumen[open]{display:flex;flex-direction:column;gap:12px}
 .bc-resumen::backdrop{background:#0d26396b}
 .bc-resumen header,.bc-filtros{display:flex;justify-content:space-between;align-items:center;gap:12px}
@@ -202,7 +202,7 @@
 .bc-resumen header small{font-weight:700;letter-spacing:.1em}
 .bc-filtros{align-items:end;background:#eff5f1;padding:12px;border-radius:12px}
 .bc-filtros label{flex:1;display:grid;gap:5px;font-weight:650;font-size:13px;min-width:0}
-#admin-modal .bc-filtros input{min-width:0;width:100%;background:white;border:1px solid #bdd6cc;font:500 14px var(--m-fuente);padding:9px;border-radius:8px}
+:is(#admin-modal,#tab-tarifas) .bc-filtros input{min-width:0;width:100%;background:white;border:1px solid #bdd6cc;font:500 14px var(--m-fuente);padding:9px;border-radius:8px}
 .bc-resumen [role=status]{font-size:14px;font-weight:650}
 .bc-planilla{overflow:auto;flex:1;min-height:100px;overscroll-behavior:contain;border:1px solid #cfe1d6;border-radius:12px}
 .bc-planilla table{border-collapse:separate;border-spacing:0;width:100%;min-width:1150px;font-size:14px;font-variant-numeric:tabular-nums}
@@ -212,7 +212,7 @@
 .bc-planilla th[scope]{min-width:155px;max-width:260px;overflow-wrap:anywhere}
 .bc-planilla th[scope=rowgroup]{vertical-align:top;background:#f1f8f4;position:sticky;left:0;z-index:1}
 .bc-planilla thead th:first-child{left:0;z-index:3}
-#admin-modal .bc-planilla button{background:none;border:0;padding:0;color:#12604d;font:700 15px var(--m-fuente);text-align:left;cursor:pointer}
+:is(#admin-modal,#tab-tarifas) .bc-planilla button{background:none;border:0;padding:0;color:#12604d;font:700 15px var(--m-fuente);text-align:left;cursor:pointer}
 .bc-planilla button:hover{text-decoration:underline}
 .bc-planilla tbody+tbody tr:first-child>*{border-top:2px solid #b9d6c7}
 .bc-planilla td{white-space:nowrap}
@@ -228,7 +228,7 @@
  .bc-vistas{grid-column:1;justify-content:start}
 }
 @media(max-width:700px){
- #admin-modal .bc-resumen{padding:12px;gap:8px}
+ :is(#admin-modal,#tab-tarifas) .bc-resumen{padding:12px;gap:8px}
  .bc-filtros{flex-wrap:wrap;gap:6px}
  .bc-filtros label{flex-basis:100%}
  .bc-planilla table,.bc-planilla tbody{display:block;min-width:0}
@@ -238,4 +238,30 @@
  .bc-planilla th[scope=rowgroup]{position:static}
  .bc-planilla td{text-align:left;padding:6px 10px;white-space:normal;overflow-wrap:anywhere;border:0}
  .bc-planilla td:before{content:attr(data-label);display:block;color:#537066;font-size:11px;font-weight:500}
+}
+
+/* Pantalla de precios */
+body.tarifas-ancho #installBar{display:none!important}
+body.tarifas-ancho main{max-width:none;padding:12px clamp(12px,1.5vw,28px)}
+[data-tab="tarifas"][hidden],#tab-tarifas [hidden]{display:none!important}
+#tab-tarifas.active{display:flex;flex-direction:column;gap:10px;height:calc(100dvh - 96px);min-height:450px;--av-linea:#d4dfdc;--av-verde:#146956;--av-tinta:#142f3b;font-family:var(--m-fuente)}
+.tar-selector{display:flex;align-self:flex-start;gap:4px;border:1px solid #d3e0dd;border-radius:13px;padding:4px;background:white}
+.tar-selector button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 18px;color:#32564f;border:0;background:transparent;cursor:pointer;font:700 14px var(--m-fuente);border-radius:9px}
+.tar-selector button:hover{background:#edf5f1}
+.tar-selector button[aria-pressed=true],#tab-tarifas .adm-btn.primario{background:#146452;color:white;border-color:#146452}
+#tab-tarifas>section{flex:1;min-height:0;padding:14px 16px;background:white;border:1px solid #d7e3df;border-radius:14px;box-shadow:0 3px 12px #193b3607}
+#tab-tarifas #adm-bonificaciones{overflow:auto}
+#tab-tarifas :is(input,select){border-radius:8px}
+#tab-tarifas .bc-grilla .bc-num input{border-radius:0}
+#tab-tarifas .bc-contenedor{max-height:65dvh}
+#tab-tarifas .bc-grilla thead th{position:sticky;top:0;z-index:1;background:#edf4ef}
+@media(max-width:767px){
+ body.tarifas-ancho main{padding:8px 8px calc(84px + env(safe-area-inset-bottom))}
+ #tab-tarifas.active{height:auto}
+ #tab-tarifas>section{padding:10px}
+ #tab-tarifas #adm-precios{min-height:72dvh;overflow:auto}
+ #tab-tarifas .pe-list{min-height:44dvh}
+ .tar-selector{align-self:stretch}
+ .tar-selector button{flex:1;padding:0 4px;gap:4px;font-size:13px}
+ #tab-tarifas .bc-contenedor{max-height:none}
 }
