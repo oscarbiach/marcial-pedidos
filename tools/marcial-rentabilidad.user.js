@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.2.2
+// @version      2.3.0
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -140,6 +140,7 @@ function resolveProduct(line,cat){
   const m=pack||MarcialCore.norm(p.name).match(/(\d+)\s*U(?:NIDADES)?(?:\s*X\s*CAJA)?$/);
   if(!m||!Number.isInteger(line.qty)||!Number(m[1]))return null;
   qty*=Number(m[1]);
+  if(line.expectedUnits!==undefined&&line.expectedUnits!==qty)return null;
  }else if(!/^(kg|kilos?|unidades?|unidad|piezas?|bolsas?|latas?|potes?|botellas?)$/i.test(line.unit))return null;
  if(!Number.isFinite(qty)||(!/^(kg|kilos?)$/i.test(line.unit)&&!Number.isInteger(qty)))return null;
  return {...line,code:p.code,amount:qty,countedPack:!!pack,query:title.replace(/^pan /i,'').split(' ')[0]};
@@ -262,7 +263,109 @@ function fromReady(view,b){
   measured:!!l.kg,requested:!l.kg&&/^(kg|kilos?)$/i.test(l.unit)}));
  launchTask({...order,lines,created:Date.now()},b);
 }
+const pickupSelector='.order-card.retiro.Pendiente[data-pid],.pedido-blk.retiro.Pendiente[data-pid]';
+function eligiblePickup(card){
+ if(!card?.isConnected||!card.matches(pickupSelector)||card.matches('.en-cola,.es-repo,.desp-ok,.desp-sel,.blk-error')||card.closest('[aria-hidden="true"]'))return false;
+ const mark=card.querySelector('.remito-btn:not(.rv-enviar)');
+ return !!card.dataset.pid&&!!mark&&!mark.disabled&&!mark.classList.contains('hecho')&&mark.getAttribute('aria-pressed')==='false'&&/^openPedidoDetail\(/.test(card.getAttribute('onclick')||'');
+}
+function pickupContext(){
+ const modal=document.querySelector('#detailModal.open');
+ const camera=modal?.querySelector('#detailBody [data-retiro-fotos]');
+ if(!camera||!modal.querySelector('#detailBody .sp-Pendiente'))return;
+ const id=camera.dataset.retiroFotos;
+ const card=[...document.querySelectorAll(pickupSelector)].find(c=>c.dataset.pid===id&&eligiblePickup(c));
+ const client=modal.querySelector('#detailTitle')?.textContent.trim();
+ if(!card||!client||client!==card.querySelector('.oc-main,.blk-cliente')?.textContent.trim())return;
+ const dlg=document.querySelector('dialog.rx-dialog[open]');
+ if(dlg&&dlg.querySelector('header h2')?.textContent.trim()!==client)return;
+ return {camera,client,card,dlg,id,modal};
+}
+function pickupTask(ctx){
+ const {client,id,modal,dlg}=ctx;
+ const details=[...modal.querySelectorAll('#detailBody .detail-item.qty-left')];
+ const items=[...dlg.querySelectorAll('.rx-body .rx-product')];
+ const error=m=>{throw Error(m)};
+ if(!items.length||items.length!==details.length)error('Cambió la lista de productos. Volvé a abrir el retiro.');
+ if(dlg.querySelector('.rx-error,.rf-viewer,[data-rx-retry]:not([hidden])')||dlg.querySelector('.rx-global')?.textContent.trim())error('Revisá los cambios pendientes en Fotos y pesos.');
+ const seen=new Set();
+ const lines=items.map((row,i)=>{
+  const name=row.querySelector('.rx-name b')?.textContent.trim(),input=row.querySelector('input[data-rx-peso]');
+  const key=input?.dataset.rxPeso;
+  if(!key||seen.has(key)||input.readOnly||input.disabled||!name)error('Verificá el estado del retiro antes de continuar.');
+  seen.add(key);
+  const status=row.querySelector('[data-rx-status]')?.textContent.trim();
+  if((status&&status!=='Guardado')||(input.value!==input.defaultValue&&status!=='Guardado'))error('Esperá a que se guarde el peso de '+name+' y volvé a tocar Armar en Dubix.');
+  const detail=details[i],desc=detail.querySelector(':scope > span');
+  const original=desc&&[...desc.childNodes].filter(x=>x.nodeType===3).map(n=>n.textContent).join('').trim();
+  if(original!==name)error('El pedido cambió. Volvé a abrirlo para verificar los productos.');
+  const note=[...desc.querySelectorAll('.fetear-tag,.cuero-tag')].map(x=>x.textContent.trim()).join(' ');
+  const measure=detail.querySelector(':scope > b')?.textContent.trim()||'';
+  const fresh=row.querySelector('.rx-name span')?.textContent.trim();
+  const short=measure.replace(/\s*\(=[^)]*\)\s*$/,'');
+  const grouped=/^\d+ un\.$/.test(short)&&/^\d+ cajas?(?: \+ \d+u)?$/.test(fresh);
+  if(!fresh||(!grouped&&fresh!==short&&fresh!==short.replace(/ un\.$/,'u')))error('Cambió la cantidad de '+name+'. Volvé a abrir el retiro.');
+  const entered=input.value.trim(),num=t=>Number(t.replace(',','.'));
+  if(entered){
+   if(!/^\d+(?:[.,]\d{1,3})?$/.test(entered)||!(num(entered)>0&&num(entered)<=10000))error('Revisá los kilos de '+name);
+   return {name,note,qty:num(entered),unit:'kg',measured:true};
+  }
+  const m=measure.match(/^(\d+(?:[.,]\d+)?)\s*(kg|un\.?|unidades?|unidad|cajas?|tiras?|piezas?|bolsas?|potes?|botellas?|latas?)(?:\s*\(=\s*(\d+(?:[.,]\d+)?)\s*(kg|un\.?)\))?$/i);
+  if(!m||!(num(m[1])>0))error('Confirmá la cantidad o el peso de '+name);
+  let qty=num(m[1]),unit=/^un\.?$/i.test(m[2])?'unidad':m[2].toLowerCase();
+  if(m[3]&&(/^tiras?$/.test(unit)||m[4]==='kg')){
+   qty=num(m[3]);unit=m[4]==='kg'?'kg':'unidad';
+  }
+  return {name,note,qty,unit,requested:unit==='kg',expectedUnits:m[3]&&/^cajas?$/.test(unit)?num(m[3]):undefined};
+ });
+ return {client,label:client,ref:id,lines,created:Date.now()};
+}
+let pickupBusy=false;
+async function openPickup(card,btn){
+ if(pickupBusy||!eligiblePickup(card))return;
+ const id=card.dataset.pid;
+ pickupBusy=true;btn.disabled=true;
+ try{
+  if(!document.querySelector('#detailModal.open'))card.click();
+  const ctx=pickupContext();
+  if(!ctx||ctx.id!==id)throw Error('No se pudo verificar el retiro seleccionado. Abrí el detalle y revisá Fotos y pesos.');
+  if(!ctx.dlg)ctx.camera.click();
+  for(let n=0;n<120;n++){
+   const next=pickupContext();
+   if(!next||next.id!==id||!next.dlg)return;
+   if(next.dlg.querySelector('.rx-product')){
+    if(navigator.userActivation?.isActive===false){attachPickups();return}
+    launchTask(pickupTask(next),btn);return;
+   }
+   await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  throw Error('No se pudieron leer todos los productos del retiro. Revisá Fotos y pesos.');
+ }catch(e){alert(e.message)}
+ finally{pickupBusy=false;btn.disabled=false}
+}
+function attachPickups(){
+ const used=new Set();
+ function add(parent,card,anchor){
+  let btn=parent.querySelector('[data-mv-pickup]');
+  if(btn&&btn.mvSource===card){used.add(btn);return}
+  btn=document.createElement('button');btn.dataset.mvPickup='1';btn.mvSource=card;btn.type='button';
+  btn.textContent='Armar en Dubix ↗';
+  btn.style.cssText='display:block;grid-column:1/-1;flex-shrink:0;margin:6px auto;padding:6px 9px;max-width:100%;border:0;border-radius:9px;background:#102f55;color:#fff;font:600 12px system-ui;cursor:pointer;line-height:1.35';
+  for(const type of ['pointerdown','mousedown','touchstart','dblclick'])btn.addEventListener(type,e=>e.stopPropagation());
+  btn.onclick=e=>{e.preventDefault();e.stopPropagation();if(e.isTrusted&&!btn.disabled)openPickup(card,btn)};
+  if(anchor)anchor.after(btn);else parent.append(btn);
+  used.add(btn);
+ }
+ for(const card of document.querySelectorAll(pickupSelector))if(eligiblePickup(card))add(card,card);
+ const ctx=pickupContext();
+ if(ctx){
+  add(ctx.camera.parentElement,ctx.card,ctx.camera);
+  if(ctx.dlg?.querySelector('.rx-product input[data-rx-peso]:not([readonly])'))add(ctx.dlg,ctx.card,ctx.dlg.querySelector('.rx-body'));
+ }
+ for(const old of document.querySelectorAll('[data-mv-pickup]'))if(!used.has(old))old.remove();
+}
 function attachCards(){
+ attachPickups();
  const used=new Set();
  for(const card of document.querySelectorAll('.simple.revision > section,#rc-raiz:not([hidden]) .rc-order')){
   const summary=card.matches('.rc-order');
