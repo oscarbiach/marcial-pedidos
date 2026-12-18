@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.4.2
+// @version      1.4.3
 // @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -423,7 +423,12 @@ async function transfer(task){
   throw Error(stage);
  };
  const txt=(s,parent=document.body)=>[...parent.querySelectorAll('button,a,span,div,li,p,strong,b,small,label,h1,h2,h3,h4,td')].filter(el=>el.childElementCount<5&&el.textContent.length<180&&C.norm(el.textContent)===C.norm(s)&&visible(el)).reverse();
- const first=s=>exactText(s)[0];
+ const hit=e=>{
+  const r=e.getBoundingClientRect();
+  const top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+  return top&&(e===top||e.contains(top)||top.contains(e));
+ };
+ const first=s=>exactText(s).find(hit);
  const tap=el=>{
   const rect=el.getBoundingClientRect();
   for(const type of ['pointerover','mouseover','mouseenter','pointerdown','mousedown','pointerup','mouseup','click']){
@@ -457,10 +462,17 @@ async function transfer(task){
   if(editor())throw Error('Ya hay un comprobante abierto. Se conservó sin cambios.');
   await pause(900);
   if(editor())throw Error('Ya hay un comprobante abierto.');
-  if(!first('Comprobantes'))tap(first('Ventas'));
+  const nav=first('Ventas');
+  if(!first('Comprobantes'))nav.click();
+  await pause(700);
   step('Buscando Comprobantes de Venta');
-  const menu=await until(()=>first('Comprobantes'),15000);step('Abriendo listado de ventas');tap(menu);
-  await until(()=>first('Comprobantes de Venta')||document.body.innerText.includes('Comprobantes de Venta'));
+  if(!first('Comprobantes')&&first('Ventas'))tap(first('Ventas'));
+  await pause(600);
+  const menu=await until(()=>first('Comprobantes'),12000);
+  step('Abriendo listado de ventas');
+  menu.click();await pause(1000);
+  if(first('Comprobantes')&&!document.body.innerText.includes('Comprobantes de Venta'))tap(first('Comprobantes'));
+  await until(()=>/comprobantes de venta/i.test(document.body.innerText)||[...document.querySelectorAll('button')].some(b=>visible(b)&&C.norm(b.innerText)==='FACTURA'));
   step('Buscando el botón Factura');
   const create=await until(()=>[...document.querySelectorAll('button')].find(e=>visible(e)&&C.norm(e.innerText||e.getAttribute('aria-label'))==='FACTURA'));
   create.click();
