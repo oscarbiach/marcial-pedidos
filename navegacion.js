@@ -13,7 +13,7 @@
     const nav=document.getElementById(id),movil=id==='bottomNav';
     const panel=document.createElement('div');
     panel.id=id+'-secciones';panel.className='nav-secciones';
-    const secundarios=[...nav.querySelectorAll('[data-tab]')].filter(b=>!['cargar','pedidos','reparto'].includes(b.dataset.tab));
+    const secundarios=[...nav.querySelectorAll('[data-tab]')].filter(b=>(movil||b.dataset.tab!=='tarifas')&&!['cargar','pedidos','reparto'].includes(b.dataset.tab));
     const iconos={pagos:'wallet',notas:'notebook-pen'};
     for(const b of secundarios){
       const nombre=iconos[b.dataset.tab];

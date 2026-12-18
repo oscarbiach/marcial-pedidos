@@ -269,7 +269,10 @@ test('bonificaciones en la ruedita, ganancia sobre costo y ficha de consulta',as
  await expect(row.locator('[data-col=caja]')).toBeChecked();
  await box.locator('[data-general]').click();
  await expect(box.locator('.bc-titulo h3')).toHaveText('General');
+ await page.locator('#adminBtn').click();
  await page.locator('#adm-tab-clientes').click();
+ await page.locator('#adm-cli-lista .adm-fila').filter({hasText:'Almacén del Centro'}).first().click();
+ await page.locator('[data-vista-ficha=acuerdos]').click();
  await expect(page.locator('#adm-cli-bonificaciones')).toContainText('9.945,00');
  await page.locator('#adm-cli-con-bonif').check();
  await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);
@@ -928,5 +931,27 @@ test('bonificaciones filtra la lista inicial y abre la planilla completa desde e
  await p.setViewportSize({width:390,height:844});await shot(p,'bonif-planilla-movil');
  await d.getByText(/La Esquina/).click();await expect(lista).toHaveValue('c2');
  await expect(box.locator('.bc-titulo h3')).toHaveText('La Esquina');
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+test('Precios en pantalla completa conserva la edición de bonificaciones',async({browser})=>{
+ const p=await abrir(browser,setup(),'Oscar',{width:1360,height:768});
+ await p.evaluate(()=>{sb.auth.getSession=async()=>({data:{session:{access_token:'test',user:{id:'oscar'}}}});});
+ await p.route('https://script.google.com/**',r=>r.fulfill({json:{ok:true,datos:{productos:Array.from({length:16},(_,i)=>({identidad:{codigo:'P'+i,nombre:'Queso '+i,rubro:'Lácteos'},base:true,medida:'kg',version:'v'+i,precios:{costo:800,margen:20,venta:1000},bloqueados:{}})),origen:'1'}}}));
+ await p.locator('#pcNav [data-tab=tarifas]').click();
+ await expect(p.locator('#adm-precios')).toBeVisible();
+ await expect(p.locator('#adminPanel')).toBeHidden();
+ await expect(p.locator('#pe-list')).toContainText('Queso 0');
+ await shot(p,'lista-pantalla');
+ await p.locator('[data-tar=bonificaciones]').click();
+ const campo=p.locator('#adm-bonificaciones [data-col=bonif]').first();
+ await campo.fill('13');
+ await p.locator('[data-tar=precios]').click();
+ await p.locator('[data-tar=bonificaciones]').click();
+ await expect(campo).toHaveValue('13');
+ for(const width of [1360,1440,1920,390]){
+  await p.setViewportSize({width,height:768});
+  expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ }
  expect(p.errors).toEqual([]);await p.close();
 });

@@ -20,7 +20,7 @@
 .pe-number span { padding-left:7px; color:var(--m-tinta-2); font-size:12px; }
 .pe-number input { width:100%; min-width:0; height:36px; padding:7px; border:0; border-radius:6px; background:transparent; color:var(--m-tinta); font:500 13px var(--m-fuente); text-align:right; font-variant-numeric:tabular-nums; }
 .pe-number:focus-within { border-color:var(--m-marino-800); box-shadow:var(--m-foco); }
-#admin-modal .pe-number input:focus-visible { box-shadow:none; }
+:is(#admin-modal,#tab-tarifas) .pe-number input:focus-visible { box-shadow:none; }
 .pe-number:has(input:disabled) { background:#f1f3f5; border-color:transparent; }
 .pe-number input:disabled { color:#626c79; }
 .pe-list td.pe-publish { text-align:center; }
@@ -96,7 +96,7 @@
 
 #adm-precios .pe-modes button[data-pe=batch]{background:#186151;color:white;margin-left:12px}
 #adm-precios .pe-modes button[data-source][aria-pressed=true]{background:white;color:#145444;box-shadow:0 1px 4px #16382922}
-#admin-modal .pe-batch{margin:auto;padding:20px;border:0;border-radius:18px;width:min(1050px,95vw);max-height:94dvh;box-sizing:border-box;color:#193d33;background:white}
+:is(#admin-modal,#tab-tarifas) .pe-batch{margin:auto;padding:20px;border:0;border-radius:18px;width:min(1050px,95vw);max-height:94dvh;box-sizing:border-box;color:#193d33;background:white}
 .pe-batch::backdrop{background:#0d26396b}
 .pe-batch[open]{display:flex;flex-direction:column;gap:12px}
 .pe-batch :is(header,footer,.pe-filters,.pe-pick){display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -109,12 +109,12 @@
 .pe-batch section label:not(:has(input)){grid-template-columns:1.25fr 1fr 1fr}
 .pe-batch section label:has(:checked){background:#eaf7f0}
 .pe-batch section small{display:block;color:#557469}
-#admin-modal .pe-batch input[type=checkbox]{width:20px;height:20px;accent-color:#186151;cursor:pointer}
-#admin-modal .pe-filters :is(input,select){padding:8px;border:1px solid #b8d3c4;border-radius:8px;min-width:0;max-width:100%;height:42px;font:inherit}
+:is(#admin-modal,#tab-tarifas) .pe-batch input[type=checkbox]{width:20px;height:20px;accent-color:#186151;cursor:pointer}
+:is(#admin-modal,#tab-tarifas) .pe-filters :is(input,select){padding:8px;border:1px solid #b8d3c4;border-radius:8px;min-width:0;max-width:100%;height:42px;font:inherit}
 .pe-filters input[type=search]{flex:1 1 200px}
 .pe-filters input[inputmode]{width:92px}
 @media(max-width:720px){
- #admin-modal .pe-batch{padding:12px;gap:8px}
+ :is(#admin-modal,#tab-tarifas) .pe-batch{padding:12px;gap:8px}
  .pe-batch section label,.pe-batch section label:not(:has(input)){grid-template-columns:1fr 1fr;gap:6px;font-size:13px}
  .pe-batch section label span:first-of-type{grid-column:1/-1}
  .pe-batch section input{grid-column:1/-1}
@@ -122,11 +122,11 @@
  .pe-modes{flex-wrap:wrap}
 }
 
-#admin-modal .pe-amount{width:100%;background:#edf7f1;color:#185a45;padding:9px 3px;border-radius:8px;border:1px solid #bdd6cc;cursor:pointer;font:650 14px var(--m-fuente)}
-#admin-modal .pe-amount:hover{background:#d7efdf;border-color:#489274}
-#admin-modal .pe-quick{width:min(560px,95vw);padding:22px;gap:17px}
+:is(#admin-modal,#tab-tarifas) .pe-amount{width:100%;background:#edf7f1;color:#185a45;padding:9px 3px;border-radius:8px;border:1px solid #bdd6cc;cursor:pointer;font:650 14px var(--m-fuente)}
+:is(#admin-modal,#tab-tarifas) .pe-amount:hover{background:#d7efdf;border-color:#489274}
+:is(#admin-modal,#tab-tarifas) .pe-quick{width:min(560px,95vw);padding:22px;gap:17px}
 .pe-quick .pe-filters label{display:grid;flex:1;min-width:120px;gap:6px;font-size:13px}
-#admin-modal .pe-quick .pe-filters input{width:100%;box-sizing:border-box;font-size:16px}
+:is(#admin-modal,#tab-tarifas) .pe-quick .pe-filters input{width:100%;box-sizing:border-box;font-size:16px}
 .pe-preview{background:#e9f6ef;border-radius:10px;padding:14px;display:grid;gap:4px;font-size:13px}
 .pe-preview strong{font-size:19px;color:#126247}
 .pe-quick section article{padding:10px 14px;border-bottom:1px solid #d7e6de;font-size:14px}
