@@ -37,3 +37,109 @@
 @media(max-width:700px){#vj .par,#rv-raiz .rv-board{grid-template-columns:1fr}#vj .barra>div{gap:2px}#vj .barra button,#vj .vj-head button{font-size:14px;padding:8px}#vj .salida{align-items:start;flex-direction:column;gap:3px}#vj .foco{margin:4px auto}#vj .foco .producto-check{padding:10px;font-size:17px}#vj .orden{flex-wrap:wrap}#vj .flechas{margin-left:auto}}
 
 #rv-raiz .rv-opciones summary{font-size:14px;color:#536a80;padding:10px 0;cursor:pointer}#rv-raiz .rv-opciones{margin-top:6px}#vj .otros summary{font-weight:500}#vj .producto b{margin-bottom:4px}
+
+/* Las acciones se mantienen en el mismo orden en cada puesto. */
+#vj{--ink:#112e4b;--azul:#184fc6;--verde:#007456;--linea:#d6e1eb;scroll-margin-top:76px}
+#vj.operar{max-width:780px}
+#vj .vj-head{padding:2px 0 8px;background:none;gap:10px}
+#vj .vj-head strong{font-size:17px;font-weight:720}
+#vj .vj-head .soft{font-size:16px;padding-inline:4px}
+#vj-herr,#vj .cap,#vj .destino,#vj .okfoto,#vj .zona,#vj .zona span,#vj .itinerario li{display:flex;align-items:center;gap:10px}
+#vj .accion{position:relative;display:flex;justify-content:center;align-items:center;gap:12px;min-height:68px;line-height:1.18;font-size:21px;font-weight:730;border:1px solid transparent;border-radius:16px;letter-spacing:-.25px;margin:12px 0 0;padding:15px 18px;color:white;background:var(--verde);box-shadow:inset 0 -3px #0001;cursor:pointer;text-align:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#vj svg{flex:none;display:inline-block;vertical-align:middle}
+#vj .accion.blue{background:var(--azul)}
+#vj .accion.pale{background:#eaf1ff;color:#164698;border-color:#bdd2f7}
+#vj .accion.amber{background:#fff2d7;color:#804409;border-color:#f4d393}
+#vj .accion.plain{background:transparent;color:#3e5770;box-shadow:none}
+#vj .accion:active{transform:scale(.99)}
+#vj .accion:focus-visible,#vj .take:focus-within,#vj .salida:focus-visible{outline:3px solid #ec8800;outline-offset:3px}
+#vj .take input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#vj .cap .accion,#vj .vj-head .accion,#vj .accion.switch{min-height:48px;font-size:16px;width:auto;gap:8px;margin:0;padding:10px 16px;border-radius:13px}
+#vj .accion.switch{margin:10px auto}
+#vj .vj-head .accion svg,#vj .cap .accion svg{width:20px}
+#vj .vj-head .plain{padding-inline:6px}
+#vj.operar #vj-main{padding-top:0}
+#vj .prueba{width:fit-content;background:#ffefc2;border-radius:8px;padding:5px 12px;margin:0 auto 10px;font-size:13px;color:#744000}
+#vj .guia,#vj .caja{--zone:#0a645e;--tint:#e1f5ed;background:white;border-radius:24px;box-shadow:0 10px 32px #102e4a0c,0 1px 4px #102e4a0a;border:1px solid var(--linea);overflow:hidden}
+#vj .guia.frio,#vj .guia.camino{--zone:#104cac;--tint:#e4efff}
+#vj .guia.secos,#vj .guia.espera{--zone:#884306;--tint:#fff0d0}
+#vj .guia.freezer,#vj .guia.control{--zone:#5643a9;--tint:#eeeaff}
+#vj .guia.carga{--zone:#164166;--tint:#e8f1f7}
+#vj .zona{justify-content:space-between;background:var(--tint);color:var(--zone);padding:18px clamp(18px,4vw,36px);font-weight:750;font-size:19px}
+#vj .zona b{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+#vj .tarea,#vj .caja{padding:clamp(20px,4vw,36px)}
+#vj .tarea h2,#vj .caja h2{font-size:clamp(28px,4.7vw,39px);font-weight:790;letter-spacing:-.035em;color:var(--ink);line-height:1.09;margin:0 0 20px;text-wrap:balance}
+#vj .tarea h3,#vj .caja h3{font-size:23px;color:var(--ink);margin-top:18px}
+#vj .tarea p,#vj .caja p{font-size:18px;line-height:1.38;margin:10px 0}
+#vj .guia small,#vj .caja small{font-size:16px;margin:10px 0}
+#vj .destino{font-weight:685;font-size:21px;line-height:1.3;color:#3d5770;gap:7px}
+#vj .mercaderia{border:1px solid #dee6ee;background:#f5f8fb;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px 20px;margin:20px 0;padding:24px 20px;border-radius:17px;color:var(--ink);font-weight:700;line-height:1.16;letter-spacing:-.5px;font-size:clamp(23px,3.6vw,31px)}
+#vj .mercaderia b{color:var(--zone);font-size:clamp(22px,3.5vw,29px);max-width:9em;font-weight:780}
+#vj .mercaderia div{border-left:2px solid #d4dfea;padding-left:20px}
+#vj .mercaderia em{grid-column:1/-1;font-style:normal;font-size:20px;color:#355573}
+#vj .okfoto{color:#00694a;font-weight:650;margin:12px 0;gap:6px}
+#vj .instruccion{border-left:4px solid #e19820;padding:8px 14px;background:#fff6df}
+#vj .secundarias{display:flex;gap:12px}
+#vj .secundarias .accion{flex:1;min-height:56px;font-size:18px;padding:12px 8px;gap:8px}
+#vj .secundarias .accion svg{width:21px}
+#vj .guia .go,#vj .guia .take.blue{font-size:24px;min-height:78px}
+#vj .pagos>div{display:grid;gap:8px;grid-template-columns:repeat(2,1fr)}
+#vj .pagos button{font-size:17px;margin:0;min-height:64px;gap:6px;padding:10px}
+#vj .pagos button[aria-pressed=true]{background:var(--azul);color:white;border-color:var(--azul);box-shadow:inset 0 0 0 2px white,0 0 0 2px var(--azul)}
+#vj .recaudado{padding:18px 0;margin:16px 0;border-block:1px solid var(--linea);font-size:16px;font-weight:600;color:#415b72}
+#vj .recaudado b{display:block;font-size:32px;color:var(--ink);line-height:1.2;margin-top:4px}
+#vj .tarea .indicacion{text-align:center;font-size:16px;margin-top:18px;color:#415b72}
+#vj .salida{padding:18px;border-radius:15px;border-left-color:var(--azul)}
+#vj .salida span:last-child{color:var(--azul)}
+#vj .visor{isolation:isolate;height:clamp(190px,34vh,400px);border-radius:16px;background:#e6edf3;margin:12px 0;overflow:hidden;display:block}
+#vj #vj-chico{height:clamp(142px,23vh,260px)}
+#vj .visor img{width:auto;max-width:none}
+#vj .visor a{min-height:0;width:auto;display:inline;padding:0;background:transparent;font:inherit;color:#104cac}
+#vj .visor .leaflet-control-zoom a{display:block;background:white;font-size:19px;width:32px}
+#vj .marca-vj{background:#164ec5;color:white;border:2px solid white;border-radius:50%;font:bold 15px/1 system-ui;display:grid;place-items:center;box-shadow:0 1px 6px #162d4850}
+#vj .marca-vj.pasada{background:#007456}
+#vj .marca-vj.actual{background:#ffb530;color:#182e41;box-shadow:0 0 0 6px #faa81250}
+#vj .marca-vj.base{background:var(--ink)}
+#vj-panel{position:fixed;inset:0;box-sizing:border-box;width:min(620px,94vw);max-width:94vw;height:fit-content;max-height:90vh;max-height:90dvh;padding:0;margin:auto;border:none;border-radius:21px;overflow:auto;overscroll-behavior:contain;background:white;color:#112e4b;box-shadow:0 18px 72px #0a263d45}
+#vj-panel::backdrop{background:#091d33a8}
+#vj .cap{position:sticky;z-index:4;top:0;justify-content:space-between;background:white;padding:10px 16px;border-bottom:1px solid #dbe4ed}
+#vj .cap h2{font-size:22px}
+#vj .panel-body{padding:12px 20px 22px}
+#vj .panel-body .accion{font-size:18px;min-height:56px}
+#vj-dialog-error{position:sticky;top:68px;z-index:5;background:#ffedbd;color:#723d07;font-weight:700;padding:12px}
+#vj .itinerario{margin:12px 0 0;padding:0;list-style:none}
+#vj .itinerario li{padding:12px;border-radius:12px;gap:13px}
+#vj .itinerario .n{flex:none;background:var(--azul)}
+#vj .itinerario .vigente{background:#fff3d8}
+#vj .itinerario .vigente .n{background:#ffb530;color:var(--ink)}
+#vj .itinerario .hecha .n{background:var(--verde)}
+#vj .itinerario small{margin:2px 0}
+#vj .itinerario small:last-child{font-weight:700}
+#vj[aria-busy] #vj-main{opacity:.83}
+#vj[aria-busy] #vj-aviso{position:fixed;top:auto;bottom:12px;left:50%;transform:translateX(-50%);background:#112e4b;color:white;pointer-events:none}
+@media(max-width:620px){
+ #vj .vj-head .accion,#vj .vj-head .soft{font-size:14px;min-height:44px;padding:9px;gap:6px}
+ #vj .vj-head strong{font-size:14px}
+ #vj .vj-head .plain span{position:absolute;clip:rect(0 0 0 0);width:1px;height:1px}
+ #vj .zona{padding:12px 16px;font-size:16px;gap:6px}
+ #vj .zona span{gap:7px}
+ #vj .zona b{font-size:14px;white-space:nowrap}
+ #vj .guia{border-radius:18px}
+ #vj .tarea,#vj .caja{padding:18px 16px}
+ #vj .tarea h2,#vj .caja h2{font-size:27px;margin:0 0 12px}
+ #vj .destino{font-size:18px}
+ #vj .tarea p{font-size:16px}
+ #vj .mercaderia{display:flex;align-items:flex-start;flex-direction:column;gap:6px;padding:16px;margin:14px 0;font-size:23px}
+ #vj .mercaderia b{max-width:100%;font-size:22px}
+ #vj .mercaderia div{border:none;padding:0}
+ #vj .accion,#vj .guia .go,#vj .guia .take.blue{min-height:58px;font-size:18px;padding:12px;gap:8px;margin-top:10px;border-radius:13px}
+ #vj .secundarias{gap:8px}
+ #vj .secundarias .accion,#vj .pagos button{font-size:15px;padding:10px 6px;gap:6px;min-height:54px}
+ #vj .pagos button{margin:0}
+ #vj .pagos button svg{width:18px}
+ #vj .prueba{font-size:12px}
+ #vj .cap h2{font-size:19px}
+ #vj .panel-body{padding:6px 14px 20px}
+ #vj .cap .accion{padding:8px 4px}
+ #vj .recaudado{margin:10px 0;padding:12px 0}
+}
