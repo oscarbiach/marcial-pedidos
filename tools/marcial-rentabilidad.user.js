@@ -1,0 +1,105 @@
+// ==UserScript==
+// @name         Marcial – Rentabilidad Dubix
+// @namespace    https://github.com/oscarbiach
+// @version      1.0.0
+// @description  Calcula el margen de venta en Dubix con una planilla de costos autorizada.
+// @match        https://app.dubix.com.ar/*
+// @run-at       document-idle
+// @noframes
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_xmlhttpRequest
+// @grant        GM_registerMenuCommand
+// @connect      docs.google.com
+// @connect      googleusercontent.com
+// @connect      accounts.google.com
+// @updateURL    https://raw.githubusercontent.com/oscarbiach/marcial-pedidos/main/tools/marcial-rentabilidad.user.js
+// @downloadURL  https://raw.githubusercontent.com/oscarbiach/marcial-pedidos/main/tools/marcial-rentabilidad.user.js
+// ==/UserScript==
+
+(function(){
+(function(g){
+'use strict';
+const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+function num(s){if(typeof s==='number')return Number.isFinite(s)?s:null; s=String(s??'').trim().replace(/[$%\s]/g,'');if(!s||s==='-')return null;if(s.includes(',')){s=s.replace(/\./g,'').replace(',','.')}else if(/^[-+]?\d{1,3}(\.\d{3})+$/.test(s)){s=s.replace(/\./g,'')}if(!/^[-+]?\d+(\.\d+)?$/.test(s))return null;const n=Number(s);return Number.isFinite(n)?n:null}
+function sheetNum(s){if(typeof s==='number')return Number.isFinite(s)?s:null;const t=String(s??'').trim().replace(/[$\s]/g,'');if(!/^[-+]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(t))return null;const n=Number(t.replace(/,/g,''));return Number.isFinite(n)?n:null}
+function csv(s){const out=[];let row=[],cell='',q=false; s=String(s).replace(/^\uFEFF/,'');for(let i=0;i<s.length;i++){const c=s[i];if(q){if(c==='"'&&s[i+1]==='"'){cell+='"';i++}else if(c==='"')q=false;else cell+=c}else if(c==='"'){q=true}else if(c===','){row.push(cell);cell=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;row.push(cell);out.push(row);row=[];cell=''}else cell+=c}if(row.length||cell){row.push(cell);out.push(row)}return out}
+function catalog(rows){const map={};for(const r of rows){const code=norm(r[0]),name=String(r[1]??'').trim(),net=sheetNum(r[7]),gross=sheetNum(r[8]);if(!code||!name||(!Number.isFinite(net)&&!Number.isFinite(gross)))continue;if(!/^([A-Z0-9][A-Z0-9 ._/-]{0,39})$/.test(code))continue;const item={code,name,net,gross};if(map[code]&&(map[code].net!==net||map[code].gross!==gross))map[code]={ambiguous:true,code};else if(!map[code])map[code]=item}return map}
+function calc(lines,cat,basis='gross',discount=0){let revenue=0,cost=0,missing=[],known=0;let items=lines.map(l=>{const item=cat[norm(l.code)],unit=item&&!item.ambiguous?item[basis]:null;const amount=basis==='net'?l.gross/(1+l.vat/100):l.gross;if(!Number.isFinite(amount)||!Number.isFinite(l.qty)||l.qty<=0||!Number.isFinite(unit)||unit<=0){missing.push(l.code||l.name||'Sin código');return {...l,margin:null}}const sales=amount*(1-discount),c=unit*l.qty;revenue+=sales;cost+=c;known++;return {...l,revenue:sales,cost:c,profit:sales-c,margin:sales>0?(sales-c)/sales*100:null}});return {revenue,cost,profit:revenue-cost,margin:revenue>0?(revenue-cost)/revenue*100:null,known,missing,items,complete:lines.length>0&&missing.length===0}}
+function status(profit,margin,threshold){return !Number.isFinite(profit)||!Number.isFinite(margin)?'unknown':profit<0?'red':margin<threshold?'orange':'green'}
+g.MarcialCore={norm,num,sheetNum,csv,catalog,calc,status};
+})(globalThis);
+
+
+let running;
+const CACHE='marcial.catalog.v2';
+const SHEET='marcial.sheet';
+function localSettings(){return {...GM_getValue(CACHE,{}),basis:'gross',threshold:10}}
+function setSheet(){
+ const current=GM_getValue(SHEET,'');
+ const value=prompt('Pegá el enlace de la planilla de costos de Google Sheets (pestaña 1). Debés tener permiso de lectura.',current);
+ if(value===null)return false;
+ const m=value.trim().match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/|$)/);
+ if(!m){alert('El enlace no corresponde a una planilla de Google Sheets.');return false;}
+ GM_setValue(SHEET,'https://docs.google.com/spreadsheets/d/'+m[1]+'/edit');
+ GM_setValue(CACHE,{catalog:{},syncedAt:0,catalogVersion:2});
+ return true;
+}
+GM_registerMenuCommand('Configurar planilla de costos',()=>{if(setSheet())location.reload()});
+function getCsv(url){return new Promise((resolve,reject)=>GM_xmlhttpRequest({method:'GET',url,anonymous:false,nocache:true,timeout:20000,onload:r=>{if(r.status!==200||/^\s*<!?html/i.test(r.responseText)||/<title>.*Sign in/i.test(r.responseText))reject(Error('Google no permitió leer la planilla. Iniciá sesión con una cuenta autorizada.'));else resolve(r.responseText)},onerror:()=>reject(Error('No hay conexión con Google Sheets.')),ontimeout:()=>reject(Error('Google tardó demasiado en responder.'))}))}
+async function loadCosts(force){
+ const cache=localSettings(),sheet=GM_getValue(SHEET,'');
+ if(!sheet)return {...cache,syncError:'Configurá el enlace privado de costos.'};
+ if(!force&&cache.catalogVersion===2&&cache.catalog&&Date.now()-cache.syncedAt<300000)return cache;
+ if(running)return running;
+ running=(async()=>{try{
+  const id=sheet.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)\/edit$/)?.[1];
+  if(!id)throw Error('Enlace inválido. Configurá nuevamente la planilla.');
+  const t=await getCsv('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid=0');
+  const catalog=MarcialCore.catalog(MarcialCore.csv(t));
+  if(Object.keys(catalog).length<10)throw Error('La pestaña 1 no tiene la estructura esperada.');
+  const result={catalog,catalogVersion:2,syncedAt:Date.now(),source:'Google Sheets',syncError:''};
+  GM_setValue(CACHE,result);return {...result,basis:'gross',threshold:10};
+ }catch(e){return {...cache,syncError:String(e.message||e)}}finally{running=null}})();return running;
+}
+
+(()=>{'use strict';const C=MarcialCore;let settings={basis:'gross',threshold:10,catalog:{},syncedAt:0},host,shadow,collapsed=false,last='',lastSync=0,pos=null;const ars=n=>Number.isFinite(n)?new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:2,maximumFractionDigits:2}).format(n):'—';const pct=n=>Number.isFinite(n)?n.toLocaleString('es-AR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%':'—';
+const money=/\$\s*[-\d.,]+/g,qtyRe=/^\s*([-\d.,]+)\s*\[[^\]]+\]\s*$/;const visible=e=>e?.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
+function parts(e){const list=[];const walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT,{acceptNode(n){if(n.nodeType===1){if(n.matches('script,style,[aria-hidden=true],button,svg'))return NodeFilter.FILTER_REJECT;if(n.matches('input,select'))return NodeFilter.FILTER_ACCEPT;return NodeFilter.FILTER_SKIP}return n.textContent.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_SKIP}});let n;while(n=walker.nextNode()){let t=n.nodeType===1?n.value:n.textContent;for(const s of String(t??'').split(/\n/)){if(s.trim())list.push(s.trim())}}return list}
+function parseTextRow(text,code){
+ const t=text.replace(/[\u200b\u200e\u200f\u00ad]/g,'').replace(/\s+/g,' ').trim();
+ if(t.length>1000||!C.norm(t).startsWith(code+' '))return null;
+ const m=t.slice(code.length).trim().match(/^(.+?)\s+([0-9][0-9.,]*)\s*\[\s*([^\]]+)\s*\]\s*\$\s*([0-9.,]+)\s*([0-9.,]+)\s*%\s*([0-9.,]+)\s*%\s*\$\s*([0-9.,]+)$/i);
+ if(!m)return null;
+ const qty=C.num(m[2]),vat=C.num(m[6]),gross=C.num(m[7]);
+ if(qty>0&&Number.isFinite(gross)&&Number.isFinite(vat))return {code,name:settings.catalog[code]?.name||m[1],qty,vat,gross};
+ return null;
+}
+function visibleRows(t){
+ const segment=t.match(/Precio\s+Unit\.\s+Bonif\.\s+Al[ií]c\.\s+IVA\s+Subtotal\s+([\s\S]*?)Subtotal\s+ítems/i);
+ if(!segment)return [];
+ const lines=segment[1].split(/\n+/).map(x=>x.replace(/[\u200b\u200e\u200f\u00ad]/g,'').trim()).filter(Boolean);
+ const rows=[];
+ for(let i=0;i<lines.length;i++){
+  const code=C.norm(lines[i]);
+  if(!(settings.catalog[code]||/^PROD[- ]?[0-9]+$/.test(code)))continue;
+  for(let j=i+1;j<=Math.min(i+12,lines.length);j++){
+   const row=parseTextRow(lines.slice(i,j).join(' '),code);
+   if(row){rows.push(row);break}
+  }
+ }
+ return rows;
+}
+function parseCandidate(e,anchor){const alt=parseTextRow(e.innerText||"",C.norm(anchor.textContent));if(alt)return {...alt,el:e};let p=parts(e);if(p.length<5||p.length>30)return null;const code=C.norm(anchor.textContent);let qidx=p.findIndex(s=>qtyRe.test(s)),qmatch=qidx>=0?p[qidx].match(qtyRe):null;if(!qmatch){qidx=p.findIndex((s,i)=>/^\d[\d.,]*$/.test(s)&&/^\[[^\]]+\]$/.test(p[i+1]||''));if(qidx>=0)qmatch=[null,p[qidx]]}if(!qmatch)return null;const joined=p.slice(qidx+1).join(' '),mon=joined.match(money)||[],rates=joined.match(/[-\d.,]+\s*%/g)||[];if(mon.length!==2||rates.length!==2)return null;const qty=C.num(qmatch[1]),vat=C.num(rates[1]),gross=C.num(mon[1]);if(!(qty>0)||!Number.isFinite(gross)||!Number.isFinite(vat))return null;return {code,name:settings.catalog[code]?.name||p.slice(1,qidx).join(' ')||code,qty,vat,gross,el:e}}
+function findRows(){const arr=[],seen=new Set();const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=tw.nextNode()){let t=C.norm(n.textContent);if(!t||t.length>40||!(settings.catalog[t]||/^PROD[- ]?[0-9]+$/.test(t)))continue;let a=n.parentElement;if(!visible(a))continue;for(let e=a,i=0;e&&e!==document.body&&i<8;e=e.parentElement,i++){let r=parseCandidate(e,a);if(r){if(!seen.has(e)){arr.push(r);seen.add(e)}break}}}return arr}
+function extractTotal(t){const m=t.match(/Subtotal\s+ítems\s*\$\s*([-\d.,]+)/i);return m?C.num(m[1]):null}
+function extractDiscount(t){const m=t.match(/Bonificaci[oó]n general\s*(?:Porcentaje|Importe|%|\$|[−\d.,\s-])*?\$\s*([-\d.,]+)/i);return m?C.num(m[1]):null}
+function getOrder(){const t=document.body.innerText;if(!/Subtotal\s+ítems/i.test(t)||!/Bonificaci[oó]n general/i.test(t)||!/Precio Unit\./i.test(t))return null;const total=extractTotal(t),discount=extractDiscount(t);let rows=findRows();const expected=t.match(/Detalles\s+(\d+)\s+[íi]tems?/i),count=expected?+expected[1]:null;const alternate=visibleRows(t);const matches=rs=>total!==null&&Math.abs(total-rs.reduce((s,r)=>s+r.gross,0))<=Math.max(1,total*0.0001)&&(count===null||count===rs.length);if(!matches(rows)&&matches(alternate))rows=alternate;const rowTotal=rows.reduce((s,r)=>s+r.gross,0);let issues=[];if(total===null)issues.push('No se pudo verificar el subtotal.');else if(Math.abs(total-rowTotal)>Math.max(1,total*0.0001))issues.push('Hay renglones o cambios todavía sin interpretar.');if(count!==null&&count!==rows.length)issues.push('No se reconocieron todos los renglones.');if(discount===null&&total>0)issues.push('No se pudo verificar la bonificación general.');if(discount!==null&&total>0&&(discount<0||discount>total))issues.push('Bonificación general inválida.');const ratio=total>0&&discount!==null?discount/total:0;return {total,discount,rows,issues,ratio}}
+function make(){host=document.createElement('div');host.id='marcial-profit-overlay';host.style.cssText='position:fixed;right:18px;bottom:82px;z-index:2147483640;width:310px;max-width:calc(100vw - 28px);';shadow=host.attachShadow({mode:'open'});shadow.innerHTML=`<style>:host{font:13px system-ui;color:#17243c}*{box-sizing:border-box}section{background:#fff;border:1px solid #b8c4d6;border-radius:14px;box-shadow:0 8px 30px #11224030;overflow:hidden}header{background:#132b55;color:white;padding:11px 12px;display:flex;align-items:center;gap:8px;cursor:grab;user-select:none;font-weight:650}header span{flex:1}button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit;padding:3px 6px}.inside{padding:12px}.big{font-size:25px;font-weight:750;letter-spacing:-.5px}.small{font-size:11px;color:#62718a}.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0}.amount{text-align:right;font-weight:650;font-variant-numeric:tabular-nums}.red{color:#b91c1c}.orange{color:#b45309}.green{color:#15803d}.unknown{color:#64748b}.risk{padding:8px;background:#fff7ed;color:#9a3412;border-radius:7px;margin:7px 0;font-size:11px}.sub{border-top:1px solid #e2e8f0;margin-top:8px;padding-top:8px;max-height:150px;overflow:auto}.foot{border-top:1px solid #e2e8f0;margin-top:7px;padding-top:7px;display:flex;justify-content:space-between;align-items:center;gap:4px}.foot button{color:#2457a5;text-decoration:underline}.off{display:none}</style><section><header><span>MARCIAL · RENTABILIDAD</span><button id="min" aria-label="Minimizar">−</button></header><div class="inside" id="body"></div></section>`;document.body.appendChild(host);const head=shadow.querySelector('header');shadow.querySelector('#min').onclick=()=>{collapsed=!collapsed;shadow.querySelector('#body').classList.toggle('off',collapsed);shadow.querySelector('#min').textContent=collapsed?'+':'−'};head.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;head.setPointerCapture(e.pointerId);let r=host.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;const move=e=>{host.style.right='auto';host.style.bottom='auto';host.style.left=Math.max(0,Math.min(innerWidth-r.width,e.clientX-dx))+'px';host.style.top=Math.max(0,Math.min(innerHeight-r.height,e.clientY-dy))+'px'};head.addEventListener('pointermove',move);head.addEventListener('pointerup',()=>head.removeEventListener('pointermove',move),{once:true})})}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function render(){let order=getOrder();if(!order){if(host)host.style.display='none';return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;let lead=valid?ars(result.profit):'—';let cls=valid?C.status(result.profit,result.margin,settings.threshold):'unknown';const html=`<div class="small">GANANCIA BRUTA · ${settings.basis==='gross'?'CON IVA':'SIN IVA'}</div><div class="big ${cls}">${lead}</div><div class="row"><span>Venta de mercadería</span><span class="amount">${valid?ars(result.revenue):'—'}</span></div><div class="row"><span>Costo de mercadería</span><span class="amount">${valid?ars(result.cost):'—'}</span></div><div class="row"><span>Margen sobre venta</span><span class="amount ${cls}">${valid?pct(result.margin):'—'}</span></div>${issues.length?`<div class="risk">${issues.map(esc).join('<br>')}</div>`:''}${order.total===0?'Agregá productos para calcular.':''}<div class="sub">${result.items.map(it=>`<div class="row"><span>${esc(it.name)}</span><span class="amount ${(valid?C.status(it.profit,it.margin,settings.threshold):'unknown')}">${ars(it.profit)}</span></div>`).join('')}<div class="small">${result.known}/${order.rows.length} renglones con costo</div></div><div class="foot"><span class="small">${settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar'} · ${settings.source||'Google Sheets'}</span><button id="config" title="Configurar enlace de la planilla">Configurar</button><button id="sync">Actualizar</button></div>`;if(last!==html){shadow.querySelector('#body').innerHTML=html;shadow.querySelector('#sync').onclick=()=>sync(true);shadow.querySelector('#config').onclick=()=>{if(setSheet()){settings={...settings,catalog:{},syncedAt:0,syncError:''};sync(true)}};last=html}if(Date.now()-lastSync>60000)sync(false)}
+async function sync(force){lastSync=Date.now();try{let r=await loadCosts(force);settings={...settings,...r};render()}catch(e){settings.syncError=String(e);render()}}
+settings={...settings,...localSettings()};if(settings.catalogVersion!==2){settings.catalog={};settings.syncedAt=0}render();setInterval(render,500);document.addEventListener('input',()=>setTimeout(render,50),true);document.addEventListener('change',()=>setTimeout(render,50),true);
+})();
+
+})();
