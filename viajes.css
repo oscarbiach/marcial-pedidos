@@ -35,3 +35,5 @@
 #vj .prueba{color:#825000;text-align:center;font-size:14px;font-weight:700;padding:6px}
 #vj .foco p{font-size:19px}#vj .vj-head{background:#edf2f6;color:#17344d}#vj .vj-head button{background:transparent}
 @media(max-width:700px){#vj .par,#rv-raiz .rv-board{grid-template-columns:1fr}#vj .barra>div{gap:2px}#vj .barra button,#vj .vj-head button{font-size:14px;padding:8px}#vj .salida{align-items:start;flex-direction:column;gap:3px}#vj .foco{margin:4px auto}#vj .foco .producto-check{padding:10px;font-size:17px}#vj .orden{flex-wrap:wrap}#vj .flechas{margin-left:auto}}
+
+#rv-raiz .rv-opciones summary{font-size:14px;color:#536a80;padding:10px 0;cursor:pointer}#rv-raiz .rv-opciones{margin-top:6px}#vj .otros summary{font-weight:500}#vj .producto b{margin-bottom:4px}

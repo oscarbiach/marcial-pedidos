@@ -196,17 +196,20 @@
     const fecha = etiquetaFecha(p.fechaEntrega);
     const abre=(opera()||soloFotos())&&['preparando','listo'].includes(e) || (mateo()&&e==='por_preparar');
     const remitoEditable=['preparando','listo'].includes(e)&&remito(p);
+    const accionesRemito=`${remitoEditable?`<button data-rv="marcar-remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" class="rv-remito-toggle" ${busy||!S.ready||S.error?'disabled':''}>${icono(p.remitoHecho?'check':'file-text')}${p.remitoHecho?'Remito hecho':'Marcar remito hecho'}</button>`:''}`;
+    const extras=`${!envia()||e==='listo'?'':Turnos.selector(p,busy||!S.ready||!!S.error)}${(v4()?!mateo()&&PuestosMarcial.accion('pedido.editar'):envia())&&e!=='pendiente'?`<button data-rv="editar" data-id="${esc(p.id)}">Editar pedido</button>`:''}${e!=='listo'?accionesRemito:''}`.trim();
     return `<article class="rv-card${!navigator.onLine||S.error||busy?' rv-no-drag':''}" tabindex="0" data-id="${esc(p.id)}" data-etapa="${e}" aria-label="${esc(p.cliente)} · ${etapas[e]}${abre?' · Tocar para ver el pedido':''}" aria-keyshortcuts="ArrowLeft ArrowRight${abre?' Enter Space':''}" aria-busy="${busy}">
       ${envia()?`<button type="button" class="rv-quitar" data-rv="quitar" data-id="${esc(p.id)}" title="Sacar del reparto" aria-label="Sacar del reparto a ${esc(p.cliente)}" ${busy||!S.ready||S.error?'disabled':''}>${icono('x')}</button>`:''}
       ${!mateo()?`<div class="rv-card-top"><span>${esc(fecha)}</span><span>${esc(p.quien || '')}</span></div>`:''}
       <h3>${esc(p.cliente)}</h3>${e==='listo'&&p.remitoHecho&&!remitoEditable?'<div class="rv-remito-done">✓ Remito hecho</div>':''}
-      ${!envia()||e==='listo'?'':Turnos.selector(p,busy||!S.ready||!!S.error)}
+
       <p class="rv-dir">${esc(p.direccion || 'Sin dirección')}</p>
       <ul>${p.items.map(it=>productoTarjeta(it,e)).join('')}</ul>
       ${p.notas ? `<p class="rv-note ${esReposicion(p)?'nota-reposicion':''}">${esc(p.notas)}</p>` : ''}
-      ${(v4()?!mateo()&&PuestosMarcial.accion('pedido.editar'):envia())&&e!=='pendiente'?`<button data-rv="editar" data-id="${esc(p.id)}">Editar pedido</button>`:''}
+
       ${abre&&soloFotos()?`<button data-rv="fotos" data-id="${esc(p.id)}" ${busy||!S.ready||S.error?'disabled':''}>${icono('camera')} Fotos de productos</button>`:''}
-      ${remitoEditable?`<button data-rv="marcar-remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" class="rv-remito-toggle" ${busy||!S.ready||S.error?'disabled':''}>${icono(p.remitoHecho?'check':'file-text')}${p.remitoHecho?'Remito hecho':'Marcar remito hecho'}</button>`:''}
+      ${e==='listo'?accionesRemito:''}
+      ${extras?'<details class="rv-opciones"><summary>Más opciones</summary>'+extras+'</details>':''}
       ${mateo()&&e==='por_preparar'?`<div class="rv-actions"><button class="rv-primary" data-rv="abrir-armado" data-id="${esc(p.id)}" ${busy||!S.ready||S.error?'disabled':''}>Abrir para armar</button></div>`:''}
       ${(e==='preparando'||(envia()&&e==='por_preparar')) && permiso(e,next) ? `<div class="rv-actions"><button class="rv-primary" data-rv="mover" data-id="${esc(p.id)}" data-to="${next}" ${busy || !S.ready || S.error ? 'disabled' : ''}>${busy ? 'Guardando…' : accion[e] + ' →'}</button></div>` : ''}
     </article>`;
@@ -375,7 +378,7 @@
     const b = e.target.closest('[data-rv]');
     if (!b) {
       const card = e.target.closest('.rv-card');
-      if (card && !e.target.closest('a,input,select,label')) abrirArmado(card.dataset.id);
+      if (card && !e.target.closest('a,input,select,label,summary,details')) abrirArmado(card.dataset.id);
       return;
     }
     if (b.dataset.rv==='viajes') return window.ViajesMarcial.abrir();
@@ -410,7 +413,7 @@
   }
   function down(e) {
     const card = e.target.closest('.rv-card');
-    if (S.drag || !card || e.target.closest('button,input,a,select,label') || e.button !== 0 || !e.isPrimary || S.busy.has(card.dataset.id) || !S.ready || S.error || !navigator.onLine) return;
+    if (S.drag || !card || card.classList.contains('rv-no-drag') || e.target.closest('button,input,a,select,label,summary,details') || e.button !== 0 || !e.isPrimary || S.busy.has(card.dataset.id) || !S.ready || S.error || !navigator.onLine) return;
     const de = etapa(card.dataset.id);
     const mode = e.pointerType === 'touch' ? 'pending' : 'drag';
     if (!permiso(de,siguiente[de]) && !permiso(de,anterior[de])) return;

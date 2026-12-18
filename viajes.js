@@ -28,7 +28,7 @@ function status(s){if(d){ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const tablet=()=>!!(window.matchMedia('(pointer:coarse)').matches||window.innerWidth<=900||navigator.maxTouchPoints>1);
 const trabajo=()=>ok('reparto.armado')&&(driver()||tablet());
 const accionRuta=w=>w.estado==='En la calle'?(trabajo()?'Continuar entregas':'Seguir entregas'):w.estado==='Regreso'?'Rendir':trabajo()?'Continuar':'Ver pedidos';
-let ficha='',turnoVisual='',última='',tipoAnterior='',snap='',vistos=new Map();
+let ficha='',última='',consultando=false;
 function put(t,body,keep=false){
  if(!d)return;mapa?.remove();mapa=null;
  d.dataset.modo=modo;d.classList.toggle('operar',modo==='viaje'&&vista==='trabajo');
@@ -40,8 +40,9 @@ function autoNombre(){
  const count=lista.viajes.filter(w=>w.fecha===fecha&&w.prueba===prueba&&w.estado!=='Cancelado').length;
  return 'Ruta '+(count+1)+' · '+fechaCorta;
 }
-async function listado(auto=false){
+async function listado(auto=false,background=false){
  const data=await rpc({a:'lista',fecha:fecha||undefined});
+ if(background&&(busy||modo!=='lista'||d.querySelector('details[open]')||JSON.stringify(data)===JSON.stringify(lista)))return;
  lista=data;fecha=fecha||lista.hoy;
  modo='lista';vista='';editando=false;h=null;ficha='';ids=[];última='';
  let rutas=lista.viajes.filter(active),reales=rutas.filter(w=>!w.prueba),sinPrueba=reales.filter(w=>w.estado!=='Regreso');
@@ -89,7 +90,7 @@ function preparar(ps){
  const {p,t}=pend.find(x=>x.t.zona===zona),fotos=t.imagenes||[],esFoto=t.pesar&&fotos.length===0;
  const cam='<label class="vj-photo">'+(fotos.length?'Agregar otra pesada':'Sacar foto del peso')+'<input type="file" accept="image/*" capture="environment" data-f="pesada" data-i="'+esc(t.id)+'" data-k="'+esc(p.pedido)+'"></label>';
  const foto=h.prueba?B('simular','Simular foto de balanza',p.pedido,t.id):ok('reparto.foto')?cam:small('Falta permiso para fotografiar. Avisá a oficina.');
- const detalle='<div class="producto">'+desc(t)+'</div>'+(p.notas?'<p>'+esc(p.notas)+'</p>':'');
+ const detalle='<div class="producto">'+desc(t).replace('</b> · ','</b>')+'</div>'+(p.notas?'<p>'+esc(p.notas)+'</p>':'');
  const confirmar=B('separar',zona==='Freezer'?'Reservado en freezer':zona==='Secos'?'Separé '+t.cantidad+' '+t.medida:'Listo · siguiente',p.pedido,t.id);
  return foco(zona+'  ·  '+(tasks.filter(x=>x.t.hecho).length+1)+' de '+tasks.length,p.cliente,
  progreso(tasks.filter(x=>x.t.hecho).length,tasks.length)+detalle+(esFoto?foto:
@@ -131,7 +132,7 @@ function oficina(ps){
 }
 function pintar(keep=false){
  const ps=h.paradas,reg=['Regreso','Rendido'].includes(h.estado),en=h.estado==='En la calle',office=lista.oficina;
- if(!vista)vista=trabajo()||h.prueba&&ok('reparto.armado')||!office&&ok('reparto.armado')?'trabajo':'oficina';
+ if(!vista)vista=trabajo()||!office&&ok('reparto.armado')?'trabajo':'oficina';
  const movil=vista==='trabajo';
  const siguiente=ps.find(p=>!p.resultado);
  let html=h.prueba?'<div class="prueba">PRUEBA · Sin movimiento de mercadería</div>':'';
@@ -139,7 +140,7 @@ function pintar(keep=false){
  if(movil)html+=en&&siguiente?calle(siguiente):telefono(ps);
  else if(en)html+=card('En la calle · '+ps.filter(p=>p.resultado).length+' de '+ps.length,ps.map(p=>line(order(p)+esc(p.cliente)+small(p.resultado|| (p.llegada?'En el domicilio':p===siguiente?'Próxima entrega':'Pendiente'))+(!p.resultado&&office?B('ficha',cobro(p),p.pedido,'','soft'):''))).join(''))+(ficha?oficina(ps):'');
  else html+=oficina(ps);
- if(!ficha&&office&&ok('reparto.armado'))html+=B(movil?'oficina':'operar',movil?'Ver oficina':en?'Continuar entregas':ps.every(p=>p.etapa==='listo'&&p.remito)?'Control y carga':'Preparar pedidos','','','link');
+ if(!movil&&!ficha&&office&&ok('reparto.armado'))html+=B('operar',en?'Continuar entregas':ps.every(p=>p.etapa==='listo'&&p.remito)?'Control y carga':'Preparar pedidos','','','link');
  }
  if(reg||(en&&!movil)){
  let efectivo=ps.reduce((a,p)=>a+(p.pago==='Efectivo'?Number(p.importe):0),0);
@@ -149,6 +150,7 @@ function pintar(keep=false){
  }
  if(!ficha&&(lista.plan||office)){
  let extras=(lista.plan&&h.estado==='Preparando'&&!ps.some(p=>Object.keys(p.cargas).length)?B('reorden','Ordenar con el mapa','','','soft')+(!h.prueba?B('cancelar','Liberar pedidos de esta ruta','','','soft'):''):'')+(h.prueba&&lista.plan?B('reiniciar','Reiniciar prueba','','','soft'):'');
+ if(movil&&!reg&&office)extras=B('oficina','Ver oficina','','','soft')+extras;
  if(extras)html+='<details class="otros"><summary>Opciones de ruta</summary>'+extras+'</details>';
  }
  const actual=[h.id,vista,ficha,h.estado,siguiente?.pedido].join('|');
@@ -248,8 +250,8 @@ async function subir(el){
  if(e!==epoch||h.version!==version)throw Error('Actualizá la ruta antes de repetir la foto');
  return enviar({a:el.dataset.f,k:el.dataset.k,i:el.dataset.i,archivo})
 }
-async function run(fn,silent=false){
- if(busy||!d)return;let e=epoch;busy=true;if(!silent){d.setAttribute('aria-busy','true');status('Procesando…')}
+async function run(fn){
+ if(busy||!d)return;let e=epoch;busy=true;d.setAttribute('aria-busy','true');status('Procesando…');
  try{await fn();if(d&&epoch===e)status('')}catch(err){if(d&&epoch===e)status(err.message||'Sin conexión. Actualizá para comprobar si se guardó.')}finally{if(e===epoch){busy=false;d?.removeAttribute('aria-busy')}}
 }
 function montar(panel){
@@ -275,9 +277,13 @@ function abrir(){if(activeTab!=='reparto')goTab('reparto');else RepartoVivo.volv
 setInterval(async()=>{
  if(!d||document.hidden||busy||!state.pin||activeTab!=='reparto'||modo==='crear'||d.hidden||user!==state.who||document.querySelector('dialog[open],#ap-raiz:not([hidden]),#rc-raiz:not([hidden])'))return;
  if(d.querySelector('input:focus,select:focus,textarea:focus,details[open],img')||[...d.querySelectorAll('input,textarea,select')].some(el=>el.value))return;
- const prev=h?.id;
- if(prev)run(async()=>{const now=await rpc({a:'detalle',v:prev});if(now&&JSON.stringify(now)!==JSON.stringify(h)){h=now;pintar(true)}},true);
- else if(modo==='lista')run(()=>listado(false),true)
+ if(consultando)return;
+ consultando=true;
+ const prev=h;
+ try{
+ if(prev){const now=await rpc({a:'detalle',v:prev.id});if(!busy&&prev===h&&modo==='viaje'&&now&&JSON.stringify(now)!==JSON.stringify(h)&&!d.querySelector('input:focus,select:focus,textarea:focus,details[open]')){h=now;pintar(true)}}
+ else if(modo==='lista')await listado(false,true)
+ }catch{if(!busy&&h===prev)status('Sin actualizar. Revisá la conexión.')}finally{consultando=false}
 },18000);
 let estados={},cuenta='';
 async function actualizarEstados(){
