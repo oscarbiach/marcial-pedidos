@@ -1647,7 +1647,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="calendario.js?v=216"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=209">
 <link rel="stylesheet" href="hoy.css?v=186">
-<link rel="stylesheet" href="administracion-vista.css?v=tar268">
+<link rel="stylesheet" href="administracion-vista.css?v=tar269">
 <link rel="stylesheet" href="pretoma-viva.css?v=1812a">
 <script defer src="pretoma-viva.js?v=1812a"></script>
 </head>
@@ -1855,10 +1855,17 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     <div id="tab-llegadas" class="tab-panel"><section id="cal-proveedores"></section></div>
     <div id="tab-sin-acceso" class="tab-panel"><h2>Sin pantallas disponibles</h2><p>Consultá con administración para revisar tu puesto.</p></div>
     <div id="tab-tarifas" class="tab-panel">
+      <div class="tar-barra">
       <div class="tar-selector" role="group" aria-label="Precios y bonificaciones">
         <button type="button" data-tar="precios" aria-controls="adm-precios"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-file-text"/></svg>Lista de precios</button>
         <button type="button" data-tar="bonificaciones" aria-controls="adm-bonificaciones"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-tag"/></svg>Bonificaciones</button>
       </div>
+      <button type="button" id="tar-consultar" class="adm-btn" aria-haspopup="dialog" hidden><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-search"/></svg>Consultar precios</button>
+      </div>
+      <dialog id="tar-consulta" aria-labelledby="tar-consulta-titulo">
+        <div class="tar-encabezado"><h2 id="tar-consulta-titulo">Consultar precios</h2><button type="button" aria-label="Cerrar consulta"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-x"/></svg></button></div>
+        <div class="tar-resultados"></div>
+      </dialog>
       <section id="adm-precios" aria-label="Lista de precios" hidden></section>
       <section id="adm-bonificaciones" aria-label="Bonificaciones" hidden></section>
     </div>
@@ -3313,6 +3320,9 @@ function setTab(tab) {
   tab=window.PuestosMarcial?.destino(tab) || tab;
   if (tab !== 'mapa') window.RepartoMapa?.cerrar();
   if (!['reparto','mapa'].includes(tab)) window.RutaRepartidor?.cerrar();
+  const consultar=tab==='whatsapp'&&window.Tarifas?.permitido();
+  if(consultar)tab='tarifas';
+  else window.Tarifas?.cerrarConsulta();
   if(activeTab==='comprobantes'&&tab!=='comprobantes')window.Comprobantes?.cerrar();
   activeTab = tab;
   document.body.classList.toggle('tarifas-ancho',tab==='tarifas');
@@ -3358,7 +3368,10 @@ function setTab(tab) {
   if(tab==='bitacora')Bitacora.abrir();
   if(tab==='llegadas')CalendarioProveedores.abrir();
   if(tab==='pagos')ProveedoresPagos.abrir();
-  if(tab==='tarifas')window.Tarifas.abrir();
+  if(tab==='tarifas'){
+    window.Tarifas.abrir();
+    if(consultar)window.Tarifas.consultar();
+  }
   if(tab==='comprobantes')window.Comprobantes?.abrir();
   if(tab==='mapa')RepartoMapa.abrir();
 
@@ -6572,7 +6585,7 @@ function abrirInstalar() {
 <script src="precios-editor.js?v=265"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
 <script src="puestos.js?v=258"></script><script defer src="asistente.js?v=18139"></script>
-<script src="admin.js?v=tar268"></script>
+<script src="admin.js?v=tar269"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=3143165"></script>
 <script src="reparto-fotos.js?v=165"></script>

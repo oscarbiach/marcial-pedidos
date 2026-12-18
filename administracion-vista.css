@@ -265,3 +265,21 @@ body.tarifas-ancho main{max-width:none;padding:12px clamp(12px,1.5vw,28px)}
  .tar-selector button{flex:1;padding:0 4px;gap:4px;font-size:13px}
  #tab-tarifas .bc-contenedor{max-height:none}
 }
+
+/* La consulta se abre sobre la lista sin reemplazar la edición. */
+body.tar-con-listas #pcNav [data-tab="whatsapp"],body.tar-con-listas.seg-visible #bottomNav [data-tab="whatsapp"]{display:none!important}
+.tar-barra{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#tar-consultar{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 17px;color:#146452;border:1px solid #aacdc2;border-radius:11px}
+#tar-consultar:hover{background:#e7f4ef}
+body:has(#tar-consulta[open]){overflow:hidden}
+#tar-consulta{margin:auto;inset:0;padding:0;border:0;background:white;color:#173a34;border-radius:18px;box-shadow:0 24px 80px #081b3452;width:min(1350px,94vw);height:90dvh;max-width:96vw;max-height:94dvh;overflow:hidden}
+#tar-consulta[open]{display:flex;flex-direction:column}
+#tar-consulta::backdrop{background:rgba(12,28,42,.64)}
+.tar-encabezado{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;border-bottom:1px solid #d9e5e0}
+.tar-encabezado h2{margin:0;font-size:22px;letter-spacing:-.025em}
+.tar-encabezado button{display:grid;place-items:center;border:1px solid #d5dfdd;border-radius:50%;background:#f6faf9;color:#25493e;width:38px;height:38px;cursor:pointer}
+.tar-resultados{overflow:auto;overscroll-behavior:contain;flex:1;min-height:0}
+#tar-consulta #wa-precios{border:0;padding:16px 22px;max-width:none}
+#tar-consulta .pr-buscar{position:sticky;top:0;z-index:2;background:white;padding:8px 0 12px}
+@media(min-width:768px){#tar-consulta #pm-panel{top:92px;max-height:calc(90dvh - 182px)}}
+@media(max-width:767px){.tar-barra .tar-selector{width:100%}#tar-consulta #wa-precios,.tar-encabezado{padding:12px}#tar-consultar{min-height:38px}}
