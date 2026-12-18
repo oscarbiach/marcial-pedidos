@@ -78,6 +78,7 @@ async function reader(){
  })().catch(e=>{pdfReader=null;throw e});
  return pdfReader;
 }
+window.MarcialLectorPDF=reader;
 async function miniPDF(blob,box,turn,attach){
  const active=()=>turn===fileTurn&&box.isConnected&&bancoOK();
  try{
@@ -377,7 +378,7 @@ function detail(r){
  a.innerHTML=`<div class="cp-inspect">${original}<div class="cp-info"><div class="line"><h2 class="push">${esc(displayClient(r))}</h2>${status(r)}</div>
  <h2 class="amount">${esc(briefMoney(r))}</h2>
  ${r.revisar&&r.cp_clase!=='duda'&&!r.eliminado_en&&needs.length?(can('editar')?completeInline(needs):'<small>Faltan datos. Necesitás permiso de edición para completarlos.</small>'):''}
- ${r.revisar&&!r.eliminado_en&&can('editar')&&can('confirmar')&&bancoOK()?'<div class="line"><select aria-label="Tipo de movimiento" id="cp-tipo"><option value="">'+(r.cp_clase==='duda'?'Identificar movimiento…':r.cp_clase==='desviado'?'Cobranza desviada':'Cobranza')+'</option><option value="cobro">Cobranza directa</option><option value="desviado">Cobranza desviada</option>'+(window.PuestosMarcial?.permite('pagos.crear')!==false&&window.PuestosMarcial?.visibleTab?.('pagos')!==false?'<option value="pago">Pago a tercero</option><option value="interno">Movimiento interno</option><option value="auto">Detección automática</option>':'')+'</select><button type="button" hidden id="cp-aplicar">Aplicar</button></div>':''}
+ ${r.revisar&&!r.eliminado_en&&can('editar')&&can('confirmar')&&bancoOK()?'<div class="line"><select aria-label="Tipo de movimiento" id="cp-tipo"><option value="">'+(r.cp_clase==='duda'?'Identificar movimiento…':r.cp_clase==='desviado'?'Cobranza desviada':'Cobranza')+'</option><option value="cobro">Cobranza directa</option><option value="desviado">Cobranza desviada</option>'+(window.PuestosMarcial?.permite('pagos.editar')!==false&&window.PuestosMarcial?.permite('pagos.proveedor')!==false&&window.PuestosMarcial?.visibleTab?.('pagos')!==false?'<option value="pago">Pago a tercero</option><option value="interno">Movimiento interno</option><option value="auto">Detección automática</option>':'')+'</select><button type="button" hidden id="cp-aplicar">Aplicar</button></div>':''}
  <div class="line actions">${actions}</div><div class="question"></div>
  <div class="cp-provider" hidden><strong></strong><p></p><div class="line"><button type="button" class="cp-share" disabled>Compartir por WhatsApp</button><button type="button" class="cp-copy">Copiar mensaje</button></div><small role="status"></small></div>
  <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda','transaccion','otros'].includes(k)&&!(k==='chat'&&automatic(r)&&!r.cliente)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
