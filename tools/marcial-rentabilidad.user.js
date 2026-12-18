@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.2.0
+// @version      2.2.1
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -441,8 +441,10 @@ function showBadges(items,usable){
   const palette={green:['#166534','#dcfce7'],orange:['#9a3412','#ffedd5'],red:['#991b1b','#fee2e2'],unknown:['#475569','#e2e8f0']};
   const [fg,bg]=palette[tone];
   const agreement=prefs.deals&&usable?dealBadge(item):'';
-  const label=(known?ars(item.profit)+' · '+pct(item.margin):'Sin margen verificado')+agreement;
+  const compact=String(item.rawName||item.name).length>32;
+  const label=compact&&known?pct(item.margin):(known?ars(item.profit)+' · '+pct(item.margin):'Sin margen verificado')+agreement;
   const title=known?'Ganancia bruta total del renglón, con IVA y bonificaciones':'No se pudo verificar la ganancia del renglón';
+  if(compact&&el.firstChild!==b){el.prepend(b);b.style.marginInline='0 6px'}
   if(b.dataset.label!==label||b.dataset.tone!==tone){
    b.dataset.label=label;b.dataset.tone=tone;
    b.shadowRoot.innerHTML='<style>@media print{:host{display:none!important}}</style><button type="button" aria-label="'+title+': '+label+'" style="display:inline-block;font:600 11px system-ui;line-height:1.4;padding:2px 6px;cursor:pointer;border:none;border-radius:20px;color:'+fg+';background:'+bg+'">'+esc(label)+'</button>';
@@ -569,7 +571,9 @@ function assistant(order,result,ready){
  }};
 }
 
-function render(){let order=getOrder();if(!order){selected=-1;if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.map(x=>x.replace(/^@/,'')).join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;const usable=!order.issues.length&&!stale&&!settings.syncError;
+function render(){let order=getOrder();if(!order){selected=-1;if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo en la planilla. Se excluyen de la venta y la ganancia mostradas: '+result.items.filter(i=>!Number.isFinite(i.cost)).map(i=>i.code.replace(/^@/,'')+' · '+i.name+' ('+ars(i.gross*(1-order.ratio))+')').join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const usable=!order.issues.length&&!stale&&!settings.syncError;
+const partial=usable&&!result.complete&&result.known>0;
+const valid=usable&&result.known>0;
 if(privateView)removeBadges();else showBadges(result.items,usable);
 const eye=shadow.querySelector('#eye'),min=shadow.querySelector('#min');
 eye.title=privateView?'Mostrar importes':'Ocultar importes';eye.setAttribute('aria-pressed',String(privateView));shadow.querySelector('#slash').style.display=privateView?'':'none';
@@ -578,14 +582,15 @@ const panel=privateView?{}:assistant(order,result,!stale&&!settings.syncError);
 const tone=i=>C.status(i.profit,i.margin,settings.threshold),cls=valid?tone(result):'unknown';
 const row=(label,v,c='')=>'<div class="row"><span>'+esc(label)+'</span><span class="amount '+c+'">'+esc(v)+'</span></div>';
 const it=result.items[selected],low=usable&&prefs.checks?result.items.filter(i=>i.profit<0||Number.isFinite(i.margin)&&i.margin<10):[];
-let html=privateView?'<div class="small">Modo privado · Importes ocultos</div>':'<div class="small">Ganancia bruta · con IVA</div><div class="value"><span class="big">'+(valid?ars(result.profit):'—')+'</span><span class="pill '+cls+'">'+(valid?pct(result.margin):'—')+'</span></div>';
+let html=privateView?'<div class="small">Modo privado · Importes ocultos</div>':'<div class="small">'+(partial?'<b class="orange">Ganancia parcial · '+result.known+'/'+order.rows.length+' renglones</b>':'Ganancia bruta · con IVA')+'</div><div class="value"><span class="big">'+(valid?ars(result.profit):'—')+'</span><span class="pill '+cls+'">'+(valid?pct(result.margin):'—')+'</span></div>';
 if(!privateView&&!collapsed){
- if(valid)html+='<div class="track '+cls+'"><i style="width:'+Math.min(100,Math.max(0,result.margin*10))+'%"></i></div>'+row('Objetivo 10%',result.profit<0?'Pérdida':result.margin>=10?'Alcanzado':'Revisar',cls);
- if(it&&usable)html+='<div class="focus"><button id="closeLine" aria-label="Cerrar detalle">×</button><b>'+esc(it.name)+'</b>'+row('Costo',ars(it.cost))+row('Ganancia',ars(it.profit),tone(it))+row('Venta mínima al 10%¹',ars(Math.ceil(it.cost*100/.9)/100))+'<div class="small">¹ Total del renglón después de descuentos</div></div>';
+ if(valid&&!partial)html+='<div class="track '+cls+'"><i style="width:'+Math.min(100,Math.max(0,result.margin*10))+'%"></i></div>'+row('Objetivo 10%',result.profit<0?'Pérdida':result.margin>=10?'Alcanzado':'Revisar',cls);
+ if(it&&usable&&!Number.isFinite(it.cost))html+='<div class="focus"><button id="closeLine" aria-label="Cerrar detalle">×</button><b>'+esc(it.name)+'</b><div>Falta el costo con IVA de '+esc(it.code)+' en la columna I. Actualizá tras completar la planilla.</div></div>';
+ else if(it&&usable)html+='<div class="focus"><button id="closeLine" aria-label="Cerrar detalle">×</button><b>'+esc(it.name)+'</b>'+row('Costo',ars(it.cost))+row('Ganancia',ars(it.profit),tone(it))+row('Venta mínima al 10%¹',ars(Math.ceil(it.cost*100/.9)/100))+'<div class="small">¹ Total del renglón después de descuentos</div></div>';
  if(issues.length)html+='<div class="risk">'+issues.map(esc).join('<br>')+'</div>';
  if(!order.rows.length)html+='Agregá productos para calcular.';
  if(low.length)html+='<div class="risk">Margen bajo o pérdida · '+low.map(i=>esc(i.name)).join(', ')+'</div>';
- html+='<details><summary>Ver detalles · '+result.known+'/'+order.rows.length+' con costo</summary>'+row('Venta de mercadería',valid?ars(result.revenue):'—')+row('Costo de mercadería',valid?ars(result.cost):'—')+result.items.map(i=>row(i.name,usable?ars(i.profit):'—',usable?tone(i):'unknown')).join('')+'</details>'+panel.html+
+ html+='<details><summary>Ver detalles · '+result.known+'/'+order.rows.length+' con costo</summary>'+row(partial?'Venta con costo conocido':'Venta de mercadería',valid?ars(result.revenue):'—')+row(partial?'Costo parcial':'Costo de mercadería',valid?ars(result.cost):'—')+result.items.map(i=>row(i.name,usable?ars(i.profit):'—',usable?tone(i):'unknown')).join('')+'</details>'+panel.html+
  '<div class="foot"><span class="small"><b class="'+(stale||settings.syncError?'orange':'green')+'">●</b> '+(settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar')+' · Sheets</span><button id="config">Configurar</button><button id="sync">Actualizar</button></div>';
 }
 if(last!==html){const body=shadow.querySelector('#body'),open=[...body.querySelectorAll('details')].map(d=>d.open),scroll=body.scrollTop;body.innerHTML=html;body.querySelectorAll('details').forEach((d,i)=>d.open=!!open[i]);body.scrollTop=scroll;
@@ -621,10 +626,11 @@ function agreed(row,client,terms,cat){
  if(!(unit>0)||!(d.price>0)||!(d.base>0)||!Number.isFinite(row.bonus))return {review:'Verificar importes del acuerdo'};
  if(Math.abs(unit-d.price)<=0.05)return {done:true};
  if(row.bonus!==0)return {review:'Bonificación previa. Revisar sin acumular'};
- if(Math.abs(unit-d.base)>0.06)return {review:'Precio base distinto. Final acordado '+ars(d.price)+' con IVA'};
+ const rounding=!custom.length&&d.rate>0?Math.max(0.06,Math.min(1,d.base*0.00005)):0.06;
+ if(Math.abs(unit-d.base)>rounding)return {review:'Precio base distinto. Final acordado '+ars(d.price)+' con IVA'};
  const rate=d.rate>0?d.rate:Math.round((1-d.price/d.base)*10000)/100;
  if(!(rate>0&&rate<100)||Math.abs(d.base*(1-rate/100)-d.price)>0.06)return {review:'Revisar porcentaje y precio final'};
- return {rate,price:d.price};
+ return {rate,price:!custom.length?unit*(1-rate/100):d.price};
 }
 async function transfer(task){
  const box=document.createElement('div');
