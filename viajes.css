@@ -701,7 +701,9 @@ body.reparto-vivo:has(#tab-reparto.active #vj .rt-marcial) #marcial-asistente{--
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;align-items:start;gap:calc(var(--rt-gap)*.70);
  padding:calc(var(--rt-gap)*.72);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--m-azul-300) transparent;min-height:0;flex:1;overflow-anchor:none
 }
-#vj .rt-lista>article.rt-card:last-child:nth-of-type(odd){grid-column:1/-1}
+#vj .rt-pila{display:flex;flex-direction:column;gap:calc(var(--rt-gap)*.70);min-width:0}
+#vj .rt-slot{min-width:0}
+#vj .rt-lista>article.rt-card{grid-column:1/-1;order:99999}
 #vj button.rt-alerta{grid-column:1/-1;justify-self:start;justify-content:flex-start;text-align:left;margin:0;border:0;padding:.33em .62em;min-height:2.1em;background:var(--m-aviso-fondo);color:var(--m-aviso-tinta);font-size:var(--rt-small)}
 #vj button.rt-alerta:hover{box-shadow:inset 0 0 0 1px var(--m-aviso)}
 #vj .rt-card{
@@ -755,15 +757,25 @@ body.reparto-vivo:has(#tab-reparto.active #vj .rt-marcial) #marcial-asistente{--
 #vj #vj-map .rm-leyenda{font:650 var(--rt-small)/1.2 var(--m-fuente);gap:.65em 1em;padding:.65em .88em}
 #vj .rm-juntos{position:absolute;right:-8px;top:-9px;font:800 11px var(--m-fuente);background:var(--m-marino-700);color:white;min-width:19px;height:19px;display:grid;place-items:center;border:1px solid white;border-radius:99px}
 #vj .rt-demo .rt-plano::after{position:absolute;top:13px;left:50%;transform:translateX(-50%);content:"PRUEBA";background:var(--m-prueba-fondo);color:var(--m-prueba-tinta);border-radius:6px;padding:.5em 1em;font:800 var(--rt-small)/1.2 var(--m-fuente);z-index:700;pointer-events:none}
-#vj #vj-orden{flex:none;max-height:38%;display:flex;flex-direction:column;overflow:auto}
+#vj #vj-orden{container:orden / inline-size;flex:none;max-height:38%;display:flex;flex-direction:column;overflow:auto}
 #vj .rt-tip{color:var(--m-tinta-2);font-size:1em;font-weight:600;padding:1em 1.24em}
 #vj .rt-tip .ico{color:var(--m-azul-500)}
 #vj .rt-conf{padding:.68em 1em;flex-wrap:wrap;gap:.5em}
 #vj .rt-conf strong{font-size:1.08em;flex:auto;color:var(--m-marino-800);letter-spacing:-.02em}
 #vj .rt-conf .rt-ok{background:var(--m-ok);border-color:var(--m-ok);color:white}
 #vj .rt-conf .rt-ok:hover{background:var(--m-ok-tinta)}
+@container orden (max-width:40em){
+ #vj .rt-conf:has(.rt-sec) strong{display:none}
+ #vj #vj-orden .rt-conf{justify-content:space-between}
+ #vj .rt-conf .rt-ok{margin-inline-start:auto}
+ #vj .rt-conf button{font-size:var(--rt-small);padding-inline:.72em}
+}
+@container orden (max-width:27em){
+ #vj .rt-conf button{font-size:13px;padding-inline:.48em}
+ #vj .rt-conf button .ico{display:none}
+}
 #vj #vj-orden small{font-size:var(--rt-small);margin:0 1em .4em}
-#vj .rt-pasos{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-height:3em}
+#vj .rt-pasos{scroll-padding-block:2px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-height:3em}
 #vj .rt-paso,#vj .rt-revisar{padding:.44em 1em;background:var(--m-superficie);border-top:1px solid var(--m-linea);font-weight:720;gap:.6em}
 #vj .rt-paso span,#vj .rt-revisar div{flex:1}
 #vj .rt-paso button,#vj .rt-revisar button{padding:0;background:var(--m-azul-50);border:0;width:2.2em;height:2.2em;min-height:34px;min-width:34px}
@@ -803,6 +815,7 @@ body.reparto-vivo:has(#tab-reparto.active #vj .rt-marcial) #marcial-asistente{--
  #vj .rt-herr{margin-left:0;gap:6px}
  #vj .rt-herr button{font-size:14px;padding:8px}
  #vj .rt-lista{grid-template-columns:minmax(0,1fr)}
+ #vj .rt-pila{display:contents}
  #vj .rt-turnos{height:clamp(465px,68dvh,680px)}
  #vj .rt-card .rt-pick{font-size:1.1em}
  #vj .rt-soltar,#vj .rt-conf strong{display:none}

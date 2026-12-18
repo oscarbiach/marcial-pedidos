@@ -473,6 +473,14 @@ function rtAvisos(pedidos){
  return avisos
 }
 const rtCard=k=>[...ref('turnos').querySelectorAll('article[data-libre]')].find(x=>x.dataset.libre===k);
+// Cada columna crece por separado. Al abrir un detalle no se mueve la de al lado.
+function tarjetasTurno(grupo,abiertos){
+ const pilas=[[],[]];
+ const par=grupo.length-grupo.length%2;
+ for(let i=0;i<par;i++)pilas[i%2].push('<div class="rt-slot" style="order:'+(i+1)+'">'+tarjetaLibre(grupo[i],abiertos)+'</div>');
+ const columnas=par?pilas.map(items=>'<div class="rt-pila">'+items.join('')+'</div>').join(''):'';
+ return columnas+(par===grupo.length?'':tarjetaLibre(grupo[par],abiertos))
+}
 function carriles(foco='') {
  const ps=base(),zona=ref('turnos'), abiertos=new Set([...zona.querySelectorAll('[data-productos][open]')].map(x=>x.dataset.productos));
  const scroll=new Map([...zona.querySelectorAll('[data-turno-lista]')].map(z=>[z.dataset.turnoLista,z.scrollTop]));
@@ -491,7 +499,7 @@ function carriles(foco='') {
   const icono=t?'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">'+sol+'</svg>':rtIcon('clock');
   return '<div role="region" aria-label="Turno '+titulo+'" class="rt-col'+(!g.length?' rt-vacia':'')+'" data-color="'+color+'" data-carril="'+t+'" style="--filas:'+Math.max(1,Math.ceil(g.length/2))+'">'+
   '<div class="rt-enc">'+icono+'<strong>'+titulo+'</strong>'+cuenta+sugerencia+'<span class="rt-target">Soltar en '+titulo+'</span></div>'+
-  (g.length?'<div class="rt-lista" data-turno-lista="'+t+'">'+rtAvisos(g)+g.map(p=>tarjetaLibre(p,abiertos)).join('')+'</div>':'')+'</div>'
+  (g.length?'<div class="rt-lista" data-turno-lista="'+t+'">'+rtAvisos(g)+tarjetasTurno(g,abiertos)+'</div>':'')+'</div>'
  }).join('');
  zona.querySelectorAll('[data-turno-lista]').forEach(z=>{z.scrollTop=scroll.get(z.dataset.turnoLista)||0});
  if(foco||activo)buscarTarjeta(foco||activo,false)
@@ -1342,7 +1350,7 @@ async function accion(b){
  if(a==='encuadrar')return mapa?.ajustar();
  if(a==='elegirLibre')return elegirLibre(k);
  if(a==='desdePin')return desdePin(k);
- if(a==='test'||a==='real'){prueba=a==='test';ids=[];origen='';editando=false;pintarTablero(true,true);return}
+ if(a==='test'||a==='real'){if(ref('feedback'))ref('feedback').textContent='';prueba=a==='test';ids=[];origen='';editando=false;pintarTablero(true,true);return}
  if(enTablero()&&['quitar','arriba','abajo','orden','crear'].includes(a)){
  if(!lista.plan||!esPC())throw Error('Solo oficina');
  if(a==='quitar'&&!editando)return elegirLibre(k);

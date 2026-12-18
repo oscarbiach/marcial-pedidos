@@ -8,10 +8,10 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-viajes-18138-pagos1-pagos2-tar268-pt1812a';
+const CACHE = 'dm-viajes-18139-pagos1-pagos2-tar268-pt1812a';
 
 const SHELL = [
-  './viajes.js?v=18138', './viajes.css?v=18138',
+  './viajes.js?v=18139', './viajes.css?v=18139',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=3143165',
   './comprobantes.css?v=3143163',
@@ -74,8 +74,8 @@ const SHELL = [
   './stock-pantalla.css?v=185',
   './preparacion.js?v=207',
   './preparacion.css',
-  './reparto-vivo.js?v=18138',
-  './reparto-mapa.js?v=18138',
+  './reparto-vivo.js?v=18139',
+  './reparto-mapa.js?v=18139',
   './ubicacion-cliente.js?v=242',
   './ubicacion-cliente.css?v=242',
   './direcciones-pedido.js?v=230',
@@ -92,7 +92,7 @@ const SHELL = [
   './gestion.css?v=250',
   './bonificaciones-cliente.js?v=tar268',
   './puestos.js?v=258',
-  './asistente.js?v=18138',
+  './asistente.js?v=18139',
   './admin.js?v=tar268',
   './precios-editor.js?v=265',
   './precios-editor.css?v=tar268',
@@ -103,11 +103,11 @@ const SHELL = [
   './administracion-vista.css?v=tar268',
   './reparto-fotos.js?v=165',
   './reparto-fotos.css?v=165',
-  './armado-pedido.js?v=18138',
+  './armado-pedido.js?v=18139',
   './peso-fuentes.js?v=117',
   './balanza.js?v=117',
   './armado-pedido.css?v=165',
-  './reparto-control.js?v=18138',
+  './reparto-control.js?v=18139',
   './reparto-control.css?v=241',
   './cargar-pedido.css?v=174',
   './cargar-pedido.js?v=186',
