@@ -18,7 +18,7 @@ const offsets=[0,2.82,4.16,1.14],lanes=[.38,1,0,.70]
 let settle=()=>{},busy=false
 function frame(t){
  tick=0
- if(!visible()||ring.hidden||busy)return
+ if(!visible()||ring.hidden||busy||drag)return
  if(!tab.classList.contains('pt-wide')){for(const b of rail.children)b.style.transform='';prevTime=0;return}
  const a=ring.getBoundingClientRect(),b=form.getBoundingClientRect()
  const cx=b.left-a.left+b.width/2,cy=b.top-a.top+b.height/2
@@ -41,7 +41,11 @@ function frame(t){
   const card=rail.children[i],angle=phase+offsets[i],k=lanes[i]
   const u=Math.cos(angle),v=Math.sin(angle)
   let dx,dy
-  if(room>=ry*1.1&&limit>=rx*.1){
+  if($('histCli')?.offsetWidth){
+   const span=bottom-top,n=rail.children.length
+   dx=-rx-limit*(.5+.4*Math.cos(angle))
+   dy=top-mid+span*(i+.5)/n+Math.max(0,span/(2*n)-51)*Math.sin(angle)
+  }else if(room>=ry*1.1&&limit>=rx*.1){
    const r=Math.min(rx+limit,room),min=Math.hypot(rx,ry)
    const circle=r>=min+12
    const d=circle?1:Math.pow(u**8+v**8,.125)
@@ -62,7 +66,7 @@ function frame(t){
  if(rail.children.length)run()
 }
 function resize(){
- const side=['histCli','pac'].some(id=>$(id)?.offsetWidth>0)
+ const side=$('pac')?.offsetWidth>0||($('histCli')?.offsetWidth>0&&innerHeight<rail.children.length*108+190)
  const box=form.getBoundingClientRect(),cx=box.left+box.width/2
  const can=(!!chosen||!ring.hidden&&rail.children.length>0)&&!side&&box.width>0&&Math.min(box.left,document.documentElement.clientWidth-box.right)>=238&&innerHeight>=510
  const top=Math.max(0,$('pcNav')?.getBoundingClientRect().bottom||0)
@@ -78,59 +82,170 @@ window.addEventListener('pointermove',e=>{if(!ring.hidden&&e.pointerType==='mous
 document.addEventListener('pointerleave',()=>pointer=null)
 prev.onclick=()=>{if(!busy){page--;draw()}};next.onclick=()=>{if(!busy){page++;draw()}}
 function draw(){
- const list=cards.filter(x=>x.id!==chosen?.id)
+ if(trash&&!cards.some(x=>x.papelera))trash=false
+ const list=cards.filter(x=>!!x.papelera===trash)
+ bin.hidden=!cards.length
+ bin.querySelector('span').textContent=trash?'Volver':String(cards.filter(x=>x.papelera).length||'')
+ bin.classList.toggle('opened',trash)
  const pages=Math.ceil(list.length/4)
  page=Math.max(0,Math.min(page,pages-1))
- ring.hidden=!list.length;tab.classList.toggle('pt-live',!ring.hidden)
+ ring.hidden=!cards.length;tab.classList.toggle('pt-live',!ring.hidden)
  prev.parentElement.hidden=pages<2
  prev.hidden=next.hidden=pages<2
  prev.disabled=page===0;next.disabled=page>=pages-1
  ring.querySelector('.ptr-tools span').textContent=pages<2?'':(page+1)+' / '+pages
  const batch=list.slice(page*4,page*4+4)
  rail.innerHTML=batch.map(x=>{
-  const tag=x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':x.estado==='borrador'?'Identificado':'Revisar'
-  const brief=(x.lineas||[]).map(l=>[l.cantidad,l.producto].filter(Boolean).join(' × ')).join(' · ')||x.motivo||'Revisar mensaje'
+  const tag=trash?'Restaurar':x.id===chosen?.id?'En carga':x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':x.estado==='borrador'?'Identificado':'Revisar'
+  const brief=(x.lineas||[]).map(l=>[l.cantidad,match(x,l).prod].filter(Boolean).join(' × ')).join(' · ')||x.motivo||'Revisar mensaje'
   return '<button type="button" class="ptr-card" '+(x.ocupado?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
  }).join('')
  svg.innerHTML='<line/><circle r="2.3"/>'.repeat(batch.length)
- ;[...rail.children].forEach((btn,i)=>{
-   btn.onclick=()=>open(batch[i],btn)
-   btn.oncontextmenu=async e=>{
-    e.preventDefault()
-    if(busy||writing||!visible())return
-    const x=batch[i],ignore=e.shiftKey
-    if(!confirm(ignore?'¿Ignorar este contacto y retirar sus borradores?':'¿Descartar este pedido pendiente?'))return
-    try{await action(x,ignore?'ignorar':'descartar');await refresh()}catch{toast('Actualizá los pendientes.')}
-   }
-   btn.title='Tocá para cargar · Clic derecho para descartar · Mayús + clic derecho para ignorar contacto'
-  })
+ ;[...rail.children].forEach((btn,i)=>grab(btn,batch[i]))
  resize()
 }
 function clean(){
  return !chosen&&!window.PedidosACargar?._estado?.activo&&!['n_cliente','n_direccion','n_notas','n_fecha','n_turno'].some(k=>$(k)?.value.trim())&&!$('n_retiro').checked&&
  ![...$('cargarItemRows').querySelectorAll('.ac-input,.qty-input')].some(i=>i.value.trim()&&!(i.classList.contains('qty-input')&&Number(i.value)===1))
 }
-async function absorb(btn){
- if(slow||!btn.animate||!btn.isConnected)return
- const i=[...rail.children].indexOf(btn),line=svg.children[i*2]
- const a=btn.getBoundingClientRect(),b=form.getBoundingClientRect(),r=ring.getBoundingClientRect()
- const x=a.left+a.width/2,y=a.top+a.height/2
- const wide=tab.classList.contains('pt-wide')&&line?.hasAttribute('x1')
- const dx=(wide?r.left+Number(line.getAttribute('x1')):b.left+b.width/2)-x
- const dy=(wide?r.top+Number(line.getAttribute('y1')):b.top)-y
- const angle=Math.atan2(dy,dx)+'rad',parts=[]
- const path=(f,s)=>'translate('+dx*f+'px,'+dy*f+'px) scale('+s+')'
+const key=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()
+const tokens=s=>key(s).replace(/\b(muzzas?|muzas?|mozzas?|muzzarellas?|mozzarellas?|musarelas?)\b/g,'mozzarella').replace(/\bcuadrad[ao]s?\b/g,'plancha').replace(/\bsalamines\b/g,'salamin').replace(/\bqueso (para )?fetear\b/g,'tybo').replace(/\b(queso|de|del|para|las|los|la|el|x|cajas?|bolsas?|unidades|unidad)\b/g,' ').replace(/\b(panes|papas|tybos|barras|hormas|hamburguesas)\b/g,w=>w==='panes'?'pan':w.slice(0,-1)).split(/\s+/).filter(Boolean)
+function match(x,l){
+ const raw=l.literal||l.producto||'',ctx=x.contexto||{},hist=ctx.hist||{}
+ const learned=ctx.apr?.[raw]||Object.entries(ctx.apr||{}).find(([a])=>key(a)===key(raw))?.[1],parts=tokens(raw)
+ const choices=(state.products||[]).filter(p=>p.act!==false&&p.n).map(p=>{
+  const exact=key(p.n)===key(raw),has=learned===p.n
+  const t=tokens(p.n)
+  if(!has&&!exact&&(!parts.length||!parts.every(w=>t.includes(w))))return null
+  return {p,score:(has?1e6:0)+(exact?1e5:0)+(hist[p.n]||0)*100+(l.sugerencia?.producto===p.n?10:0)-(/\d+\s*kg/i.test(p.n)&&!/[0-9]/.test(raw)?12:0)-t.length}
+ }).filter(Boolean).sort((a,b)=>b.score-a.score||a.p.n.localeCompare(b.p.n,'es'))
+ const p=choices[0]?.p
+ const qty=Number(l.cantidad)>0?Number(l.cantidad):''
+ return {prod:p?.n||raw.toLocaleLowerCase('es-AR'),qty,unidades:p&&medidasDe(p).includes(l.unidad)?l.unidad:'',review:!qty||!p||choices.length>1&&choices[0].score===choices[1].score}
+}
+function customer(x){
+ if(!x.sinCliente)return x.nombre
+ const list=state.clientes.filter(c=>key(c.n)===key(x.nombre))
+ return list.length===1?list[0].n:x.nombre==='Contacto'?'':x.nombre
+}
+function dateOf(s,day){
+ if(!day||!s)return ''
+ const t=key(s),base=new Date(day+'T12:00Z')
+ if(!Number.isFinite(+base))return ''
+ const iso=d=>d.toISOString().slice(0,10)
+ const dm=String(s).match(/\b(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?\b/)
+ const full=String(s).match(/\b(\d{4}-\d\d-\d\d)\b/)
+ if(full)return full[1]
+ const month=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'].findIndex(m=>t.includes(m))
+ const num=t.match(/\b(\d{1,2})\b/)
+ if(dm||num&&(month>=0||/\b(el|dia|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(t))){
+  let y=dm?.[3]?Number(dm[3]):base.getUTCFullYear(),m=dm?Number(dm[2])-1:month>=0?month:base.getUTCMonth(),n=Number(dm?.[1]||num[1])
+  if(y<100)y+=2000
+  if(!dm?.[3]&&m<base.getUTCMonth())y++
+  if(!dm&&month<0&&n<base.getUTCDate())m++
+  const d=new Date(Date.UTC(y,m,n,12))
+  return d.getUTCDate()===n&&m>=0&&m<=11+(month<0&&!dm?1:0)?iso(d):''
+ }
+ const dow=['domingo','lunes','martes','miercoles','jueves','viernes','sabado'].findIndex(d=>t.includes(d))
+ const offset=t.includes('pasado manana')?2:/\bhoy\b/.test(t)?0:dow>=0?(dow+7-base.getUTCDay())%7:/\bmanana\b/.test(t)&&!/(por|a|de) la manana/.test(t)?1:null
+ return offset==null?'':iso(new Date(+base+offset*86400000))
+}
+function delivery(x){
+ const t=key(x.horario),time=String(x.horario||'').match(/\b([01]?\d|2[0-3])(?::\d\d)?\b/)
+ const turno=t.includes('tarde')?'tarde':t.includes('manana')?'manana':time?Number(time[1])>=13?'tarde':Number(time[1])>=7?'manana':'':''
+ const retiro=!!x.retiro&&!/\b(no|nunca)\b/.test(key(x.retiro))
+ const fecha=dateOf(x.entrega,x.dia)
+ $('n_fecha').value=fecha
+ $('n_fecha').dispatchEvent(new Event('change',{bubbles:true}))
+ $('n_turno').value=retiro?'':turno
+ $('n_retiro').checked=retiro
+ Turnos.retiro('n')
+ const dir=$('n_direccion'),alt=x.direccion&&dir.value.trim()&&key(dir.value)!==key(x.direccion)
+ if(!dir.value.trim()&&x.direccion&&!retiro)dir.value=x.direccion
+ const notes=[alt&&'Dirección solicitada: '+x.direccion,!fecha&&x.entrega,x.horario&&(!turno||time)&&x.horario,x.observacion,x.motivo,...(x.lineas||[]).map(l=>l.corte&&l.producto+' · '+l.corte)].filter(Boolean)
+ $('n_notas').value=[...new Set(notes)].join(' · ')
+ if(notes.length||alt||x.direccion)setExtrasOpen('n',true)
+}
+let drag=null,trash=false
+const bin=document.createElement('button')
+bin.type='button';bin.className='ptr-bin';bin.title='Papelera de pretomas';bin.setAttribute('aria-label',bin.title)
+bin.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg><span></span>'
+ring.append(bin)
+bin.onclick=()=>{if(!drag&&!busy&&!writing){trash=!trash;page=0;draw()}}
+function cancel(){
+ const d=drag;if(!d)return
+ drag=null;clearTimeout(d.timer);d.copy.remove();d.btn.style.visibility=''
+ bin.classList.remove('target');form.classList.remove('ptr-hover')
+ if(d.btn.hasPointerCapture(d.id))d.btn.releasePointerCapture(d.id)
+ run()
+}
+function inside(r,e){return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
+function grab(btn,x){
+ btn.title=trash?'Restaurar pedido':'Arrastrá al formulario o a la papelera'
+ btn.oncontextmenu=e=>{e.preventDefault();if(e.shiftKey&&!drag&&!busy&&!writing&&!trash&&visible()&&confirm('¿Ignorar este contacto y retirar sus pendientes?'))action(x,'ignorar').then(refresh).catch(()=>toast('No se pudo ignorar.'))}
+ btn.onclick=e=>{if(!e.detail&&!drag&&!busy&&visible()){if(trash)discard(x,true);else open(x,btn)}}
+ btn.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary||busy||drag||writing||!visible()||x.ocupado)return
+  e.preventDefault();settle()
+  const r=btn.getBoundingClientRect(),copy=btn.cloneNode(true)
+  copy.classList.add('ptr-copy');copy.tabIndex=-1;copy.setAttribute('aria-hidden','true')
+  ring.append(copy);copy.style.transform='none';btn.style.visibility='hidden'
+  drag={id:e.pointerId,btn,copy,x,ox:e.clientX-r.left,oy:e.clientY-r.top,startX:e.clientX,startY:e.clientY}
+  btn.setPointerCapture(e.pointerId);move(e)
+ }
+ btn.onpointermove=move
+ btn.onpointerup=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  const restore=trash&&!drag.moved,toBin=inside(bin.getBoundingClientRect(),e)&&drag.moved
+  cancel()
+  if(restore||toBin&&!trash)discard(x,restore)
+ }
+ btn.onpointercancel=btn.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancel()}
+}
+function move(e){
+ const d=drag;if(!d||d.id!==e.pointerId)return
+ d.copy.style.left=Math.max(5,Math.min(innerWidth-207,e.clientX-d.ox))+'px'
+ d.copy.style.top=Math.max(5,Math.min(innerHeight-89,e.clientY-d.oy))+'px'
+ d.moved ||= Math.hypot(e.clientX-d.startX,e.clientY-d.startY)>6
+ const binOver=!trash&&inside(bin.getBoundingClientRect(),e)
+ bin.classList.toggle('target',binOver)
+ const over=!binOver&&d.moved&&inside(form.getBoundingClientRect(),e)
+ if(over===d.over)return
+ d.over=over;form.classList.toggle('ptr-hover',over);clearTimeout(d.timer)
+ if(over)d.timer=setTimeout(()=>{
+  if(d!==drag||!visible())return cancel()
+  cancel()
+  if(trash)discard(d.x,true)
+  else open(d.x,d.btn)
+ },470)
+}
+async function discard(x,restore){
+ if(!visible()||busy||writing)return
+ const active=chosen?.id===x.id
+ if(active&&!confirm('¿Enviar a la papelera y quitar del formulario? Se perderán los cambios sin guardar.'))return
+ busy=true
  try{
-  const effects=[btn.animate([{transform:getComputedStyle(btn).transform,opacity:1},{opacity:0,transform:'translate('+dx*.65+'px,'+dy*.65+'px) '+(getComputedStyle(btn).transform==='none'?'':getComputedStyle(btn).transform)+' scale(.06)'}],{duration:370,easing:'ease-in',fill:'forwards'})]
-  for(let j=0;j<9;j++){
-   const p=document.createElement('i');parts.push(p)
-   p.className='ptr-stream';p.style.left=x+'px';p.style.top=y+'px'
-   p.style.setProperty('--tilt',angle);document.body.append(p)
-   effects.push(p.animate([{transform:path(0,.4),opacity:0},{opacity:1,offset:.2},{opacity:1,offset:.9},{transform:path(1,.5),opacity:0}],{duration:345,delay:65+j*31,easing:'cubic-bezier(.4,0,.75,.6)'}))
-  }
-  await Promise.allSettled(effects.map(e=>e.finished))
-  effects[0].cancel()
- }finally{parts.forEach(p=>p.remove())}
+  await action(x,restore?'restaurar':'descartar')
+  if(active&&chosen?.id===x.id){chosen=null;resetCargarForm()}
+  x.papelera=!restore
+  if(restore)trash=false
+  draw()
+ }catch{toast('No se pudo mover. Revisá permisos o si está en uso.')}
+ finally{busy=false;run();refresh()}
+}
+window.addEventListener('blur',cancel)
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){e.stopImmediatePropagation();cancel()}},true)
+async function absorb(btn){
+ if(slow||!form.animate)return
+ const layer=document.createElement('div')
+ layer.className='ptr-water';form.append(layer)
+ try{
+  const wave=layer.animate([{transform:'scaleY(0)'},{transform:'scaleY(1)'}],{duration:780,easing:'cubic-bezier(.3,.05,.25,1)',fill:'forwards'})
+  await wave.finished
+  const pulse=form.animate([{transform:'scale(1)'},{transform:'scale(1.023)',boxShadow:'0 0 0 7px #13b39438,0 12px 38px #117b6f35',offset:.43},{transform:'scale(1)'}],{duration:430,easing:'ease-in-out'})
+  layer.animate([{opacity:1},{opacity:0}],{duration:420,fill:'forwards'})
+  await pulse.finished
+ }finally{layer.remove()}
 }
 function typeFields(){
  if(slow)return
@@ -163,39 +278,38 @@ async function open(x,btn){
  if(!clean()){toast(chosen?'Guardá el pedido o usá Esc para devolverlo a pendientes.':'Terminá la carga actual antes de abrir otra.');return}
  const who=state.who,rev=epoch,lines=x.lineas||[],lista=$('cargarItemRows')
  if(lines.length>20){toast('El pedido supera los 20 productos.');return}
- const rows=lines.map(l=>{
-  const p=l.producto&&prodInfo(l.producto)
-  const valid=p&&p.n===l.producto&&p.act!==false&&medidasDe(p).includes(l.unidad)
-  return {prod:l.producto||'',qty:Number.isFinite(l.cantidad)&&l.cantidad>0?l.cantidad:'',unidades:valid?l.unidad:'',review:!valid||!!l.duda}
- })
- const nombre=x.sinCliente?'':x.nombre
+ const rows=lines.map(l=>match(x,l))
+ const nombre=customer(x)
  let token,checked=false
  busy=true
  try{
-  if(nombre){
+  await absorb(btn)
+  if(!visible()||who!==state.who||rev!==epoch||!clean())return
+  if(nombre&&!x.sinCliente){
    try{token=(await action(x,'tomar')).token}
    catch(err){if(err.message!=='coincidencia')throw err}
   }
   const ok=()=>visible()&&who===state.who&&rev===epoch&&clean()
   if(!ok())return
-  await absorb(btn)
-  if(!ok())return
   const old=[...lista.childNodes]
   try{
    if(rows.length)lista.replaceChildren()
-   for(const row of rows)addItemRowWith('cargar',row)
+   for(const [i,row] of rows.entries()){
+    addItemRowWith('cargar',row)
+    const el=lista.lastElementChild
+    el.dataset.ptrIndex=i;el.dataset.ptrProposed=row.prod
+    if(!row.qty)el.querySelector('.qty-input').placeholder='¿Cant.?'
+    if(row.review){el.querySelector('.ac-input').title='Revisá lo pedido: '+(lines[i].literal||lines[i].producto||'')}
+   }
    if(rows.length&&lista.children.length!==rows.length)throw Error()
    if(nombre)selectCliente({preventDefault(){},target:$('n_cliente')},nombre)
-   const notes=[x.entrega&&'Entrega solicitada · '+x.entrega,x.observacion,x.motivo,...lines.flatMap((l,i)=>[l.corte&&l.producto+' · '+l.corte,rows[i].review&&[l.cantidad,l.unidad,l.producto,l.duda].filter(Boolean).join(' ')])].filter(Boolean).join(' · ')
-   $('n_notas').value=notes
-   if(notes)setExtrasOpen('n',true)
+   delivery(x)
   }catch(err){lista.replaceChildren(...old);throw err}
   chosen={...x,nombre,token,checked};token=null
   draw()
-  form.scrollIntoView({block:'nearest',behavior:'instant'})
-  if(!slow)form.animate?.([{boxShadow:'0 0 0 3px #36c6b961,0 0 38px #199b9233'},{boxShadow:getComputedStyle(form).boxShadow}],{duration:480})
-  typeFields()
+  resize();typeFields()
   if(!nombre)$('n_cliente').placeholder='Elegí el cliente · '+x.nombre
+  if(rows.some(r=>!r.qty))toast('Completá las cantidades que quedaron en blanco.')
  }catch{toast('No se pudo cargar el pedido. Revisá si sigue disponible.')}
  finally{
   if(token)void action(x,'liberar',{p_token:token}).catch(()=>{})
@@ -212,22 +326,22 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&chosen&&!writing&&visible()&&!document.querySelector('dialog[open],.ac-list.open')&&confirm('¿Devolver el pedido a pendientes y quitar los cambios sin guardar?'))resetCargarForm()
 })
 function clear(){
- settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
+ cancel();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
 }
 async function refresh(){
  if(state.pin!=='ok'||owner&&owner!==state.who){clear();return}
- if(!visible()){if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
- if(loading||writing||busy)return
+ if(!visible()){cancel();if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
+ if(loading||writing||busy||drag)return
  const now=epoch,user=state.who
  loading=true
  try{
-  const data=await api('pt_ver')
-  if(now!==epoch||user!==state.who||busy||!visible())return
+  const data=await api('pt_bandeja')
+  if(now!==epoch||user!==state.who||busy||drag||!visible())return
   owner=user
   const k=JSON.stringify(data)
   if(k!==mark){cards=Array.isArray(data)?data:[];mark=k;draw()}
   else run()
- }catch{if(now===epoch&&!busy){cards=[];mark='';draw()}}
+ }catch{if(now===epoch&&!busy&&!drag)run()}
  finally{loading=false}
 }
 window.PretomaViva={
@@ -237,13 +351,13 @@ window.PretomaViva={
  async reservar(nombre){
   settle();if(writing||busy)return false
   if(!chosen)return null
-  if(!visible()||owner!==state.who||(!chosen.sinCliente&&nombre!==chosen.nombre)||state.clientes.filter(c=>c.n===nombre).length!==1){toast('Revisá el cliente de la pretoma.');return false}
+  if(!visible()||owner!==state.who||(!chosen.sinCliente&&nombre!==chosen.nombre)||!nombre){toast('Revisá el cliente de la pretoma.');return false}
   writing=true
   const x=chosen
   try{
    if([...$('cargarItemRows').querySelectorAll('.item-row')].some(row=>{
     const n=row.querySelector('.ac-input').value.trim(),q=row.querySelector('.qty-input')
-    return n&&(!(Number(q.value)>0)||!prodInfo(n)||prodInfo(n).act===false)
+    return n&&(!(Number(q.value)>0)||prodInfo(n)?.act===false)
    })){toast('Revisá los productos y cantidades.');return false}
    if(!x.token||x.nombre!==nombre){
     x.checked=false
@@ -256,7 +370,8 @@ window.PretomaViva={
     x.nombre=nombre
    }
    if(!x.token||chosen!==x||!visible()||owner!==state.who||$('n_cliente').value.trim()!==nombre)return false
-   const r=await action(x,'guardar',{p_token:x.token,p_revisado:x.checked})
+   const filas=[...$('cargarItemRows').querySelectorAll('.item-row')].filter(row=>row.querySelector('.ac-input').value.trim()).map(row=>({indice:row.dataset.ptrIndex,propuesto:row.dataset.ptrProposed}))
+   const r=await api('pt_guardar',{p_id:x.id,p_token:x.token,p_nombre:nombre,p_revisado:x.checked,p_filas:filas})
    if(!r.id||chosen!==x||!visible()||owner!==state.who||$('n_cliente').value.trim()!==nombre)return false
    $('n_cliente').placeholder=original;chosen=null;cards=cards.filter(t=>t.id!==x.id);draw();return r.id
   }catch{toast('No se guardó. Revisá la conexión y si ya existe un pedido.');return false}
