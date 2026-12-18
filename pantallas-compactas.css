@@ -1,7 +1,7 @@
 .nav-secciones{display:contents}
 #pcNav .nav-mas,#bottomNav .nav-mas{display:none}
 
-@media(max-width:1439.98px){
+
   #pcNav .nav-mas,#bottomNav .nav-mas{display:inline-flex}
   .nav-mas>span{display:inline-flex;align-items:center;justify-content:center}
   #pcNav .nav-secciones,#bottomNav .nav-secciones{
@@ -20,13 +20,16 @@
   #pcNav:has(.nav-secciones .on) .nav-mas,#pcNav .nav-mas[aria-expanded=true]{background:var(--m-marino-800);color:white}
   #bottomNav:has(.nav-secciones .on) .nav-mas,#bottomNav .nav-mas[aria-expanded=true]{color:var(--m-marino-800)}
   #pcNav :focus-visible,#bottomNav :focus-visible{outline:2px solid var(--m-azul-500);outline-offset:-2px}
+@media(max-width:1439.98px){
   .cp-card .cp-det,.rv-card li span{min-width:0;overflow-wrap:anywhere}
   .cp-dialog{max-height:calc(100dvh - 24px);overflow:auto}
 }
-@media(min-width:768px) and (max-width:1439.98px){
+@media(min-width:768px){
   #appShell>header #pcNav{position:relative;flex-wrap:nowrap;overflow:visible;flex:none}
   #pcNav>button{white-space:nowrap;font:700 14px var(--m-fuente);gap:6px}
   #pcNav .nav-secciones{top:calc(100% + 8px);right:0;width:308px}
+}
+@media(min-width:768px) and (max-width:1439.98px){
   #appTitle{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
   .cal-turno .cal-pedido,.cal-pedido .oc-items,.rv-card h3,.cp-periodo{min-width:0}
   .cal-pedido .oc-pie{flex-wrap:wrap;gap:6px}
@@ -67,3 +70,42 @@
   #bottomNav .nav-mas{align-items:center;justify-content:center;flex-direction:column}
   #bottomNav .nav-secciones{bottom:calc(100% + 6px);right:8px;width:min(340px,calc(100vw - 16px))}
 }
+
+#pcNav [hidden],#bottomNav [hidden]{display:none!important}
+#pcNav,#bottomNav,#pcNav .nav-secciones,#bottomNav .nav-secciones{
+  background:#f4f7fb;box-shadow:0 2px 10px #1028420c,inset 0 0 0 1px #10284212;
+}
+@supports(backdrop-filter:blur(16px)){
+  #pcNav,#bottomNav,#pcNav .nav-secciones,#bottomNav .nav-secciones{
+    background:linear-gradient(150deg,#ffffffed,#eaf1f9de);backdrop-filter:blur(16px) saturate(145%);
+  }
+}
+#pcNav .nav-secciones,#bottomNav .nav-secciones{
+  width:min(374px,calc(100vw - 16px));padding:12px;border:1px solid #ffffffdb;
+  box-shadow:0 16px 42px #10284226,0 2px 6px #10284214;animation:nav-abrir .18s ease-out;
+}
+.nav-secciones strong{grid-column:1/-1;font:700 11px/1.3 var(--m-fuente);text-transform:uppercase;letter-spacing:.08em;color:#53687d;padding:8px 10px 2px}
+#pcNav .nav-secciones button,#bottomNav .nav-secciones .bn-item{white-space:normal;gap:7px;padding:7px 8px;font-size:13px;line-height:1.2}
+#bottomNav .nav-secciones .bn-item span{width:20px;flex:none;padding:0;background:none}
+#pcNav>button{position:relative;transition:color .16s}
+#pcNav::before{content:"";position:absolute;pointer-events:none;left:0;top:4px;bottom:4px;border-radius:999px;background:#102842;box-shadow:0 2px 5px #10284230;width:var(--nav-w,0px);transform:translateX(var(--nav-x,0px));transition:transform .2s ease,width .2s ease}
+#pcNav>button.on,#pcNav:has(.nav-secciones .on)>.nav-mas{background:transparent;color:white;box-shadow:none}
+#pcNav>.nav-mas::after{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 3px 3px;transition:transform .18s}
+#pcNav>.nav-mas[aria-expanded=true]::after{transform:rotate(225deg);margin-bottom:-3px}
+#bottomNav:has(.nav-secciones .on)>.nav-mas span{background:var(--m-azul-100)}
+@media(min-width:768px) and (max-width:1100px){
+  #pcNav>button{font-size:13px;padding-inline:9px}
+  #pcNav>button .ico{display:none}
+}
+@media(min-width:768px) and (max-width:930px){
+  #pcNav>button{padding-inline:7px;font-size:12px}
+  #pcNav>.nav-mas{max-width:104px}
+}
+@keyframes nav-abrir{from{opacity:0;transform:scale(.97)}}
+@media(prefers-reduced-motion:reduce){#pcNav::before,#pcNav>button,#pcNav>.nav-mas::after,#pcNav .nav-secciones,#bottomNav .nav-secciones{transition:none;animation:none}}
+
+#pcNav>button.on:hover,#pcNav:has(.nav-secciones .on)>.nav-mas:hover{background:transparent;color:white}
+#pcNav .nav-secciones{transform-origin:top right}
+#bottomNav .nav-secciones{transform-origin:bottom right}
+@media(max-width:930px){#pcNav>.nav-mas{max-width:none}}
+@media(forced-colors:active){#pcNav>button.on,#pcNav:has(.nav-secciones .on)>.nav-mas{outline:2px solid Highlight}}
