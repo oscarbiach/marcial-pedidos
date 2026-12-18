@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.1.0
+// @version      2.1.1
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -208,7 +208,9 @@ function sendSummary(card,button){
   line.qty=Number(answer.replace(',','.'));delete line.review;
  }
  if(!card.isConnected||!readyOrder(card))return alert('El pedido cambió. Revisá el resumen actualizado.');
- const b=button;
+ launchTask(task,button);
+}
+function launchTask(task,b){
    const cache=GM_getValue('marcial.catalog.v2',{});
    if(cache.catalogVersion===7&&cache.catalog&&Date.now()-cache.syncedAt<900000){
     const reason=validatePlan(task,cache.catalog).error;
@@ -221,35 +223,75 @@ function sendSummary(card,button){
    GM_setValue(id,task);
    b.disabled=true;
    const tab=window.open('about:blank','_blank');
-   if(!tab){GM_setValue(id,null);GM_setValue(lock,0);b.disabled=false;return alert('Chrome bloqueó la pestaña. Volvé a tocar Abrir en Dubix desde el resumen.')}
+   if(!tab){GM_setValue(id,null);GM_setValue(lock,0);b.disabled=false;return alert('Chrome bloqueó la pestaña. Volvé a tocar Abrir en Dubix desde la ficha.')}
    tab.opener=null;tab.location.replace('https://app.dubix.com.ar/#marcial-pedido='+token);
    setTimeout(()=>{b.disabled=false},5000);
    setTimeout(()=>GM_setValue(id,null),120000);
 
 }
-async function fromReady(view,btn){
- const detail=readyView(view);if(!detail)return;
- const id=detail.dataset.k;
- btn.disabled=true;
- try{
-  detail.click();
-  for(let i=0;i<60;i++){
-   await new Promise(r=>setTimeout(r,120));
-   const root=document.querySelector('#rc-raiz:not([hidden])');
-   if(!root||!view.isConnected||readyView(view)?.dataset.k!==id)return;
-   let card=[...root.querySelectorAll('.rc-order')].find(el=>el.dataset.pedido===id);
-   if(!card)continue;
-   if(!readyOrder(card))return;
-   card.querySelector('button[data-rc="expandir"][aria-expanded="false"]')?.click();
-   card=[...root.querySelectorAll('.rc-order')].find(el=>el.dataset.pedido===id);
-   if(!card||!readyOrder(card))return;
-   attachCards();
-   const launch=card.querySelector('[data-dubix-open]');
-   if(!launch)return alert('Revisá las cantidades y fotos del resumen antes de abrir Dubix.');
-   if(cardData(card)?.lines.some(l=>l.review)||navigator.userActivation?.isActive===false){launch.scrollIntoView({block:'nearest'});launch.focus();return}
-   return sendSummary(card,launch);
+function readReady(view){
+ const ref=readyView(view)?.dataset.k;
+ const client=view.querySelector(':scope > h3')?.firstChild?.textContent.trim();
+ const rows=[...view.querySelectorAll(':scope > .renglon')];
+ if(!ref||!client||!rows.length||view.querySelector('.vj-warn'))return;
+ const lines=[];
+ for(const row of rows){
+  const desc=row.querySelector(':scope > div'),label=desc?.querySelector('b');
+  const m=label?.textContent.trim().match(/^(\d+(?:[.,]\d{1,3})?)\s+(.+)$/);
+  if(!row.classList.contains('ok')||!m||desc.querySelector('br')||desc.querySelectorAll('b').length!==1)return;
+  const qty=Number(m[1].replace(',','.')),unit=m[2].trim();
+  const raw=[...desc.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').replace(/^\s*·\s*/,'').trim();
+  const note=raw.match(/\s+((?:fetear\b|pieza entera\b|sin fetear\b|sin cuero\b|con cuero\b).*)$/i)?.[1]||'';
+  const name=raw.slice(0,raw.length-note.length).trim();
+  const extra=[...desc.querySelectorAll('small')];
+  const shown=extra[0]?.textContent.trim().match(/^(\d+(?:[.,]\d{1,3})?)\s*kg$/i);
+  if(!name||!(qty>0)||extra.length>1||extra.length&&!shown)return;
+  const kg=shown?Number(shown[1].replace(',','.')):null;
+  if(shown&&!(kg>0))return;
+  const photo=row.querySelector('button[data-a2="galeria"]');
+  lines.push({name,qty,unit,note,kg,photo:photo?.dataset.i||'',hasPhoto:!!photo});
+ }
+ return {ref,client,label:client,lines};
+}
+function fromReady(view,b){
+ const order=readReady(view);
+ if(!order)return alert('Revisá la ficha. Hay un producto, cambio o cantidad que no se pudo interpretar.');
+ const prior=view.querySelector('[data-mv-review]');
+ if(prior){prior.scrollIntoView({block:'nearest'});return}
+ const host=document.createElement('div');host.dataset.mvReview='1';
+ const ui=host.attachShadow({mode:'open'});
+ ui.innerHTML='<style>:host{display:block;text-align:left;margin:10px 0;color:#102f55;font:14px/1.45 system-ui}*{box-sizing:border-box}.panel{padding:16px;border:1px solid #aac4df;background:#f5f9ff;border-radius:16px}strong{font-size:16px}.line{border-top:1px solid #d4e1ef;margin-top:10px;padding-top:10px}small{display:block;color:#455e78}button,input,select{max-width:100%;font:inherit;background:white;color:#133452;border:1px solid #abc3da;border-radius:9px;padding:7px 10px;margin:6px 6px 0 0}button,select{cursor:pointer}input{width:130px}button.go{background:#113455;color:white;border:0;font-weight:650;padding:10px 15px}button:disabled{opacity:.6}[role=alert]{color:#962f1d}</style><div class="panel"><strong></strong><small>Verificá las fotos. Usá los kilos reales para productos por peso.</small><div id="lines"></div><div role="alert"></div><button type="button" class="go">Continuar a Dubix ↗</button><button type="button" class="cancel">Cancelar</button></div>';
+ const el=(tag,parent,t)=>{const n=document.createElement(tag);n.textContent=t;parent.append(n);return n};
+ ui.querySelector('strong').textContent='Revisar pedido · '+order.client;
+ const inputs=order.lines.map(l=>{
+  const div=el('div',ui.querySelector('#lines'),'');div.className='line';
+  el('b',div,l.name);el('small',div,l.qty+' '+l.unit+(l.note?' · '+l.note:'')+(l.hasPhoto?' · Foto disponible en la ficha':''));
+  const onlyKg=l.kg!==null||/^(kg|kilos?)$/i.test(l.unit);
+  const mode=el('select',div,'');mode.setAttribute('aria-label','Medida de '+l.name);
+  if(l.hasPhoto&&!onlyKg)mode.add(new Option('Elegí la medida',''));
+  if(!onlyKg)mode.add(new Option(l.qty+' '+l.unit,'qty'));
+  mode.add(new Option('Peso real en kg','kg'));
+  const kg=el('input',div,'');kg.placeholder='Kilos reales';kg.inputMode='decimal';kg.setAttribute('aria-label','Kilos reales de '+l.name);
+  kg.value=l.kg===null?'':String(l.kg).replace('.',',');
+  mode.onchange=()=>kg.hidden=mode.value!=='kg';mode.onchange();
+  return {mode,kg};
+ });
+ const go=ui.querySelector('.go'),error=ui.querySelector('[role=alert]');
+ ui.querySelector('.cancel').onclick=()=>host.remove();
+ go.onclick=e=>{
+  if(!e.isTrusted||go.disabled)return;
+  if(!view.isConnected||JSON.stringify(order)!==JSON.stringify(readReady(view))){error.textContent='Cambió el pedido. Cerrá esta revisión y abrila otra vez.';go.disabled=true;return}
+  const lines=[];
+  for(const [i,l] of order.lines.entries()){
+   const {kg,mode}=inputs[i],val=kg.value.trim(),byKg=mode.value==='kg';
+   if(!mode.value){error.textContent='Elegí la medida de '+l.name;mode.focus();return}
+   if(byKg&&(!/^\d+(?:[.,]\d{1,3})?$/.test(val)||!(Number(val.replace(',','.'))>0))){error.textContent='Ingresá el peso real de '+l.name;kg.focus();return}
+   lines.push({name:l.name,note:l.note,qty:byKg?Number(val.replace(',','.')):l.qty,unit:byKg?'kg':l.unit});
   }
- }finally{btn.disabled=false}
+  error.textContent='';
+  launchTask({...order,lines,created:Date.now()},go);
+ };
+ b.after(host);host.scrollIntoView({block:'nearest'});
 }
 function attachCards(){
  const used=new Set();
@@ -281,6 +323,7 @@ function attachCards(){
   anchor.after(b);
   if(summary&&cardData(card)?.lines.some(l=>l.review))b.textContent='Revisar peso y abrir en Dubix ↗';
  }
+ for(const review of document.querySelectorAll('[data-mv-review]'))if(!readyView(review.parentElement))review.remove();
  for(const old of document.querySelectorAll('[data-dubix-open]'))if(!used.has(old))old.remove();
 }
 if(typeof location!=='undefined'&&location.hostname==='oscarbiach.github.io'){
