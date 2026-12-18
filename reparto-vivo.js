@@ -86,7 +86,7 @@
     clearTimeout(S.debounce);
     S.debounce = setTimeout(() => cargar(), 120);
   }
-  function iniciar() {
+  function iniciar() { window.ViajesMarcial?.actualizarEstados();
     if (!state.pin || S.canal) return;
     S.canal = sb.channel('reparto-vivo-' + Date.now());
     ['prep_cola','pedidos','pedido_items','prep_items','prep_pedidos','prep_productos'].forEach(table => {
@@ -197,7 +197,7 @@
     return `<article class="rv-card${!navigator.onLine||S.error||busy?' rv-no-drag':''}" tabindex="0" data-id="${esc(p.id)}" data-etapa="${e}" aria-label="${esc(p.cliente)} · ${etapas[e]}${abre?' · Tocar para ver el pedido':''}" aria-keyshortcuts="ArrowLeft ArrowRight${abre?' Enter Space':''}" aria-busy="${busy}">
       ${envia()?`<button type="button" class="rv-quitar" data-rv="quitar" data-id="${esc(p.id)}" title="Sacar del reparto" aria-label="Sacar del reparto a ${esc(p.cliente)}" ${busy||!S.ready||S.error?'disabled':''}>${icono('x')}</button>`:''}
       ${!mateo()?`<div class="rv-card-top"><span>${esc(fecha)}</span><span>${esc(p.quien || '')}</span></div>`:''}
-      <h3>${esc(p.cliente)}</h3>${e==='listo'&&p.remitoHecho&&!remitoEditable?'<div class="rv-remito-done">✓ Remito hecho</div>':''}
+      <h3>${esc(p.cliente)}</h3>${window.ViajesMarcial?.estado(p.id)?`<button data-rv="viajes">${esc(window.ViajesMarcial.estado(p.id))} · Viajes</button>`:""}${e==='listo'&&p.remitoHecho&&!remitoEditable?'<div class="rv-remito-done">✓ Remito hecho</div>':''}
       ${!envia()||e==='listo'?'':Turnos.selector(p,busy||!S.ready||!!S.error)}
       <p class="rv-dir">${esc(p.direccion || 'Sin dirección')}</p>
       <ul>${p.items.map(it=>productoTarjeta(it,e)).join('')}</ul>
@@ -254,11 +254,11 @@
     const conexion=`<span class="rv-connection ${S.live && !S.error && navigator.onLine ? 'online' : ''}" role="status">${!navigator.onLine ? 'Sin conexión' : S.error ? 'Sin sincronizar' : S.live ? 'En vivo' : 'Reconectando…'}</span>`;
     const resumen=`<div class="rv-summary"><b aria-label="${listos} de ${total} pedidos listos">${mateo()?`${listos}/${total}`:`${listos} de ${total} listos`}</b><div class="rv-progress" role="progressbar" aria-label="Pedidos listos" aria-valuemin="0" aria-valuemax="${total || 1}" aria-valuenow="${listos}"><i style="width:${total ? listos/total*100 : 0}%"></i></div>${(v4()?habilita('control_ver'):opera())?`<button class="rv-truck" data-rv="camioneta" aria-label="Camioneta: controlar y cargar" title="Controlar y cargar" ${!total||listos!==total||!S.ready||S.error?'disabled':''}>${mateo()?icono('truck'):'Camioneta · Controlar y cargar →'}</button>`:''}</div>`;
     if(mateo()){
-      const barra=$('rv-mateo-progress'),contenido=resumen.replace(/<\/div>$/,`<button class="rv-ruta" data-rv="mi-ruta" aria-label="Mi ruta" title="Mi ruta">${icono('map-pin')}<span>Mi ruta</span></button></div>`)+conexion;
+      const barra=$('rv-mateo-progress'),contenido=resumen.replace(/<\/div>$/,`<button class="rv-ruta" data-rv="mi-ruta" aria-label="Mi ruta" title="Viajes">${icono('map-pin')}<span>Viajes</span></button></div>`)+conexion;
       if(barra&&barra._html!==contenido){barra._html=contenido;barra.innerHTML=contenido;}
     }
     const html = `${mateo()?'':`<header class="rv-header"><div><span class="rv-eyebrow">DEPÓSITO · REPARTO</span><h2>Preparación en vivo</h2></div>
-      <div class="rv-status">${conexion}
+      <div class="rv-status"><button data-rv="viajes">Viajes</button>${conexion}
       ${window.RepartoMapa?.puedePlanificar()?'<button data-rv="planificar">Armar ruta</button>':''}
       <button data-rv="refresh" aria-label="Actualizar preparación">↻ Actualizar</button>${(v4()?habilita('hojas'):opera())?'<button data-rv="hojas">Hojas de reparto</button>':''}</div></header>${resumen}`}
       ${S.error ? `<div class="rv-error" role="alert">${esc(S.error)} <button data-rv="refresh">Reintentar</button></div>` : ''}
@@ -314,7 +314,7 @@
     if(S.error)return 'Reintentar conexión';
     if(!S.ready)return 'Consultando reparto…';
     const e=etapa(id);
-    return icono(e==='pendiente'?'truck':'circle-check')+(e==='pendiente'?'ENVIAR A REPARTO':'EN REPARTO');
+    return icono(e==='pendiente'?'truck':'circle-check')+(e==='pendiente'?'ENVIAR A REPARTO':esc(window.ViajesMarcial?.estado(id)||etapas[e]||'EN PREPARACIÓN'));
   }
   function actualizarAccionesPedidos(){
     if(!puedeEnviar())return;
@@ -329,7 +329,7 @@
     });
   }
   function accionPedido(b){
-    const id=b.dataset.envioPedido;
+    const id=b.dataset.envioPedido; if(window.ViajesMarcial?.estado(id))return window.ViajesMarcial.abrir();
     if(!puedeEnviar()||activeTab!=='pedidos'||despActivo)return;
     if(S.error || !S.ready){cargar();return;}
     if(etapa(id)==='pendiente'){mover(id,'preparando',true);return;}
@@ -384,6 +384,7 @@
       if (card && !e.target.closest('a,input,select,label')) abrirArmado(card.dataset.id);
       return;
     }
+    if (b.dataset.rv==='viajes') return window.ViajesMarcial.abrir();
     if (b.disabled || (!v4()&&!opera()&&!['refresh','dia','fotos','marcar-remito'].includes(b.dataset.rv))) return;
     if (b.dataset.rv==='abrir-armado'||b.dataset.rv==='fotos') abrirArmado(b.dataset.id);
     if (b.dataset.rv === 'marcar-remito') marcarRemito(b.dataset.id);
@@ -399,7 +400,7 @@
       const turnos=new Set(pedidosVisibles().filter(p=>p.fechaEntrega===hoyArg()&&etapa(p.id)!=='pendiente').map(p=>p.turno||''));
       window.RepartoMapa?.planificar(hoyArg(),turnos.size===1?[...turnos][0]:undefined);
     }
-    if (b.dataset.rv === 'mi-ruta'&&(!v4()||habilita('mi_ruta'))) window.RutaRepartidor?.abrir();
+    if (b.dataset.rv === 'mi-ruta'&&(!v4()||habilita('mi_ruta'))) window.ViajesMarcial.abrir();
   }
   async function abrirArmado(id) {
     if(!soloFotos()&&(!opera()||window.PuestosMarcial?.permite('reparto.armado')===false))return;

@@ -117,7 +117,7 @@
    ${p.estado==='Despachado'?control.reposicion_id?'<p class="rc-missing">Pedido violeta de reposición creado.</p>':'':`<div class="rc-actions">
     ${(window.PuestosMarcial?.valor('_permisos_v4')?puedeMarcarRemito(p.remitoHecho):state.who!=='Mateo')?`<button data-rc="remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" ${remitoOff?'disabled':''}>${p.remitoHecho?'✓ Remito hecho':'Marcar remito hecho'}</button>`:''}
 
-    ${S.modo==='camioneta'?`<button class="rc-primary" data-rc="cargar" data-id="${esc(p.id)}" ${off?'disabled':''}>Cargar y despachar →</button>`:''}
+    ${S.modo==='camioneta'?`<button class="rc-primary" data-rc="cargar" data-id="${esc(p.id)}" ${off?'disabled':''}>Continuar en Viajes →</button>`:''}
     ${window.PuestosMarcial?.permite('reparto.armado')===false?'':`<button class="rc-edit" data-rc="editar" data-id="${esc(p.id)}" ${S.busy||p.estado!=='Pendiente'?'disabled':''}>Revisar armado</button>`}
    </div>`}</article>`;
  }
@@ -131,7 +131,7 @@
    viajes.set(dia+'|'+turno,{dia,turno});
   }
   const botones=[...viajes.values()].map(({dia,turno})=>`<button data-rc="ruta" data-dia="${esc(dia)}" data-turno="${esc(turno)}" ${S.busy?'disabled':''}>${chofer?'Ver mi ruta':'Armar ruta'} · ${turno==='manana'?'Mañana':turno==='tarde'?'Tarde':'Sin turno'}${dia===hoyArg()?'':' · '+esc(dia.split('-').reverse().join('/'))}</button>`).join('');
-  return `<div class="rc-ruta"><div><b>Recorrido de entrega</b><p>Despachar confirma la carga. Si hay una ruta guardada, revisá que incluya todas las paradas. Si no, se usa el orden de carga.</p></div><div>${botones}</div></div>`;
+  return `<div class="rc-ruta"><div><b>Recorrido de entrega</b><p>En Viajes se controla, se carga y se registra la salida. El pedido queda en la calle hasta la entrega.</p></div><div>${botones}</div></div>`;
  }
  function pintar(){
   if(!S.open)return;
@@ -187,6 +187,7 @@
   if(RepartoFotos.verRetirado(e,S.rows.flatMap(r=>r.retirados||[]),S.fotos,'rc-viewer',pintar))return;
   if(e.target===$('rc-raiz')){if(S.backdropDown)cerrar();S.backdropDown=false;return;}
   const b=e.target.closest('[data-rc]');if(!b||b.disabled)return;const a=b.dataset.rc,id=b.dataset.id;
+  if(a==='cargar'){if(!S.busy&&cerrar())window.ViajesMarcial.abrir();return;}
   if(a==='ruta'){
     if(S.busy||!cerrar())return;
     if(state.who==='Mateo')window.RutaRepartidor?.abrir(b.dataset.dia,b.dataset.turno);

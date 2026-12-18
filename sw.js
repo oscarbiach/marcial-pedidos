@@ -8,9 +8,10 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-pedidos-v265-precios-wa3143163';
+const CACHE = 'dm-viajes-18121';
 
 const SHELL = [
+  './viajes.js?v=18121', './viajes.css?v=18121',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=3143163',
   './comprobantes.css?v=3143163',
@@ -73,7 +74,7 @@ const SHELL = [
   './stock-pantalla.css?v=185',
   './preparacion.js?v=207',
   './preparacion.css',
-  './reparto-vivo.js?v=249',
+  './reparto-vivo.js?v=18121',
   './reparto-mapa.js?v=251',
   './ubicacion-cliente.js?v=242',
   './ubicacion-cliente.css?v=242',
@@ -106,7 +107,7 @@ const SHELL = [
   './peso-fuentes.js?v=117',
   './balanza.js?v=117',
   './armado-pedido.css?v=165',
-  './reparto-control.js?v=249',
+  './reparto-control.js?v=18121',
   './reparto-control.css?v=241',
   './cargar-pedido.css?v=174',
   './cargar-pedido.js?v=186',
