@@ -75,7 +75,7 @@
     nav.title='Ir a '+destino;nav.setAttribute('aria-label',nav.title);
     nav.setAttribute('aria-controls','tab-'+destino.toLowerCase());
   }
-  function detener() {
+  function detener() {window.ViajesMarcial?.cerrar();
     cancel();
     S.generation++;
     if (S.canal) sb.removeChannel(S.canal);
@@ -152,6 +152,14 @@
     acceso();
     const panel = $('tab-reparto');
     if (!panel) return;
+    if(window.ViajesMarcial){
+      document.body.classList.toggle('reparto-vivo',activeTab==='reparto'&&!S.legacy);
+      $('repClasico').hidden=!S.legacy;
+      if($('rv-mateo-progress'))$('rv-mateo-progress').textContent='Reparto';
+      if(activeTab==='reparto'&&!S.legacy){if(!S.canal)iniciar();window.ViajesMarcial.montar(panel)}
+      if($('vj'))$('vj').hidden=S.legacy;
+      return;
+    }
     let root = $('rv-raiz');
     if (!root) {
       root = document.createElement('section'); root.id = 'rv-raiz'; root.className = 'rv';
@@ -335,7 +343,7 @@
     if(etapa(id)==='pendiente'){mover(id,'preparando',true);return;}
     if(window.PuestosMarcial?.visibleTab('reparto')===false||(!envia()&&window.PuestosMarcial?.visibleTab('reparto')!==true)){toast('El pedido ya está en reparto.');return;}
     const p=state.pedidos.find(p=>p.id===id);
-    if(p && !repTurnoVisible(p,horarioReparto().tarde)){toast('En reparto · Visible desde las 13:00');return;}
+    
     if(p && !S.pedidos.some(p=>p.id===id))S.pedidos.push(p);
     S.legacy=false;goTab('reparto');
     const card=$('rv-raiz')?.querySelector(`.rv-card[data-id="${CSS.escape(id)}"]`);
@@ -526,5 +534,5 @@
   window.addEventListener('pageshow',()=>{cancel();if(S.canal)cargar();});
   document.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); else if (S.canal) { if(activeTab==='reparto')renderReparto(); cargar(); } });
-  window.RepartoVivo = { etapa, envia, botonPedido, accionPedido, montar, acceso, navegacion, volver, refrescar: programar, activo: () => !S.legacy || mateo(), detener };
+  window.RepartoVivo = { quitarLibre:id=>mover(id,'pendiente',true), hojas:()=>{if(!v4()||habilita("hojas")){S.legacy=true;montar();renderReparto()}}, etapa, envia, botonPedido, accionPedido, montar, acceso, navegacion, volver, refrescar: programar, activo: () => !S.legacy, detener };
 })();

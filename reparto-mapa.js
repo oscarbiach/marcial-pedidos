@@ -865,5 +865,5 @@
     S.enReparto=true;S.paraHoy=dia===hoyArg();S.fecha=dia;S.turno=turno;
     goTab('mapa');
   }
-  window.RepartoMapa = Object.freeze({ transito, horaTransito, planificar, puedePlanificar, abrir, cerrar, puede, acceso, cargarLeaflet, abierto: () => S.abierto });
+  window.RepartoMapa = Object.freeze({ origen:DEPOSITO,optimizarSalida:async paradas=>{if(!puedePlanificar()||!permisoMapa("optimizar")||!permisoMapa("orden"))throw Error("Sin permiso para optimizar"); const r=await matrizViaje([DEPOSITO,...paradas]);return {orden:ordenOptimo(r.costo).slice(1),calles:r.calles}}, transito, horaTransito, planificar, puedePlanificar, abrir, cerrar, puede, acceso, cargarLeaflet, abierto: () => S.abierto });
 })();
