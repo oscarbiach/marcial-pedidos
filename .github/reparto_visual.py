@@ -1,5 +1,9 @@
 import json, re, html, subprocess, tempfile
 from pathlib import Path
+from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+from threading import Thread
+server=ThreadingHTTPServer(('127.0.0.1',0),SimpleHTTPRequestHandler)
+Thread(target=server.serve_forever,daemon=True).start()
 root=Path.cwd()
 source=(root/'index.html').read_text()
 styles='\n'.join(re.findall(r'<link [^>]*rel="stylesheet"[^>]*>|<style[^>]*>.*?</style>',source,re.S))
@@ -8,7 +12,7 @@ out.mkdir(exist_ok=True)
 markup="""<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; font-src file: data:; img-src data: file:; connect-src 'none'">
 """+styles+"""</head><body class="reparto-vivo">
-<div id="appShell"><header><span class="m-marca hdr-marca">Marcial · Reparto</span></header><main><div id="tab-reparto" class="tab-panel active"></div></main></div>
+<div id="appShell"><header><span class="m-marca hdr-marca" role="img" aria-label="Marcial Distribuidora"><img src="marca/logo/logo-horizontal.svg" alt="" width="196" height="36"></span><h1 id="appTitle">Reparto</h1></header><main><div id="tab-reparto" class="tab-panel active"></div></main></div>
 <div hidden id="res"></div>
 <script>
 const screenQA='SCREEN_QA', ipad=screenQA.startsWith('ipad'),state={pin:'QA',who:'QA',hojas:[]},activeTab='reparto';
@@ -58,6 +62,7 @@ async function runQA(){
   }
  }else test(!!by(action('elegirRuta')),'agregar desde la tarjeta');
  await delay(350);
+ if(screenQA==='pc-ruta')test(by('#vj-revision button svg use')?.getBBox().width>0,'flecha visible en orden de paradas');
  const alvo=by(ipad?'.guia':screenQA==='pc-ficha'?'.revision':'.rt-board');
  test(alvo&&alvo.clientWidth>0,'región visible '+(alvo?dims(alvo):'-'));
  test(document.documentElement.scrollWidth<=innerWidth,'sin desborde horizontal');
@@ -92,7 +97,7 @@ for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc
  page=root/'prueba_local.html'
  page.write_text(markup.replace('SCREEN_QA',scene))
  with tempfile.TemporaryDirectory() as profile:
-  result=subprocess.run(['google-chrome','--headless','--disable-gpu','--disable-background-networking','--no-first-run','--disable-dev-shm-usage','--user-data-dir='+profile,'--virtual-time-budget=4500','--window-size='+str(width)+','+str(height),'--screenshot='+str(out/(scene+'.png')),'--dump-dom',page.as_uri()],capture_output=True,text=True,timeout=25)
+  result=subprocess.run(['google-chrome','--headless','--disable-gpu','--disable-background-networking','--no-first-run','--disable-dev-shm-usage','--user-data-dir='+profile,'--virtual-time-budget=4500','--window-size='+str(width)+','+str(height),'--screenshot='+str(out/(scene+'.png')),'--dump-dom','http://127.0.0.1:'+str(server.server_port)+'/'+page.name],capture_output=True,text=True,timeout=25)
  m=re.search(r'<div [^>]*id="res"[^>]*>(.*?)</div>',result.stdout,re.S)
  checks=json.loads(html.unescape(m.group(1))) if m and m.group(1) else []
  print('VISUAL',scene,json.dumps(checks),flush=True)
