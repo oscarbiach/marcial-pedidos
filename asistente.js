@@ -15,7 +15,7 @@ root.innerHTML=`<style>:host{font:15px/1.45 system-ui,sans-serif;color:#102747;-
 button,input{font:inherit;border:0;color:inherit}
 button{cursor:pointer;background:transparent;font-weight:600;min-height:38px}
 button:focus-visible,input:focus-visible{outline:3px solid #4790e6}
-#abrir:not([hidden]){position:fixed;bottom:calc(85px + env(safe-area-inset-bottom));right:16px;z-index:35;display:flex;align-items:center;gap:8px;background:var(--azul);color:white;border-radius:30px;padding:11px 17px;box-shadow:0 5px 18px #09214338}
+#abrir:not([hidden]){position:fixed;bottom:calc(85px + env(safe-area-inset-bottom));right:16px;z-index:35;display:var(--marcial-flotante,flex);align-items:center;gap:8px;background:var(--azul);color:white;border-radius:30px;padding:11px 17px;box-shadow:0 5px 18px #09214338}
 dialog{position:fixed;inset:auto 16px 22px auto;margin:0;width:min(410px,calc(100vw - 32px));height:min(580px,85dvh);max-height:90dvh;border:1px solid #d6dfe9;border-radius:23px;background:#f6f8fb;color:inherit;padding:0;box-shadow:0 20px 80px #091e433d}
 dialog[open]{display:flex;flex-direction:column;animation:entrada .18s ease-out}
 dialog::backdrop{background:#0e244c30}
@@ -441,6 +441,8 @@ btn.onclick=()=>{
  if(!log.childElementCount)burbuja('¿Qué querés revisar? Podés decirme «Che, ¿cómo vienen las papas?» y después «¿A quién le escribirías primero?».');
  log.scrollTop=log.scrollHeight;
 };
+// El acceso integrado usa la misma verificación de sesión y permisos.
+window.abrirAsistenteMarcial=()=>{if(!dlg.open)btn.click()};
 $('#cerrar').onclick=cerrarChat;dlg.oncancel=e=>{e.preventDefault();cerrarChat()};
 $('#nuevo').onclick=()=>{limpiar();btn.click()};
 $('form').onsubmit=e=>{e.preventDefault();enviar(input.value)};

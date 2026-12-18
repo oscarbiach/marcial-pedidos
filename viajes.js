@@ -415,10 +415,16 @@ const rtIcon=n=>window.mIco?window.mIco(n):'';
 const rtBoton=(accion,texto,simbolo,k='',clase='')=>'<button type="button" class="m-btn '+clase+'" data-a2="'+accion+'" data-k="'+esc(k)+'">'+rtIcon(simbolo)+'<span>'+esc(texto)+'</span></button>';
 const rtMovimiento=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rtArticulos=p=>p.tareas?.length?p.tareas:p.items||[];
+function indicacionBandeja(t) {
+ const nota=String(t.detalle||'').trim();
+ if(typeof isPanceta!=='function'||!isPanceta(t.producto))return nota;
+ if(/sin\s+fetear|pieza\s+entera/i.test(nota))return nota;
+ if(/fetear/i.test(nota))return /sin cuero/i.test(nota)?'Fetear sin cuero':'Fetear con cuero';
+ return nota||(/fetead[ao]/i.test(t.producto)?'':'Pieza entera, sin fetear')
+}
 function itemBandeja(t) {
- const nota=t.detalle||'';
- const corte=typeof isPanceta==='function'&&isPanceta(t.producto)?(/fetear/i.test(nota)?(/sin cuero/i.test(nota)?'Fetear sin cuero':'Fetear con cuero'):'Pieza entera, sin fetear'):nota;
- return '<li><b>'+esc(medida(t.cantidad,t.medida))+'</b><span>'+esc(t.producto)+(corte?'<span class="rt-corte">'+esc(corte)+'</span>':'')+(t.falta?'<span class="rt-falta">'+esc(t.sustituto?'Sustituido por '+t.sustituto:'Faltante')+'</span>':'')+'</span></li>'
+ const corte=indicacionBandeja(t);
+ return '<li><b>'+esc(medida(t.cantidad,t.medida))+'</b><span>'+esc(t.producto)+(corte?' <span class="rt-corte">'+esc(corte)+'</span>':'')+(t.falta?'<span class="rt-falta">'+esc(t.sustituto?'Sustituido por '+t.sustituto:'Faltante')+'</span>':'')+'</span></li>'
 }
 function mismoNombre(p){
  const llave=x=>String(x.cliente||'').trim().toLowerCase();
@@ -441,7 +447,9 @@ function coincidencias(p){
 function repetido(p){return coincidencias(p).length>1}
 function alternativaPin(p){
  const pos=ids.indexOf(p.pedido)+1,items=rtArticulos(p);
- return '<button type="button" class="rt-alt" data-a2="desdePin" data-k="'+esc(p.pedido)+'"><span class="rt-alt-cab">'+esc(rotulo(p))+' · '+turno(p)+'<b>'+(pos?'Parada '+pos:rtIcon('plus'))+'</b></span><span class="rt-alt-det">'+items.map(t=>'<span>'+esc(medida(t.cantidad,t.medida)+' '+t.producto)+'</span>').join('')+'</span></button>';
+ const carga=!p.prueba&&typeof state!=='undefined'&&state.pedidos?.find(y=>y.id===p.pedido);
+ const datos=carga&&repetido(p)?[carga.quien,typeof fmtDate==='function'&&carga.fecha?fmtDate(carga.fecha):''].filter(Boolean).join(' · '):'';
+ return '<button type="button" class="rt-alt" data-a2="desdePin" data-k="'+esc(p.pedido)+'"><span class="rt-alt-cab">'+esc(rotulo(p))+' · '+turno(p)+'<b>'+(pos?'Parada '+pos:rtIcon('plus'))+'</b></span><span class="rt-alt-det">'+items.map(t=>'<span>'+esc([medida(t.cantidad,t.medida)+' '+t.producto,indicacionBandeja(t)].filter(Boolean).join(' · '))+'</span>').join('')+(datos?'<span class="rt-datos">'+esc(datos)+'</span>':'')+'</span></button>';
 }
 function tarjetaLibre(p,abiertas) {
  const k=esc(p.pedido),pos=ids.indexOf(p.pedido)+1,items=rtArticulos(p), extra=nroPedido(p);
@@ -509,6 +517,7 @@ function cabeceraLista(){
  (fecha!==lista.hoy?B('otroDia','Hoy',lista.hoy,'','soft'):'')+
  (!prueba&&otros.length?B('dias','Otras fechas · '+otros.length,'','','soft'):''):'')+
  '<div class="rt-herr">'+accion+
+ (esOficina()&&window.abrirAsistenteMarcial&&window.PuestosMarcial?.accion?.('asistente.usar')===true?rtBoton('asistente','Marcial','message-circle','','rt-sec rt-marcial'):'')+
  (esPC()||lista.viajes.some(w=>w.estado==='Rendido')?rtBoton('historial','Historial','history','','rt-sec'):'')+'</div></div>'
 }
 function rtDesplazar(el,lista){
@@ -1319,6 +1328,7 @@ async function accion(b){
  if(a==='incidencia')x.nota=b.parentElement.querySelector('textarea').value;
  if(a==='simular'||a==='simularSub'){if(!h.prueba)return;x.a='pesada';x.sub=a==='simularSub'}
  if(a==='separar'){x.cantidad=ref('cuenta')?num('cuenta'):p.tareas.find(t=>t.id===i).cantidad}
+ if(a==='asistente')return window.abrirAsistenteMarcial?.();
  if(a==='historial')return mostrarHistorial();
  if(a==='hoja'&&allowed('reparto.hojas')){cerrarPanel();return repCopiarHoja(k)}
  if(a==='otroDia')return diaTablero(k);

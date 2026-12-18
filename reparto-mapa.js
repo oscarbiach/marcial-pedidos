@@ -880,8 +880,12 @@
     const m=mapaBase(box), marcas=L.layerGroup().addTo(m), deposito=[DEPOSITO.latitud,DEPOSITO.longitud];
     marcarDeposito(m);
     let limites='', claveRuta='', linea, tiempo, controlador, puntos=[], cerrado=false;
-    const ajustar=()=>{m.invalidateSize();m.fitBounds(puntos.length?[deposito,...puntos]:VISTA,{paddingTopLeft:[42,66],paddingBottomRight:[42,55],maxZoom:15,animate:false})};
-    const obs=new ResizeObserver(()=>{ if(!cerrado && box.offsetWidth)m.invalidateSize({pan:false}) });
+    const ajustar=()=>{m.invalidateSize();m.fitBounds(puntos.length?[deposito,...puntos]:VISTA,{paddingTopLeft:[42,66],paddingBottomRight:[48,Math.min(98,Math.max(60,box.clientHeight*.21))],maxZoom:15,animate:false})};
+    // La lista de paradas ocupa parte del mapa cuando cambia la selección.
+    const obs=new ResizeObserver(()=>{
+      if(cerrado||!box.offsetWidth||!box.offsetHeight)return;
+      ajustar();despejar()
+    });
     obs.observe(box);
     const leyenda=L.control({position:'bottomleft'});
     leyenda.onAdd=()=>{
