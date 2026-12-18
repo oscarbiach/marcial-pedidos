@@ -1,0 +1,200 @@
+(()=>{
+'use strict'
+const $=id=>document.getElementById(id),tab=$('tab-cargar'),form=tab?.querySelector('.form-card')
+if(!form||$('pt-ring'))return
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const ring=document.createElement('section')
+ring.id='pt-ring';ring.hidden=true;ring.setAttribute('aria-label','Pretomas pendientes')
+ring.innerHTML='<div class="ptr-tools"><b></b><button type="button" data-pause></button><button type="button" aria-label="Anteriores">‹</button><span></span><button type="button" aria-label="Siguientes">›</button><button type="button" data-release hidden>Soltar borrador</button></div><svg aria-hidden="true"></svg><div class="ptr-rail"></div>'
+tab.prepend(ring)
+const rail=ring.lastElementChild,svg=ring.querySelector('svg'),[pause,prev,next,release]=ring.querySelectorAll('button')
+let cards=[],page=0,chosen=null,modal,owner=null,tick=0,phase=0,speed=0,prevTime=0,pointer,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,loading=false,mark='',epoch=0,writing=false
+const visible=()=>activeTab==='cargar'&&state.pin==='ok'&&!document.hidden&&window.PuestosMarcial?.permite('pedido.crear')!==false&&window.PuestosMarcial?.visibleTab('cargar')!==false
+const api=async(name,args={})=>{const {data,error}=await sb.rpc(name,args);if(error)throw error;return data}
+const action=(x,p_op,extras={})=>api('pt_accion',{p_id:x.id,p_op,p_nombre:x.nombre,...extras})
+function run(){if(!tick&&!ring.hidden&&visible())tick=requestAnimationFrame(frame)}
+function frame(t){
+ tick=0
+ if(!visible()||ring.hidden)return
+ const wide=tab.classList.contains('pt-wide')
+ if(pause.hidden!==!wide)pause.hidden=!wide;const label=paused?'▷ Mover':'Ⅱ Pausar';if(pause.textContent!==label)pause.textContent=label
+ if(!wide){for(const b of rail.children)b.style.transform='';return}
+ const a=ring.getBoundingClientRect(),b=form.getBoundingClientRect()
+ const cx=b.left-a.left+b.width/2,cy=b.top-a.top+b.height/2
+ const w=b.width+254,h=b.height+126,r=46,X=w-2*r,Y=h-2*r,Q=Math.PI*r/2,L=2*(X+Y)+4*Q
+ const dt=prevTime?Math.max(0,Math.min(t-prevTime,65)):0;prevTime=t
+ let near=1
+ for(const card of rail.children)if(pointer){
+  const box=card.getBoundingClientRect()
+  const dist=Math.hypot(Math.max(box.left-pointer.x,0,pointer.x-box.right),Math.max(box.top-pointer.y,0,pointer.y-box.bottom))
+  near=Math.min(near,dist/135)
+ }
+ const target=paused||modal||ring.contains(document.activeElement)&&document.activeElement.matches('.ptr-card:focus-visible')?0:near*near*(3-2*near)
+ speed=target===0?0:speed+(target-speed)*(1-Math.exp(-dt/190))
+ phase=(phase+dt*speed*0.019/L)%1
+ for(let i=0;i<rail.children.length;i++){
+  const card=rail.children[i]
+  let z=((phase+i/rail.children.length)*L+X/2)%L,x=0,y=0
+  for(let side=0;side<4;side++){
+   const len=side%2?Y:X
+   if(z<len){x=[r+z,w,w-r-z,0][side];y=[0,r+z,h,h-r-z][side];break}
+   z-=len
+   if(z<Q){const rad=(side-1)*Math.PI/2+z/r;x=[w-r,w-r,r,r][side]+r*Math.cos(rad);y=[r,h-r,h-r,r][side]+r*Math.sin(rad);break}
+   z-=Q
+  }
+  const dx=x-w/2,dy=y-h/2,scale=Math.max(Math.abs(dx)/(b.width/2+2),Math.abs(dy)/(b.height/2+2))
+  const ax=cx+dx/scale,ay=cy+dy/scale
+  card.style.transform='translate3d('+(cx+dx-101)+'px,'+(cy+dy-42)+'px,0)'
+  const line=svg.children[i*2],dot=svg.children[i*2+1]
+  for(const [key,val] of Object.entries({x1:ax,y1:ay,x2:cx+dx,y2:cy+dy}))line.setAttribute(key,val)
+  dot.setAttribute('cx',ax);dot.setAttribute('cy',ay)
+ }
+ if(!paused&&!modal&&rail.children.length)run()
+}
+function resize(){
+ const side=['histCli','pac'].some(id=>$(id)?.offsetWidth>0)
+ const can=!ring.hidden&&rail.children.length>0&&!side&&Math.min(form.getBoundingClientRect().left,innerWidth-form.getBoundingClientRect().right)>=242&&form.offsetWidth>0&&innerHeight>=Math.min(form.offsetHeight+282,720)
+ tab.classList.toggle('pt-wide',can);run()
+}
+const ro=new ResizeObserver(resize);ro.observe(form);ro.observe(tab)
+const mo=new MutationObserver(resize);mo.observe(tab,{childList:true,attributes:true,subtree:true,attributeFilter:['hidden']})
+window.addEventListener('resize',resize)
+window.addEventListener('pointermove',e=>{if(!ring.hidden&&e.pointerType==='mouse')pointer={x:e.clientX,y:e.clientY}},{passive:true})
+document.addEventListener('pointerleave',()=>pointer=null)
+pause.onclick=()=>{paused=!paused;run()}
+prev.onclick=()=>{page--;draw()};next.onclick=()=>{page++;draw()}
+function draw(){
+ const list=cards.filter(x=>x.id!==chosen?.id)
+ const pages=Math.ceil(list.length/4)
+ page=Math.max(0,Math.min(page,pages-1))
+ ring.hidden=!list.length&&!chosen;tab.classList.toggle('pt-live',!ring.hidden)
+ ring.querySelector('b').textContent='Pretoma · '+list.length
+ release.hidden=!chosen;prev.hidden=next.hidden=pages<2
+ prev.disabled=page===0;next.disabled=page>=pages-1
+ ring.querySelector('.ptr-tools span').textContent=pages<2?'':(page+1)+' / '+pages
+ const batch=list.slice(page*4,page*4+4)
+ rail.innerHTML=batch.map(x=>{
+  const tag=x.ocupado?'En uso':x.coincide?'Posible duplicado':x.estado==='borrador'?'Identificado':'Revisar'
+  const brief=(x.lineas||[]).map(l=>[l.cantidad,l.producto].filter(Boolean).join(' × ')).join(' · ')||x.motivo||'Revisar mensaje'
+  return '<button type="button" class="ptr-card" '+(x.ocupado?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
+ }).join('')
+ svg.innerHTML='<line/><circle r="2.3"/>'.repeat(batch.length)
+ ;[...rail.children].forEach((btn,i)=>btn.onclick=()=>open(batch[i]))
+ resize()
+}
+function clean(){
+ return !chosen&&!window.PedidosACargar?._estado?.activo&&!['n_cliente','n_direccion','n_notas','n_fecha','n_turno'].some(k=>$(k)?.value.trim())&&!$('n_retiro').checked&&
+ ![...$('cargarItemRows').querySelectorAll('.ac-input,.qty-input')].some(i=>i.value.trim()&&!(i.classList.contains('qty-input')&&Number(i.value)===1))
+}
+function open(x){
+ if(modal||!visible())return
+ const m=modal=document.createElement('dialog'),lines=x.lineas||[],who=state.who
+ const alerta=x.coincide?'Ya hay un pedido reciente. Revisalo antes de cargar otro.':x.motivo
+ m.className='pt-review';m.setAttribute('aria-label','Revisar pretoma')
+ m.innerHTML='<header><strong>'+esc(x.nombre)+'</strong><button type="button" data-close>Cerrar</button></header><small>WhatsApp · '+esc(x.hora)+'</small>'+
+ (alerta?'<p class="ptr-alert">'+esc(alerta)+'</p>':'')+
+ lines.map((l,i)=>'<section><div class="ptr-line"><b>'+esc(l.producto||'Sin identificar')+'</b><span>'+esc(l.cantidad||'?')+' '+esc(l.unidad||'')+'</span></div>'+
+ (l.duda?'<small>'+esc(l.duda)+'</small>':'')+
+ (l.duda==='Elegir presentación'&&l.opciones?.length?'<select aria-label="Presentación" data-row="'+i+'"><option value="">Elegir presentación</option>'+l.opciones.map(p=>'<option>'+esc(p)+'</option>').join('')+'</select>':'')+
+ (l.sugerencia?'<small>Suele pedir <b>'+esc(l.sugerencia.producto)+'</b> · '+esc(l.sugerencia.veces)+' de '+esc(l.sugerencia.total)+' pedidos</small>':'')+
+ (l.corte?'<small>'+esc(l.corte)+'</small>':'')+'</section>').join('')+
+ (x.entrega?'<p>Entrega solicitada · '+esc(x.entrega)+'</p>':'')+(x.observacion?'<p>'+esc(x.observacion)+'</p>':'')+
+ (x.coincide?'<label><input type="checkbox"> Verifiqué que es otro pedido</label>':'')+
+ '<p role="status"></p><footer><button data-skip>Descartar</button><button class="ptr-use" '+(!lines.length||x.motivo?'disabled':'')+'>Pasar a carga →</button></footer>'
+ document.body.appendChild(m);m.showModal()
+ const msg=m.querySelector('[role=status]'),skip=m.querySelector('[data-skip]'),use=m.querySelector('.ptr-use')
+ m.onclose=()=>{m.remove();if(modal===m)modal=null;run()}
+ m.querySelector('[data-close]').onclick=()=>m.close()
+ skip.onclick=async()=>{
+  if(!skip.dataset.sure){skip.dataset.sure='1';skip.textContent='Confirmar descarte';return}
+  skip.disabled=use.disabled=true
+  try{await action(x,'descartar');m.close();await refresh()}catch{msg.textContent='Actualizá la bandeja para volver a intentar.'}
+ }
+ use.onclick=async()=>{
+  const checked=!!m.querySelector('input')?.checked
+  if(x.coincide&&!checked){msg.textContent='Revisá el pedido existente primero.';return}
+  if(!clean()){msg.textContent='Terminá la carga actual antes de abrir otra.';return}
+  if(state.clientes.filter(c=>c.n===x.nombre).length!==1){msg.textContent='Revisá el cliente en la agenda.';return}
+  const rows=[]
+  for(const [i,l] of lines.entries()){
+   const n=m.querySelector('[data-row="'+i+'"]')?.value??l.producto,p=n&&prodInfo(n)
+   if(!p||p.n!==n||p.act===false||!medidasDe(p).includes(l.unidad)||!Number.isFinite(l.cantidad)||l.cantidad<=0||l.duda&&l.duda!=='Elegir presentación'){
+    msg.textContent='Revisá presentación, cantidad y unidad. Si faltan datos, usá la carga manual.';return
+   }
+   rows.push({prod:n,qty:l.cantidad,unidades:l.unidad})
+  }
+  use.disabled=skip.disabled=true
+  let token
+  try{
+   token=(await action(x,'tomar',{p_revisado:checked})).token
+   if(!token||!visible()||who!==state.who||!m.open||!clean())throw Error()
+   const lista=$('cargarItemRows'),old=[...lista.childNodes]
+   lista.replaceChildren()
+   try{
+    for(const r of rows)addItemRowWith('cargar',r)
+    const out=getItemRows('cargar')
+    if(out.length!==rows.length||out.some((r,i)=>r.prod!==rows[i].prod||r.qty!==rows[i].qty||(r.unidades||prodInfo(r.prod).u)!==rows[i].unidades))throw Error()
+   }catch{lista.replaceChildren(...old);throw Error()}
+   chosen={...x,token,checked};token=null
+   selectCliente({preventDefault(){},target:$('n_cliente')},x.nombre)
+   const notas=[x.entrega&&'Entrega solicitada · '+x.entrega,x.observacion,...lines.filter(l=>l.corte).map(l=>l.producto+' · '+l.corte)].filter(Boolean).join(' · ')
+   $('n_notas').value=notas
+   if(notas)setExtrasOpen('n',true)
+   m.close();draw();toast('Revisá fecha, cantidades y cortes antes de guardar.')
+  }catch{
+   if(token)void action(x,'liberar',{p_token:token}).catch(()=>{})
+   msg.textContent='Verificá si ya se cargó o si otra persona tomó el pedido. Cerrá y volvé a intentar.'
+  }finally{use.disabled=skip.disabled=false}
+ }
+}
+function soltar(){
+ const x=chosen;chosen=null
+ if(x)void action(x,'liberar',{p_token:x.token}).catch(()=>{})
+ draw()
+}
+release.onclick=()=>{
+ if(!chosen||writing||!confirm('¿Quitar el borrador del formulario y devolverlo a la bandeja? Los cambios sin guardar se perderán.'))return
+ soltar();resetCargarForm()
+}
+function clear(){
+ epoch++;owner=null;cards=[];mark='';chosen=null;modal?.close();draw()
+}
+async function refresh(){
+ if(state.pin!=='ok'||owner&&owner!==state.who){clear();return}
+ if(!visible()){modal?.close();if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
+ if(loading||writing||modal?.open)return
+ const now=epoch,user=state.who
+ loading=true
+ try{
+  const data=await api('pt_ver')
+  if(now!==epoch||user!==state.who||!visible())return
+  owner=user
+  const k=JSON.stringify(data)
+  if(k!==mark){cards=Array.isArray(data)?data:[];mark=k;draw()}
+  else run()
+ }catch{if(now===epoch){cards=[];mark='';draw()}}
+ finally{loading=false}
+}
+window.PretomaViva={
+ reset(){if(chosen&&!writing)soltar()},
+ salir:clear,
+ refresh,
+ async reservar(nombre){
+  if(writing)return false
+  if(!chosen)return null
+  if(!visible()||owner!==state.who||nombre!==chosen.nombre){toast('Revisá el cliente de la pretoma.');return false}
+  writing=true
+  const x=chosen
+  try{
+   const r=await action(x,'guardar',{p_token:x.token,p_revisado:x.checked})
+   if(!r.id||chosen!==x||!visible()||owner!==state.who||$('n_cliente').value.trim()!==nombre)return false
+   chosen=null;cards=cards.filter(t=>t.id!==x.id);draw();return r.id
+  }catch{toast('No se guardó. Revisá la conexión y si ya existe un pedido.');return false}
+  finally{writing=false}
+ }
+}
+document.addEventListener('visibilitychange',refresh)
+window.addEventListener('online',refresh)
+setInterval(refresh,15000)
+refresh()
+})()

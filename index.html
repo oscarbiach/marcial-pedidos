@@ -1648,6 +1648,8 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="pantallas-compactas.css?v=209">
 <link rel="stylesheet" href="hoy.css?v=186">
 <link rel="stylesheet" href="administracion-vista.css?v=267">
+<link rel="stylesheet" href="pretoma-viva.css?v=1812a">
+<script defer src="pretoma-viva.js?v=1812a"></script>
 </head>
 <body>
 
@@ -2708,6 +2710,7 @@ async function volverALogin_(mensaje) {
   if (window.RepartoVivo) RepartoVivo.detener();
   if (window.Preparacion) Preparacion.cerrar(false);
   try { await sb.auth.signOut(); } catch (e) { /* da igual */ }
+  window.PretomaViva?.salir();
   state.pin = '';
   window.PuestosMarcial?.actualizar();
   document.getElementById('loading').style.display = 'none';
@@ -3336,6 +3339,7 @@ function setTab(tab) {
   document.body.classList.toggle('wa-ancho', tab === 'whatsapp');
   if (tab === 'whatsapp') window.WhatsAppPrecios?.mostrar();
   // Cargar: trae al día los «Pedidos para cargar» (pedidos-a-cargar.js).
+  window.PretomaViva?.refresh();
   if (window.PedidosACargar) { if (tab === 'cargar') PedidosACargar.alMostrar(); else PedidosACargar.alSalir(); }
   if (window.PedidosFijos && tab === 'pedidos') PedidosFijos.refrescar();
   if (tab === 'stock') window.StockPantalla?.mostrar();
@@ -3379,6 +3383,7 @@ function pickerKeys(e) {
 //  FORM: Cargar Pedido (página principal)
 // ═══════════════════════════════════════════════════════════════
 function resetCargarForm() {
+  window.PretomaViva?.reset();
   window.DireccionesPedido?.reset('n');
   document.getElementById('n_cliente').value = '';
   document.getElementById('n_direccion').value = '';
@@ -3462,7 +3467,9 @@ async function submitCargarPedido() {
   if(destino?.cancelado)return;
   direccion=document.getElementById('n_direccion').value.trim();
   const nuevo = { cliente, direccion, destino, fechaEntrega, turno:retiro?'':document.getElementById('n_turno').value, notas, items, retiro, quien: state.who };
-  encolarPedido(nuevo);
+  const pretomaId=await window.PretomaViva?.reservar(cliente);
+  if(pretomaId===false)return;
+  encolarPedido(nuevo,pretomaId);
   // Si venía de «Pedidos para cargar» («Cargar este»), ese pedido queda marcado como cargado.
   if (window.PedidosACargar) PedidosACargar.alGuardar(nuevo.id);
 
@@ -3734,11 +3741,11 @@ function colaGuardar(q) {
   }
 }
 
-function encolarPedido(data) {
+function encolarPedido(data,pretomaId=null) {
   // El id lo genera el celular y viaja al servidor. Es lo que permite
   // reintentar sin crear duplicados: el servidor reconoce el id y, si el
   // pedido ya había entrado, no lo escribe de nuevo.
-  const tmpId = 'ped_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const tmpId = pretomaId || 'ped_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   data.id = tmpId;
   const q = colaLeer();
   q.push({ tmpId, data, fecha: state.today });
