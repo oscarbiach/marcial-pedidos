@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.1.0
-// @description  Calcula el margen de venta en Dubix con una planilla de costos autorizada.
+// @version      1.2.0
+// @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @run-at       document-idle
 // @noframes
@@ -24,10 +24,60 @@ const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUp
 function num(s){if(typeof s==='number')return Number.isFinite(s)?s:null; s=String(s??'').trim().replace(/[$%\s]/g,'');if(!s||s==='-')return null;if(s.includes(',')){s=s.replace(/\./g,'').replace(',','.')}else if(/^[-+]?\d{1,3}(\.\d{3})+$/.test(s)){s=s.replace(/\./g,'')}if(!/^[-+]?\d+(\.\d+)?$/.test(s))return null;const n=Number(s);return Number.isFinite(n)?n:null}
 function sheetNum(s){if(typeof s==='number')return Number.isFinite(s)?s:null;const t=String(s??'').trim().replace(/[$\s]/g,'');if(!/^[-+]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(t))return null;const n=Number(t.replace(/,/g,''));return Number.isFinite(n)?n:null}
 function csv(s){const out=[];let row=[],cell='',q=false; s=String(s).replace(/^\uFEFF/,'');for(let i=0;i<s.length;i++){const c=s[i];if(q){if(c==='"'&&s[i+1]==='"'){cell+='"';i++}else if(c==='"')q=false;else cell+=c}else if(c==='"'){q=true}else if(c===','){row.push(cell);cell=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;row.push(cell);out.push(row);row=[];cell=''}else cell+=c}if(row.length||cell){row.push(cell);out.push(row)}return out}
-function catalog(rows){const map={};for(const r of rows){const code=norm(r[0]),name=String(r[1]??'').trim(),net=sheetNum(r[7]),gross=sheetNum(r[8]);if(!code||!name||(!Number.isFinite(net)&&!Number.isFinite(gross)))continue;if(!/^([A-Z0-9][A-Z0-9 ._/-]{0,39})$/.test(code))continue;const item={code,name,net,gross};if(map[code]&&(map[code].net!==net||map[code].gross!==gross))map[code]={ambiguous:true,code};else if(!map[code])map[code]=item}return map}
+function catalog(rows){const map={};for(const r of rows){const code=norm(r[0]),name=String(r[1]??'').trim(),net=sheetNum(r[7]),gross=sheetNum(r[8]);if(!code||!name||(!Number.isFinite(net)&&!Number.isFinite(gross)))continue;if(!/^([A-Z0-9][A-Z0-9 ._/-]{0,39})$/.test(code))continue;const item={code,name,net,gross,list:sheetNum(r[9])};if(map[code]&&(map[code].net!==net||map[code].gross!==gross))map[code]={ambiguous:true,code};else if(!map[code])map[code]=item}return map}
 function calc(lines,cat,basis='gross',discount=0){let revenue=0,cost=0,missing=[],known=0;let items=lines.map(l=>{const item=cat[norm(l.code)],unit=item&&!item.ambiguous?item[basis]:null;const amount=basis==='net'?l.gross/(1+l.vat/100):l.gross;if(!Number.isFinite(amount)||!Number.isFinite(l.qty)||l.qty<=0||!Number.isFinite(unit)||unit<=0){missing.push(l.code||l.name||'Sin código');return {...l,margin:null}}const sales=amount*(1-discount),c=unit*l.qty;revenue+=sales;cost+=c;known++;return {...l,revenue:sales,cost:c,profit:sales-c,margin:sales>0?(sales-c)/sales*100:null}});return {revenue,cost,profit:revenue-cost,margin:revenue>0?(revenue-cost)/revenue*100:null,known,missing,items,complete:lines.length>0&&missing.length===0}}
 function status(profit,margin,threshold){return !Number.isFinite(profit)||!Number.isFinite(margin)?'unknown':profit<0?'red':margin<threshold?'orange':'green'}
-g.MarcialCore={norm,num,sheetNum,csv,catalog,calc,status};
+
+const key=s=>norm(s).replace(/(\d),(\d)/g,'$1.$2').replace(/[^A-Z0-9.]+/g,' ').trim();
+function deals(rows){
+ if(norm(rows[0]?.[0])!=='CLIENTE'||norm(rows[0]?.[4])!=='BONIFICACION'||norm(rows[0]?.[5])!=='PRECIO FINAL') throw Error('Formato de acuerdos desconocido');
+ let client='',out=[];
+ for(const r of rows.slice(1)){
+  if(norm(r[0]))client=norm(r[0]);
+  const name=String(r[1]||'').trim(),rate=sheetNum(String(r[4]||'').replace('%','')),price=sheetNum(r[5]),base=sheetNum(r[3]);
+  if(client&&name&&((rate>0&&rate<=100)||(price>0&&price<base)))out.push({client,name,rate,price,sku:norm(rows[0][9])==='CODIGO'?norm(r[9]):'',note:String(r[8]||'').trim()});
+ }
+ return out;
+}
+function advise(items,cat,terms,history,ratio){
+ const alerts=[],tips=[],seen=new Map(),names=new Map();
+ for(const p of Object.values(cat)){
+  if(!p.name)continue;
+  const k=key(p.name);names.set(k,names.has(k)?null:p.code);
+ }
+ const linked=terms.map(d=>({...d,code:d.sku?cat[d.sku]?.code:cat[norm(d.name)]?.code||names.get(key(d.name))}));
+ for(const i of items)seen.set(i.code,(seen.get(i.code)||0)+1);
+ for(const [code,count] of seen)if(count>1)alerts.push(code+' repetido en '+count+' renglones');
+ for(const i of items){
+  const unit=i.gross*(1-ratio)/i.qty,list=cat[i.code]?.list;
+  const match=linked.filter(d=>d.code===i.code&&!d.note);
+  if(cat[i.code]&&i.profit<0)alerts.push(i.code+' por debajo del costo');
+  if(match.length>1)alerts.push(i.code+' tiene varios acuerdos. Revisar');
+  else if(match.length===1&&match[0].price>0){
+   if(Math.abs(unit-match[0].price)>0.05)alerts.push(i.code+' difiere del precio acordado con IVA. Revisá también la bonificación general');
+  }else if(list>0&&Math.abs(unit/list-1)>=0.09999999)alerts.push(i.code+' difiere un 10% o más de la lista con IVA');
+ }
+ const previous=new Map();
+ for(const order of history)for(const row of order){
+  if(!previous.has(row.code))previous.set(row.code,[]);
+  previous.get(row.code).push(row.qty);
+ }
+ for(const [code,qty] of [...previous].sort((a,b)=>b[1].length-a[1].length)){
+  if(qty.length<2||!cat[code]?.name)continue;
+  qty.sort((a,b)=>a-b);
+  const mid=(qty[Math.floor(qty.length/2)]+qty[Math.floor((qty.length-1)/2)])/2;
+  if(!seen.has(code))tips.push(cat[code].name+' · en '+qty.length+' de '+history.length+' compras');
+  else if(qty.length>=3&&items.filter(i=>i.code===code).reduce((a,i)=>a+i.qty,0)>=3*mid)alerts.push(code+' llega al triple de lo habitual o más');
+ }
+ for(const d of linked)if(d.code&&!seen.has(d.code)&&!d.note&&!previous.has(d.code))tips.push(d.name+' · con acuerdo');
+ const basket=key(items.map(i=>i.name).join(' '));
+ for(const [trigger,offer,label] of [[/HAMBURG|BLEND|PAN LISO/,/CHEDDAR/,'Cheddar'],[/HAMBURG|BLEND|CHEDDAR/,/PAPAS|SIMPLOT|SWIFT|MCCAIN/,'Papas fritas'],[/MOZZARELLA|MUZZARELLA|HARINA/,/TOMATE/,'Tomate triturado'],[/TOMATE TRITURADO|PIZZA/,/OREGANO/,'Orégano'],[/PAPAS|SIMPLOT|MCCAIN/,/MAYONESA|KETCHUP|ADEREZO/,'Aderezos']]){
+  if(trigger.test(basket)&&!offer.test(basket)&&!tips.some(t=>offer.test(key(t))))tips.push(label+' · complemento');
+ }
+ return {alerts:[...new Set(alerts)],tips:tips.slice(0,4),linked};
+}
+
+g.MarcialCore={advise,deals,norm,num,sheetNum,csv,catalog,calc,status};
 })(globalThis);
 
 
@@ -42,7 +92,7 @@ function setSheet(){
  const m=value.trim().match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/|$)/);
  if(!m){alert('El enlace no corresponde a una planilla de Google Sheets.');return false;}
  GM_setValue(SHEET,'https://docs.google.com/spreadsheets/d/'+m[1]+'/edit');
- GM_setValue(CACHE,{catalog:{},syncedAt:0,catalogVersion:2});
+ GM_setValue(CACHE,{catalog:{},syncedAt:0,catalogVersion:3});
  return true;
 }
 GM_registerMenuCommand('Configurar planilla de costos',()=>{if(setSheet())location.reload()});
@@ -50,7 +100,7 @@ function getCsv(url){return new Promise((resolve,reject)=>GM_xmlhttpRequest({met
 async function loadCosts(force){
  const cache=localSettings(),sheet=GM_getValue(SHEET,'');
  if(!sheet)return {...cache,syncError:'Configurá el enlace privado de costos.'};
- if(!force&&cache.catalogVersion===2&&cache.catalog&&Date.now()-cache.syncedAt<300000)return cache;
+ if(!force&&cache.catalogVersion===3&&cache.catalog&&Date.now()-cache.syncedAt<300000)return cache;
  if(running)return running;
  running=(async()=>{try{
   const id=sheet.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)\/edit$/)?.[1];
@@ -58,7 +108,10 @@ async function loadCosts(force){
   const t=await getCsv('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid=0');
   const catalog=MarcialCore.catalog(MarcialCore.csv(t));
   if(Object.keys(catalog).length<10)throw Error('La pestaña 1 no tiene la estructura esperada.');
-  const result={catalog,catalogVersion:2,syncedAt:Date.now(),source:'Google Sheets',syncError:''};
+  let terms=null;
+  try{terms=MarcialCore.deals(MarcialCore.csv(await getCsv('https://docs.google.com/spreadsheets/d/'+id+'/export?format=csv&gid=639232046')))}catch{}
+  if(GM_getValue(SHEET,'')!==sheet)throw Error('Cambió la planilla. Actualizá nuevamente.');
+  const result={catalog,terms,catalogVersion:3,syncedAt:Date.now(),source:'Google Sheets',syncError:''};
   GM_setValue(CACHE,result);return {...result,basis:'gross',threshold:10};
  }catch(e){return {...cache,syncError:String(e.message||e)}}finally{running=null}})();return running;
 }
@@ -143,16 +196,60 @@ function showBadges(items,usable){
   const title=known?'Ganancia bruta total del renglón, con IVA y bonificaciones':'No se pudo verificar la ganancia del renglón';
   if(b.dataset.label!==label||b.dataset.tone!==tone){
    b.dataset.label=label;b.dataset.tone=tone;
-   b.shadowRoot.innerHTML='<span aria-label="'+title+': '+label+'" style="display:inline-block;font:600 11px system-ui;line-height:1.4;padding:2px 6px;border-radius:5px;color:'+fg+';background:'+bg+'">'+label+'</span>';
+   b.shadowRoot.innerHTML='<style>@media print{:host{display:none!important}}</style><span aria-label="'+title+': '+label+'" style="display:inline-block;font:600 11px system-ui;line-height:1.4;padding:2px 6px;border-radius:5px;color:'+fg+';background:'+bg+'">'+label+'</span>';
   }
  }
  for(const [e,b] of rowBadges){if(!used.has(e)||!e.isConnected){b.remove();rowBadges.delete(e)}}
 }
-function make(){host=document.createElement('div');host.id='marcial-profit-overlay';host.style.cssText='position:fixed;right:18px;bottom:82px;z-index:2147483640;width:310px;max-width:calc(100vw - 28px);';shadow=host.attachShadow({mode:'open'});shadow.innerHTML=`<style>:host{font:13px system-ui;color:#17243c}*{box-sizing:border-box}section{background:#fff;border:1px solid #b8c4d6;border-radius:14px;box-shadow:0 8px 30px #11224030;overflow:hidden}header{background:#132b55;color:white;padding:11px 12px;display:flex;align-items:center;gap:8px;cursor:grab;user-select:none;font-weight:650}header span{flex:1}button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit;padding:3px 6px}.inside{padding:12px}.big{font-size:25px;font-weight:750;letter-spacing:-.5px}.small{font-size:11px;color:#62718a}.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0}.amount{text-align:right;font-weight:650;font-variant-numeric:tabular-nums}.red{color:#b91c1c}.orange{color:#b45309}.green{color:#15803d}.unknown{color:#64748b}.risk{padding:8px;background:#fff7ed;color:#9a3412;border-radius:7px;margin:7px 0;font-size:11px}.sub{border-top:1px solid #e2e8f0;margin-top:8px;padding-top:8px;max-height:150px;overflow:auto}.foot{border-top:1px solid #e2e8f0;margin-top:7px;padding-top:7px;display:flex;justify-content:space-between;align-items:center;gap:4px}.foot button{color:#2457a5;text-decoration:underline}.off{display:none}</style><section><header><span>MARCIAL · RENTABILIDAD</span><button id="min" aria-label="Minimizar">−</button></header><div class="inside" id="body"></div></section>`;document.body.appendChild(host);const head=shadow.querySelector('header');shadow.querySelector('#min').onclick=()=>{collapsed=!collapsed;shadow.querySelector('#body').classList.toggle('off',collapsed);shadow.querySelector('#min').textContent=collapsed?'+':'−'};head.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;head.setPointerCapture(e.pointerId);let r=host.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;const move=e=>{host.style.right='auto';host.style.bottom='auto';host.style.left=Math.max(0,Math.min(innerWidth-r.width,e.clientX-dx))+'px';host.style.top=Math.max(0,Math.min(innerHeight-r.height,e.clientY-dy))+'px'};head.addEventListener('pointermove',move);head.addEventListener('pointerup',()=>head.removeEventListener('pointermove',move),{once:true})})}
+function make(){host=document.createElement('div');host.id='marcial-profit-overlay';host.style.cssText='position:fixed;right:18px;bottom:82px;z-index:2147483640;width:345px;max-width:calc(100vw - 28px);';shadow=host.attachShadow({mode:'open'});shadow.innerHTML=`<style>:host{font:13px system-ui;color:#17243c}*{box-sizing:border-box}section{background:#fff;border:1px solid #b8c4d6;border-radius:14px;box-shadow:0 8px 30px #11224030;overflow:hidden}header{background:#132b55;color:white;padding:11px 12px;display:flex;align-items:center;gap:8px;cursor:grab;user-select:none;font-weight:650}header span{flex:1}button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit;padding:3px 6px}.inside{padding:12px}.big{font-size:25px;font-weight:750;letter-spacing:-.5px}.small{font-size:11px;color:#62718a}.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0}.amount{text-align:right;font-weight:650;font-variant-numeric:tabular-nums}.red{color:#b91c1c}.orange{color:#b45309}.green{color:#15803d}.unknown{color:#64748b}.risk{padding:8px;background:#fff7ed;color:#9a3412;border-radius:7px;margin:7px 0;font-size:11px}.sub{border-top:1px solid #e2e8f0;margin-top:8px;padding-top:8px;max-height:150px;overflow:auto}.foot{border-top:1px solid #e2e8f0;margin-top:7px;padding-top:7px;display:flex;justify-content:space-between;align-items:center;gap:4px}.foot button{color:#2457a5;text-decoration:underline}.inside{max-height:calc(100vh - 160px);overflow:auto}.opts{display:flex;justify-content:space-between;font-size:12px;margin-top:10px}.group{border-top:1px solid #dae1eb;margin-top:8px;padding-top:8px;font-size:12px;line-height:1.55;overflow-wrap:anywhere}.group strong{display:block;color:#132b55}.group b{white-space:nowrap}.group button,summary{cursor:pointer;color:#2457a5}.group button{background:#eff6ff;border-radius:6px;margin-top:5px}@media print{:host{display:none!important}}.off{display:none}</style><section><header><span>MARCIAL · VENTAS</span><button id="min" aria-label="Minimizar">−</button></header><div class="inside" id="body"></div></section>`;document.body.appendChild(host);const head=shadow.querySelector('header');shadow.querySelector('#min').onclick=()=>{collapsed=!collapsed;shadow.querySelector('#body').classList.toggle('off',collapsed);shadow.querySelector('#min').textContent=collapsed?'+':'−'};head.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;head.setPointerCapture(e.pointerId);let r=host.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;const move=e=>{host.style.right='auto';host.style.bottom='auto';host.style.left=Math.max(0,Math.min(innerWidth-r.width,e.clientX-dx))+'px';host.style.top=Math.max(0,Math.min(innerHeight-r.height,e.clientY-dy))+'px'};head.addEventListener('pointermove',move);head.addEventListener('pointerup',()=>head.removeEventListener('pointermove',move),{once:true})})}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function render(){let order=getOrder();if(!order){if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;showBadges(result.items,!order.issues.length&&!stale&&!settings.syncError);let lead=valid?ars(result.profit):'—';let cls=valid?C.status(result.profit,result.margin,settings.threshold):'unknown';const html=`<div class="small">GANANCIA BRUTA · ${settings.basis==='gross'?'CON IVA':'SIN IVA'}</div><div class="big ${cls}">${lead}</div><div class="row"><span>Venta de mercadería</span><span class="amount">${valid?ars(result.revenue):'—'}</span></div><div class="row"><span>Costo de mercadería</span><span class="amount">${valid?ars(result.cost):'—'}</span></div><div class="row"><span>Margen sobre venta</span><span class="amount ${cls}">${valid?pct(result.margin):'—'}</span></div>${issues.length?`<div class="risk">${issues.map(esc).join('<br>')}</div>`:''}${order.total===0?'Agregá productos para calcular.':''}<div class="sub">${result.items.map(it=>`<div class="row"><span>${esc(it.name)}</span><span class="amount ${(valid?C.status(it.profit,it.margin,settings.threshold):'unknown')}">${ars(it.profit)}</span></div>`).join('')}<div class="small">${result.known}/${order.rows.length} renglones con costo</div></div><div class="foot"><span class="small">${settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar'} · ${settings.source||'Google Sheets'}</span><button id="config" title="Configurar enlace de la planilla">Configurar</button><button id="sync">Actualizar</button></div>`;if(last!==html){shadow.querySelector('#body').innerHTML=html;shadow.querySelector('#sync').onclick=()=>sync(true);shadow.querySelector('#config').onclick=()=>{if(setSheet()){settings={...settings,catalog:{},syncedAt:0,syncError:''};sync(true)}};last=html}if(Date.now()-lastSync>60000)sync(false)}
+
+const prefs=GM_getValue('marcial.options',{deals:true,tips:true,checks:true});
+function customer(){
+ const input=[...document.querySelectorAll('input[placeholder*="Razón social" i],input[aria-label="Cliente" i],input[placeholder*="documento/CUIT" i]')].find(visible);
+ const name=C.norm(input?.value);
+ return !name||name.includes('CONSUMIDOR FINAL')||input===document.activeElement?'':name;
+}
+function assistant(order,result,ready){
+ const client=customer(),id='marcial.orders.'+GM_getValue(SHEET,'')+'|'+client;
+ const history=client?GM_getValue(id,[]):[];
+ const terms=ready?settings.terms||[]:[];
+ const own=terms.filter(d=>client&&client!=='GENERAL'&&d.client===client);
+ const general=terms.filter(d=>d.client==='GENERAL');
+ const check=!order.issues.length;
+ const {alerts,tips,linked}=C.advise(check?result.items:[],ready?settings.catalog:{},own,history,order.ratio);
+ const line=d=>'<div class="row"><span>'+esc(d.name)+(d.note?' · '+esc(d.note):'')+'</span><b>'+ (d.rate>0?esc(d.rate)+'% ':'')+(d.price>0?ars(d.price):'')+'</b></div>';
+ const block=(title,content)=>'<div class="group"><strong>'+title+'</strong>'+content+'</div>';
+ const options=Object.entries({deals:'Acuerdos',tips:'Sugerencias',checks:'Control'}).map(([k,v])=>'<label><input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'>'+v+'</label>').join('');
+ let html='<div class="opts">'+options+'</div>';
+ if(prefs.checks)html+=block('Control de errores',!check||!ready||result.missing.length?'<div>Control parcial. Revisá los avisos de arriba.</div>':'')+(alerts.length?'<div class="risk">'+alerts.map(esc).join('<br>')+'</div>':check&&ready&&result.complete?'<div class="green">Sin alertas en los controles disponibles</div>':'');
+ if(prefs.deals)html+=block('Bonificaciones · '+esc(client||'sin cliente identificado'),!ready||!settings.terms?'<div>Acuerdos sin verificar</div>':
+ (own.length?linked.map(d=>line(d)+(!d.code?'<div class="small">Verificar producto a mano</div>':'')).join(''):client?'<div>Sin coincidencia exacta en la hoja</div>':'')+
+ (general.length?'<details><summary>Generales · revisar condiciones ('+general.length+')</summary>'+general.map(line).join('')+'</details>':''));
+ if(prefs.tips)html+=block('Venta sugerida',(!check?'Revisá los renglones':tips.length?tips.map(esc).join('<br>'):'Sin sugerencias por ahora')+
+ (client?'<div class="small">'+history.length+' compras guardadas en este navegador</div>':'')+
+ (client&&check&&result.complete?'<button id="remember">Guardar compra de '+esc(client)+'</button>':''));
+ return {html,save:()=>{
+  if(client!==customer()||!client)return;
+  const totals=new Map();
+  for(const i of order.rows)totals.set(i.code,(totals.get(i.code)||0)+i.qty);
+  const rows=[...totals].map(([code,qty])=>({code,qty}));
+  if(JSON.stringify(history[0])===JSON.stringify(rows)&&!confirm('La última compra guardada es idéntica. ¿Es otra venta?'))return;
+  if(confirm('¿Guardar esta compra confirmada de '+client+' para sugerencias locales? Solo se guardan códigos y cantidades asociados al cliente. No se emite nada en Dubix.')){
+   GM_setValue(id,[rows,...GM_getValue(id,[])].slice(0,10));render();
+  }
+ }};
+}
+
+function render(){let order=getOrder();if(!order){if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;showBadges(result.items,!order.issues.length&&!stale&&!settings.syncError);let lead=valid?ars(result.profit):'—';let cls=valid?C.status(result.profit,result.margin,settings.threshold):'unknown';const panel=assistant(order,result,!stale&&!settings.syncError);const html=`<div class="small">GANANCIA BRUTA · ${settings.basis==='gross'?'CON IVA':'SIN IVA'}</div><div class="big ${cls}">${lead}</div><div class="row"><span>Venta de mercadería</span><span class="amount">${valid?ars(result.revenue):'—'}</span></div><div class="row"><span>Costo de mercadería</span><span class="amount">${valid?ars(result.cost):'—'}</span></div><div class="row"><span>Margen sobre venta</span><span class="amount ${cls}">${valid?pct(result.margin):'—'}</span></div>${issues.length?`<div class="risk">${issues.map(esc).join('<br>')}</div>`:''}${order.total===0?'Agregá productos para calcular.':''}<div class="sub">${result.items.map(it=>`<div class="row"><span>${esc(it.name)}</span><span class="amount ${(valid?C.status(it.profit,it.margin,settings.threshold):'unknown')}">${ars(it.profit)}</span></div>`).join('')}<div class="small">${result.known}/${order.rows.length} renglones con costo</div></div>${panel.html}<div class="foot"><span class="small">${settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar'} · ${settings.source||'Google Sheets'}</span><button id="config" title="Configurar enlace de la planilla">Configurar</button><button id="sync">Actualizar</button></div>`;if(last!==html){const body=shadow.querySelector('#body'),open=body.querySelector('details')?.open,scroll=body.scrollTop;body.innerHTML=html;if(open&&body.querySelector('details'))body.querySelector('details').open=true;body.scrollTop=scroll;
+ for(const el of body.querySelectorAll('[data-pref]'))el.onchange=()=>{prefs[el.dataset.pref]=el.checked;GM_setValue('marcial.options',prefs);render()};
+ 
+ shadow.querySelector('#sync').onclick=()=>sync(true);shadow.querySelector('#config').onclick=()=>{if(setSheet()){settings={...settings,catalog:{},syncedAt:0,syncError:''};sync(true)}};last=html}
+ const btn=shadow.querySelector('#remember');if(btn)btn.onclick=panel.save;
+ if(host.style.top)host.style.top=Math.max(0,Math.min(parseFloat(host.style.top),innerHeight-host.offsetHeight))+'px';
+ if(Date.now()-lastSync>60000)sync(false)}
 async function sync(force){lastSync=Date.now();try{let r=await loadCosts(force);settings={...settings,...r};render()}catch(e){settings.syncError=String(e);render()}}
-settings={...settings,...localSettings()};if(settings.catalogVersion!==2){settings.catalog={};settings.syncedAt=0}render();setInterval(render,500);document.addEventListener('input',()=>setTimeout(render,50),true);document.addEventListener('change',()=>setTimeout(render,50),true);
+settings={...settings,...localSettings()};if(settings.catalogVersion!==3){settings.catalog={};settings.syncedAt=0}render();setInterval(render,500);document.addEventListener('input',()=>setTimeout(render,50),true);document.addEventListener('change',()=>setTimeout(render,50),true);
 })();
 
 })();
