@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.4.7
-// @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
+// @version      2.0.0
+// @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
 // @run-at       document-idle
@@ -183,7 +183,7 @@ function attachCards(){
   if(card.querySelector('[data-dubix-open]'))continue;
   const b=document.createElement('button');
   b.type='button';b.dataset.dubixOpen='1';b.textContent='Abrir en Dubix ↗';
-  b.style.cssText='display:block;margin:8px 0 0 auto;border:1px solid #c0d4f0;border-radius:9px;background:#edf4ff;color:#174d94;font:600 13px system-ui;cursor:pointer;padding:6px 11px';
+  b.style.cssText='display:block;margin:8px 0 0 auto;border:1px solid #173c63;border-radius:11px;background:#102f55;color:white;box-shadow:0 3px 8px #102f5522;font:600 13px system-ui;cursor:pointer;padding:6px 11px';
   b.addEventListener('pointerdown',e=>e.stopPropagation());
   b.onclick=e=>{
    e.stopPropagation();e.preventDefault();
@@ -338,6 +338,7 @@ function dealBadge(item){
  }
  return ' · '+(d.pending?'Confirmar ':d.note?'Por caja ':'Acuerdo ')+(d.rate>0?d.rate+'%':ars(d.price));
 }
+let privateView=!!GM_getValue("mv.private",false),selected=-1;
 function showBadges(items,usable){
  const used=new Set();
  for(const item of items){
@@ -345,9 +346,10 @@ function showBadges(items,usable){
   let b=rowBadges.get(el);
   if(!b||!b.isConnected){
    b=document.createElement('span');b.dataset.marcialRowProfit='1';
-   b.style.cssText='display:inline-flex;vertical-align:middle;margin-inline-start:7px;white-space:nowrap;pointer-events:none;max-width:100%;';
-   b.attachShadow({mode:'open'});el.appendChild(b);rowBadges.set(el,b);
+   b.style.cssText='display:inline-flex;vertical-align:middle;margin-inline-start:7px;white-space:nowrap;pointer-events:auto;max-width:100%;';
+   for(const type of ["pointerdown","mousedown","pointerup","dblclick","keydown","keyup"])b.addEventListener(type,e=>e.stopPropagation());b.attachShadow({mode:'open'});el.appendChild(b);rowBadges.set(el,b);
   }
+  b.onclick=e=>{e.preventDefault();e.stopPropagation();selected=items.indexOf(item);collapsed=false;render();shadow.querySelector('#body').scrollTop=0};
   const known=usable&&Number.isFinite(item.profit)&&Number.isFinite(item.margin);
   const tone=known?C.status(item.profit,item.margin,settings.threshold):'unknown';
   const palette={green:['#166534','#dcfce7'],orange:['#9a3412','#ffedd5'],red:['#991b1b','#fee2e2'],unknown:['#475569','#e2e8f0']};
@@ -357,12 +359,15 @@ function showBadges(items,usable){
   const title=known?'Ganancia bruta total del renglón, con IVA y bonificaciones':'No se pudo verificar la ganancia del renglón';
   if(b.dataset.label!==label||b.dataset.tone!==tone){
    b.dataset.label=label;b.dataset.tone=tone;
-   b.shadowRoot.innerHTML='<style>@media print{:host{display:none!important}}</style><span aria-label="'+title+': '+label+'" style="display:inline-block;font:600 11px system-ui;line-height:1.4;padding:2px 6px;border-radius:5px;color:'+fg+';background:'+bg+'">'+label+'</span>';
+   b.shadowRoot.innerHTML='<style>@media print{:host{display:none!important}}</style><button type="button" aria-label="'+title+': '+label+'" style="display:inline-block;font:600 11px system-ui;line-height:1.4;padding:2px 6px;cursor:pointer;border:none;border-radius:20px;color:'+fg+';background:'+bg+'">'+esc(label)+'</button>';
   }
  }
  for(const [e,b] of rowBadges){if(!used.has(e)||!e.isConnected){b.remove();rowBadges.delete(e)}}
 }
-function make(){host=document.createElement('div');host.id='marcial-profit-overlay';host.style.cssText='position:fixed;right:18px;bottom:82px;z-index:2147483640;width:345px;max-width:calc(100vw - 28px);';shadow=host.attachShadow({mode:'open'});shadow.innerHTML=`<style>:host{font:13px system-ui;color:#17243c}*{box-sizing:border-box}section{background:#fff;border:1px solid #b8c4d6;border-radius:14px;box-shadow:0 8px 30px #11224030;overflow:hidden}header{background:#132b55;color:white;padding:11px 12px;display:flex;align-items:center;gap:8px;cursor:grab;user-select:none;font-weight:650}header span{flex:1}button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit;padding:3px 6px}.inside{padding:12px}.big{font-size:25px;font-weight:750;letter-spacing:-.5px}.small{font-size:11px;color:#62718a}.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0}.amount{text-align:right;font-weight:650;font-variant-numeric:tabular-nums}.red{color:#b91c1c}.orange{color:#b45309}.green{color:#15803d}.unknown{color:#64748b}.risk{padding:8px;background:#fff7ed;color:#9a3412;border-radius:7px;margin:7px 0;font-size:11px}.sub{border-top:1px solid #e2e8f0;margin-top:8px;padding-top:8px;max-height:150px;overflow:auto}.foot{border-top:1px solid #e2e8f0;margin-top:7px;padding-top:7px;display:flex;justify-content:space-between;align-items:center;gap:4px}.foot button{color:#2457a5;text-decoration:underline}.inside{max-height:calc(100vh - 160px);overflow:auto}.opts{display:flex;justify-content:space-between;font-size:12px;margin-top:10px}.group{border-top:1px solid #dae1eb;margin-top:8px;padding-top:8px;font-size:12px;line-height:1.55;overflow-wrap:anywhere}.group strong{display:block;color:#132b55}.group b{white-space:nowrap}.group button,summary{cursor:pointer;color:#2457a5}.group button{background:#eff6ff;border-radius:6px;margin-top:5px}@media print{:host{display:none!important}}.off{display:none}</style><section><header><span>MARCIAL · VENTAS</span><button id="min" aria-label="Minimizar">−</button></header><div class="inside" id="body"></div></section>`;document.body.appendChild(host);const head=shadow.querySelector('header');shadow.querySelector('#min').onclick=()=>{collapsed=!collapsed;shadow.querySelector('#body').classList.toggle('off',collapsed);shadow.querySelector('#min').textContent=collapsed?'+':'−'};head.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;head.setPointerCapture(e.pointerId);let r=host.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;const move=e=>{host.style.right='auto';host.style.bottom='auto';host.style.left=Math.max(0,Math.min(innerWidth-r.width,e.clientX-dx))+'px';host.style.top=Math.max(0,Math.min(innerHeight-r.height,e.clientY-dy))+'px'};head.addEventListener('pointermove',move);head.addEventListener('pointerup',()=>head.removeEventListener('pointermove',move),{once:true})})}
+function make(){host=document.createElement('div');host.id='marcial-profit-overlay';host.style.cssText='position:fixed;right:18px;bottom:82px;z-index:2147483640;width:345px;max-width:calc(100vw - 28px);';shadow=host.attachShadow({mode:'open'});shadow.innerHTML=`<style>:host{font:13px/1.45 system-ui;color:#f5faff;font-variant-numeric:tabular-nums}*{box-sizing:border-box}section{background:radial-gradient(ellipse at top right,#234f80,transparent 54%),linear-gradient(145deg,#102f55,#091f3e);border:1px solid #ffffff2b;border-radius:22px;box-shadow:0 15px 40px #081d4144;overflow:hidden}header,.row,.foot,.opts,.value{display:flex;align-items:center;gap:8px}header{touch-action:none;padding:14px 16px 8px;cursor:grab;user-select:none}header span{flex:1;font-weight:750;letter-spacing:1.3px;font-size:11px}button,summary{cursor:pointer;color:inherit;font:inherit}button{border:none;border-radius:9px;background:#ffffff14;padding:6px 9px}button:hover{background:#ffffff28}header button{height:30px;width:30px;padding:0;display:grid;place-items:center;font-size:19px}.inside{padding:6px 17px 16px;overflow:auto;max-height:calc(100dvh - 146px);scrollbar-width:thin;scrollbar-color:#799abb transparent;overflow-wrap:anywhere}.big{font-size:clamp(20px,6vw,30px);letter-spacing:-1px;font-weight:720;line-height:1.3}.value{flex-wrap:wrap;margin:4px 0}.pill{background:#ffffff12;border-radius:18px;padding:4px 8px;font-weight:700}.green{color:#66ebba}.orange{color:#ffc277}.red{color:#ff8e94}.small,.unknown{color:#bbcee5;font-size:11.5px}.row,.opts,.foot{justify-content:space-between;padding:3px 0}.amount{font-weight:680;text-align:right}.track{height:5px;border-radius:10px;background:#ffffff1a;margin:12px 0 4px}.track i{display:block;height:100%;background:currentColor;border-radius:10px}.risk,.focus,.group .group{border-radius:12px;padding:10px 12px;margin:10px 0;background:#ffffff0d}.risk{color:#ffd08c;background:#ffae3220;font-size:12px}.group,details,.foot{border-top:1px solid #ffffff21;padding-top:11px;margin-top:12px;font-size:12px}.group strong{display:block;margin-bottom:4px}.group button{margin-top:7px;color:#92ffdb}.opts{font-size:11px;gap:3px}input{accent-color:#59dfaf;vertical-align:middle}summary{color:#cbdef6;font-weight:600}details[open] summary{margin-bottom:8px}.foot{padding-bottom:0;gap:4px}.foot button{font-size:11px}.foot span{flex:1}.focus button{float:right}@media print{:host{display:none!important}}</style><section><header><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#66ebba" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18l7-8 5 4 8-10m-8 0h8v8"/></svg><span>MARCIAL VENTAS</span><button id="eye" aria-label="Privacidad"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M3 3L21 21"/></svg></button><button id="min">−</button></header><div class="inside" id="body"></div></section>`;document.body.appendChild(host);const head=shadow.querySelector('header');shadow.querySelector('#min').onclick=()=>{collapsed=!collapsed;render()};
+shadow.querySelector('#eye').onclick=()=>{privateView=!privateView;GM_setValue('mv.private',privateView);selected=-1;render()};
+const saved=GM_getValue('mv.xy',null);if(saved){Object.assign(host.style,{right:'auto',bottom:'auto',left:saved.x+'px',top:saved.y+'px'})}
+head.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;head.setPointerCapture(e.pointerId);let r=host.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;const move=e=>{host.style.right='auto';host.style.bottom='auto';host.style.left=Math.max(0,Math.min(innerWidth-r.width,e.clientX-dx))+'px';host.style.top=Math.max(0,Math.min(innerHeight-r.height,e.clientY-dy))+'px'};head.addEventListener('pointermove',move);head.addEventListener('lostpointercapture',()=>{head.removeEventListener('pointermove',move);GM_setValue('mv.xy',{x:host.offsetLeft,y:host.offsetTop})},{once:true})})}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const prefs=GM_getValue('marcial.options',{deals:true,tips:true,checks:true});
@@ -391,13 +396,20 @@ function assistant(order,result,ready){
    continue;
   }
   const split=x.loose?' Separá en dos renglones. '+x.units+' al '+d.rate+'% y '+x.loose+' sin bonificar.':'';
+  const calcItem=result.items[order.rows.indexOf(item)];
+  let preview='';
+  if(calcItem&&result.complete&&item.bonus===0&&!order.ratio&&d.rate>0&&d.rate<100&&Number.isFinite(calcItem.revenue)&&x.units<=item.qty){
+   const reduction=Math.round(calcItem.revenue*x.units/item.qty*d.rate)/100;
+   const sale=result.revenue-reduction;
+   preview='<details><summary>Simular bonificación</summary>Descuento '+ars(reduction)+'<br>Ganancia del comprobante '+ars(sale-result.cost)+' · '+pct(sale>0?(sale-result.cost)*100/sale:null)+'<div class="small">Solo simulación. No cambia Dubix.</div></details>';
+  }
   boxLines.push('<div class="group"><b>'+esc(d.name)+'</b> · '+x.count+' caja'+(x.count===1?'':'s')+' de '+x.size+' · '+d.rate+'%'+
-   '<div>'+x.units+' unidades bonificables'+(x.loose?' y '+x.loose+' sueltas':'')+'</div>'+split+'</div>');
+   '<div>'+x.units+' unidades bonificables'+(x.loose?' y '+x.loose+' sueltas':'')+'</div>'+split+preview+'</div>');
   if(x.loose&&item.bonus>0)alerts.push(d.name+' · revisá las unidades sueltas');
   else if(!x.loose&&item.bonus!==d.rate)alerts.push(d.name+' · revisar bonificación de caja del '+d.rate+'%');
   if(order.ratio>0)alerts.push(d.name+' · revisá también la bonificación general');
  }
- const line=d=>(present(d)?'<div class="small" style="color:#1d4ed8">En el comprobante'+(d.note?' · confirmar condición':'')+'</div>':'')+'<div class="row"><span>'+esc(d.name)+(d.note?' · '+esc(d.note):'')+'</span><b>'+ (d.rate>0?esc(d.rate)+'% ':'')+(d.price>0?ars(d.price):'')+'</b></div>';
+ const line=d=>(present(d)?'<div class="small" style="color:#88cbff">En el comprobante'+(d.note?' · confirmar condición':'')+'</div>':'')+'<div class="row"><span>'+esc(d.name)+(d.note?' · '+esc(d.note):'')+'</span><b>'+ (d.rate>0?esc(d.rate)+'% ':'')+(d.price>0?ars(d.price):'')+'</b></div>';
  const block=(title,content)=>'<div class="group"><strong>'+title+'</strong>'+content+'</div>';
  const options=Object.entries({deals:'Acuerdos',tips:'Sugerencias',checks:'Control'}).map(([k,v])=>'<label><input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'>'+v+'</label>').join('');
  let html='<div class="opts">'+options+'</div>';
@@ -421,11 +433,33 @@ function assistant(order,result,ready){
  }};
 }
 
-function render(){let order=getOrder();if(!order){if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.map(x=>x.replace(/^@/,'')).join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;showBadges(result.items,!order.issues.length&&!stale&&!settings.syncError);let lead=valid?ars(result.profit):'—';let cls=valid?C.status(result.profit,result.margin,settings.threshold):'unknown';const panel=assistant(order,result,!stale&&!settings.syncError);const html=`<div class="small">GANANCIA BRUTA · ${settings.basis==='gross'?'CON IVA':'SIN IVA'}</div><div class="big ${cls}">${lead}</div><div class="row"><span>Venta de mercadería</span><span class="amount">${valid?ars(result.revenue):'—'}</span></div><div class="row"><span>Costo de mercadería</span><span class="amount">${valid?ars(result.cost):'—'}</span></div><div class="row"><span>Margen sobre venta</span><span class="amount ${cls}">${valid?pct(result.margin):'—'}</span></div>${issues.length?`<div class="risk">${issues.map(esc).join('<br>')}</div>`:''}${order.total===0?'Agregá productos para calcular.':''}<div class="sub">${result.items.map(it=>`<div class="row"><span>${esc(it.name)}</span><span class="amount ${(valid?C.status(it.profit,it.margin,settings.threshold):'unknown')}">${ars(it.profit)}</span></div>`).join('')}<div class="small">${result.known}/${order.rows.length} renglones con costo</div></div>${panel.html}<div class="foot"><span class="small">${settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar'} · ${settings.source||'Google Sheets'}</span><button id="config" title="Configurar enlace de la planilla">Configurar</button><button id="sync">Actualizar</button></div>`;if(last!==html){const body=shadow.querySelector('#body'),open=body.querySelector('details')?.open,scroll=body.scrollTop;body.innerHTML=html;if(open&&body.querySelector('details'))body.querySelector('details').open=true;body.scrollTop=scroll;
+function render(){let order=getOrder();if(!order){selected=-1;if(host)host.style.display='none';removeBadges();return}if(!host){if(document.getElementById('marcial-profit-overlay'))return;make();}host.style.display='block';const result=C.calc(order.rows,settings.catalog||{},settings.basis,order.ratio);let stale=Date.now()-settings.syncedAt>15*60*1000;let issues=[...order.issues];if(result.missing.length)issues.push('Sin costo identificado: '+result.missing.map(x=>x.replace(/^@/,'')).join(', '));if(stale)issues.push('Costos no actualizados en los últimos 15 minutos.');if(settings.syncError)issues.push('No se pudo sincronizar: '+settings.syncError);const valid=result.complete&&!issues.length;const usable=!order.issues.length&&!stale&&!settings.syncError;
+if(privateView)removeBadges();else showBadges(result.items,usable);
+const eye=shadow.querySelector('#eye'),min=shadow.querySelector('#min');
+eye.title=privateView?'Mostrar importes':'Ocultar importes';eye.setAttribute('aria-pressed',String(privateView));shadow.querySelector('#slash').style.display=privateView?'':'none';
+min.textContent=collapsed?'+':'−';min.title=collapsed?'Expandir':'Minimizar';
+const panel=privateView?{}:assistant(order,result,!stale&&!settings.syncError);
+const tone=i=>C.status(i.profit,i.margin,settings.threshold),cls=valid?tone(result):'unknown';
+const row=(label,v,c='')=>'<div class="row"><span>'+esc(label)+'</span><span class="amount '+c+'">'+esc(v)+'</span></div>';
+const it=result.items[selected],low=usable&&prefs.checks?result.items.filter(i=>i.profit<0||Number.isFinite(i.margin)&&i.margin<10):[];
+let html=privateView?'<div class="small">Modo privado · Importes ocultos</div>':'<div class="small">Ganancia bruta · con IVA</div><div class="value"><span class="big">'+(valid?ars(result.profit):'—')+'</span><span class="pill '+cls+'">'+(valid?pct(result.margin):'—')+'</span></div>';
+if(!privateView&&!collapsed){
+ if(valid)html+='<div class="track '+cls+'"><i style="width:'+Math.min(100,Math.max(0,result.margin*10))+'%"></i></div>'+row('Objetivo 10%',result.profit<0?'Pérdida':result.margin>=10?'Alcanzado':'Revisar',cls);
+ if(it&&usable)html+='<div class="focus"><button id="closeLine" aria-label="Cerrar detalle">×</button><b>'+esc(it.name)+'</b>'+row('Costo',ars(it.cost))+row('Ganancia',ars(it.profit),tone(it))+row('Venta mínima al 10%¹',ars(Math.ceil(it.cost*100/.9)/100))+'<div class="small">¹ Total del renglón después de descuentos</div></div>';
+ if(issues.length)html+='<div class="risk">'+issues.map(esc).join('<br>')+'</div>';
+ if(!order.rows.length)html+='Agregá productos para calcular.';
+ if(low.length)html+='<div class="risk">Margen bajo o pérdida · '+low.map(i=>esc(i.name)).join(', ')+'</div>';
+ html+='<details><summary>Ver detalles · '+result.known+'/'+order.rows.length+' con costo</summary>'+row('Venta de mercadería',valid?ars(result.revenue):'—')+row('Costo de mercadería',valid?ars(result.cost):'—')+result.items.map(i=>row(i.name,usable?ars(i.profit):'—',usable?tone(i):'unknown')).join('')+'</details>'+panel.html+
+ '<div class="foot"><span class="small"><b class="'+(stale||settings.syncError?'orange':'green')+'">●</b> '+(settings.syncedAt?new Date(settings.syncedAt).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin sincronizar')+' · Sheets</span><button id="config">Configurar</button><button id="sync">Actualizar</button></div>';
+}
+if(last!==html){const body=shadow.querySelector('#body'),open=[...body.querySelectorAll('details')].map(d=>d.open),scroll=body.scrollTop;body.innerHTML=html;body.querySelectorAll('details').forEach((d,i)=>d.open=!!open[i]);body.scrollTop=scroll;
+const close=body.querySelector('#closeLine');if(close)close.onclick=()=>{selected=-1;render()};
+if(body.querySelector('#sync')){
  for(const el of body.querySelectorAll('[data-pref]'))el.onchange=()=>{prefs[el.dataset.pref]=el.checked;GM_setValue('marcial.options',prefs);render()};
  
- shadow.querySelector('#sync').onclick=()=>sync(true);shadow.querySelector('#config').onclick=()=>{if(setSheet()){settings={...settings,catalog:{},syncedAt:0,syncError:''};sync(true)}};last=html}
+ shadow.querySelector('#sync').onclick=()=>sync(true);shadow.querySelector('#config').onclick=()=>{if(setSheet()){settings={...settings,catalog:{},syncedAt:0,syncError:''};sync(true)}};}last=html}
  const btn=shadow.querySelector('#remember');if(btn)btn.onclick=panel.save;
+ if(host.style.left)host.style.left=Math.max(0,Math.min(parseFloat(host.style.left),innerWidth-host.offsetWidth))+"px";
  if(host.style.top)host.style.top=Math.max(0,Math.min(parseFloat(host.style.top),innerHeight-host.offsetHeight))+'px';
  if(Date.now()-lastSync>60000)sync(false)}
 
