@@ -845,3 +845,18 @@ body:has(#tab-reparto.active) #marcial-asistente{--marcial-flotante:none}
 #vj .rt-revisar.nueva{background:var(--m-azul-50);border-color:var(--m-azul-300)}
 #vj .vj-head #vj-herr{flex-wrap:wrap;justify-content:flex-end}
 #vj[aria-busy] #vj-bultos[data-tipo="cargas"] .bulto,#vj[aria-busy] #vj-bultos[data-tipo="cargas"]~#vj-paso button{pointer-events:auto}
+
+/* Estado de armado y remito independiente del avance de control/carga. */
+#vj .vj-sector-resumen{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 9px}
+#vj .vj-sector-resumen>span{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:7px;font-size:13px;font-weight:650;background:#fff0d1;color:#76510c}
+#vj .vj-sector-resumen>span.completo{background:#dff2e9;color:#17624e}
+#vj .vj-remito-estado{display:flex;align-items:center;gap:5px;width:fit-content;border-radius:7px;padding:5px 9px;font-size:14px;font-weight:750;margin:6px 0}
+#vj .vj-remito-estado.hecho{color:#12624c;background:#dcefe5}
+#vj .vj-remito-estado.espera{color:#76510c;background:#fff1d6}
+#vj button.cliente.remito-realizado{border-left:5px solid #188565;background:#f3fbf6}
+#vj button.cliente.remito-pendiente{border-left:5px solid #d6a044;background:#fffaf0}
+#vj button.cliente.remito-preparando{border-left:5px solid #4585c4}
+#vj .orden-calle li{padding:8px 4px}
+#vj .orden-calle .nombre{flex:1;min-width:0}
+#vj .orden-calle .flechas{flex:none;display:flex;gap:4px}
+#vj .orden-calle .flechas button{width:44px;min-width:44px;min-height:44px;background:#e6eef4;color:#153d60;padding:8px}

@@ -3,6 +3,38 @@
   const compacto=matchMedia('(max-width:1439.98px)');
   const celular=matchMedia('(max-width:767.98px)');
   let abierto=null;
+  const actualizadores=[];
+  const accesos=()=>({comprobantes:!!window.Comprobantes?.permitido(),pagos:!!window.ProveedoresPagos?.permitido()});
+  const tesoreria=tab=>['comprobantes','pagos'].includes(tab);
+  // La navegación conserva los dos destinos y permisos, pero muestra un único acceso.
+  function actualizarTesoreria(){
+    const a=accesos(),revision=window.Comprobantes?.filtro?.()==='rev';
+    const actual=activeTab==='pagos'?'pagos':revision?'revision':'comprobantes';
+    for(const panel of document.querySelectorAll('.tesoreria-tabs')){
+      panel.querySelectorAll('button').forEach(b=>{
+        const k=b.dataset.tesoreria;
+        b.hidden=k==='pagos'?!a.pagos:!a.comprobantes;
+        b.setAttribute('aria-pressed',String(k===actual));
+      });
+    }
+    actualizadores.forEach(fn=>fn());
+  }
+  function irTesoreria(k){
+    const a=accesos();
+    if(k==='pagos'&&!a.pagos||k!=='pagos'&&!a.comprobantes)return;
+    goTab(k==='pagos'?'pagos':'comprobantes');
+    if(activeTab==='comprobantes')window.Comprobantes?.filtrar?.(k==='revision'?'rev':'');
+    actualizarTesoreria();
+  }
+  for(const destino of ['comprobantes','pagos']){
+    const raiz=document.getElementById('tab-'+destino);
+    const tabs=document.createElement('div');tabs.className='tesoreria-tabs';
+    tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Tesorería');
+    for(const [k,etiqueta] of [['comprobantes','Comprobantes recibidos'],['pagos','Pagos a proveedores'],['revision','Por revisar']]){
+      const b=document.createElement('button');b.type='button';b.dataset.tesoreria=k;b.textContent=etiqueta;b.onclick=()=>irTesoreria(k);tabs.append(b);
+    }
+    raiz.prepend(tabs);
+  }
   function cerrar(devolverFoco=false){
     if(!abierto)return;
     const boton=abierto;abierto=null;
@@ -22,7 +54,7 @@
         if(movil)b.querySelector('span').innerHTML=svg;
         else b.insertAdjacentHTML('afterbegin',svg);
       }
-      const titulo={whatsapp:'Consultar precios',tarifas:'Editar precios'}[b.dataset.tab];
+      const titulo={whatsapp:'Consultar precios',tarifas:'Editar precios',comprobantes:'Tesorería',pagos:'Tesorería'}[b.dataset.tab];
       if(titulo)b.lastChild.textContent=titulo;
       panel.append(b);
     }
@@ -45,6 +77,9 @@
     const icono=boton.firstElementChild, base=icono.innerHTML;
     const visible=b=>!b.hidden && b.dataset.puestoVisible!=='no' && getComputedStyle(b).display!=='none';
     function actualizar(){
+      const a=accesos();
+      const destino=tesoreria(activeTab)&&a[activeTab]?activeTab:a.comprobantes?'comprobantes':a.pagos?'pagos':null;
+      for(const b of secundarios.filter(b=>tesoreria(b.dataset.tab)))b.toggleAttribute('data-tesoreria-oculto',b.dataset.tab!==destino);
       const disponibles=secundarios.filter(visible);
       grupos.forEach(({titulo,items})=>titulo.hidden=!items.some(b=>disponibles.includes(b)));
       boton.hidden=!disponibles.length;
@@ -67,7 +102,7 @@
     if(window.ResizeObserver)new ResizeObserver(actualizar).observe(nav);
     window.addEventListener('resize',actualizar);
     document.fonts?.ready.then(actualizar);
-    actualizar();
+    actualizadores.push(actualizar);actualizar();
     boton.addEventListener('click',()=>{
       if(abierto===boton){cerrar();return;}
       cerrar();abierto=boton;boton.setAttribute('aria-expanded','true');
@@ -78,5 +113,8 @@
   document.addEventListener('keydown',e=>{if(abierto&&e.key==='Escape'){e.preventDefault();cerrar(true);}});
   compacto.addEventListener('change',()=>cerrar());
   celular.addEventListener('change',()=>cerrar());
+  window.TesoreriaMarcial={actualizar:actualizarTesoreria};
+  window.addEventListener('marcial-permisos',actualizarTesoreria);
+  actualizarTesoreria();
   window.cerrarMenuSecciones=()=>cerrar(!!abierto?.nextElementSibling.contains(document.activeElement));
 })();
