@@ -230,7 +230,7 @@ test('bonificaciones de solo lectura en ficha administrativa, importes con IVA y
  const r=await denied.evaluate(()=>sb.rpc('admin_bonif_ficha_sheet',{p_cliente:'c1'}));expect(r.error.code).toBe('42501');await expect(denied.locator('#adm-cli-bonificaciones')).toHaveCount(0);await expect(denied.locator('[data-ficha-nombre]')).toHaveCount(0);await denied.close();
 });
 
-test('bonificaciones en la ruedita, ganancia sobre costo y ficha de consulta',async({browser})=>{
+test('bonificaciones desde Precios, ganancia sobre costo y ficha de consulta',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Oscar');
  await page.evaluate(()=>{goTab('pedidos');openPedidoDetail('p1');});
  await page.locator('#detailBody [data-ficha-nombre]').click();
@@ -238,7 +238,10 @@ test('bonificaciones en la ruedita, ganancia sobre costo y ficha de consulta',as
  const box=page.locator('#adm-bonificaciones');
  await page.locator('[data-vista-ficha=acuerdos]').click();
  await expect(page.locator('#adm-cli-bonificaciones')).toContainText('10.497,50');
- await page.locator('#adm-tab-bonificaciones').click();
+ await expect(page.locator('#adminPanel #adm-tab-precios,#adminPanel #adm-tab-bonificaciones')).toHaveCount(0);
+ await page.evaluate(()=>{AdminUI.cerrar();closeModal('detailModal');});
+ await page.locator('#pcNav [data-tab=tarifas]').click();
+ await page.locator('[data-tar=bonificaciones]').click();
  await page.setViewportSize({width:1360,height:768});
  const row=box.locator('tr').filter({hasText:'Carne'});
  await row.locator('[data-col=costo]').fill('8000');
@@ -286,7 +289,7 @@ test('bonificaciones vinculadas mantienen el porcentaje al cambiar la hoja 1',as
  s.db.acuerdos=[acuerdo];
  s.request=q=>q.name==='admin_bonif_estado_lista'?{data:hora}:base(q);
  const page=await abrir(browser,s,'Oscar',{width:1360,height:768});
- await page.locator('#adminBtn').click();await page.locator('#adm-tab-bonificaciones').click();
+ await page.locator('#pcNav [data-tab=tarifas]').click();await page.locator('[data-tar=bonificaciones]').click();
  const box=page.locator('#adm-bonificaciones'),row=box.locator('tr').filter({hasText:'Carne'});
  await expect(row.locator('.bc-origen')).toContainText('Hoja 1');
  await expect(row.locator('[data-col=iva],[data-col=costo],[data-col=lista]')).toHaveCount(0);
@@ -879,7 +882,7 @@ test('bonificaciones desde hoja 1, búsqueda, vínculo, deshacer y guardado',asy
   return base(q);
  };
  const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
- await p.locator('#adminBtn').click();await p.locator('#adm-tab-bonificaciones').click();
+ await p.locator('#pcNav [data-tab=tarifas]').click();await p.locator('[data-tar=bonificaciones]').click();
  const box=p.locator('#adm-bonificaciones'),dlg=box.locator('dialog'),buscar=dlg.locator('[type=search]'),usar=dlg.getByText('Usar producto');
  await box.locator('.bc-desde').click();await buscar.fill('te a01');await dlg.locator('[data-indice]').click();
  await dlg.locator('.bc-previa input').fill('12,5');
@@ -911,7 +914,7 @@ test('bonificaciones filtra la lista inicial y abre la planilla completa desde e
  const s=setup(),base=s.request;let ids=['c1'];
  s.request=q=>q.name==='admin_clientes_con_bonif'?{data:ids}:base(q);
  const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
- await p.locator('#adminBtn').click();await p.locator('#adm-tab-bonificaciones').click();
+ await p.locator('#pcNav [data-tab=tarifas]').click();await p.locator('[data-tar=bonificaciones]').click();
  const box=p.locator('#adm-bonificaciones'),lista=box.locator('.bc-buscar select'),buscar=box.locator('.bc-buscar input').first();
  await expect(lista.locator('option')).toHaveCount(1);await expect(lista).toHaveValue('c1');
  await buscar.fill('La esquina');await expect(lista).toHaveValue('c2');
