@@ -25,7 +25,8 @@ const pedido=(pedido,cliente,pos)=>{let tareas=['Panceta ahumada','Queso cheddar
 return {pedido,cliente,pos,tareas,notas:'Separar en dos bolsas',turno:'manana',fecha:day,items:tareas,etapa:'preparando',bajas:{},controles:{},cargas:{},geo:[-31.62+pos/100,-60.70+pos/200],direccion:'Calle de ejemplo '+pos,prueba:false}};
 const A=pedido('A','Rotisería del Parque',1),B=pedido('B','Café Las Acacias',2),C=pedido('C','Pizzería Central',3);
 const w={id:'R1',fecha:day,version:1,estado:'Preparando',paradas:[A,B],total:2,terminadas:0,separados:[],nombre:'Ruta 1 · 18/12',prueba:false};
-const lista={hoy:day,plan:!ipad,oficina:!ipad,viajes:[w],libres:ipad?[]:[C],dias:{}};
+const otra={...w,id:"R2",creado:"2026-12-18T12:48:20Z"};w.creado="2026-12-18T12:35:11Z";
+const lista={hoy:day,plan:!ipad,oficina:!ipad,viajes:screenQA==="pc-elegir"?[w,otra]:[w],libres:ipad?[]:[C],dias:{}};
 window.PuestosMarcial={permite:()=>true,accion:()=>true};
 const sb={rpc:async(name,{x})=>{if(!['lista','detalle','estados'].includes(x.a))throw Error('Acción fuera de prueba');return {data:x.a==='lista'?lista:x.a==='detalle'?w:{}}}};
 </script>
@@ -42,6 +43,11 @@ async function runQA(){
   test(document.querySelectorAll('.reunir .actual').length===2&&document.querySelectorAll('.reunir .renglon').length===4,'4 productos, 2 de frío');
   if(screenQA==='ipad-peso'){await click('.reunir .renglon span');test(!!by('input[data-f="pesada"]'),'tocar producto abre cámara de pesaje')}
   else test(dims(by('.reunir .go'))[3]>=44,'acción grande');
+ }else if(screenQA==='pc-elegir'){
+  await click(action('elegirRuta'));const dlg=by('#vj-panel');
+  test(dlg.innerText.includes('09:35')&&dlg.innerText.includes('09:48'),'rutas homónimas');
+  const rect=dlg.getBoundingClientRect();
+  test(Math.abs(rect.top+rect.height/2-innerHeight/2)<18&&Math.abs(rect.left+rect.width/2-innerWidth/2)<18,'selector centrado '+dims(dlg));
  }else if(screenQA!=='pc-bandeja'){
   await click(action('ver'));await click(action('ficha'));
   test(!!by(action('reorden')),'acceso desde ficha');
@@ -63,7 +69,7 @@ async function runQA(){
 runQA().catch(e=>test(false,String(e)));
 </script></body></html>"""
 failed=[]
-for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900)]:
+for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768)]:
  page=root/'prueba_local.html'
  page.write_text(markup.replace('SCREEN_QA',scene))
  with tempfile.TemporaryDirectory() as profile:
@@ -71,6 +77,12 @@ for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc
  m=re.search(r'<div [^>]*id="res"[^>]*>(.*?)</div>',result.stdout,re.S)
  checks=json.loads(html.unescape(m.group(1))) if m and m.group(1) else []
  print('VISUAL',scene,json.dumps(checks),flush=True)
+ if (out/(scene+'.png')).exists():
+  import base64,shutil
+  if shutil.which('convert'):
+   pic=subprocess.check_output(['convert',str(out/(scene+'.png')),'-resize','740x650>','-quality','64','jpeg:-'])
+   encoded=base64.b64encode(pic).decode()
+   for i in range(0,len(encoded),2048):print('QA_IMG',scene,encoded[i:i+2048])
  if not checks: print(result.stderr[-340:])
  if not checks or not all(x[0] for x in checks) or checks[-1][1]!='fin': failed.append(scene)
 if failed: raise SystemExit('Revisar '+str(failed))
