@@ -621,7 +621,7 @@ function marcar(p,i,parcial){
  ref('paso').hidden=!p.items.every(it=>m[it.id]);
  ref('main').querySelector('.zona b').textContent=avance(p,tipo);
  if(tipo==='bajas')ref('consigna').innerHTML=avisoBaja(p,m);
- ajustarPantalla()
+ ajustarPantalla(0,i)
 }
 function resumenCarga(ps){
  const faltan=ps.filter(p=>!p.instruccion);
@@ -640,7 +640,7 @@ function telefono(ps){
  nombreNegocio(p)+listaProductos(p,tipo)+act('corregir','Revisar pedido','clipboard',p.pedido,'','pale'),avance(p,tipo),ctl?'control':'carga')
 }
 function avisoBaja(p,m){return p.items.some(t=>m[t.id]&&Number(m[t.id].n)!==Number(t.cantidad))?'<p class="vj-warn">Diferencia · No cobrar</p>':consigna(p)}
-function ajustarPantalla(cambio=0){
+function ajustarPantalla(cambio=0,ultimoId=''){
  if(!d?.isConnected||!d.classList.contains('en-calle')||!d.offsetWidth)return;
  const movil=window.matchMedia('(max-width: 660px), (max-height: 510px) and (pointer:coarse)').matches;
  const caja=ref('bultos'),pag=ref('paginar'),fondo=ref('main');
@@ -662,12 +662,16 @@ function ajustarPantalla(cambio=0){
  }
  if(grupo.length)grupos.push(grupo);
  if(!grupos.length)return;
- const pendiente=Math.max(0,grupos.findIndex(g=>g.some(b=>!b.classList.contains('hecho'))));
- const idx=cambio?Math.max(0,Math.min(grupos.length-1,Number(pag.dataset.pag||0)+cambio)):pendiente;
+ const pendiente=grupos.findIndex(g=>g.some(b=>!b.classList.contains('hecho')));
+ const ultimoGrupo=ultimoId?grupos.findIndex(g=>g.some(b=>b.dataset.i===ultimoId)):-1;
+ const actual=Number(pag.dataset.pag||0);
+ const destino=cambio?actual+cambio:pendiente>=0?pendiente:ultimoGrupo>=0?ultimoGrupo:actual;
+ const idx=Math.max(0,Math.min(grupos.length-1,destino));
  pag.dataset.pag=idx;
  for(const b of botones)b.hidden=!grupos[idx].includes(b);
  ref('num').textContent=(idx+1)+' / '+grupos.length;
- pag.firstElementChild.disabled=idx===0;pag.lastElementChild.disabled=idx===grupos.length-1
+ pag.firstElementChild.disabled=idx===0;pag.lastElementChild.disabled=idx===grupos.length-1;
+ pag.lastElementChild.setAttribute('aria-label','Más productos')
 }
 window.addEventListener('resize',()=>requestAnimationFrame(()=>ajustarPantalla()));
 function calle(p){
