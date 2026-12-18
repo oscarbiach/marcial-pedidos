@@ -628,3 +628,5 @@ html:has(#vj-numpad[open]),body:has(#vj-numpad[open]) {overflow:hidden!important
  #vj .cobros .pagos.nuevos .accion svg{display:none}
  #vj .cobros .pagos.nuevos .accion{font-size:13px}
 }
+
+#vj[aria-busy] .ticket button,#vj[aria-busy] #vj-cierre button{opacity:.55;cursor:progress}
