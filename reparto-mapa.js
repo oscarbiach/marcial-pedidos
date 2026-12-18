@@ -172,9 +172,9 @@
     mapa.fitBounds(VISTA, { animate: false });
     if (mapa.getZoom() < 11.5) mapa.setView(L.latLngBounds(VISTA).getCenter(), 11.5, { animate: false });
   }
-  function iniciarMapa() {
-    if (mapa) { requestAnimationFrame(() => mapa.invalidateSize()); return; }
-    mapa = L.map('rm-mapa', { zoomControl: true, attributionControl: true, zoomSnap: 0.5 }).fitBounds(VISTA);
+  // La misma cartografía y la misma política de respaldo en Mapa y Reparto.
+  function mapaBase(contenedor) {
+    const mapa = L.map(contenedor, { zoomControl:true, attributionControl:true, zoomSnap:0.5 });
     const base = L.tileLayer(MAPA_BASE, { maxZoom: 19, attribution: 'Mapa &copy; Esri, HERE, Garmin, ' + OSM_ATRIB }).addTo(mapa);
     let fallas = 0, cargadas = 0;
     base.on('tileload', () => { cargadas++; });
@@ -183,6 +183,18 @@
       mapa.removeLayer(base);
       L.tileLayer(MAPA_RESPALDO, { maxZoom: 19, attribution: OSM_ATRIB }).addTo(mapa);
     });
+    return mapa;
+  }
+  function marcarDeposito(mapa) {
+    L.marker([DEPOSITO.latitud, DEPOSITO.longitud], {
+      icon: L.divIcon({ className: 'rm-pin-caja', html: `<span class="rm-pin rm-pin-deposito">${icono('house')}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
+      title: DEPOSITO.nombre, keyboard: false, zIndexOffset: -1000
+    }).bindTooltip(`<div class="rm-tip-cab"><b>${DEPOSITO.nombre}</b></div><div class="rm-tip-dir">${icono('map-pin')}<span>${DEPOSITO.direccion}</span></div><div class="rm-tip-accion">Salida y regreso de todas las rutas</div>`,
+      { direction: 'top', offset: [0, -19], className: 'rm-tip', opacity: 1 }).addTo(mapa);
+  }
+  function iniciarMapa() {
+    if (mapa) { requestAnimationFrame(() => mapa.invalidateSize()); return; }
+    mapa = mapaBase('rm-mapa').fitBounds(VISTA);
     capa = L.layerGroup().addTo(mapa);
     const leyenda = L.control({ position: 'bottomleft' });
     leyenda.onAdd = () => {
@@ -193,11 +205,7 @@
       return d;
     };
     leyenda.addTo(mapa);
-    L.marker([DEPOSITO.latitud, DEPOSITO.longitud], {
-      icon: L.divIcon({ className: 'rm-pin-caja', html: `<span class="rm-pin rm-pin-deposito">${icono('house')}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] }),
-      title: DEPOSITO.nombre, keyboard: false, zIndexOffset: -1000
-    }).bindTooltip(`<div class="rm-tip-cab"><b>${DEPOSITO.nombre}</b></div><div class="rm-tip-dir">${icono('map-pin')}<span>${DEPOSITO.direccion}</span></div><div class="rm-tip-accion">Salida y regreso de todas las rutas</div>`,
-      { direction: 'top', offset: [0, -19], className: 'rm-tip', opacity: 1 }).addTo(mapa);
+    marcarDeposito(mapa);
     mapa.on('click', e => { if (S.ubicando) ubicar(S.ubicando, e.latlng); });
     requestAnimationFrame(() => mapa.invalidateSize());
   }
@@ -477,7 +485,9 @@
   const estadoCliente = id => S.pendientes.has(id) ? 'pendiente' : S.entregados.has(id) ? 'entregado' : 'libre';
   const conPedido = id => S.pendientes.has(id) || S.entregados.has(id);
   function iconoMarcador(c) {
-    const n = S.paradas.indexOf(c.id) + 1, est = estadoCliente(c.id);
+    return pinEstado(estadoCliente(c.id),S.paradas.indexOf(c.id)+1);
+  }
+  function pinEstado(est,n) {
     const cls = 'rm-pin rm-pin-' + est + (n ? ' rm-pin-orden' : '');
     const tam = n ? 34 : est === 'libre' ? 18 : 28;
     const txt = n || (est === 'entregado' ? '✓' : '');
@@ -865,5 +875,73 @@
     S.enReparto=true;S.paraHoy=dia===hoyArg();S.fecha=dia;S.turno=turno;
     goTab('mapa');
   }
-  window.RepartoMapa = Object.freeze({ origen:DEPOSITO,optimizarSalida:async paradas=>{if(!puedePlanificar()||!permisoMapa("optimizar")||!permisoMapa("orden"))throw Error("Sin permiso para optimizar"); const r=await matrizViaje([DEPOSITO,...paradas]);return {orden:ordenOptimo(r.costo).slice(1),calles:r.calles}}, transito, horaTransito, planificar, puedePlanificar, abrir, cerrar, puede, acceso, cargarLeaflet, abierto: () => S.abierto });
+  // El tablero tiene su propio conjunto de paradas, sin tocar el borrador de Mapa.
+  function mapaDePedidos(box, tocar) {
+    const m=mapaBase(box), marcas=L.layerGroup().addTo(m), deposito=[DEPOSITO.latitud,DEPOSITO.longitud];
+    marcarDeposito(m);
+    let limites='', claveRuta='', linea, tiempo, controlador, puntos=[], cerrado=false;
+    const ajustar=()=>{m.invalidateSize();m.fitBounds(puntos.length?[deposito,...puntos]:VISTA,{paddingTopLeft:[42,66],paddingBottomRight:[42,55],maxZoom:15,animate:false})};
+    const obs=new ResizeObserver(()=>{ if(!cerrado && box.offsetWidth)m.invalidateSize({pan:false}) });
+    obs.observe(box);
+    const leyenda=L.control({position:'bottomleft'});
+    leyenda.onAdd=()=>{
+      const el=L.DomUtil.create('div','rm-leyenda');
+      el.innerHTML='<span><i class="rm-ley rm-ley-pendiente"></i>En reparto</span><span><i class="rm-ley rm-ley-orden">1</i>En ruta</span><span><i class="rm-ley rm-ley-deposito">'+icono('house')+'</i>Depósito</span>';
+      L.DomEvent.disableClickPropagation(el);return el;
+    };
+    leyenda.addTo(m);
+    function lineaRuta(ruta) {
+      const key=JSON.stringify(ruta);
+      if(key===claveRuta)return;
+      claveRuta=key;
+      clearTimeout(tiempo);controlador?.abort();
+      if(linea){linea.remove();linea=null}
+      if(!ruta.length)return;
+      const pts=[deposito,...ruta,deposito];
+      linea=L.polyline(pts,{color:'#5B87BF',weight:3,dashArray:'8 8',opacity:.85,interactive:false}).addTo(m);
+      if(!navigator.onLine||pts.length>100)return;
+      tiempo=setTimeout(async()=>{
+        const ctrl=controlador=new AbortController(),fin=setTimeout(()=>ctrl.abort(),9000);
+        try{
+          const dir=pts.map(([lat,lng])=>lng+','+lat).join(';');
+          const res=await fetch(OSRM+dir+'?overview=full&geometries=geojson&steps=false&alternatives=false',{signal:ctrl.signal});
+          if(!res.ok)return;
+          const arr=(await res.json()).routes?.[0]?.geometry?.coordinates;
+          if(!cerrado&&ctrl===controlador&&key===claveRuta&&arr?.length)linea.setLatLngs(arr.map(([lng,lat])=>[lat,lng])).setStyle({color:'#1F4675',weight:5,dashArray:null,opacity:.9});
+        }catch{}finally{clearTimeout(fin)}
+      },420)
+    }
+    function dibujarPedidos(pedidos,seleccion,ajuste=false) {
+      if(cerrado)return;
+      marcas.clearLayers();
+      const grupos=new Map(),coordenadas=new Map();
+      for(const p of pedidos){
+        const key=p.geo.join(',');
+        if(!grupos.has(key))grupos.set(key,[]);
+        grupos.get(key).push(p);coordenadas.set(p.pedido,p.geo);
+      }
+      puntos=[...grupos.values()].map(g=>g[0].geo);
+      const encuadre=JSON.stringify([...grupos.keys()].sort());
+      if(limites!==encuadre||ajuste){limites=encuadre;ajustar()}
+      for(const grupo of grupos.values()){
+        const numeros=grupo.map(p=>seleccion.indexOf(p.pedido)+1).filter(Boolean).sort((a,b)=>a-b);
+        const n=numeros[0]||0, pin=pinEstado('pendiente',n);
+        const title=grupo.map(p=>p.cliente).join(' · ');
+        const mk=L.marker(grupo[0].geo,{title,keyboard:true,riseOnHover:true,icon:pin.icon,zIndexOffset:n?900:300}).addTo(marcas);
+        if(grupo.length>1){
+          const badge=document.createElement('b');badge.className='rm-juntos';badge.textContent=grupo.length;mk.getElement().appendChild(badge);
+        }
+        const contenido=grupo.map(p=>{
+          const pos=seleccion.indexOf(p.pedido)+1;
+          return '<div class="rm-tip-cab">'+(pos?'<span class="rm-tip-n">'+pos+'</span>':'')+'<b>'+esc(p.cliente)+'</b></div>';
+        }).join('');
+        mk.bindTooltip(contenido+'<div class="rm-tip-dir">'+icono('map-pin')+esc(grupo[0].direccion||'')+'</div><div class="rm-tip-accion">'+(grupo.length>1?'Elegir pedido':n?'Ver en la lista':'Sumar a la ruta')+'</div>',{direction:'top',offset:[0,-pin.tam/2-4],className:'rm-tip',opacity:1});
+        const elegir=()=>{mk.closeTooltip();tocar(grupo)};
+        mk.on('click',elegir);mk.on('keypress',ev=>{if(ev.originalEvent.key==='Enter')elegir()});
+      }
+      lineaRuta(seleccion.map(k=>coordenadas.get(k)).filter(Boolean));
+    }
+    return {actualizar:dibujarPedidos,ajustar,remove(){cerrado=true;obs.disconnect();clearTimeout(tiempo);controlador?.abort();m.remove()}};
+  }
+  window.RepartoMapa = Object.freeze({ mapaDePedidos, origen:DEPOSITO,optimizarSalida:async paradas=>{if(!puedePlanificar()||!permisoMapa("optimizar")||!permisoMapa("orden"))throw Error("Sin permiso para optimizar"); const r=await matrizViaje([DEPOSITO,...paradas]);return {orden:ordenOptimo(r.costo).slice(1),calles:r.calles}}, transito, horaTransito, planificar, puedePlanificar, abrir, cerrar, puede, acceso, cargarLeaflet, abierto: () => S.abierto });
 })();

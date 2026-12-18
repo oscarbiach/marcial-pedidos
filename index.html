@@ -1834,31 +1834,9 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
       </aside>
     </div>
 
-    <!-- HOJA DE REPARTO -->
+    <!-- Reparto por rutas -->
     <div id="tab-reparto" class="tab-panel">
-      <div id="repClasico" hidden>
-      <button class="rv-classic-back" onclick="RepartoVivo.volver()">← Preparación en vivo</button>
-      <div class="form-card rep-head">
-        <h4><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-truck"/></svg> Hoja de reparto</h4>
-        <p>Elegí los pedidos que vas a cargar en la camioneta. Abajo se arma
-           solo el total de cada producto para subir, y lo podés copiar y
-           mandar por WhatsApp.</p>
-        <div class="rep-acciones">
-          <button class="rep-mini" onclick="repElegirHoy()"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-pin"/></svg>Los de hoy</button>
-          <button class="rep-mini" onclick="repElegirTodos()"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-check"/></svg>Todos</button>
-          <button class="rep-mini" onclick="repLimpiar()"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-x"/></svg>Limpiar</button>
-        </div>
-        <p class="rep-nota"><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-store"/></svg> Los pedidos marcados como RETIRO no aparecen: los pasa a buscar el cliente.</p>
-      </div>
 
-      <div id="repAviso"></div>
-      <div id="repLista"></div>
-
-      <!-- El total de carga y las hojas ya guardadas. Se dibujan juntos
-           para que el resumen quede pegado a la lista de la que sale. -->
-      <div id="repResumen"></div>
-      <div id="repHistorial"></div>
-      </div>
     </div>
 
     <!-- CLIENTES (seguimiento): cada cuánto pide cada cliente, qué días, qué productos y qué observaciones. Solo lectura. Ver seguimiento-clientes-ui.js?v=249 -->
@@ -2142,19 +2120,6 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     </div>
     <button class="btn btn-primary" id="pkConfirmar" onclick="pickerConfirmar()">Agregar al pedido</button>
   </div>
-</div>
-
-<!-- Barra de la hoja de reparto: cuántos pedidos van elegidos, el botón
-     que copia (y deja el registro) y el que abre la ruta en Google Maps.
-     Es fija abajo porque la lista de pedidos es larga: el resumen de lo
-     que llevás elegido tiene que verse sin tener que volver arriba. -->
-<div id="repBar">
-  <div id="repInfo"></div>
-  <div class="rep-bar-btns">
-    <button class="rep-maps" id="repMapsBtn" onclick="repAbrirRuta()" title="Abrir el recorrido en Google Maps"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-map-pin"/></svg>Maps</button>
-    <button class="rep-copiar" id="repCopiarBtn" onclick="repCopiarYGuardar()"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-copy"/></svg>Copiar</button>
-  </div>
-  <button class="rep-x" onclick="repLimpiar()" title="Limpiar la selección" aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-x"/></svg></button>
 </div>
 
 <!-- Barra de "despachar varios" (pestaña Pedidos): cuántos van elegidos y
@@ -3381,9 +3346,9 @@ function setTab(tab) {
   if(tab==='pagos')ProveedoresPagos.abrir();
   if(tab==='comprobantes')window.Comprobantes?.abrir();
   if(tab==='mapa')RepartoMapa.abrir();
-  // La barra verde flotante es de la hoja de reparto: en las otras
-  // pestañas no pinta nada.
-  actualizarBarraRep();
+
+
+
   // Irse de Pedidos a mitad de "despachar varios" cancela la selección:
   // volver y encontrarse pedidos tildados de hace rato sería una trampa.
   if (tab !== 'pedidos' && despActivo) salirDespacho();
@@ -3958,28 +3923,7 @@ function origenRuta() {
   return esMobile() ? '' : DIRECCION_DISTRIBUIDORA;
 }
 
-// Google Maps admite 9 paradas intermedias más el destino: 10 entregas
-// por ruta. Si se piden más, el link no falla — se comería las de más sin
-// avisar, que es peor. La HOJA sí puede tener más de 10 pedidos: el tope
-// es solo del mapa, no de lo que se sube a la camioneta.
-const MAX_PARADAS = 10;
-
-// Los ids EN EL ORDEN EN QUE SE TOCARON. Es una lista y no un objeto
-// justamente por eso: el orden lo decide el que reparte, que conoce el
-// barrio mejor que cualquier orden automático.
 let repSel = [];
-// Id de la hoja ya guardada para ESTA selección. Si no se tocó nada desde
-// que se guardó, copiar de nuevo no crea otra hoja repetida.
-let repHojaId = '', repHojaSeleccion = '';
-const repHojaGuardada = peds => repHojaId && repHojaSeleccion === JSON.stringify(peds.map(p => p.id));
-
-// Un pedido entra en la hoja si está pendiente y NO es retiro (esos los
-// pasa a buscar el cliente, no se cargan). Los que todavía están en la
-// cola del celular quedan afuera: no tienen id en el servidor todavía, así
-// que no se los puede dejar anotados en la hoja.
-function repElegible(p) {
-  return p.estado === 'Pendiente' && !p.retiro && !p.enCola && !p.errorCola;
-}
 
 function horarioReparto() {
   const ahora = ahoraApp();
@@ -3988,241 +3932,11 @@ function horarioReparto() {
   const proximoCambio = tarde ? corte + 11 * 3600000 : corte;
   return { tarde, espera: Math.ceil(proximoCambio - ahora) };
 }
-function repTurnoVisible(p, tarde) {
-  return p.turno !== 'tarde' || tarde;
-}
-function repPedidosElegibles() {
-  const {tarde} = horarioReparto();
-  return (state.pedidos || []).filter(p => repElegible(p) && repTurnoVisible(p,tarde));
-}
-
-// Los elegidos EN EL ORDEN EN QUE SE TOCARON.
-function repElegidos() {
-  const {tarde} = horarioReparto();
-  return repSel
-    .map(id => (state.pedidos || []).find(p => p.id === id))
-    .filter(p => p && repElegible(p) && repTurnoVisible(p,tarde));
-}
-
-function repToggle(id) {
-  const i = repSel.indexOf(id);
-  if (i === -1) repSel.push(id); else repSel.splice(i, 1);
-  repHojaId = '';           // cambió la selección: es otra hoja
-  renderReparto();
-}
-
-function repLimpiar() {
-  repSel = [];
-  repHojaId = '';
-  renderReparto();
-}
-
-function repElegirHoy() {
-  // "Los de hoy" = lo que hay que entregar hoy o antes (lo atrasado
-  // también se carga: justamente es lo que no hay que volver a olvidarse).
-  repSel = repPedidosElegibles()
-    .filter(p => p.fechaEntrega && -daysSince(p.fechaEntrega) <= 0)
-    .map(p => p.id);
-  repHojaId = '';
-  renderReparto();
-  if (!repSel.length) toast('No hay pedidos con entrega para hoy');
-}
-
-function repElegirTodos() {
-  repSel = repPedidosElegibles().map(p => p.id);
-  repHojaId = '';
-  renderReparto();
-}
-
-// ── Cómo se agrupa la lista ──
-// Por cuándo hay que entregar, no por cuándo se cargó: la pregunta al
-// armar la camioneta es "qué sale hoy", y lo atrasado tiene que estar
-// arriba de todo.
-function repGrupoDe(p) {
-  if (!p.fechaEntrega) return { k:'9', lbl:'Sin fecha de entrega', cls:'' };
-  const d = -daysSince(p.fechaEntrega);
-  if (d < 0)   return { k:'0', lbl:mIco('triangle-alert', 'ico-sm') + ' Atrasados', cls:'urgente' };
-  if (d === 0) return { k:'1', lbl:mIco('pin', 'ico-sm') + ' Entregar hoy', cls:'hoy' };
-  if (d === 1) return { k:'2', lbl:mIco('calendar', 'ico-sm') + ' Mañana ' + fmtDiaMes(p.fechaEntrega), cls:'' };
-  return { k:'3' + p.fechaEntrega,
-           lbl:mIco('calendar', 'ico-sm') + ' ' + nombreDiaCorto(p.fechaEntrega) + ' ' + fmtDiaMes(p.fechaEntrega) +
-               ' · en ' + d + ' día' + (d !== 1 ? 's' : ''), cls:'' };
-}
-
-function repItemHtml(p, n) {
-  const dir = String(p.direccion || '').trim();
-  // Se muestran hasta 3 productos: lo justo para reconocer el pedido sin
-  // que la lista se vuelva ilegible. El detalle completo sale en el texto.
-  const muestra = p.items.slice(0, 3);
-  const resto = p.items.length - muestra.length;
-
-  return `
-    <div class="rep-item${n !== -1 ? ' elegido' : ''}" onclick="repToggle('${p.id}')">
-      <span class="rep-check">${n === -1 ? '' : n + 1}</span>
-      <div class="rep-cuerpo">
-        <div class="rep-top">
-          <span class="rep-cli">${esc(p.cliente)}</span>
-          ${p.quien ? `<span class="rep-quien">${mIco('user', 'ico-sm')} ${esc(p.quien)}</span>` : ''}
-        </div>
-        ${dir
-          ? `<div class="rep-dir">${mIco('map-pin', 'ico-sm')} ${esc(dir)}</div>`
-          : '<div class="rep-dir falta">' + mIco('map-pin', 'ico-sm') + ' Sin dirección — no entra en el recorrido</div>'}
-        <div class="rep-prods">
-          ${muestra.map(it => `<div><b>${itemLabelCorto(it)}</b> ${esc(it.prod)}${itemTags(it)}</div>`).join('')}
-          ${resto > 0 ? `<div>+ ${resto} producto${resto !== 1 ? 's' : ''} más…</div>` : ''}
-        </div>
-        ${p.notas ? `<div class="rep-obs">${mIco('triangle-alert', 'ico-sm')} ${esc(p.notas)}</div>` : ''}
-      </div>
-    </div>`;
-}
 
 function renderReparto() {
-  if (window.RepartoVivo) {
-    RepartoVivo.montar();
-    if (RepartoVivo.activo()) { actualizarBarraRep(); return; }
-  }
-  const lista = document.getElementById('repLista');
-  if (!lista) return;
-
-  // Un pedido elegido que mientras tanto despacharon, cancelaron o
-  // borraron desde otra máquina se cae solo de la hoja. Callarse eso sería
-  // dejar que se cargue algo que ya no va.
-  const antes = repSel.length;
-  repSel = repSel.filter(id => {
-    const p = (state.pedidos || []).find(x => x.id === id);
-    return p && repElegible(p);
-  });
-  const perdidos = antes - repSel.length;
-  const aviso = document.getElementById('repAviso');
-  if (aviso) {
-    aviso.innerHTML = perdidos > 0
-      ? `<div class="dia-check malo"><b>⚠ ${perdidos === 1 ? 'Se cayó 1 pedido' : 'Se cayeron ' + perdidos + ' pedidos'} de la hoja</b>
-         <span>${perdidos === 1 ? 'Lo despachó' : 'Los despachó'}, canceló o borró alguien mientras armabas la selección.</span></div>`
-      : '';
-  }
-
-  const elegibles = repPedidosElegibles();
-  const seleccion = new Map(repElegidos().map((p,i) => [p.id,i]));
-  if (!elegibles.length) {
-    lista.innerHTML = `<p style="text-align:center;color:var(--gray);padding:40px">
-      No hay pedidos pendientes para repartir.<br>
-      (Los de 🛻 RETIRO no cuentan: los pasa a buscar el cliente.)</p>`;
-  } else {
-    // Dentro de cada día, primero los que ya están elegidos no: se deja el
-    // orden por cliente, que es estable. Si la lista se reordenara al
-    // tildar, el dedo caería sobre otro pedido en el toque siguiente.
-    const grupos = {};
-    elegibles.forEach(p => {
-      const g = repGrupoDe(p);
-      (grupos[g.k] = grupos[g.k] || { g, items: [] }).items.push(p);
-    });
-    lista.innerHTML = Object.keys(grupos).sort().map(k => {
-      const { g, items } = grupos[k];
-      items.sort((a, b) => String(a.cliente).localeCompare(String(b.cliente), 'es', { sensitivity:'base' }));
-      const elegidos = items.filter(p => repSel.indexOf(p.id) !== -1).length;
-      return `<div class="rep-grupo ${g.cls}"><span>${g.lbl}</span>
-                <span class="rg-n">${elegidos ? elegidos + ' de ' : ''}${items.length}</span></div>` +
-             items.map(p => repItemHtml(p, seleccion.get(p.id) ?? -1)).join('');
-    }).join('');
-  }
-
-  renderRepTotal();
-  renderRepHistorial();
-  actualizarBarraRep();
+  if(activeTab==='reparto')window.RepartoVivo?.montar();
 }
 
-// El total por producto de lo que se eligió: esto es lo que se sube a la
-// camioneta. Sale de totalsOf, el mismo cálculo del panel violeta, así
-// que lo feteado y las unidades sueltas ya vienen separados como
-// corresponde.
-function renderRepTotal() {
-  const el = document.getElementById('repResumen');
-  if (!el) return;
-  const peds = repElegidos();
-  if (!peds.length) { el.innerHTML = ''; return; }
-
-  const totals = totalsOf(peds);
-  el.innerHTML = `
-    <div class="rep-total">
-      <h4>${mIco('package')} Total a cargar en la camioneta</h4>
-      <div class="rt-sub">${peds.length} pedido${peds.length !== 1 ? 's' : ''} · ${totals.length} producto${totals.length !== 1 ? 's' : ''} distinto${totals.length !== 1 ? 's' : ''}</div>
-      ${totals.map(t => {
-        const tags = [];
-        if (t.fetear) tags.push('🔪 FETEAR');
-        if (t.fetear && isPanceta(t.prod)) tags.push(t.sinCuero ? 'SIN CUERO' : 'CON CUERO');
-        return `<div class="rt-fila">
-          <span class="rt-q">${itemLineLabel(t)}</span>
-          <span class="rt-n">${esc(t.prod)}${tags.length ? `<span class="rt-tag">${tags.join(' · ')}</span>` : ''}</span>
-        </div>`;
-      }).join('')}
-    </div>`;
-}
-
-function renderRepHistorial() {
-  const el = document.getElementById('repHistorial');
-  if (!el) return;
-  const hojas = state.hojas || [];
-  if (!hojas.length) { el.innerHTML = ''; return; }
-  el.innerHTML = `
-    <div class="rep-hist">
-      <h4>${mIco('history')} Hojas guardadas</h4>
-      ${hojas.slice(0, 8).map(h => `
-        <div class="rep-hoja">
-          <div class="rh-txt">
-            <b>${fmtDate(h.fecha)} · ${h.cantidad} pedido${h.cantidad !== 1 ? 's' : ''}${h.quien ? ' · ' + esc(h.quien) : ''}</b>
-            <span>${esc(h.clientes || '')}</span>
-          </div>
-          <button class="rh-prep" onclick="Preparacion.abrir('${h.id}')">📦 Preparar</button>
-          <button onclick="repCopiarHoja('${h.id}')">${mIco('copy', 'ico-sm')}Copiar</button>
-          <button class="rh-x" onclick="repEliminarHoja('${h.id}')" title="Eliminar esta hoja" aria-label="Eliminar esta hoja">${mIco('x')}</button>
-        </div>`).join('')}
-    </div>`;
-}
-
-// ✕ de una hoja guardada. Sale de la lista al toque; si la base no la
-// pudo dar de baja, vuelve a aparecer con el próximo refresco.
-function repEliminarHoja(id) {
-  const h = (state.hojas || []).find(x => x.id === id);
-  if (!h) return;
-  if (!confirm(`¿Eliminar la hoja de reparto del ${fmtDate(h.fecha)}?\n${h.clientes || ''}`)) return;
-  state.hojas = state.hojas.filter(x => x.id !== id);
-  renderRepHistorial();
-  google.script.run
-    .withSuccessHandler(() => toast('✓ Hoja eliminada'))
-    .withFailureHandler(e => {
-      if (e && e.auth) { volverALogin_('Tu sesión expiró. Entrá de nuevo con tu PIN.'); return; }
-      toast('Error: no se pudo eliminar la hoja');
-      reload();
-    })
-    .eliminarHoja(id, state.who);
-}
-
-function actualizarBarraRep() {
-  const bar = document.getElementById('repBar');
-  if (!bar) return;
-  const peds = repElegidos();
-  // La barra solo existe dentro de la pestaña Reparto y con algo elegido:
-  // flotando sobre Pedidos sería una barra verde tapando tarjetas.
-  if (activeTab !== 'reparto' || !peds.length) { bar.classList.remove('show'); return; }
-
-  const conDir = peds.filter(p => String(p.direccion || '').trim()).length;
-  const bultos = totalsOf(peds).length;
-  const guardada = repHojaGuardada(peds) ? ' · ✓ guardada' : '';
-
-  document.getElementById('repInfo').innerHTML =
-    `<b>${peds.length} pedido${peds.length !== 1 ? 's' : ''} · ${bultos} producto${bultos !== 1 ? 's' : ''}</b>` +
-    `<span>${conDir} con dirección${conDir > MAX_PARADAS ? ' — Maps acepta ' + MAX_PARADAS : ''}${guardada}</span>`;
-
-  const maps = document.getElementById('repMapsBtn');
-  // Sin direcciones no hay recorrido posible, y con más de 10 Google se
-  // comería las de más sin avisar: mejor que el botón no prometa nada.
-  maps.disabled = conDir === 0 || conDir > MAX_PARADAS;
-  bar.classList.add('show');
-}
-
-// ── El texto que se copia ──
-// Se arma en texto pelado a propósito: va a WhatsApp, donde no hay
-// formato. El orden es el de la selección, que es el del recorrido.
 function repTagsTexto(it) {
   const t = [];
   if (it.fetear) t.push('FETEAR');
@@ -4254,30 +3968,6 @@ function repCantidad(it) {
   return q + ' ' + p.u;
 }
 
-// Hoja para el repartidor: una entrega por cliente (solo el nombre, sin dirección), en el orden del recorrido.
-// La observación va como cita en cursiva de WhatsApp («> _Obs: …_»).
-function textoHojaReparto() {
-  const peds = repElegidos();
-  if (!peds.length) return '';
-  const L = [];
-
-  L.push('HOJA DE REPARTO - ' + fmtDate(state.today || hoyArg()));
-  L.push('Armó: ' + (state.who || '—') + ' | ' + peds.length +
-         ' pedido' + (peds.length !== 1 ? 's' : ''));
-  peds.forEach((p, i) => {
-    L.push('');
-    // En negrita de WhatsApp: sin asteriscos ni espacios en los bordes del nombre, que la cortarían.
-    L.push('*' + (i + 1) + ') ' + String(p.cliente || '').replace(/\*/g, '').trim() + '*');
-    p.items.forEach(it => L.push('   · ' + repCantidad(it) + ' ' + it.prod + repTagsTexto(it)));
-    const obs = String(p.notas || '').replace(/\s+/g, ' ').trim();
-    if (obs) L.push('> _Obs: ' + obs + '_');
-  });
-  return L.join('\n');
-}
-
-// Copiar al portapapeles. El camino moderno pide contexto seguro (https,
-// que es lo que hay en GitHub Pages); el textarea de abajo es el que
-// salva a los teléfonos viejos, donde navigator.clipboard no existe.
 function copiarTexto(txt) {
   if (navigator.clipboard && window.isSecureContext) {
     return navigator.clipboard.writeText(txt);
@@ -4296,24 +3986,6 @@ function copiarTexto(txt) {
   });
 }
 
-// Copiar SIEMPRE funciona (es local). Guardar puede fallar sin señal, y
-// en ese caso se avisa pero no se pierde nada: el texto ya está copiado
-// y el botón Guardar queda para reintentar.
-function repCopiarYGuardar() {
-  const txt = textoHojaReparto();
-  if (!txt) return;
-  copiarTexto(txt)
-    .then(() => {
-      toast('📋 Hoja copiada — pegala en WhatsApp');
-      repGuardarHoja(txt);
-    })
-    .catch(() => {
-      // Sin portapapeles queda mostrarlo para copiarlo a mano.
-      repMostrarTexto(txt);
-      repGuardarHoja(txt);
-    });
-}
-
 function repMostrarTexto(txt) {
   document.getElementById('detailTitle').textContent = 'Hoja de reparto';
   document.getElementById('detailBody').innerHTML =
@@ -4321,54 +3993,6 @@ function repMostrarTexto(txt) {
      <textarea readonly style="width:100%;height:320px;font-size:12px;font-family:monospace;
        border:1.5px solid var(--border);border-radius:10px;padding:10px">${esc(txt)}</textarea>`;
   document.getElementById('detailModal').classList.add('open');
-}
-
-// Guarda la hoja en Supabase. El id lo genera el celular, igual que en los
-// pedidos: si el reintento llega dos veces, la función de la base no la
-// escribe dos veces.
-function repGuardarHoja(txt) {
-  const peds = repElegidos();
-  if (!peds.length) return;
-  if (repHojaGuardada(peds)) { toast('✓ Esta hoja ya estaba guardada'); return; }
-
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const hoja = {
-    id: id,
-    fecha: state.today || hoyArg(),
-    quien: state.who || '',
-    cantidad_pedidos: peds.length,
-    clientes: peds.map(p => p.cliente).join(', '),
-    texto: txt
-  };
-  const items = peds.map((p, i) => ({ pedido_id: p.id, orden: i }));
-
-  google.script.run
-    .withSuccessHandler(res => {
-      if (!res || res.ok === false) { toast('⚠ No se pudo guardar la hoja'); return; }
-      repHojaId = id;
-      repHojaSeleccion = JSON.stringify(peds.map(p => p.id));
-      // Se agrega arriba sin esperar al próximo refresco, para que se vea
-      // en el acto que quedó anotada.
-      // Se suma a la lista en memoria para que se vea en el acto. No se
-      // toca la caché: la reescribe el próximo refresco con lo que diga el
-      // servidor, que es la fuente de verdad.
-      state.hojas = [{ id: id, fecha: hoja.fecha, quien: hoja.quien,
-                       cantidad: peds.length, clientes: hoja.clientes, texto: txt }]
-                    .concat(state.hojas || []);
-      renderRepHistorial();
-      actualizarBarraRep();
-      toast('💾 Hoja guardada');
-    })
-    .withFailureHandler(err => {
-      if (err && err.auth) { volverALogin_('Tu sesión expiró. Entrá de nuevo con tu PIN.'); return; }
-      // La hoja no se pierde: el texto ya está copiado y la selección
-      // sigue puesta, así que volver a tocar 📋 Copiar la guarda.
-      const m = String((err && err.message) || '');
-      toast(/fetch|network|timeout|load failed/i.test(m)
-        ? '⚠ Copiada, pero no se pudo guardar: sin conexión. Tocá 📋 Copiar de nuevo.'
-        : '⚠ Copiada, pero no se pudo guardar: ' + (m || 'error'));
-    })
-    .guardarHoja(hoja, items);
 }
 
 // Copiar de nuevo una hoja vieja: sale tal cual se guardó, no rearmada
@@ -4379,37 +4003,6 @@ function repCopiarHoja(id) {
   copiarTexto(h.texto)
     .then(() => toast('📋 Copiada'))
     .catch(() => repMostrarTexto(h.texto));
-}
-
-// ── El recorrido en Google Maps ──
-// Va a Google sí o sí, aunque estemos en iPhone: Apple Maps no acepta
-// paradas intermedias desde un link, solo un destino. Conviene que el que
-// reparte tenga la app de Google Maps instalada; si no, se abre la versión
-// web, que anda pero es más incómoda para navegar.
-function repAbrirRuta() {
-  const paradas = repElegidos().filter(p => String(p.direccion || '').trim());
-  if (!paradas.length || paradas.length > MAX_PARADAS) return;
-
-  const dir = p => {
-    const d = String(p.direccion).trim();
-    const yaTiene = LOCALIDAD &&
-      d.toLowerCase().indexOf(LOCALIDAD.split(',')[0].trim().toLowerCase()) !== -1;
-    return LOCALIDAD && !yaTiene ? d + ', ' + LOCALIDAD : d;
-  };
-
-  // La última parada es el "destino" y las anteriores van como waypoints:
-  // así lo pide el formato de Google.
-  const destino = dir(paradas[paradas.length - 1]);
-  const intermedias = paradas.slice(0, -1).map(dir);
-
-  let url = 'https://www.google.com/maps/dir/?api=1&travelmode=driving' +
-    '&destination=' + encodeURIComponent(destino);
-  const origen = origenRuta();
-  if (origen) url += '&origin=' + encodeURIComponent(origen);
-  if (intermedias.length) {
-    url += '&waypoints=' + intermedias.map(encodeURIComponent).join('%7C');
-  }
-  window.open(url, '_blank', 'noopener');
 }
 
 // dd/MM, para las fechas dentro de una tarjeta (el año casi nunca aporta).
@@ -6966,15 +6559,15 @@ function abrirInstalar() {
 <script src="comprobantes.js?v=3143165"></script>
 <script src="reparto-fotos.js?v=165"></script>
 <script src="retiros-express.js?v=193"></script>
-<script src="armado-pedido.js?v=18133"></script>
-<script src="reparto-control.js?v=18133"></script>
-<script src="reparto-mapa.js?v=18133"></script>
+<script src="armado-pedido.js?v=18134"></script>
+<script src="reparto-control.js?v=18134"></script>
+<script src="reparto-mapa.js?v=18134"></script>
 <script src="ubicacion-cliente.js?v=242"></script>
 <script src="direcciones-pedido.js?v=230"></script>
 <script src="ruta-repartidor.js?v=252"></script>
-<link rel="stylesheet" href="viajes.css?v=18133">
-<script src="viajes.js?v=18133"></script>
-<script src="reparto-vivo.js?v=18133"></script>
+<link rel="stylesheet" href="viajes.css?v=18134">
+<script src="viajes.js?v=18134"></script>
+<script src="reparto-vivo.js?v=18134"></script>
 <script src="navegacion.js?v=173"></script>
 <script src="camara-entrada.js?v=243"></script>
 </body>
