@@ -45,6 +45,7 @@
   let vista='precios';
   const consulta=$('tar-consulta'),botonConsulta=$('tar-consultar');
   function puedeConsultar(){
+    if(window.PuestosMarcial?.valor('precios.consultar')!==undefined)return PuestosMarcial.accion('precios.consultar');
     return !!state.pin&&window.SegUI?.puedeVer(state.who)&&!bloqueadaEnCelular('whatsapp')&&
       (window.PuestosMarcial?.visibleTab('whatsapp')??!['Thiago','Mateo'].includes(state.who));
   }
@@ -72,21 +73,30 @@
     if(botonConsulta.hidden)cerrarConsulta();
   }
   window.addEventListener('resize',actualizarConsulta);
+  const niveles={};
   function permisosTarifas(){
+    let actualizar=false;
     const disponible=vistas.some(seccionVisible);
     document.body.classList.toggle('tar-con-listas',disponible);
     actualizarConsulta();
+    document.body.classList.toggle('tar-consulta-habilitada',!!window.PuestosMarcial?.accion('precios.consultar'));
+    $('tar-mateo').hidden=state.who!=='Mateo'||(!disponible&&!puedeConsultar());
     document.querySelectorAll('[data-tab="tarifas"]').forEach(b=>b.hidden=!disponible);
     for(const s of vistas){
       const permitido=seccionVisible(s);
       document.querySelector('[data-tar="'+s+'"]').hidden=!permitido;
-      if(!permitido&&$('adm-'+s).firstChild){
+      const claves=s==='precios'?['precios.editar','precios.historial']:['clientes.bonif'];
+      const nivel=claves.map(k=>String(window.PuestosMarcial?.valor(k))).join('/');
+      const cambio=niveles[s]!==undefined&&niveles[s]!==nivel;
+      niveles[s]=nivel;
+      if(cambio&&vista===s)actualizar=true;
+      if((!permitido||cambio)&&$('adm-'+s).firstChild){
         if(s==='precios')window.PreciosEditor?.cerrar();else window.BonificacionesCliente?.cerrar();
       }
     }
     if($('tab-tarifas').classList.contains('active')){
       if(!disponible)goTab('pedidos');
-      else if(!seccionVisible(vista))mostrarTarifas();
+      else if(actualizar||!seccionVisible(vista))mostrarTarifas();
     }
   }
   function mostrarTarifas(){
@@ -104,7 +114,7 @@
       panel.revisarAcuerdos?.();
     }
   }
-  window.Tarifas={consultar,cerrarConsulta,permitido:()=>vistas.some(seccionVisible),abrir:mostrarTarifas};
+  window.Tarifas={puedeConsultar,consultar,cerrarConsulta,permitido:()=>vistas.some(seccionVisible),abrir:mostrarTarifas};
   document.querySelectorAll('[data-tar]').forEach(b=>b.onclick=()=>{
     if(vista!==b.dataset.tar&&seccionVisible(b.dataset.tar)){vista=b.dataset.tar;mostrarTarifas();}
   });

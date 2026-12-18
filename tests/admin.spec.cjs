@@ -46,6 +46,7 @@ function setup(opts={}){
   if(q.name==='catalogo_aliases')return {data:{}};
   if(q.name==='notas_leer')return {data:[]};
   if(q.name==='catalogo_leer'){const m=new Map();for(const p of db.pedidos.filter(p=>!p.eliminado_en))for(const i of p.pedido_items){const k=i.producto.toLowerCase();if(!db.productos.some(x=>x.nombre.toLowerCase()===k))m.set(k,{clave:k,texto:i.producto,cliente:p.cliente,usos:1});}return {data:{productos:db.productos,pendientes:[...m.values()],decisiones:[]}};}
+  if(q.name==='admin_bonif_clientes')return {data:db.clientes.filter(c=>!c.eliminado_en&&!c.fusionado_en).map(cli)};
   if(q.name==='admin_clientes_listar'){
    const a=q.args,n=k=>db.pedidos.filter(p=>!p.eliminado_en&&norm(p.cliente)===norm(k));
    return {data:db.clientes.filter(c=>(a.p_bajas||!c.eliminado_en)&&(!a.p_q||norm(c.nombre).includes(norm(a.p_q)))).map(c=>({...cli(c),fusionado_con:db.clientes.find(x=>x.id===c.fusionado_en)?.nombre||null,pedidos:n(c.nombre).length,ultimo_pedido:n(c.nombre).map(efecha).sort().at(-1)||null,telefonos:db.telefonos[norm(c.nombre)]||[]}))};
@@ -956,5 +957,78 @@ test('Precios en pantalla completa conserva la edición de bonificaciones',async
   await p.setViewportSize({width,height:768});
   expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
  }
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+test('Precios independiente en Permisos habilita lectura al asignar edición',async({browser})=>{
+ const s=setup(),base=s.request;
+ const catalogo={'precios.consultar':'Consultar precios','admin.precios':'Ver lista de precios y costos','precios.editar':'Editar lista de precios','admin.bonificaciones':'Ver bonificaciones','clientes.bonif':'Modificar bonificaciones','admin.clientes':'Administrar clientes','menu.whatsapp':'Acceso a WhatsApp'};
+ const modelo={version:1,catalogo,detalle:Object.fromEntries(Object.keys(catalogo).map(k=>[k,{base:'panel_original',sensible:k!=='precios.consultar'}])),
+ requisitos:{'precios.editar':['admin.precios'],'clientes.bonif':['admin.bonificaciones']},
+ puestos:[{id:'r',nombre:'Ventas',reglas:{}}],
+ usuarios:[{id:'u',nombre:'Juan Marcos',puesto:'r',admin:false,excepciones:{},acceso:{iniciales:{},bloqueos:{}}}]};
+ s.request=async q=>q.name==='marcial_mi_puesto'?{data:{'puestos.administrar':true}}:q.name==='marcial_panel_puestos'?{data:modelo}:base(q);
+ const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
+ await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ const panel=p.locator('#adm-puestos');
+ await panel.locator('.per-segmento button').last().click();
+ await panel.locator('.per-menu button').filter({hasText:'Precios'}).click();
+ const sw=k=>panel.locator('[data-permiso="'+k+'"] input');
+ await expect(panel.locator('.per-fila:visible')).toHaveCount(5);
+ await sw('precios.editar').click();
+ await expect(sw('admin.precios')).toBeChecked();
+ await expect(sw('admin.bonificaciones')).not.toBeChecked();
+ await sw('clientes.bonif').click();
+ await expect(sw('admin.bonificaciones')).toBeChecked();
+ await expect(sw('admin.clientes')).not.toBeChecked();
+ await expect(sw('precios.consultar')).not.toBeChecked();
+ await expect(panel.locator('.per-incompleto')).toHaveCount(0);
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+test('Precios por usuario separa consulta, bonificaciones y modificación sin tuerca',async({browser})=>{
+ const s=setup(),base=s.request;
+ const reglas={_panel_v2:true,_acciones_v3:true,'menu.whatsapp':false,'precios.consultar':true,'admin.precios':false,'admin.bonificaciones':false,'clientes.bonif':false};
+ s.request=q=>q.name==='marcial_mi_puesto'?{data:reglas}:q.name==='admin_bonif_ficha_sheet'?base({...q,who:'Oscar'}):base(q);
+ const p=await abrir(browser,s,'Thiago',{width:1440,height:900});
+ const actualizar=()=>p.evaluate(()=>PuestosMarcial.actualizar());
+ await actualizar();
+ await expect(p.locator('#adminBtn')).toBeHidden();
+ await p.locator('#pcNav [data-tab=whatsapp]').click();
+ await expect(p.locator('#pr-q')).toBeVisible();
+ reglas['precios.consultar']=false;reglas['admin.bonificaciones']=true;await actualizar();
+ await expect(p.locator('#pr-q')).toBeHidden();
+ await p.locator('#pcNav [data-tab=tarifas]').click();
+ await expect(p.locator('#tar-consultar')).toBeHidden();
+ await expect(p.locator('[data-tar=precios]')).toBeHidden();
+ await expect(p.locator('#adm-bonificaciones .bc-grilla')).toBeVisible();
+ await expect(p.locator('#adm-bonificaciones [data-guardar]')).toHaveCount(0);
+ reglas['clientes.bonif']=true;await actualizar();
+ await expect(p.locator('#adm-bonificaciones [data-guardar]')).toBeVisible();
+ reglas['clientes.bonif']=false;await actualizar();
+ await expect(p.locator('#adm-bonificaciones .bc-grilla')).toBeVisible();
+ await expect(p.locator('#adm-bonificaciones [data-guardar]')).toHaveCount(0);
+ reglas['admin.bonificaciones']=false;await actualizar();
+ await expect(p.locator('#tab-tarifas')).toBeHidden();
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+test('Precios por usuario habilita costos de solo lectura y permite revocar edición',async({browser})=>{
+ const s=setup(),base=s.request;
+ const reglas={_panel_v2:true,_acciones_v3:true,'precios.consultar':false,'admin.precios':true,'precios.editar':false,'precios.historial':false};
+ s.request=q=>q.name==='marcial_mi_puesto'?{data:reglas}:base(q);
+ const p=await abrir(browser,s,'Thiago');
+ await p.evaluate(()=>{sb.auth.getSession=async()=>({data:{session:{access_token:'test',user:{id:'thiago'}}}});});
+ await p.route('https://script.google.com/**',r=>r.fulfill({json:{ok:true,datos:{productos:[{identidad:{codigo:'P1',nombre:'Queso',rubro:'Lácteos'},base:true,medida:'kg',version:'v1',precios:{costo:800,margen:20,venta:1000},bloqueados:{}}],origen:'1'}}}));
+ await p.locator('#pcNav [data-tab=tarifas]').click();
+ const costo=p.locator('#pe-body [data-pe-field=costo]');
+ await expect(costo).toBeDisabled();
+ await expect(p.locator('[data-pe=history]')).toBeHidden();
+ await expect(p.locator('[data-pe=batch]')).toBeHidden();
+ reglas['precios.editar']=true;await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(costo).toBeEnabled();
+ await expect(p.locator('[data-pe=batch]')).toBeVisible();
+ reglas['precios.editar']=false;await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(costo).toBeDisabled();
  expect(p.errors).toEqual([]);await p.close();
 });
