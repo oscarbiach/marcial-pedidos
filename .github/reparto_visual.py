@@ -68,6 +68,25 @@ async function runQA(){
 }
 runQA().catch(e=>test(false,String(e)));
 </script></body></html>"""
+Path('Mini.java').write_text("""
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
+public class Mini{
+ public static void main(String[] args)throws Exception{
+  BufferedImage source=ImageIO.read(new File(args[0]));
+  double factor=Math.min(760.0/source.getWidth(),700.0/source.getHeight());
+  int w=(int)(factor*source.getWidth()),h=(int)(factor*source.getHeight());
+  BufferedImage mini=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
+  Graphics2D graph=mini.createGraphics();
+  graph.drawImage(source.getScaledInstance(w,h,Image.SCALE_AREA_AVERAGING),0,0,null);
+  graph.dispose();
+  ImageIO.write(mini,"jpg",System.out);
+ }
+}
+""")
+subprocess.run(['javac','Mini.java'],check=True)
 failed=[]
 for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768)]:
  page=root/'prueba_local.html'
@@ -79,8 +98,8 @@ for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc
  print('VISUAL',scene,json.dumps(checks),flush=True)
  if (out/(scene+'.png')).exists():
   import base64,shutil
-  if shutil.which('convert'):
-   pic=subprocess.check_output(['convert',str(out/(scene+'.png')),'-resize','740x650>','-quality','64','jpeg:-'])
+  if shutil.which('java'):
+   pic=subprocess.check_output(['java','-Djava.awt.headless=true','Mini',str(out/(scene+'.png'))])
    encoded=base64.b64encode(pic).decode()
    for i in range(0,len(encoded),2048):print('QA_IMG',scene,encoded[i:i+2048])
  if not checks: print(result.stderr[-340:])
