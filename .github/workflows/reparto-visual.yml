@@ -1,0 +1,22 @@
+name: Reparto - verificación de pantalla aislada
+on:
+  push:
+    branches: ['qa/reparto-visual-4438bb7']
+permissions:
+  contents: read
+jobs:
+  pantalla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Renderizar con datos de ejemplo, sin acceso a red desde la página
+        run: python3 .github/reparto_visual.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-reparto-sinteticas
+          path: capturas/*.png
+          retention-days: 1
