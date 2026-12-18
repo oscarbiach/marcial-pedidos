@@ -10,7 +10,7 @@ styles='\n'.join(re.findall(r'<link [^>]*rel="stylesheet"[^>]*>|<style[^>]*>.*?<
 out=Path('capturas')
 out.mkdir(exist_ok=True)
 markup="""<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; font-src file: data:; img-src data: file:; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; font-src 'self' data:; img-src 'self' data:; connect-src 'none'">
 """+styles+"""</head><body class="reparto-vivo">
 <div id="appShell"><header><span class="m-marca hdr-marca" role="img" aria-label="Marcial Distribuidora"><img src="marca/logo/logo-horizontal.svg" alt="" width="196" height="36"></span><h1 id="appTitle">Reparto</h1></header><main><div id="tab-reparto" class="tab-panel active"></div></main></div>
 <div hidden id="res"></div>
