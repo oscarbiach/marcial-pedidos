@@ -598,3 +598,33 @@ html:has(#vj-numpad[open]),body:has(#vj-numpad[open]) {overflow:hidden!important
   :is(#vj,body) #vj-numpad button {transition:transform .08s ease,filter .08s ease}
   @keyframes np-in {from{opacity:.45;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}
 }
+
+/* Revisión durante el armado y cobro en destino */
+#vj .guia .atras-producto{width:auto;min-width:144px;padding:10px 16px;min-height:48px;font-size:17px;margin:12px 0 0}
+#vj .avance-armado{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:12px;margin-top:15px}
+#vj .guia .avance-armado .accion{width:100%;margin:0;font-size:19px;min-height:60px}
+#vj .regreso .llegada-final{margin-top:auto}
+#vj .cobros .pagos.nuevos>div{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#vj .cobros .pagos.nuevos .accion{display:flex;flex-direction:row;line-height:1.15;align-items:center;margin:0;min-height:55px;gap:6px;padding:8px 4px;letter-spacing:-.15px;font-size:16px}
+#vj .cobros .pagos.nuevos .accion svg{width:19px}
+#vj #vj-ef-rec{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700;line-height:1.15;color:#0b604d;background:#e2f5ed;border-radius:13px;padding:8px 10px;margin:5px 0}
+#vj #vj-ef-rec input{width:55%;min-width:0;font-size:20px;font-weight:760;margin:0;padding:9px 37px 9px 10px;border:1px solid #90c9b7}
+#vj .cobros #vj-captura .accion{color:#153f79;background:#e3edff}
+#vj .cobros #vj-captura .accion,#vj .cobros .accion.take{font-size:16px;min-height:48px;padding:10px 7px;gap:8px;margin:6px 0}
+#vj .cobros .accion.take svg{width:21px}
+#vj .ticket .dinero b{max-width:66%}
+#vj.en-calle.apretado #vj-ef-rec{padding:5px 8px;font-size:14px;margin:3px 0}
+#vj.en-calle.apretado #vj-ef-rec input{font-size:17px;min-height:40px;padding-block:4px}
+#vj.en-calle.apretado .pagos.nuevos .accion{min-height:45px;font-size:14px;gap:3px;padding:4px}
+#vj.en-calle.apretado .cobros .tarea .accion.take{font-size:14px;min-height:42px;padding:6px;margin:4px 0}
+#vj.en-calle.minimo .cobros .tarea .pagos.nuevos button svg{display:none}
+#vj.en-calle.minimo .cobros .tarea .accion{min-height:39px;padding-block:4px;margin-block:2px}
+@media(max-width:420px){
+ #vj .cobros .pagos.nuevos .accion{font-size:14px}
+ #vj .cobros .pagos.nuevos .accion svg{width:17px}
+ #vj .cobros .tarea h2{font-size:16px;margin-bottom:3px}
+}
+@media(max-width:360px){
+ #vj .cobros .pagos.nuevos .accion svg{display:none}
+ #vj .cobros .pagos.nuevos .accion{font-size:13px}
+}
