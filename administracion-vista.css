@@ -74,7 +74,7 @@
 #adm-bonificaciones{container-type:inline-size;color:#193b36}
 #adm-bonificaciones .bc-buscar{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:14px;padding:14px 16px;background:#eff5f1;border:1px solid #dbe7df;border-radius:12px}
 .bc-buscar label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:650;color:#406054}
-#admin-modal .bc-buscar :is(input,select){width:100%;height:42px;background:white;font:500 14px var(--m-fuente);border:1px solid #c6d4ce;padding:0 10px;color:#173e35}
+#admin-modal .bc-buscar :is(input,select){min-width:0;box-sizing:border-box;width:100%;height:42px;background:white;font:500 14px var(--m-fuente);border:1px solid #c6d4ce;padding:0 10px;color:#173e35}
 .bc-titulo{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:20px}
 #adm-bonificaciones h3{font-size:21px;margin:0;color:#183934;letter-spacing:-.025em}
 .bc-titulo span,.bc-sin-resultados{font-size:13px;color:#587467}
@@ -155,13 +155,27 @@
 #admin-modal .bc-modos button{flex:1;border:0;border-radius:9px;color:#31564b;background:transparent;cursor:pointer;font:600 14px var(--m-fuente);min-height:38px}
 #admin-modal .bc-modos button[aria-pressed=true]{background:#186151;color:white}
 .bc-ayuda{color:#4c675e;font-size:12px;margin:0 0 10px}
-#adm-bonificaciones .bc-grilla thead th:last-child{width:8%;text-align:center}
-#adm-bonificaciones .bc-grilla tbody th:has(.bc-acciones){position:relative;padding-right:34px}
-.bc-acciones{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0}
-.bc-acciones:has(button:only-child){margin:0}
-#admin-modal .bc-acciones button{border:0;cursor:pointer;background:#edf6f1;color:#185c4c;border-radius:7px;font:650 12px var(--m-fuente);padding:5px 6px}
-#admin-modal .bc-acciones button[data-bc-accion=eliminar]{position:absolute;right:4px;top:6px;width:28px;height:28px;background:#fff1ef;color:#a63331;font:20px/1 sans-serif;padding:0}
-#admin-modal .bc-acciones button:hover{filter:brightness(.94)}
+#adm-bonificaciones .bc-grilla thead th:last-child{width:46px}
+#adm-bonificaciones .bc-grilla thead th:nth-child(9){width:8%;text-align:center}
+#adm-bonificaciones .bc-grilla tbody th{line-height:1.35;padding-block:14px}
+#adm-bonificaciones .bc-grilla tbody th .bc-origen{font-size:12px;color:#587769;margin-top:4px}
+#adm-bonificaciones .bc-grilla tbody th .bc-alerta{color:#95510b}
+#admin-modal .bc-mas{background:#edf5f0;color:#28604f;letter-spacing:1px;cursor:pointer;border:0;border-radius:9px;width:35px;height:35px}
+#admin-modal .bc-mas:hover{background:#d6eadd}
+#admin-modal .bc-menu{position:fixed;inset:auto;margin:0;padding:6px;border:1px solid #cadfd3;border-radius:13px;width:min(245px,85vw);box-shadow:0 12px 36px #17372c30;background:white}
+#admin-modal .bc-menu small{display:block;white-space:normal;color:#517263;font:500 12px/1.45 var(--m-fuente);padding:9px}
+#admin-modal .bc-menu button{display:block;margin:0;width:100%;border:0;border-radius:8px;text-align:left;background:white;color:#205347;font:650 14px var(--m-fuente);cursor:pointer;padding:11px}
+#admin-modal .bc-menu button:hover{background:#ebf5ef}
+#admin-modal .bc-menu button[data-bc-accion=eliminar]{color:#ab332d;border-top:1px solid #e1eae6}
+@container(min-width:881px){
+ #adm-bonificaciones .bc-grilla :is(td,th):nth-child(n+2):nth-child(-n+7){text-align:right}
+ #adm-bonificaciones .bc-grilla :is(td,th):nth-child(n+8){text-align:center}
+}
+@container(max-width:880px){
+ #adm-bonificaciones .bc-grilla tbody tr{position:relative}
+ #adm-bonificaciones .bc-grilla tbody th{padding:0 44px 0 0}
+ #adm-bonificaciones .bc-opciones{position:absolute;top:12px;right:12px}
+}
 #admin-modal :is(.bc-switch,.pe-switch){position:relative;display:inline-flex;gap:5px;align-items:center;min-height:36px;cursor:pointer;font:600 12px var(--m-fuente);color:#51675e}
 #admin-modal :is(.bc-switch,.pe-switch) input[type=checkbox]{position:absolute;inset:0;height:100%!important;width:100%!important;margin:0;opacity:0;cursor:pointer;z-index:1}
 :is(.bc-switch,.pe-switch) input+span{display:block;background:#a0afa9;border-radius:16px;width:34px;height:20px;padding:3px;box-sizing:border-box}
@@ -173,7 +187,9 @@
 :is(.bc-switch,.pe-switch) input:checked~b:after{content:"Sí";color:#117658}
 :is(.bc-switch,.pe-switch):has(input:disabled){opacity:.6}
 
-#adm-bonificaciones .bc-buscar{grid-template-columns:1.3fr 1fr 1fr auto;align-items:end}
+#adm-bonificaciones .bc-buscar{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) auto;align-items:end}
+.bc-estado-hoja{color:#376551;font-size:12px;text-align:right;margin-top:6px;overflow-wrap:anywhere}
+.bc-estado-hoja.bc-alerta{color:#924410;font-weight:600}
 .bc-vistas{display:flex;gap:6px;grid-column:4;grid-row:1}
 #admin-modal .bc-vistas button{min-height:42px;white-space:nowrap}
 #admin-modal .bc-vistas [aria-pressed=true]{background:#d9eee4;color:#145342}

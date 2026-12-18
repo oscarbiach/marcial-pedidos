@@ -31,6 +31,7 @@ function setup(opts={}){
     lineas:[{producto:'Carne',tipo:'historial',porcentaje:5,lista:11050,cobrado:10497.5,fecha:'2026-11-20',documento:'Factura A 00001-00000123',fila:1},
     {producto:'Sin respaldo',tipo:'pendiente',nota:'Sin referencia verificada',fila:2}]}};
   }
+  if(q.name==='admin_ac_estado')return {data:{fecha:new Date().toISOString(),revision:1,avisos:[]}};
   if(q.name==='admin_clientes_con_bonif')return {data:['c1']};
   if(q.table==='prep_cola'&&opts.reparto)return {data:[{pedido_id:'p1',etapa:'preparando',version:1}]};
   if(q.name==='admin_bonif_general')return {data:{edicion:'prueba',acuerdos:(db.acuerdos||[]).filter(r=>r.cliente===null)}};
@@ -284,7 +285,7 @@ test('bonificaciones vinculadas mantienen el porcentaje al cambiar la hoja 1',as
  const page=await abrir(browser,s,'Oscar',{width:1360,height:768});
  await page.locator('#adminBtn').click();await page.locator('#adm-tab-bonificaciones').click();
  const box=page.locator('#adm-bonificaciones'),row=box.locator('tr').filter({hasText:'Carne'});
- await expect(row.locator('.bc-vinculo')).toHaveText('Hoja 1');
+ await expect(row.locator('.bc-origen')).toContainText('Hoja 1');
  await expect(row.locator('[data-col=iva],[data-col=costo],[data-col=lista]')).toHaveCount(0);
  await expect(row.locator('[data-valor=iva]')).toHaveText('10,5 %');
  await expect(box.locator('.bc-sincro')).toContainText('12:00');
@@ -880,14 +881,14 @@ test('bonificaciones desde hoja 1, búsqueda, vínculo, deshacer y guardado',asy
  await box.locator('.bc-desde').click();await buscar.fill('te a01');await dlg.locator('[data-indice]').click();
  await dlg.locator('.bc-previa input').fill('12,5');
  await expect(dlg.locator('.bc-previa strong')).toHaveText('$ 7.000,00');await shot(p,'selector-hoja');
- await usar.click();await box.getByText('Deshacer vínculo').click();await expect(box.locator('tbody')).not.toContainText('Té negro');
+ await usar.click();await box.locator('tr').filter({hasText:'Té negro'}).locator('.bc-mas').click();await box.getByText('Deshacer vínculo').click();await expect(box.locator('tbody')).not.toContainText('Té negro');
  await box.locator('.bc-desde').click();await buscar.fill('A01');await dlg.locator('[data-indice]').click();
  await dlg.locator('.bc-previa input').fill('12,5');await usar.click();
  await box.locator('[data-guardar]').click();await expect(box.locator('.bc-pie')).toContainText('Cambios guardados');
  await expect(box.locator('tr').filter({hasText:'Té negro'}).locator('[data-col=precio]')).toHaveValue('7.000,00');
  await p.setViewportSize({width:390,height:844});
  const carne=box.locator('tr').filter({hasText:'Carne'});
- await carne.locator('.bc-enlace').click();await buscar.fill('A02');await dlg.locator('[data-indice]').click();
+ await carne.locator('.bc-mas').click();await carne.locator('.bc-enlace').click();await buscar.fill('A02');await dlg.locator('[data-indice]').click();
  await expect(dlg.locator('.bc-previa input')).toHaveValue('5');
  await shot(p,'selector-hoja-movil');await usar.click();
  await box.locator('[data-guardar]').click();await expect(box.locator('.bc-pie')).toContainText('Cambios guardados');
@@ -896,9 +897,9 @@ test('bonificaciones desde hoja 1, búsqueda, vínculo, deshacer y guardado',asy
  await p.setViewportSize({width:1360,height:768});await shot(p,'gestion-bonificaciones');
  const te=box.locator('tr').filter({hasText:'Té negro'});
  p.on('dialog',d=>d.accept());
- await te.getByText('Desvincular').click();await expect(te.locator('[data-col=lista]')).toBeEnabled();
- await te.locator('[data-bc-accion=eliminar]').click();await expect(te).toHaveCount(0);
- await carne.getByText('Cambiar').click();await buscar.fill('A01');await dlg.locator('[data-indice]').click();
+ await te.locator('.bc-mas').click();await te.getByText('Desvincular').click();await expect(te.locator('[data-col=lista]')).toBeEnabled();
+ await te.locator('.bc-mas').click();await te.locator('[data-bc-accion=eliminar]').click();await expect(te).toHaveCount(0);
+ await carne.locator('.bc-mas').click();await carne.getByText('Cambiar').click();await buscar.fill('A01');await dlg.locator('[data-indice]').click();
  await dlg.getByText('Guardar reemplazo').click();await expect(te.locator('[data-col=precio]')).toHaveValue('7.600,00');
  expect(p.errors).toEqual([]);await p.close();
 });
