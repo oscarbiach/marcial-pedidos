@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.4.5
+// @version      1.4.6
 // @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -503,15 +503,29 @@ async function transfer(task){
   const alias=(settings.terms||[]).find(d=>d.client===C.norm(task.client))?.alias;
   type(input,task.client);await pause(800);
   const option=await until(()=>{
-   const choices=exactText(task.client).filter(n=>!n.closest('header,nav')&&!/NUEVO CLIENTE/.test(C.norm(n.innerText)));
-   const unique=choices.filter(n=>!choices.some(m=>n!==m&&n.contains(m)));
-   return unique.length===1&&unique[0];
+   const filter=e=>!e.closest('header,nav,button')&&!/NUEVO CLIENTE/i.test(e.innerText);
+   const candidates=[...document.querySelectorAll('div,span,p,li,td,[role=option]')].filter(e=>{
+    if(e.textContent.length>220||!visible(e)||!filter(e))return false;
+    const t=C.norm(e.innerText);
+    return /(?:CUIT|CUIL|DNI)\s*[\d-]/.test(t)&&t.split(/\s*(?:CUIT|CUIL|DNI)\s*/)[0].trim().endsWith(' '+C.norm(task.client));
+   });
+   const unique=candidates.filter(n=>!candidates.some(m=>n!==m&&n.contains(m)));
+   if(unique.length)return unique.length===1&&unique[0];
+   const exact=exactText(task.client).filter(n=>{
+    if(!filter(n))return false;
+    for(let p=n,i=0;i<4&&p;i++,p=p.parentElement){
+     if(/NUEVO CLIENTE/i.test(p.innerText)&&C.norm(p.innerText).startsWith('+ NUEVO CLIENTE'))return false;
+     if(/CUIT|CUIL|DNI/.test(p.innerText)||p.matches('[role=option],.dx-list-item'))return true;
+    }
+    return false;
+   });
+   return exact.length===1&&exact[0];
   },4000);
   let trail=option;
   for(let i=0;i<5&&trail.parentElement&&trail.parentElement.innerText.length<250&&!/Nuevo cliente/i.test(trail.parentElement.innerText);i++)trail=trail.parentElement;
   const identity=C.norm(trail.innerText);
   tap(option.closest('[role=option],.dx-list-item')||option);await pause(650);
-  const selected=clean(editor()?.value);
+  if(document.body.innerText.includes('+ Nuevo cliente'))throw Error('No se confirmó el cliente');const selected=clean(editor()?.value);
   if(!selected||selected==='CONSUMIDOR FINAL'||!(selected===C.norm(task.client)||selected===alias||identity.includes(selected)))throw Error('Verificá el cliente seleccionado. No se cargaron productos.');
   if(!product()&&scanToggle()){scanToggle().click();scan=true;await pause(500)}
   for(const [i,line] of planned.entries()){
@@ -521,7 +535,9 @@ async function transfer(task){
    type(field,line.query);await pause(700);
    const found=await until(()=>{
     const matches=exactText(line.code).filter(e=>!e.closest('[data-marcial-row-profit]')&&!e.closest('header,nav'));
-    return matches.length===1&&matches[0];
+    if(matches.length)return matches.length===1&&matches[0];
+    const entries=[...document.querySelectorAll('li,div,span,[role=option]')].filter(e=>e.textContent.length<200&&visible(e)&&e.innerText.includes("$")&&C.norm(e.innerText).split(' ').includes(line.code)&&!/Nuevo producto/i.test(e.innerText));
+    const opts=entries.filter(e=>!entries.some(m=>m!==e&&e.contains(m)));return opts.length===1&&opts[0];
    },4000);
    tap(found.closest('[role=option],.dx-list-item')||found);
    step('Verificando '+line.code);
