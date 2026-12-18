@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      1.4.1
+// @version      1.4.2
 // @description  Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -429,7 +429,7 @@ async function transfer(task){
   for(const type of ['pointerover','mouseover','mouseenter','pointerdown','mousedown','pointerup','mouseup','click']){
    if(!el.isConnected)break;
    const E=type.startsWith('pointer')?PointerEvent:MouseEvent;
-   el.dispatchEvent(new E(type,{view:window,bubbles:type!=='mouseenter',cancelable:true,clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2,button:0,buttons:type.endsWith('down')?1:0}));
+   el.dispatchEvent(new E(type,{bubbles:type!=='mouseenter',cancelable:true,clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2,button:0,buttons:type.endsWith('down')?1:0}));
   }
  };
  const exactText=s=>{
@@ -445,7 +445,7 @@ async function transfer(task){
  const scanToggle=()=>first('Código de barra')?.closest('label')||first('Código de barra');
  const product=()=>[...document.querySelectorAll('input')].find(e=>visible(e)&&/Agregar producto o servicio/i.test(e.placeholder));
  const type=(el,value)=>{
-  el.focus();el.select();
+  el.click();el.focus();el.select();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(value));
   el.dispatchEvent(new Event('input',{bubbles:true}));
  };
@@ -459,7 +459,7 @@ async function transfer(task){
   if(editor())throw Error('Ya hay un comprobante abierto.');
   if(!first('Comprobantes'))tap(first('Ventas'));
   step('Buscando Comprobantes de Venta');
-  const menu=await until(()=>first('Comprobantes'),20000);step('Abriendo listado de ventas');tap(menu);
+  const menu=await until(()=>first('Comprobantes'),15000);step('Abriendo listado de ventas');tap(menu);
   await until(()=>first('Comprobantes de Venta')||document.body.innerText.includes('Comprobantes de Venta'));
   step('Buscando el botón Factura');
   const create=await until(()=>[...document.querySelectorAll('button')].find(e=>visible(e)&&C.norm(e.innerText||e.getAttribute('aria-label'))==='FACTURA'));
