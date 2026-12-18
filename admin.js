@@ -41,7 +41,8 @@
   // ── Abrir, cerrar y pestañas ──
   const seccionVisible=s=>window.PuestosMarcial?.seccion(s)??admin();
   const vistas=['precios','bonificaciones'];
-  let vista='precios',preferido;
+  const ajustes=['productos','clientes','historial','auditoria','pasillo','puestos'];
+  let vista='precios';
   const consulta=$('tar-consulta'),botonConsulta=$('tar-consultar');
   function puedeConsultar(){
     return !!state.pin&&window.SegUI?.puedeVer(state.who)&&!bloqueadaEnCelular('whatsapp')&&
@@ -99,10 +100,9 @@
     if(vista==='precios')window.PreciosEditor?.abrir();
     else{
       const panel=$('adm-bonificaciones');
-      window.BonificacionesCliente.abrir(panel,preferido);
+      window.BonificacionesCliente.abrir(panel);
       panel.revisarAcuerdos?.();
     }
-    preferido=null;
   }
   window.Tarifas={consultar,cerrarConsulta,permitido:()=>vistas.some(seccionVisible),abrir:mostrarTarifas};
   document.querySelectorAll('[data-tar]').forEach(b=>b.onclick=()=>{
@@ -111,8 +111,9 @@
   window.addEventListener('marcial-permisos',permisosTarifas);
   permisosTarifas();
   function abrir(sec) {
-    if(!seccionVisible(sec||E.sec))sec=['productos','clientes','bonificaciones','historial','auditoria','precios','pasillo','puestos'].find(seccionVisible);
-    if(!sec&&!seccionVisible(E.sec))return;
+    sec=sec||E.sec;
+    if(!ajustes.includes(sec)||!seccionVisible(sec))sec=ajustes.find(seccionVisible);
+    if(!sec)return;
     const ov = $('adminPanel'); if (!ov) return;
     if (!E.abierto) { E.origen = document.activeElement; E.abierto = true; ov.classList.add('open'); }
     irA(sec || E.sec, true);
@@ -132,7 +133,7 @@
   function reiniciar() {
     if (E.abierto) cerrar();
     cerrarConsulta();
-    vista='precios';preferido=null;
+    vista='precios';
     window.BonificacionesCliente?.cerrar();window.PreciosEditor?.cerrar();
     permisosTarifas();
   }
@@ -142,21 +143,15 @@
   })();
 
   function irA(sec, foco) {
-    if(!seccionVisible(sec))return;
-    if(vistas.includes(sec)){
-      vista=sec;preferido=E.cli.F?.id;
-      cerrar();
-      if($('detailModal')?.classList.contains('open'))closeModal('detailModal');
-      goTab('tarifas');return;
-    }
+    if(!ajustes.includes(sec)||!seccionVisible(sec))return;
     if(E.sec==='auditoria'&&sec!=='auditoria')window.Auditoria?.cerrar();
     if (E.sec === 'pasillo' && sec !== 'pasillo') window.PuestoPasilloPersonal?.cerrar();
     E.sec = sec;
     $('adm-t').textContent = $('adm-tab-' + sec).textContent.trim();
     $('admin-modal').dataset.seccion = sec;
-    ['productos', 'clientes', 'bonificaciones', 'historial', 'auditoria', 'precios', 'pasillo', 'puestos'].forEach(s => {
+    ajustes.forEach(s => {
       const t = $('adm-tab-' + s), p = $('adm-' + s), on = s === sec;
-      t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; if(!vistas.includes(s))p.hidden = !on;
+      t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; p.hidden = !on;
     });
     if(sec==='puestos')window.PuestosMarcial.abrir();
     if (sec === 'auditoria') window.Auditoria?.abrir();

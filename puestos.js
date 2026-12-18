@@ -116,7 +116,8 @@ function aplicarControles(){
   };
   const tabKey=t=>'menu.'+t;
   let reglas={}, identidad=null, carga=0, datos, modo, elegido;
-  const seccionesAdmin=['productos','clientes','historial','auditoria','precios','pasillo'];
+  const ajustesAdmin=['productos','clientes','historial','auditoria','pasillo'];
+  const seccionesAdmin=[...ajustesAdmin,'precios'];
   function accesoPanel(s){
     if(!state.pin||identidad!==state.who)return false;
     if(s==='bonificaciones')return accionPanel('admin.bonificaciones');
@@ -192,7 +193,7 @@ function aplicarControles(){
     const anterior=reglas;
     reglas=reglasNuevas;window.dispatchEvent(new Event('marcial-permisos'));
     const llave=document.getElementById('adminBtn');
-    if(llave)llave.dataset.acceso=[...seccionesAdmin,'puestos'].some(accesoPanel)?'si':'no';
+    if(llave)llave.dataset.acceso=[...ajustesAdmin,'puestos'].some(accesoPanel)?'si':'no';
     const afectado=Object.keys({...anterior,...reglas}).some(k=>
       /^(admin\.|puestos\.|precios\.|clientes\.|productos\.|seguimiento\.|_panel|_acciones)/.test(k)&&anterior[k]!==reglas[k]);
     if(afectado){
@@ -202,7 +203,7 @@ function aplicarControles(){
     }
     boton.hidden=!window.PuestosMarcial.permitido();
     aplicarControles();
-    for(const sec of ['productos','clientes','bonificaciones','historial','auditoria','precios','pasillo']){
+    for(const sec of ajustesAdmin){
       const tab=document.getElementById('adm-tab-'+sec);
       if(tab){
         tab.hidden=!accesoPanel(sec);
@@ -543,9 +544,9 @@ function aplicarControles(){
       limitados.setAttribute('aria-pressed',String(filtro==='limitados'));
       limitados.textContent=filtro==='limitados'?'Ver todos':'⚠ '+nLim+(nLim===1?' limitado':' limitados');
       if(persona&&datos.detalle?.['admin.clientes']?.base==='panel_original'){
-        const visibles=seccionesAdmin.filter(s=>valor('admin.'+s)===true);
+        const visibles=ajustesAdmin.filter(s=>valor('admin.'+s)===true);
         if(valor('admin.puestos_ver')||ficha.admin&&valor('puestos.administrar'))visibles.push('puestos');
-        resumen.querySelector('small').textContent=(visibles.length?'Tuerca visible · '+visibles.map(s=>({productos:'Productos',clientes:'Clientes',historial:'Historial',auditoria:'Auditoría',precios:'Precios',pasillo:'PASILLO',puestos:'Puestos'}[s])).join(', '):'Tuerca oculta · activá una sección en Administración')+
+        resumen.querySelector('small').textContent=(visibles.length?'Tuerca visible · '+visibles.map(s=>({productos:'Productos',clientes:'Clientes',historial:'Historial',auditoria:'Auditoría',pasillo:'PASILLO',puestos:'Puestos'}[s])).join(', '):'Tuerca oculta · activá una sección en Administración')+
           ' · Enviar a Reparto '+(valor('reparto.enviar')&&valor('menu.pedidos')!==false?'habilitado':'deshabilitado');
       }
       const n=cambios().length;
