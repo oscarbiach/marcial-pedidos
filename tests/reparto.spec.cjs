@@ -7,7 +7,7 @@ const mockClient = `window.supabase={createClient:()=>({
  removeChannel(){window.__listeners=[]},storage:{from:()=>({createSignedUrls:async paths=>({data:paths.map(path=>({path,signedUrl:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII='}))}),upload:(path,blob)=>window.__db({upload:path,size:blob.size})})}
 })};`;
 function pedido(id,cliente,extra={}) {return {id,cliente,fecha:'2026-11-16',fecha_entrega:'2026-11-16',quien:'Oscar',direccion:'San Martín 123',estado:'Pendiente',retiro:false,eliminado_en:null,notas:'',pedido_items:[{id:Number(id.slice(1)),producto:'Mozzarella',cantidad:2,orden:0}],...extra};}
-async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:00:00Z'}={}){
+async function setup(browser,{soloPrecios=false,turnosPlegados=false,horaServidor='2026-11-16T15:00:00Z'}={}){
  const pages=[],errors=[],moves=[];
  const db={pedidos:[pedido('p1','Almacén del Centro'),pedido('p2','La Esquina'),pedido('p3','Retiro',{retiro:true}),pedido('p4','Eliminado',{eliminado_en:'2026-11-16'}),pedido('p5','Despachado',{estado:'Despachado'})],prep_cola:[],prep_items:[],prep_productos:[],prep_pedidos:[]};
  db.app_notas=[];db.catalogo_decisiones=[];
@@ -216,12 +216,12 @@ async function setup(browser,{turnosPlegados=false,horaServidor='2026-11-16T15:0
    const abrir=()=>document.querySelectorAll('details.turno-plegable:not([open])>summary').forEach(s=>s.click());
    new MutationObserver(abrir).observe(document.body,{childList:true,subtree:true});abrir();
   });
-  await page.evaluate(({w,products})=>{
+  await page.evaluate(({w,products,soloPrecios})=>{
     state.who=w;state.pin='ok';state.today='2026-11-16';state.products=products.map(productoDeFila_);ultimoRefresh=Date.now();
     document.getElementById('whoModal').classList.remove('open');
-    SegUI.aplicarAcceso();mostrarApp(); if(w!=='Mateo')goTab(w==='Juan Marcos'?'pedidos':'reparto');
-  },{w:who,products:db.productos});
-  if(who==='Juan Marcos')return page;
+    SegUI.aplicarAcceso();mostrarApp(); if(w!=='Mateo')goTab(soloPrecios||w==='Juan Marcos'?'pedidos':'reparto');
+  },{w:who,products:db.productos,soloPrecios});
+  if(soloPrecios||who==='Juan Marcos')return page;
   await expect(page.locator('.rv-connection')).toHaveText('En vivo');
   await expect(page.locator('.rv-empty').filter({hasText:'Cargando'})).toHaveCount(0);
   if(!turnosPlegados){await page.evaluate(()=>RepartoVivo.montar());await page.clock.runFor(400);}
@@ -1631,14 +1631,18 @@ test('Auditoría: administradores, filtros, detalle seguro y paginación',async(
 });
 
 test('Precios funciona sin conversaciones: buscar, rubros, copiar y actualizar',async({browser})=>{
- const s=await setup(browser),p=await s.open('Oscar');
+ const s=await setup(browser,{soloPrecios:true}),p=await s.open('Oscar');
  await p.evaluate(()=>{
   window.__priceLoads=0;window.__waCalls=[];const db=window.__db;
   window.__db=q=>{if(q.name?.startsWith('wa_')||q.table?.startsWith('whatsapp_'))window.__waCalls.push(q);return db(q);};
   window.WhatsAppPrueba={preciosCsv:async()=>{window.__priceLoads++;return 'PANES,UNIDAD,CAJA\nPan clásico,500,24000\nPANES ESPECIALES,UNIDAD,CAJA\nPan sésamo,700,33600';}};
   navigator.clipboard.writeText=async t=>{window.__copiado=t;};
  });
- await p.locator('#pcNav [data-tab="whatsapp"]').click();await expect(p.locator('#appTitle')).toHaveText('Precios');
+ await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeHidden();
+ await p.locator('#pcNav [data-tab="tarifas"]').click();await expect(p.locator('#appTitle')).toHaveText('Precios');
+ await p.locator('#tar-consultar').click();
+ await expect(p.locator('#tar-consulta')).toBeVisible();
+ await expect(p.locator('#pr-q')).toBeFocused();
  await expect(p.locator('#wa-contacts,#wa-layout,[data-wa="chat"]')).toHaveCount(0);
  await p.locator('[data-pr-cat="PANES"]').click();await expect(p.locator('.pr-item')).toHaveCount(1);
  await p.locator('#pr-q').fill('sesamo');await expect(p.locator('.pr-item')).toContainText('Pan sésamo');await expect(p.locator('.pr-vals')).toContainText('$33.600');
@@ -1646,12 +1650,19 @@ test('Precios funciona sin conversaciones: buscar, rubros, copiar y actualizar',
  await p.locator('#pr-actualizar').click();await expect.poll(()=>p.evaluate(()=>window.__priceLoads)).toBe(2);
  await p.clock.runFor(11000);expect(await p.evaluate(()=>window.__waCalls)).toEqual([]);
  await p.screenshot({path:'test-results/precios-solo.png'});
+ await p.keyboard.press('Escape');
+ await expect(p.locator('#tar-consulta')).toBeHidden();
+ await expect(p.locator('#tab-tarifas')).toBeVisible();
+ await p.locator('#tar-consultar').click();
+ await expect(p.locator('#pr-q')).toHaveValue('sesamo');
+ await p.getByRole('button',{name:'Cerrar consulta'}).click();
+ await expect(p.locator('#tar-consulta')).toBeHidden();
  await p.evaluate(()=>{state.who='Juan Marcos';mostrarApp();SegUI.aplicarAcceso();});await p.setViewportSize({width:390,height:844});
  await p.evaluate(()=>goTab('whatsapp'));await expect(p.locator('#pr-q')).toBeVisible();expect(await p.locator('#wa-precios').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
  expect(s.errors).toEqual([]);await s.close();
 });
 test('Mensaje de precios: detección local, variantes, borrador y cambios de lista',async({browser})=>{
- const s=await setup(browser),p=await s.open('Oscar');
+ const s=await setup(browser,{soloPrecios:true}),p=await s.open('Oscar');
  await p.evaluate(()=>{
   window.__csv='DEPOSITO,UNIDAD,CAJA\nHarina 0000 25kg,15000,\nTomate perita 8kg,6000,\nTomate triturado 8kg,6500,\nTONADITA,UNIDAD,CAJA\nCheddar 140 fetas,22000,132000';
   window.WhatsAppPrueba={preciosCsv:async()=>window.__csv};navigator.clipboard.writeText=async t=>window.__copiado=t;goTab('whatsapp');
@@ -1675,7 +1686,7 @@ test('Mensaje de precios: detección local, variantes, borrador y cambios de lis
  expect(s.errors).toEqual([]);await s.close();
 });
 test('Precios interpreta mensaje de WhatsApp y categorías para hamburguesas',async({browser})=>{
- const s=await setup(browser),p=await s.open('Oscar');
+ const s=await setup(browser,{soloPrecios:true}),p=await s.open('Oscar');
  await p.evaluate(()=>{window.WhatsAppPrueba={preciosCsv:async()=> 'Kalis - Pan,UNIDAD,CAJA\nLiso Golden 10cm,734,35220\nPan de lomo,1250,\nMAYONESAS Y ADEREZOS,UNIDAD,CAJA\nMAYONESA DANICA 4X2900CC,11746,\nKETCHUP 4X3000G,11726,\nMOSTAZA 192X8G,10546,\nMayonesa 250gr x 12u,8000,\nPapas congeladas,UNIDAD,CAJA\nPapas 2.5kg,11499,68995\nSnacks,UNIDAD,CAJA\nPapas chips,3000,\nTonadita,UNIDAD,CAJA\nCheddar 140 fetas,24053,144316\nBosio,KILO,UNIDAD\nPanceta ahumada,23415,\nLa Morena,KILO,UNIDAD\nBLEND PARA HAMBURGUESA,18125,\nGRASA PARA HAMBURGUESA,8125,'};goTab('whatsapp');});
  const texto='[17:56, 1/12/2026] Brian: Pásame todo lo que tengas para hamburguesas\n[17:56, 1/12/2026] Brian: Aderezo grandes\nPapas fritas\nCheddar\n[17:56, 1/12/2026] Brian: Panceta';
  await p.locator('#pm-frase').fill(texto);await p.locator('#pm-form button').click();
@@ -1687,14 +1698,15 @@ test('Precios interpreta mensaje de WhatsApp y categorías para hamburguesas',as
  expect(s.errors).toEqual([]);await s.close();
 });
 test('Thiago no ve WhatsApp y el cambio de usuario restaura la pestaña',async({browser})=>{
- const s=await setup(browser),p=await s.open('Thiago');
+ const s=await setup(browser,{soloPrecios:true}),p=await s.open('Thiago');
  await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeHidden();
  await expect(p.locator('#bottomNav [data-tab="whatsapp"]')).toBeHidden();
  await p.evaluate(async()=>{goTab('whatsapp');await WhatsAppUI.open();});
  await expect(p.locator('#tab-pedidos')).toHaveClass(/active/);
  await expect(p.locator('#wa-layout')).toHaveCount(0);
  await p.evaluate(()=>{state.who='Oscar';mostrarApp();SegUI.aplicarAcceso();});
- await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeVisible();
+ await expect(p.locator('#pcNav [data-tab="tarifas"]')).toBeVisible();
+ await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeHidden();
  expect(s.errors).toEqual([]);await s.close();
 });
 
