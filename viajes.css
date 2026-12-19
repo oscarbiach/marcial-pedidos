@@ -858,5 +858,42 @@ body:has(#tab-reparto.active) #marcial-asistente{--marcial-flotante:none}
 #vj button.cliente.remito-preparando{border-left:5px solid #4585c4}
 #vj .orden-calle li{padding:8px 4px}
 #vj .orden-calle .nombre{flex:1;min-width:0}
-#vj .orden-calle .flechas{flex:none;display:flex;gap:4px}
-#vj .orden-calle .flechas button{width:44px;min-width:44px;min-height:44px;background:#e6eef4;color:#153d60;padding:8px}
+
+/* La propia parada se mueve, el resto abre espacio en la lista. */
+#vj [data-orden]{min-height:44px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#vj [data-orden]:focus-visible{outline:2px solid var(--m-azul-500,#1959be);outline-offset:-2px}
+#vj .rt-ordenando{overflow-anchor:none;overscroll-behavior:contain;cursor:grabbing}
+#vj .rt-ordenando [data-orden]{pointer-events:none;cursor:grabbing}
+#vj .rt-ordenando .rt-elevada{position:relative;z-index:2;box-shadow:0 6px 16px #112e4b26,inset 0 0 0 2px var(--m-azul-500,#1959be);background:var(--m-azul-50,#eaf2ff);border-radius:var(--m-r-md,12px)}
+@media(prefers-reduced-motion:no-preference){
+ #vj .rt-ordenando [data-orden]:not(.rt-elevada){transition:transform .15s ease}
+}
+
+#vj button.rt-poner-pin{display:inline-flex;align-items:center;justify-content:center;gap:.3em;flex:none;width:auto;min-height:36px;height:auto;margin:.35em .35em .2em 0;padding:.35em .65em;background:var(--m-azul-50);color:var(--m-azul-700,#174798);font:700 .92em/1.25 var(--m-fuente);border:1px solid var(--m-azul-300);border-radius:var(--m-r-md)}
+#vj button.rt-poner-pin:hover{background:var(--m-azul-100)}
+#vj .rt-poner-pin svg{width:1.15em;height:1.15em}
+
+/* Consultar cada paso sin adelantar el estado de la ruta. */
+#vj .vj-etapas{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0 0 14px;padding:0;background:none;border:0;box-shadow:none;position:static}
+#vj .vj-etapas button{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;background:white;border:1px solid #d7e1eb;color:#23415d;border-radius:11px;min-height:42px;font-size:14px;margin:0;padding:7px 5px}
+#vj .vj-etapas button span{border-radius:50%;min-width:22px;line-height:22px;background:#e9f0f7;color:#34536f;font-size:12px}
+#vj .vj-etapas button:hover{border-color:#7fa4c9}
+#vj .vj-etapas button[aria-pressed=true]{background:#153d60;color:white;border-color:#153d60}
+#vj .vj-etapas button[aria-current=step] span{background:#cff5e8;color:#006b50}
+#vj .vj-ver-etapa{margin:0 auto;max-width:850px}
+#vj .vj-enc-etapa{display:flex;align-items:center;gap:8px}
+#vj .vj-enc-etapa button{width:auto;padding:8px 12px;font-size:14px;min-height:40px;margin:0}
+#vj .vj-ver-etapa .cargado{background:white;border-color:#d7e1eb}
+#vj .vj-ver-etapa .cargado summary{cursor:pointer;display:flex;align-items:center;gap:8px;color:#163550;font-size:17px;line-height:1.35}
+#vj .vj-ver-etapa summary span:not(.n){flex:1}
+#vj .vj-ver-etapa summary:after{content:"";width:7px;height:7px;border:solid #537290;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 5px 4px;flex:none}
+#vj .vj-ver-etapa details[open] summary:after{transform:rotate(225deg);margin-bottom:-4px}
+#vj .vj-ver-etapa summary em{font:700 13px/1.35 system-ui;border-radius:8px;padding:5px 9px;background:#fff4dc;color:#824d00;max-width:48%}
+#vj .vj-ver-etapa summary em.ok{background:#dff6ea;color:#006046}
+#vj .vj-ver-etapa .accion,#vj .revision [data-a2="revisarPaso"],#vj [data-a2="errorSalida"]{min-height:46px;font-size:16px;padding:10px}
+#vj [data-a2="errorSalida"]{max-width:410px;margin:14px auto}
+#vj-panel .vj-etapas{grid-template-columns:repeat(3,minmax(0,1fr))}
+#vj-panel .vj-etapas button{min-height:48px}
+#vj-panel .vj-ver-etapa{padding:0;box-shadow:none}
+@media(max-width:960px){#vj .vj-etapas{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:540px){#vj .vj-etapas{grid-template-columns:repeat(2,minmax(0,1fr))}}

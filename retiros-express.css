@@ -10,3 +10,6 @@
 .rx-status{display:block;font-size:12px;color:#28704e;margin-top:6px}.rx-error{color:#b12b3d}.rx-global{font-size:13px;color:#a1293a;padding:0 20px 12px;margin:0}
 .rx-viewer{position:fixed;inset:0;z-index:20;background:#102030ed;display:flex;align-items:center;justify-content:center;padding:65px 54px;box-sizing:border-box}.rx-viewer>img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
 @media(max-width:480px){.rx-dialog header,.rx-body{padding-left:14px;padding-right:14px}.rx-fields{gap:10px}.rx-fields input{width:86px}.rx-name{font-size:16px}.rx-fields button{font-size:14px}.rx-viewer{padding:64px 40px}}
+
+.rx-camera.rx-rapido{margin:0;gap:5px;padding:6px 10px;min-height:34px;width:auto;white-space:nowrap;font-size:13px}
+.oc-pie:has(.rx-rapido),.blk-acc:has(.rx-rapido){flex-wrap:wrap;gap:6px;align-items:center}

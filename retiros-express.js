@@ -5,9 +5,10 @@
  const pedir=q=>RepartoRed.pedir(q),rutas=x=>[x?.foto,...(x?.fotos_extra||[])].filter(Boolean);
  const camara=()=>'<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 5l2-2h4l2 2h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="4"/></svg>';
  const cache=new Map();let vista=null,timer,leyendo=false;
- function boton(p){
+ function boton(p,rapido=false){
+  if(rapido&&(p.estado!=='Pendiente'||!window.PuestosMarcial?.accion?.('pedido.foto_retiro')))return '';
   if(!p.retiro||p.enCola||p.errorCola||!state.pin||!['Pendiente','Despachado'].includes(p.estado))return '';
-  return `<button type="button" class="btn btn-outline rx-camera${cache.get(p.id)?' rx-con-datos':''}" data-retiro-fotos="${esc(p.id)}" aria-label="Fotos y pesos de ${esc(p.cliente)}">${camara()} Fotos y pesos</button>`;
+  return `<button type="button" class="btn btn-outline rx-camera${rapido?' rx-rapido':''}${cache.get(p.id)?' rx-con-datos':''}" data-retiro-fotos="${esc(p.id)}" aria-label="Fotos y pesos de ${esc(p.cliente)}">${camara()} ${rapido?'Fotos':'Fotos y pesos'}</button>`;
  }
  function marcar(){document.querySelectorAll('[data-retiro-fotos]').forEach(b=>b.classList.toggle('rx-con-datos',!!cache.get(b.dataset.retiroFotos)));}
  async function refrescar(){
@@ -123,5 +124,12 @@
  document.addEventListener('mousedown',e=>{if(e.target.closest('[data-retiro-fotos]'))e.stopPropagation();},true);
  const root=document.getElementById('detailBody');if(root)new MutationObserver(programar).observe(root,{childList:true,subtree:true});
  setInterval(()=>{if(vista&&vista.usuario!==state.who)vista.doc.close();if(activeTab==='pedidos')programar();},15000);
+ let fotoHabilitada;
+ window.addEventListener('marcial-permisos',()=>{
+  const permiso=!!window.PuestosMarcial?.accion?.('pedido.foto_retiro');
+  if(fotoHabilitada===permiso)return;
+  fotoHabilitada=permiso;
+  if(state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'&&typeof renderPedidos==='function')renderPedidos()
+ });
  window.RetiroExpress={boton,abrir,refrescar:programar,iniciar(){if(vista&&vista.usuario!==state.who)vista.doc.close();cache.clear();programar();}};
 })();

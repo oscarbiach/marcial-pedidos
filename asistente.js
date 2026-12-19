@@ -15,7 +15,7 @@ root.innerHTML=`<style>:host{font:15px/1.45 system-ui,sans-serif;color:#102747;-
 button,input{font:inherit;border:0;color:inherit}
 button{cursor:pointer;background:transparent;font-weight:600;min-height:38px}
 button:focus-visible,input:focus-visible{outline:3px solid #4790e6}
-#abrir:not([hidden]){position:fixed;bottom:calc(85px + env(safe-area-inset-bottom));right:16px;z-index:35;display:var(--marcial-flotante,flex);align-items:center;gap:8px;background:var(--azul);color:white;border-radius:30px;padding:11px 17px;box-shadow:0 5px 18px #09214338}
+#abrir:not([hidden]){touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;--borde-sup:env(safe-area-inset-top);--borde-inf:env(safe-area-inset-bottom);--borde-izq:env(safe-area-inset-left);--borde-der:env(safe-area-inset-right);position:fixed;bottom:calc(85px + env(safe-area-inset-bottom));right:16px;z-index:35;display:var(--marcial-flotante,flex);align-items:center;gap:8px;background:var(--azul);color:white;border-radius:30px;padding:11px 17px;box-shadow:0 5px 18px #09214338}
 dialog{position:fixed;inset:auto 16px 22px auto;margin:0;width:min(410px,calc(100vw - 32px));height:min(580px,85dvh);max-height:90dvh;border:1px solid #d6dfe9;border-radius:23px;background:#f6f8fb;color:inherit;padding:0;box-shadow:0 20px 80px #091e433d}
 dialog[open]{display:flex;flex-direction:column;animation:entrada .18s ease-out}
 dialog::backdrop{background:#0e244c30}
@@ -41,18 +41,85 @@ footer{text-align:center;color:#4d637b;font-size:12px;padding:3px 10px 13px}
 <form><input aria-label="Tu consulta" placeholder="Escribí como hablás…" maxlength="450" autocomplete="off" required><button aria-label="Enviar">↑</button></form>
 <footer>Solo pendientes confirmados de la lista filtrada</footer></dialog>`;
 const $=s=>root.querySelector(s),log=$('#mensajes'),dlg=$('dialog'),input=$('input'),btn=$('#abrir');
+// La preferencia es local y proporcional al espacio disponible al girar o redimensionar.
+const clavePosicion='marcial.asistente.posicion.v1';
+const limitar=n=>Math.min(1,Math.max(0,n));
+let posicion=null,gesto=null,omitirClic=false;
+try{
+ const p=JSON.parse(localStorage.getItem(clavePosicion));
+ if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y))posicion={x:limitar(p.x),y:limitar(p.y)};
+}catch{}
+function limitesBoton(rect,barra){
+ const vista=window.visualViewport,css=getComputedStyle(btn);
+ const margen=lado=>Math.max(10,parseFloat(css.getPropertyValue('--borde-'+lado))||0);
+ const izq=vista?.offsetLeft||0,arriba=vista?.offsetTop||0;
+ const derecha=izq+(vista?.width||document.documentElement.clientWidth);
+ const fondo=arriba+(vista?.height||innerHeight);
+ const x=izq+margen('izq'),y=arriba+margen('sup');
+ const pie=Math.min(fondo-margen('inf'),barra?.height?barra.top-10:Infinity);
+ return {x,y,ancho:Math.max(0,derecha-margen('der')-rect.width-x),alto:Math.max(0,pie-rect.height-y)}
+}
+function ubicarBoton(e){
+ const barra=document.querySelector('#installBar.show')?.getBoundingClientRect();
+ if(!posicion&&!e){
+  btn.style.left=btn.style.top=btn.style.right='';
+  btn.style.bottom=barra?.height?Math.max(85,innerHeight-barra.top+10)+'px':'';
+  return
+ }
+ const rect=btn.getBoundingClientRect();
+ if(!rect.width||!rect.height)return;
+ const {x,y,ancho,alto}=limitesBoton(rect,barra);
+ if(e)posicion={x:limitar((e.clientX-gesto.dx-x)/(ancho||1)),y:limitar((e.clientY-gesto.dy-y)/(alto||1))};
+ btn.style.right=btn.style.bottom='auto';
+ btn.style.left=Math.round(x+ancho*posicion.x)+'px';
+ btn.style.top=Math.round(y+alto*posicion.y)+'px'
+}
+btn.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||e.button!==0||gesto)return;
+ omitirClic=false;
+ const r=btn.getBoundingClientRect();
+ try{btn.setPointerCapture(e.pointerId)}catch{return}
+ gesto={id:e.pointerId,x:e.clientX,y:e.clientY,dx:e.clientX-r.left,dy:e.clientY-r.top,antes:posicion,movido:false}
+});
+btn.addEventListener('pointermove',e=>{
+ if(gesto?.id!==e.pointerId)return;
+ if(!gesto.movido&&Math.hypot(e.clientX-gesto.x,e.clientY-gesto.y)<6)return;
+ gesto.movido=true;
+ ubicarBoton(e)
+});
+function finGesto(e){
+ if(!gesto||e&&gesto.id!==e.pointerId)return;
+ if(gesto.movido){
+  omitirClic=true;
+  if(e?.type==='pointerup'){
+   ubicarBoton(e);
+   try{localStorage.setItem(clavePosicion,JSON.stringify(posicion))}catch{}
+  }else{posicion=gesto.antes;ubicarBoton()}
+ }
+ gesto=null
+}
+for(const tipo of ['pointerup','pointercancel','lostpointercapture'])btn.addEventListener(tipo,finGesto);
+btn.addEventListener('click',e=>{
+ if(!omitirClic||(!e.detail&&!e.pointerType))return;
+ omitirClic=false;e.preventDefault();e.stopImmediatePropagation()
+},true);
+btn.addEventListener('contextmenu',e=>{if(gesto)e.preventDefault()});
+window.addEventListener('blur',()=>finGesto());
+const ajustarBoton=()=>{if(posicion&&!btn.hidden)ubicarBoton()};
+window.addEventListener('resize',ajustarBoton);
+window.visualViewport?.addEventListener('resize',ajustarBoton);
+window.visualViewport?.addEventListener('scroll',ajustarBoton);
+if(window.ResizeObserver)new ResizeObserver(ajustarBoton).observe(btn);
 function limpiar(){
  gen++;contexto.length=0;memoria=null;ultima=null;dlg.close();log.replaceChildren();input.value='';$('form button').disabled=false;
 }
 function revisar(){
  const ok=!!permiso();
  if((!ok && (ultima||dlg.open)) || (ultima&&turno().some((x,i)=>x!==ultima[i])))limpiar();
- if(!ok&&!ultima&&!dlg.open){btn.hidden=true;return}
+ if(!ok&&!ultima&&!dlg.open){finGesto();btn.hidden=true;return}
  btn.style.zIndex=document.querySelector('#adminPanel.open')?'10002':'45';
- const aviso=document.querySelector('#installBar.show');
- const altura=aviso?.getBoundingClientRect();
- btn.style.bottom=altura?.height?Math.max(85,innerHeight-altura.top+10)+'px':'';
  btn.hidden=!ok;
+ if(!gesto)ubicarBoton();
 }
 function burbuja(txt,yo=false){
  const n=crear('p',txt,yo?'yo':'bot');log.append(n);
