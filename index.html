@@ -1622,13 +1622,21 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="turnos.css?v=157">
 <link rel="stylesheet" href="armado-pedido.css?v=165">
 <link rel="stylesheet" href="reparto-fotos.css?v=165">
-<link rel="stylesheet" href="retiros-express.css?v=193">
+<link rel="stylesheet" href="retiros-express.css?v=18145">
 <link rel="stylesheet" href="camara-entrada.css?v=242">
 <link rel="stylesheet" href="puesto-pasillo.css?v=211">
 <link rel="stylesheet" href="gestion.css?v=250">
 <link rel="stylesheet" href="admin.css?v=240">
 <link rel="stylesheet" href="puestos.css?v=250">
 <link rel="stylesheet" href="comprobantes.css?v=3143163">
+<style>
+  #pcNav [data-tesoreria-oculto],#bottomNav [data-tesoreria-oculto],.tesoreria-tabs button[hidden]{display:none!important}
+  .tesoreria-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px;padding:7px;border:1px solid #dce6ed;background:#eef3f7;border-radius:12px;width:fit-content;max-width:100%}
+  .tesoreria-tabs button{border:0;border-radius:8px;padding:10px 13px;background:transparent;color:#173d60;font:600 14px/1.25 system-ui;cursor:pointer;min-height:42px}
+  .tesoreria-tabs button[aria-pressed="true"]{background:#173d60;color:#fff}
+  .tesoreria-tabs button:focus-visible{outline:2px solid #2975c3;outline-offset:2px}
+  @media(max-width:600px){.tesoreria-tabs{width:100%;gap:4px}.tesoreria-tabs button{flex:1;padding:7px;font-size:13px}}
+</style>
 <link rel="stylesheet" href="precios-editor.css?v=tar268">
 <link rel="stylesheet" href="auditoria.css?v=149">
 <link rel="stylesheet" href="reparto-control.css?v=241">
@@ -1888,6 +1896,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     <button data-tab="stock" class="bn-item" onclick="goTab('stock')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-boxes"/></svg></span>Stock</button>
     <button data-tab="bitacora" class="bn-item" onclick="goTab('bitacora')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-clock"/></svg></span>Bitácora</button>
     <button data-tab="llegadas" class="bn-item" onclick="goTab('llegadas')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-calendar-days"/></svg></span>Llegadas</button>
+    <button data-tab="comprobantes" class="bn-item" onclick="goTab('comprobantes')"><span><svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-file-text"/></svg></span>Comprobantes</button>
     <button data-tab="pagos" class="bn-item" onclick="goTab('pagos')"><span>$</span>Pagos</button>
     <button data-tab="notas" class="bn-item" onclick="goTab('notas')"><span>☷</span>Notas</button>
     <!-- Feteo, Fijos, Muestras y Visitar ocultos hasta nuevo aviso:
@@ -3291,7 +3300,7 @@ window.addEventListener('online', () => refrescarSiCorresponde(20000));
 // ═══════════════════════════════════════════════════════════════
 //  TABS
 // ═══════════════════════════════════════════════════════════════
-const TAB_TITLES = { tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Comprobantes', pagos:'Pagos a proveedores', llegadas:'Llegadas de proveedores' };
+const TAB_TITLES = { tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Tesorería', pagos:'Tesorería', llegadas:'Llegadas de proveedores' };
 
 function setTab(tab) {
   window.cerrarMenuSecciones?.();
@@ -3372,6 +3381,7 @@ function setTab(tab) {
     if(consultar)window.Tarifas.consultar();
   }
   if(tab==='comprobantes')window.Comprobantes?.abrir();
+  window.TesoreriaMarcial?.actualizar?.();
   if(tab==='mapa')RepartoMapa.abrir();
 
 
@@ -4307,7 +4317,7 @@ function pedidoBloqueHtml(p) {
         <span>${cargaLabel(p.fecha)}</span>
         <span>${p.items.length} producto${p.items.length !== 1 ? 's' : ''}</span>
       </div>
-      ${(() => { const b = pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
+      ${(() => { const b = pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+(window.RetiroExpress?.boton(p,true)||'')+remitoBtnHtml(p); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -4367,7 +4377,7 @@ function pedidoCardHtml(p) {
           <span class="oc-q">${itemDespachoLabelCorto(p, it)}</span><span class="oc-p">${esc(it.prod)}${itemTags(it)}${itemPartialTagHtml(p, it)}</span>`).join('')}
         ${p.items.length > 3 ? `<div class="oc-mas">+ ${p.items.length - 3} más…</div>` : ''}
       </div>
-      ${(() => { const b = pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+remitoBtnHtml(p); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
+      ${(() => { const b = pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+(window.RetiroExpress?.boton(p,true)||'')+remitoBtnHtml(p); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -6583,22 +6593,22 @@ function abrirInstalar() {
 <script src="bonificaciones-cliente.js?v=tar271"></script>
 <script src="precios-editor.js?v=265"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=tar271"></script><script defer src="asistente.js?v=18140"></script>
+<script src="puestos.js?v=tar271"></script><script defer src="asistente.js?v=18145"></script>
 <script src="admin.js?v=tar271"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
-<script src="comprobantes.js?v=3143165"></script>
+<script src="comprobantes.js?v=3143166"></script>
 <script src="reparto-fotos.js?v=165"></script>
-<script src="retiros-express.js?v=193"></script>
+<script src="retiros-express.js?v=18145"></script>
 <script src="armado-pedido.js?v=18140"></script>
 <script src="reparto-control.js?v=18140"></script>
 <script src="reparto-mapa.js?v=18140"></script>
 <script src="ubicacion-cliente.js?v=242"></script>
 <script src="direcciones-pedido.js?v=230"></script>
 <script src="ruta-repartidor.js?v=252"></script>
-<link rel="stylesheet" href="viajes.css?v=18142">
-<script src="viajes.js?v=18142"></script>
+<link rel="stylesheet" href="viajes.css?v=18145">
+<script src="viajes.js?v=18145"></script>
 <script src="reparto-vivo.js?v=18140"></script>
-<script src="navegacion.js?v=tar268"></script>
+<script src="navegacion.js?v=tesoreria1"></script>
 <script src="camara-entrada.js?v=243"></script>
 </body>
 </html>

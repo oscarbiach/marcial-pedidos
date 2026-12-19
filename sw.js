@@ -8,12 +8,12 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-viajes-18142-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth';
+const CACHE = 'dm-viajes-18145-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth';
 
 const SHELL = [
-  './viajes.js?v=18142', './viajes.css?v=18142',
+  './viajes.js?v=18145', './viajes.css?v=18145',
   './comprobantes-revisiones.js?v=1',
-  './comprobantes.js?v=3143165',
+  './comprobantes.js?v=3143166',
   './comprobantes.css?v=3143163',
   './camara-entrada.js?v=243',
   './camara-entrada.css?v=242',
@@ -28,8 +28,8 @@ const SHELL = [
   './puesto-pasillo-acceso.js?v=208',
   './backend-publico.js',
   './stock-sectores.js',
-  './retiros-express.js?v=193',
-  './retiros-express.css?v=193',
+  './retiros-express.js?v=18145',
+  './retiros-express.css?v=18145',
   './hoy.css?v=186',
   './vendor/supabase-2.45.4.min.js',
   './manifest.webmanifest',
@@ -92,7 +92,7 @@ const SHELL = [
   './gestion.css?v=250',
   './bonificaciones-cliente.js?v=tar271',
   './puestos.js?v=tar271',
-  './asistente.js?v=18140',
+  './asistente.js?v=18145',
   './admin.js?v=tar271',
   './precios-editor.js?v=265',
   './precios-editor.css?v=tar268',
@@ -116,7 +116,7 @@ const SHELL = [
   './calendario.css?v=209',
   './calendario.js?v=216',
   './pantallas-compactas.css?v=209',
-  './navegacion.js?v=tar268',
+  './navegacion.js?v=tesoreria1',
   './marca/iconos.svg?v=170',
   './pedidos-fijos.js?v=170'
 ];

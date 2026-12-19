@@ -44,6 +44,7 @@ function draw(keep=true){
  pager.innerHTML='<button type="button" data-step="-1" aria-label="Anterior" '+(!page?'disabled':'')+'>‹</button><span>'+(start+1)+'–'+(start+batch.length)+' de '+shown.length+'</span><button type="button" data-step="1" aria-label="Siguiente" '+(start+size>=shown.length?'disabled':'')+'>›</button>';
  $('.rows').innerHTML=batch.map(r=>`<button class="row${!filter?(r.revisar?' cp-pend':' cp-done'):''}" data-r="${esc(r.registro)}" aria-haspopup="dialog" aria-expanded="${selected===r.registro}"><strong class="cp-name">${esc(displayClient(r))}</strong><strong class="cp-value">${esc(briefMoney(r))}</strong><span class="cp-parties"><small>De: ${esc(r.ordenante||'Sin identificar')}</small><small>Para: ${esc(r.destinatario||'Sin identificar')}</small></span>${status(r)}<span class="cp-chevron" aria-hidden="true">›</span></button>`).join('')||'<div class="card">Sin comprobantes para estos filtros.</div>';
  d.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.f===filter)));
+ window.TesoreriaMarcial?.actualizar?.();
  return batch;
 }
 const required=['cliente','importe','moneda','fecha','transaccion'];
@@ -706,7 +707,10 @@ function start(){
  };
  load();
 }
-window.Comprobantes={abrir:start,cerrar:close,permitido};
+window.Comprobantes={abrir:start,cerrar:close,permitido,
+ filtro:()=> $('nav select')?.value||'',
+ filtrar:k=>{if(!permitido()||!['','rev'].includes(k)||!$('nav select'))return;$('nav select').value=k;$('nav').oninput()}
+};
 function check(){
  if(!bancoOK())document.querySelector?.('#adm-cli-bancos #adm-cli-cuentas')?.replaceChildren();
  if(!permitido()){if(d.children.length)close();return}
