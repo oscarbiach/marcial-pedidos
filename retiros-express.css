@@ -12,3 +12,4 @@
 @media(max-width:480px){.rx-dialog header,.rx-body{padding-left:14px;padding-right:14px}.rx-fields{gap:10px}.rx-fields input{width:86px}.rx-name{font-size:16px}.rx-fields button{font-size:14px}.rx-viewer{padding:64px 40px}}
 
 .rx-camera.rx-rapido{margin:0;gap:5px;padding:6px 10px;min-height:34px;width:auto;white-space:nowrap;font-size:13px}
+.oc-pie:has(.rx-rapido),.blk-acc:has(.rx-rapido){flex-wrap:wrap;gap:6px;align-items:center}

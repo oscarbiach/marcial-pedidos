@@ -1610,8 +1610,8 @@ function estadoPaso(p,paso){
 function puedeRevisarPaso(p,id){
  if(!p||h.estado!=='Preparando'||h.salida||!sinEntregar(p)||hayCarga(p)&&!allowed('reparto.cargar'))return false;
  if(id==='carga')return hayCarga(p);
- if(id==='control')return allowed('reparto.control')&&!!(p.lineas||Object.keys(p.controles||{}).length);
- if(id==='remitos')return p.remito&&allowed('pedido.desmarcar_remito');
+ if(id==='control')return allowed('reparto.control')&&!!(p.lineas||Object.keys(p.controles||{}).length||hayCarga(p));
+ if(id==='remitos')return !!p.remito&&allowed('pedido.desmarcar_remito');
  return id==='armado'&&!p.incidencia&&p.tareas.some(t=>t.hecho)&&allowed('reparto.armado')&&allowed('reparto.separar')&&
   (!p.remito||allowed('pedido.desmarcar_remito'))&&(!p.lineas||allowed('reparto.control'))
 }
@@ -1661,7 +1661,7 @@ function navegarPaso(id){
  if(!Object.prototype.hasOwnProperty.call(etapasViaje,id)||cel())return;
  if(esTablet())return panel('Pasos',barraPasos(id)+verEtapa(id));
  const campo=ref('instruccion');
- if(campo?.value&&ficha)docPaso={v:h.id,k:ficha,valor:campo.value,firma:firmaDoc(h.paradas.find(p=>p.pedido===ficha))};
+ if(campo&&ficha)docPaso={v:h.id,k:ficha,valor:campo.value,firma:firmaDoc(h.paradas.find(p=>p.pedido===ficha))};
  ficha='';consultaPaso=id;pintar()
 }
 function botonSalida(){
@@ -1803,7 +1803,12 @@ async function accion(b){
   recordarArmado({p,t},true);pintar();return
  }
  if(a==='verPaso')return navegarPaso(k);
- if(a==='pasoActual'){consultaPaso='';ficha='';pintar();return}
+ if(a==='pasoActual'){
+  consultaPaso='';ficha=docPaso?.v===h.id&&h.paradas.some(q=>q.pedido===docPaso.k&&!q.resultado)?docPaso.k:'';
+  pintar();
+  if(ref('instruccion')&&docPaso?.firma===firmaDoc(h.paradas.find(q=>q.pedido===ficha)))elegirCobro(docPaso.valor);
+  return
+ }
  if(a==='pasos')return navegarPaso(etapaReal());
  if(a==='revisarPaso')return opcionesCorreccion(p);
  if(a==='elegirPaso')return pedirCorreccion(p,i);
@@ -1893,6 +1898,7 @@ async function accion(b){
 
  if(a==='actualizar'){if(modo==='crear'){if(editando)return detalle(h.id);lista=await rpc({a:'lista',fecha});ids=ids.filter(id=>base().some(p=>p.pedido===id));crear(true);return}return h?detalle(h.id,true):listado()}
  if(a==='ficha'){
+  if(!k&&docPaso?.k===ficha)docPaso=null;
   ficha=k;pintar();
   if(ref('instruccion')&&docPaso?.v===h.id&&docPaso.k===k&&docPaso.firma===firmaDoc(p))elegirCobro(docPaso.valor);
   return

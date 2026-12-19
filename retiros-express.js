@@ -124,5 +124,12 @@
  document.addEventListener('mousedown',e=>{if(e.target.closest('[data-retiro-fotos]'))e.stopPropagation();},true);
  const root=document.getElementById('detailBody');if(root)new MutationObserver(programar).observe(root,{childList:true,subtree:true});
  setInterval(()=>{if(vista&&vista.usuario!==state.who)vista.doc.close();if(activeTab==='pedidos')programar();},15000);
+ let fotoHabilitada;
+ window.addEventListener('marcial-permisos',()=>{
+  const permiso=!!window.PuestosMarcial?.accion?.('pedido.foto_retiro');
+  if(fotoHabilitada===permiso)return;
+  fotoHabilitada=permiso;
+  if(state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'&&typeof renderPedidos==='function')renderPedidos()
+ });
  window.RetiroExpress={boton,abrir,refrescar:programar,iniciar(){if(vista&&vista.usuario!==state.who)vista.doc.close();cache.clear();programar();}};
 })();

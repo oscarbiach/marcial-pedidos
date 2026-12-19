@@ -10,7 +10,7 @@ styles='\n'.join(re.findall(r'<link [^>]*rel="stylesheet"[^>]*>|<style[^>]*>.*?<
 out=Path('capturas')
 out.mkdir(exist_ok=True)
 markup="""<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; font-src 'self' data:; img-src 'self' data:; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'none'">
 """+styles+"""</head><body class="reparto-vivo">
 <div id="appShell"><header><span class="m-marca hdr-marca" role="img" aria-label="Marcial Distribuidora"><img src="marca/logo/logo-horizontal.svg" alt="" width="196" height="36"></span><h1 id="appTitle">Reparto</h1></header><main><div id="tab-reparto" class="tab-panel active"></div></main></div>
 <div hidden id="res"></div>
@@ -39,6 +39,10 @@ if(screenQA==='pc-salida'){w.estado='En la calle';w.salida='2026-12-18T12:35:00Z
 window.UbicacionCliente={elegir:async()=>({latitud:-31.60,longitud:-60.69})};
 const sb={from(table){return {select(){return this},is(){return this},eq(){return this},async maybeSingle(){return {data:table==='pedidos'?{cliente_id:7,direccion_id:8,cliente:C.cliente,direccion:C.direccion,estado:'Pendiente',retiro:false}:{id:8,cliente_id:7,direccion:C.direccion}}}}},rpc:async(name,args)=>{
 const {x}=args;
+if(x?.a==='incorporar'){
+ if(calls.length||x.ids.join('')!=='ACB'||x.k!=='C')throw Error('Repetido o inválido');
+ calls.push(x.a);w.paradas=[A,C,B];lista.libres=[];w.version++;return {data:{detalle:w,v:w.id}}
+}
 if(name==='cliente_destino_ubicar'&&args.p_id===8){calls.push(name);return {}}
 if(x.a==='corregirPaso'&&x.paso==='armado'&&x.i==='A0'&&x.k==='A'){
  calls.push(x.a); A.tareas[0].hecho=false; w.version++;return {data:{detalle:w,v:w.id}}
@@ -46,13 +50,46 @@ if(x.a==='corregirPaso'&&x.paso==='armado'&&x.i==='A0'&&x.k==='A'){
 if(x.a==='deshacerSalida'&&x.enDeposito==='si'){calls.push(x.a);w.estado='Preparando';w.salida=null;w.version++;return {data:{detalle:w,v:w.id}}}
 if(!['lista','detalle','estados'].includes(x.a))throw Error('Acción fuera de prueba');return {data:x.a==='lista'?lista:x.a==='detalle'?w:{}}}};
 </script>
-<script src="marca/marca.js"></script><script src="reparto-mapa.js"></script><script src="viajes.js"></script><script src="retiros-express.js"></script>
+<script src="marca/marca.js"></script><script src="reparto-mapa.js"></script><script src="viajes.js"></script><script src="retiros-express.js"></script><script src="asistente.js"></script>
 <script>
 const delay=ms=>new Promise(y=>setTimeout(y,ms));
 const click=async(s)=>{const el=by(s);if(!el)throw Error('Falta '+s);el.click();await delay(100)};
 const action=a=>'[data-a2="'+a+'"]';
 const dims=el=>{let r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)};
 async function runQA(){
+ if(screenQA==='pc-asistente'||screenQA==='mobile-retiro'){
+  const root=by('#marcial-asistente').shadowRoot,btn=root.querySelector('#abrir');
+  test(!btn.offsetWidth,'asistente oculto en reparto');
+  by('#tab-reparto').classList.remove('active');document.body.classList.remove('reparto-vivo');
+  await delay(100);
+  if(screenQA==='pc-asistente'){
+   const r=btn.getBoundingClientRect();test(r.width>0,'asistente visible fuera de reparto');
+   const pointer=(type,x,y)=>btn.dispatchEvent(new PointerEvent(type,{pointerId:1,pointerType:'mouse',isPrimary:true,button:0,clientX:x,clientY:y,bubbles:true,cancelable:true}));
+   btn.setPointerCapture=()=>{};
+   pointer('pointerdown',r.x+4,r.y+4);pointer('pointermove',300,250);pointer('pointerup',300,250);
+   btn.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
+   await delay(80);
+   const r2=btn.getBoundingClientRect();
+   test(!root.querySelector('dialog').open&&Math.abs(r2.top-246)<3&&Math.abs(r2.left-296)<3,'arrastre sin apertura accidental');
+   test(!!JSON.parse(localStorage.getItem('marcial.asistente.posicion.v1')),'posición guardada');
+  }else{
+   const rec={id:'SINTETICO',cliente:'Cliente de ejemplo',retiro:true,estado:'Pendiente',items:[{id:123,prod:'Producto de ejemplo',qty:1}]};
+   state.pedidos=[rec];window.mapPedido_=x=>x;window.repCantidad=it=>it.qty+' unidad';
+   window.RepartoRed={pedir:async q=>q};window.Preparacion={fotoConTexto:async f=>f};
+   sb.from=table=>({select(){return this},eq(){return this},is(){return {data:[rec]}},in(){return {data:[]}}});
+   sb.storage={from:bucket=>({upload:async(path,file)=>{calls.push(bucket==='preparacion'&&path.startsWith('pedido-SINTETICO/123-retiro-')&&file.size>0);return {}}})};
+   sb.rpc=async(name,args)=>{calls.push(name==='retiro_evidencia_guardar'&&args.p_item===123&&!!args.p_ruta);return {data:{item_id:123,foto:args.p_ruta}}};
+   document.body.insertAdjacentHTML('beforeend','<div class="blk-acc">'+RetiroExpress.boton(rec,true)+'</div>');
+   await click('.rx-rapido');test(!!by('dialog [data-rx-add]'),'fotos del producto');
+   const input=by('dialog [type=file]');input.click=()=>{};await click('[data-rx-add]');
+   const file=await new Promise(y=>document.createElement('canvas').toBlob(y,'image/jpeg'));
+   input.onchange({target:{files:[file]}});await delay(300);
+   test(calls.length===2&&calls.every(Boolean)&&!!by('[data-rx-view]'),'foto sube al depósito simulado y queda asociada al ítem');
+   test(by('[data-rx-status]').innerText==='Guardado','guardado confirmado');
+   const r=by('dialog').getBoundingClientRect();test(Math.abs(r.left+r.width/2-innerWidth/2)<12&&Math.abs(r.top+r.height/2-innerHeight/2)<12,'ventana centrada');
+  }
+  test(true,'fin');return
+ }
  ViajesMarcial.montar(by('#tab-reparto'));await delay(350);
  if(screenQA==='ipad-pasos'){
   await click(action('pasos'));await click(action('verPaso')+'[data-k="carga"]');
@@ -62,8 +99,19 @@ async function runQA(){
  }else if(ipad){
   const tarjeta=by('.reunir');test(tarjeta&&by('.reunir .destino').innerText===A.cliente,'cliente en el resumen');
   test(document.querySelectorAll('.reunir .actual').length===2&&document.querySelectorAll('.reunir .renglon').length===4,'4 productos, 2 de frío');
-  if(screenQA==='ipad-peso'){await click('.reunir .renglon span');test(!!by('input[data-f="pesada"]'),'tocar producto abre cámara de pesaje')}
+  if(screenQA==='ipad-peso'||screenQA==='ipad-cambio'){await click('.reunir .renglon span');test(!!by('input[data-f="pesada"]'),'tocar producto abre cámara de pesaje')}
   else test(dims(by('.reunir .go'))[3]>=44,'acción grande');
+  if(screenQA==='ipad-cambio'){
+   const cam=()=>by('input[data-f="pesada"]');
+   test(cam().dataset.k==='A'&&cam().dataset.i==='A0','producto antes del cambio');
+   const snapshot=JSON.parse(JSON.stringify(w));snapshot.paradas=[{...B,pos:1},{...C,pos:2},{...A,pos:3}];snapshot.version++;
+   sb.rpc=async(name,{x})=>({data:x.a==='detalle'?snapshot:{}});
+   ViajesMarcial.invalidar();await delay(480);
+   test(cam()?.dataset.k==='A'&&cam()?.dataset.i==='A0','misma tarea después de reordenar y agregar un pedido');
+   await click(action('pasos'));await click(action('verPaso')+'[data-k="carga"]');
+   test([...document.querySelectorAll('dialog .cargado')].map(el=>el.dataset.ped).join('')==='ACB','carga refleja el orden nuevo');
+   await click('dialog '+action('cerrar'));test(cam()?.dataset.i==='A0','volver al mismo producto');
+  }
  }else if(screenQA==='pc-pin'){
   await click(action('ponerPin'));
   test(calls.length===1&&calls[0]==='cliente_destino_ubicar','destino alternativo');
@@ -109,7 +157,11 @@ async function runQA(){
  }else test(!!by(action('elegirRuta')),'agregar desde la tarjeta');
  await delay(350);
  if(screenQA==='pc-ruta')test(by('#vj-revision [data-orden]')&&!by(action('arriba'))&&!by(action('abajo')),'paradas arrastrables sin flechas');
- const alvo=by(ipad?'.guia':screenQA==='pc-ficha'?'.revision':['pc-corregir','pc-salida'].includes(screenQA)?'.vj-etapas':'.rt-board');
+ if(screenQA==='pc-ruta'){
+   let btn=by(action('crear'));btn.click();btn.click();await delay(300);
+   test(calls.length===1&&calls[0]==='incorporar'&&!by(action('pendientes')),'doble clic incorpora una sola vez');
+ }
+ const alvo=by(screenQA==='pc-ruta'?'.vj-etapas':ipad?'.guia':screenQA==='pc-ficha'?'.revision':['pc-corregir','pc-salida'].includes(screenQA)?'.vj-etapas':'.rt-board');
  test(alvo&&alvo.clientWidth>0,'región visible '+(alvo?dims(alvo):'-'));
  test(document.documentElement.scrollWidth<=innerWidth,'sin desborde horizontal');
  const bad=Array.from(document.querySelectorAll('#vj button,.destino,.rt-revisar,.accion,.renglon')).filter(el=>el.offsetWidth&&el.scrollWidth>el.clientWidth+3);
@@ -139,7 +191,7 @@ public class Mini{
 """)
 subprocess.run(['javac','Mini.java'],check=True)
 failed=[]
-for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768)]:
+for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768)]:
  page=root/'prueba_local.html'
  page.write_text(markup.replace('SCREEN_QA',scene))
  with tempfile.TemporaryDirectory() as profile:
@@ -147,7 +199,7 @@ for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc
  m=re.search(r'<div [^>]*id="res"[^>]*>(.*?)</div>',result.stdout,re.S)
  checks=json.loads(html.unescape(m.group(1))) if m and m.group(1) else []
  print('VISUAL',scene,json.dumps(checks),flush=True)
- if scene in ('pc-ficha','pc-ruta','ipad-pasos','pc-corregir') and (out/(scene+'.png')).exists():
+ if scene in ('mobile-retiro','pc-asistente','ipad-cambio') and (out/(scene+'.png')).exists():
   import base64,shutil
   if shutil.which('java'):
    pic=subprocess.check_output(['java','-Djava.awt.headless=true','Mini',str(out/(scene+'.png'))])
