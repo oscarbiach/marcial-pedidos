@@ -926,3 +926,16 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #vj #vj-panel .vj-enc-etapa{display:none}
 @media(max-width:1150px){#vj .vj-seguimiento .par{grid-template-columns:1fr}}
 @media(max-width:800px){#vj .vj-seguimiento{height:auto;grid-template-columns:1fr}#vj .vj-seguimiento .rt-lugar{grid-row:1;height:38dvh}}
+
+#vj .rt-card .rt-items{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-top:4px;margin-top:2px}
+#vj .rt-card .vj-dir{width:100%;margin:0}
+#vj .rt-card .rt-items details{margin:0}
+#vj .rt-card .rt-items details[open]{width:100%}
+#vj .rt-card .rt-items :is(.sumar-ruta,.rt-poner-pin){margin:0;min-height:32px;padding:5px 9px;font-size:13px}
+#vj .rt-card .rt-items .sumar-ruta{margin-left:auto}
+#vj .rt-card{padding:7px 12px}
+#vj .rt-enc{padding:6px 14px;min-height:40px}
+#vj .vj-seguimiento button.rt-fit{background:white;color:#173651}
+#vj .vj-seguimiento .rt-fit svg{width:22px;height:22px}
+.cal-pedido .rv-sumar,.cal-pendiente .rv-sumar{font-size:12px;min-height:29px;padding:5px 8px;max-width:100%;white-space:normal}
+#vj .vj-seguimiento .panel-ped:only-child{grid-column:1/-1}

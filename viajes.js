@@ -630,15 +630,15 @@ async function ponerPin(k){
 }
 function tarjetaLibre(p,abiertas) {
  const k=esc(p.pedido),pos=ids.indexOf(p.pedido)+1,items=rtArticulos(p), extra=nroPedido(p);
- const detalle=items.slice(3).map(itemBandeja).join('');
- const mas=detalle?'<details data-productos="'+k+'"'+(abiertas.has(p.pedido)?' open':'')+'><summary><span>Ver '+(items.length-3)+' más</span><span>Ver menos</span>'+rtIcon('chevron-down')+'</summary><ul>'+detalle+'</ul></details>':'';
+ const detalle=items.map(itemBandeja).join('');
+ const mas=detalle?'<details data-productos="'+k+'"'+(abiertas.has(p.pedido)?' open':'')+'><summary><span>'+items.length+(items.length===1?' producto':' productos')+'</span><span>Ver menos</span>'+rtIcon('chevron-down')+'</summary><ul>'+detalle+'</ul></details>':'';
  const avisos=[p.prueba?'':!p.fecha?'Sin fecha':p.fecha!==fecha?'Programado · '+cortaDia(p.fecha):''].filter(Boolean);
  const opciones=puedeTurno();
  const nombre=esc(rotulo(p));
  return '<article class="rt-card'+(pos?' rt-elegida':'')+'" data-libre="'+k+'" aria-label="'+nombre+'">'+
  '<div class="rt-top"><button type="button" class="rt-pick" data-a2="elegirLibre" data-k="'+k+'" aria-pressed="'+!!pos+'" aria-label="'+(pos?'Quitar de la ruta a ':'Sumar a la ruta a ')+nombre+'"><b>'+(pos||rtIcon('plus'))+'</b><span>'+esc(p.cliente)+(extra?'<em>'+esc(extra)+'</em>':'')+'</span></button>'+
  (opciones?'<button type="button" class="rt-menu" data-a2="opcionesLibre" data-k="'+k+'" title="Cambiar turno y opciones" aria-label="Opciones de '+nombre+'">'+rtIcon('calendar-clock')+'</button>':'')+'</div>'+
- '<div class="rt-items">'+(p.direccion?'<div class="vj-dir">'+esc([p.alias,p.direccion].filter(Boolean).join(' · '))+'</div>':'')+'<ul>'+items.slice(0,3).map(itemBandeja).join('')+'</ul>'+mas+
+ '<div class="rt-items">'+(p.direccion?'<div class="vj-dir">'+esc([p.alias,p.direccion].filter(Boolean).join(' · '))+'</div>':'')+mas+
  botonPinRuta(p)+(avisos.length?'<span class="rt-falta">'+avisos.join(' · ')+'</span>':'')+(!prueba&&rutasAbiertas().length?B('elegirRuta','Sumar a ruta',p.pedido,'','soft sumar-ruta'):'')+'</div></article>';
 }
 function rtAvisos(pedidos){
@@ -932,9 +932,9 @@ function elegirLibre(k){
  if(ids.includes(k))ids=ids.filter(x=>x!==k);
  else ids.push(k);
  origen='';
- const cards=d.querySelectorAll('[data-libre]');
+ const cards=d.querySelectorAll('article[data-libre]');
  for(const card of cards){
-  const pos=ids.indexOf(card.dataset.libre)+1,b=card.querySelector('.rt-pick');
+  const pos=ids.indexOf(card.dataset.libre)+1,b=card.querySelector('.rt-pick');if(card.dataset.libre!==k&&b.getAttribute('aria-pressed')==='false'&&!pos)continue;
   card.classList.toggle('rt-elegida',!!pos);b.setAttribute('aria-pressed',String(!!pos));b.querySelector('b').innerHTML=pos||rtIcon('plus');
   b.setAttribute('aria-label',(pos?'Quitar de la ruta a ':'Sumar a la ruta a ')+card.getAttribute('aria-label'))
  }

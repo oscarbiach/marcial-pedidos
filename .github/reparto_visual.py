@@ -15,7 +15,7 @@ markup="""<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
 <div id="appShell"><header><span class="m-marca hdr-marca" role="img" aria-label="Marcial Distribuidora"><img src="marca/logo/logo-horizontal.svg" alt="" width="196" height="36"></span><h1 id="appTitle">Reparto</h1></header><main><div id="tab-reparto" class="tab-panel active"></div></main></div>
 <div hidden id="res"></div>
 <script>
-const screenQA='SCREEN_QA', ipad=screenQA.startsWith('ipad'),state={pin:'QA',who:'QA',hojas:[]},activeTab='reparto';
+const screenQA='SCREEN_QA', ipad=screenQA.startsWith('ipad'),state={pin:'QA',who:'QA',hojas:[]};let activeTab='reparto',despActivo=false;window.RepartoRed={pedir:async p=>p};
 if(ipad)Object.defineProperty(navigator,'userAgent',{value:'iPad'});
 Object.defineProperty(navigator,'onLine',{value:false});
 if(!ipad)document.body.classList.add('rv-lectura');
@@ -31,7 +31,7 @@ const A=pedido('A','Rotisería del Parque',1),B=pedido('B','Café Las Acacias',2
 const w={id:'R1',fecha:day,version:1,estado:'Preparando',paradas:[A,B],total:2,terminadas:0,separados:[],nombre:'Ruta 1 · 18/12',prueba:false};
 const otra={...w,id:"R2",creado:"2026-12-18T12:48:20Z"};w.creado="2026-12-18T12:35:11Z";
 const lista={hoy:day,plan:!ipad,oficina:!ipad,viajes:screenQA==="pc-elegir"?[w,otra]:[w],libres:ipad?[]:[C],dias:{}};
-window.PuestosMarcial={permite:()=>true,accion:()=>true};
+window.PuestosMarcial={permite:()=>true,accion:()=>true,visibleTab:()=>true,valor:()=>true,envio:()=>true};
 const calls=[];
 if(screenQA==='pc-corregir'||screenQA==='ipad-pasos')A.tareas[0].hecho=true;
 if(screenQA==='pc-pin')C.geo=null;
@@ -52,13 +52,30 @@ if(x.a==='corregirPaso'&&x.paso==='armado'&&x.i==='A0'&&x.k==='A'){
 if(x.a==='deshacerSalida'&&x.enDeposito==='si'){calls.push(x.a);w.estado='Preparando';w.salida=null;w.version++;return {data:{detalle:w,v:w.id}}}
 if(!['lista','detalle','estados'].includes(x.a))throw Error('Acción fuera de prueba');return {data:x.a==='lista'?lista:x.a==='detalle'?w:{}}}};
 </script>
-<script src="marca/marca.js"></script><script src="reparto-mapa.js"></script><script src="viajes.js"></script><script src="retiros-express.js"></script><script src="asistente.js"></script>
+<script src="marca/marca.js"></script><script src="reparto-mapa.js"></script><script src="viajes.js"></script><script src="retiros-express.js"></script><script src="asistente.js"></script><script src="reparto-vivo.js"></script><div hidden id="prueba"><div class="ac-wrap"><input id="n_cliente" value="Ejemplo"></div><input id="n_direccion"></div><script src="direcciones-pedido.js"></script>
 <script>
 const delay=ms=>new Promise(y=>setTimeout(y,ms));
 const click=async(s)=>{const el=by(s);if(!el)throw Error('Falta '+s);el.click();await delay(100)};
 const action=a=>'[data-a2="'+a+'"]';
 const dims=el=>{let r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)};
 async function runQA(){
+ if(screenQA==='pc-direcciones'){
+  sb.rpc=async()=>({data:{habitual:{direccion:'Principal'},direcciones:[{id:'B',direccion:'Secundaria',alias:'Centro'}]}});
+  state.clientes=[{n:'Ejemplo',d:'Principal'}];await DireccionesPedido.sugerir('n');
+  await click('[data-dir-id="Secundaria"]');test(by('#n_direccion').value==='Secundaria'&&(await DireccionesPedido.preparar('n','Ejemplo','Secundaria',false)).id==='B','alternativo al pedido');
+  await click('[data-dir-id="Principal"]');test((await DireccionesPedido.preparar('n','Ejemplo','Principal',false))===null,'habitual sin arrastrar pin');
+  test(true,'fin');return
+ }
+ if(screenQA==='pc-pedidos'){
+  const p={id:'C',estado:'Pendiente'};state.pedidos=[p];activeTab='pedidos';
+  by('#prueba').innerHTML='<button id="planPedidos"></button><div id="pedidosList">'+RepartoVivo.botonPedido(p)+'</div>';
+  await click('.rv-sumar');test(by('#planPedidos').textContent.includes('1')&&!calls.length,'seleccionar sin escribir');
+  test(!RepartoVivo.botonPedido({...p,retiro:true}),'excluye retiros');
+  activeTab='reparto';ViajesMarcial.montar(by('#tab-reparto'));await delay(500);
+  RepartoVivo.planificar();await delay(450);
+  test(by('.rt-pick')?.getAttribute('aria-pressed')==='true'&&by('.rt-paso'),'selección pasa al mapa');
+  test(true,'fin');return
+ }
  if(screenQA==='pc-asistente'||screenQA==='mobile-retiro'){
   const root=by('#marcial-asistente').shadowRoot,btn=root.querySelector('#abrir');
   test(!btn.offsetWidth,'asistente oculto en reparto');
@@ -199,7 +216,7 @@ public class Mini{
 """)
 subprocess.run(['javac','Mini.java'],check=True)
 failed=[]
-for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768),('pc-armar',1440,900),('ipad-salir',768,1024)]:
+for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768),('pc-armar',1440,900),('ipad-salir',768,1024),('pc-direcciones',1366,768),('pc-pedidos',1366,768)]:
  page=root/'prueba_local.html'
  page.write_text(markup.replace('SCREEN_QA',scene))
  with tempfile.TemporaryDirectory() as profile:

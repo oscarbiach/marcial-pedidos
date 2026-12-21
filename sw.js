@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-viajes-211226b-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1-pt2112b';
+const CACHE = 'dm-viajes-211226b-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1-pt2112c';
 
 const SHELL = [
   './viajes.js?v=211226b', './viajes.css?v=211226b',
@@ -65,7 +65,7 @@ const SHELL = [
   './stock.css',
   './bitacora-asistencia.js?v=190',
   './bitacora.js?v=250',
-  './proveedores-calendario.js?v=236',
+  './proveedores-calendario.js?v=211226b',
   './proveedores-calendario.css?v=217',
   './proveedores-pagos.js?v=252',
   './proveedores-pagos.css?v=163',
@@ -112,9 +112,9 @@ const SHELL = [
   './cargar-pedido.css?v=174',
   './cargar-pedido.js?v=186',
   './pretoma-viva.css?v=2112b',
-  './pretoma-viva.js?v=2112b',
+  './pretoma-viva.js?v=2112c',
   './calendario.css?v=209',
-  './calendario.js?v=216',
+  './calendario.js?v=211226b',
   './pantallas-compactas.css?v=209',
   './navegacion.js?v=tesoreria1',
   './marca/iconos.svg?v=170',

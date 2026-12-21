@@ -125,11 +125,11 @@
       canal.on('postgres_changes', {event: '*', schema: 'public', table}, cambio => {
         if (!vigente() || document.hidden) return;
         if (tabViva()) {
-          if (table === 'prep_cola' || table === 'pedidos') {
+          if (table === 'prep_cola') {
             programar();
             aplicarCambio(table, cambio);
           }
-          if (activeTab==='reparto'||table==='prep_cola') window.ViajesMarcial?.invalidar?.();
+          if (activeTab==='reparto'||table==='prep_cola'||table==='pedidos') window.ViajesMarcial?.invalidar?.();
         }
         window.Preparacion?.refrescar();
         window.RepartoControl?.refrescar();
@@ -240,7 +240,7 @@
   const textoEnvio=id=>esc(window.ViajesMarcial?.estado(id)||(marcados.has(id)?'✓ En selección':'+ Ruta'));
   function botonPedido(p){
     if(!puedePlan()||!elegible(p)||despActivo)return '';
-    return '<button type="button" class="remito-btn rv-sumar" data-envio-pedido="'+esc(p.id)+'" aria-pressed="'+marcados.has(p.id)+'" onclick="event.stopPropagation();RepartoVivo.accionPedido(this)">'+textoEnvio(p.id)+'</button>'
+    return '<button type="button" class="rv-sumar" onmousedown="event.stopPropagation()" data-envio-pedido="'+esc(p.id)+'" aria-pressed="'+marcados.has(p.id)+'" onclick="event.stopPropagation();RepartoVivo.accionPedido(this)">'+textoEnvio(p.id)+'</button>'
   }
   function actualizarAccionesPedidos(){
     barraPlan();if(activeTab!=='pedidos')return;
