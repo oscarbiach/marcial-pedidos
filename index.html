@@ -1651,13 +1651,13 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="./vendor/supabase-2.45.4.min.js"></script>
 <script src="backend-publico.js"></script>
 <script src="puesto-pasillo-acceso.js?v=208"></script>
-<link rel="stylesheet" href="calendario.css?v=211226h">
-<script src="calendario.js?v=211226h"></script>
+<link rel="stylesheet" href="calendario.css?v=211226i">
+<script src="calendario.js?v=211226i"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=209">
 <link rel="stylesheet" href="hoy.css?v=186">
 <link rel="stylesheet" href="administracion-vista.css?v=tar271">
 <link rel="stylesheet" href="pretoma-viva.css?v=2112f">
-<script defer src="pretoma-viva.js?v=2112g"></script>
+<script defer src="pretoma-viva.js?v=2112h"></script>
 </head>
 <body>
 
@@ -1796,7 +1796,11 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
              carga, no algo aparte — se elegían los pedidos dos veces, una
              para saber qué subir a la camioneta y otra para la ruta. -->
         <div class="form-card pedidos-top" style="padding:12px">
-          <div class="cal-vistas" role="group" aria-label="Vista de pedidos"><button type="button" data-vista="semana">Semana</button><button type="button" data-vista="dia">Día</button></div>
+          <div class="cal-vistas" role="group" aria-label="Filtrar pedidos">
+            <button type="button" data-cal-filtro="retiro" aria-pressed="false">Retiros</button>
+            <button type="button" data-cal-filtro="manana" aria-pressed="false" title="Mañana y sin turno">Mañana</button>
+            <button type="button" data-cal-filtro="tarde" aria-pressed="false" title="Tarde y sin turno">Tarde</button>
+          </div>
           <!-- Mismo buscador que en PC (misma lógica, mismos campos): acá
                va primero y a todo el ancho, para que se note apenas se
                entra a Pedidos desde el celular. -->
@@ -1822,7 +1826,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
           </button>
           <div class="entrega-switch" id="entregaSwitch" role="group" aria-label="Tipo de entrega" hidden></div>
           <button type="button" id="planPedidos" hidden onclick="RepartoVivo.planificar()">Armar reparto</button>
-          <div class="cal-acciones"><button class="refresh-btn" id="refreshBtn" onclick="reload(true)">
+          <div class="cal-acciones"><button class="refresh-btn" id="refreshBtn" aria-label="Actualizar" onclick="reload(true)">
             <span class="rb-ico"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-refresh-cw"/></svg></span><span class="rb-txt">Actualizar</span>
           </button>
           <button class="desp-btn" id="despBtn" onclick="entrarDespacho()"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-package-check"/></svg>Despachar varios</button></div>
@@ -2800,7 +2804,7 @@ let ultimoFiltroHistorial = '';
 // «Solo retiros» (barra de Pedidos): filtro de presentación, en memoria. Se combina con el buscador.
 let soloRetiros = false;
 let tipoEntregaPedidos='todos';
-function filtroEntregaActual(){return window.RepartoVivo?.envia()?tipoEntregaPedidos:(soloRetiros?'retiro':'todos');}
+function filtroEntregaActual(){return CalendarioPedidos.filtroActual();}
 // '' = texto escrito a mano (coincidencia parcial).
 // 'cliente' | 'producto' = salió de la lista desplegable (coincidencia exacta).
 let searchTipo = '';
@@ -4851,7 +4855,7 @@ function renderListaPedidos() {
   clearTimeout(esperaBusquedaPedidos);
   const coincidencias = pedidosPorBusqueda();
   const tipo = filtroEntregaActual();
-  const pedidos = tipo === 'todos' ? coincidencias : coincidencias.filter(p => !!p.retiro === (tipo === 'retiro'));
+  const pedidos = CalendarioPedidos.filtrar(coincidencias);
   const q = searchQuery.trim().toLowerCase();
   const filtro = JSON.stringify([state.who, q, searchTipo, tipo]);
   if (filtro !== ultimoFiltroHistorial) {
@@ -4887,7 +4891,7 @@ function renderListaPedidos() {
 
   const hayVisibles = pendientes.length + desp.length + canc.length > 0;
   if (filtroEntregaActual()!=='todos' && !hayVisibles) {
-    cuerpo += `<p class="retiro-vacio">${mIco(filtroEntregaActual()==='retiro'?'store':'truck', 'ico-sm')} No hay pedidos para ${filtroEntregaActual()==='retiro'?'retirar':'repartir'} con los filtros actuales.</p>`;
+    cuerpo += '<p class="retiro-vacio">Sin pedidos para este filtro.</p>';
   } else if (!hayVisibles && q) {
     cuerpo += '<p class="retiro-vacio">Sin coincidencias para “'+esc(searchQuery.trim())+'”.</p>';
 

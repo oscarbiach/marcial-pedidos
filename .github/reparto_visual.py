@@ -79,19 +79,27 @@ async function runQA(){
     pedidoCardHtml:p=>'<div class="order-card" data-pid="'+p.id+'"><div class="oc-main">'+p.cliente+'</div><div class="oc-sub">Dirección</div><div class="oc-items">'+items.map(CalendarioPedidos.linea).join('')+'</div></div>'});
   data.push({id:14,cliente:'Panadería del Centro',items,fecha:day});
   by('#cal-guardado').innerHTML='<div class="sync-ok">Todo guardado</div>';by('#frescura').className='frescura ver';by('#frescura').textContent='Actualizado recién';
-  const paint=window.renderPedidos=()=>{by('#pedidosList').innerHTML=CalendarioPedidos.html(data)+'<div class="prog-notice">Despachados</div><div class="archived-notice">Cancelados</div>';CalendarioPedidos.pintado(data)};paint();
+  data.push({id:15,cliente:'La Estación',items:items.slice(1,2),fecha:'2026-12-16',turno:'manana'}, {id:16,cliente:'Rotisería del Parque',items:items.slice(-2),fecha:'2026-12-14',retiro:true});
+  window.filtroEntregaActual=CalendarioPedidos.filtroActual;
+  const paint=window.renderListaPedidos=window.renderPedidos=()=>{const elegidos=CalendarioPedidos.filtrar(data);by('#pedidosList').innerHTML=CalendarioPedidos.html(elegidos)+'<div class="prog-notice">Despachados</div><div class="archived-notice">Cancelados</div>';CalendarioPedidos.pintado(elegidos)};paint();
   test(!by('#planPedidos').offsetWidth&&!by('#entregaSwitch').offsetWidth&&!by('.cal-sinfecha .rv-sumar'),'sin filtros ni ruta');
   test(by('.cal-cab h2').innerText==='DICIEMBRE 2026','mes');
   const azul=()=>getComputedStyle(by('.es-hoy>.cal-dia-cab')).backgroundColor;
   const fondo=t=>getComputedStyle(by('.es-hoy .cal-turno[data-turno="'+t+'"] h4')).backgroundColor;
   test(fondo('tarde')===azul()&&fondo('manana')!==azul(),'turno tarde');
   tarde=false;paint();test(fondo('manana')===azul()&&fondo('tarde')!==azul(),'turno mañana');tarde=true;paint();
-  test([...document.querySelectorAll('.cal-productos .cal-qty')].map(x=>x.innerText).join('/')==='1 cj/12 kg/4 un/2 tr','unidades');
-  const inicio=by('.calendario').classList.contains('cal-por-dia');
-  await click('[data-vista="dia"]');test(!!by('.cal-por-dia'),'dia');
-  await click('[data-vista="semana"]');test(!by('.cal-por-dia')&&!by('.oc-sub').offsetHeight,'semana sin ubicacion');
+  test([...by('[data-pid="14"]').querySelectorAll('.cal-productos .cal-qty')].map(x=>x.innerText).join('/')==='1 cj/12 kg/4 un/2 tr','unidades');
+  test(!by('[data-vista]'),'sin selector anterior');
+  const filtro=tipo=>click('[data-cal-filtro="'+tipo+'"]');
+  const ids=()=>[...document.querySelectorAll('#pedidosList [data-pid]')].map(b=>Number(b.dataset.pid)).sort((a,b)=>a-b).join(',');
+  await filtro('retiro');test(ids()==='3,16','retiros');
+  await filtro('manana');test(ids()==='0,2,14,15','mañana y sin turno');
+  await filtro('tarde');test(ids()==='1,2,14','tarde y sin turno');
+  paint();test(ids()==='1,2,14','filtro tras refrescar');
+  await filtro('tarde');test(ids()==='0,1,2,3,14,15,16','desactivar');
   await click('[data-paso="1"]');await click('#calHoy');
-  if(inicio)await click('[data-vista="dia"]');
+  const cards=[...document.querySelectorAll('.cal-bandeja .cal-pendiente')].map(b=>b.getBoundingClientRect()),box=by('.cal-bandeja').getBoundingClientRect();
+  test(Math.abs(cards[0].left+cards.at(-1).right-box.left-box.right)<3,'centradas');
   const headers=()=>[...document.querySelectorAll('[data-pliegue]')];
   const doble=h=>h.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
   test(headers().length===4&&headers().every(h=>h.nextElementSibling.offsetHeight>0),'cuatro abiertos');
@@ -313,26 +321,3 @@ if failed: raise SystemExit('Revisar '+str(failed))
 
 
 
-
-# Comprobar los recursos públicos de Pages por separado. Sin sesiones ni consultas a pedidos.
-import urllib.request,time,concurrent.futures
-def comprobar(path):
-  actual=(root/path).read_bytes()
-  url='https://oscarbiach.github.io/marcial-pedidos/'+(path if path!='index.html' else '')
-  if path not in ('sw.js','index.html'):url+='?v=211226h'
-  for attempt in range(5):
-    try:
-      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Marcial-Pedidos-Release-Check'})
-      with urllib.request.urlopen(req,timeout=12) as response:
-        if response.status==200 and response.read()==actual:
-          print('PAGES_OK',path,flush=True)
-          return True
-    except Exception as e:
-      print('PAGES_RETRY',path,type(e).__name__,flush=True)
-    if attempt<4:time.sleep(6)
-  print('PAGES_DISTINTO',path,flush=True)
-  return False
-if 'dm-viajes-211226h-' in (root/'sw.js').read_text():
-  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-    if not all(list(pool.map(comprobar,["index.html","sw.js","calendario.css","calendario.js"]))):
-      raise SystemExit('Revisar versión de Pages')

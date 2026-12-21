@@ -273,3 +273,40 @@ body.arrastrando-pedido .cal-sinfecha-libre {display:block;padding:10px;border:1
 }
 #pedidosMain .calendario .cal-pedido .cal-qty{padding:0}
 #pedidosMain .cal-acciones button:disabled{opacity:.6}
+
+/* Filtros y pedidos por programar */
+#pedidosMain .cal-vistas [data-cal-filtro][aria-pressed=true]{background:#145cc5;color:white;border-color:#145cc5;box-shadow:0 2px 5px #145cc522}
+#pedidosMain .cal-vistas [data-cal-filtro=retiro][aria-pressed=true]{background:#10735e;border-color:#10735e}
+#pedidosMain .cal-sinfecha.por-programar{background:none;border:none;padding:2px 0;margin:4px 0 15px}
+#pedidosMain .por-programar .cal-sin-cab{justify-content:center;gap:7px;margin:0 auto 9px;color:#354d66}
+#pedidosMain .por-programar .cal-sin-cab:before,#pedidosMain .por-programar .cal-sin-cab:after{content:"";height:1px;background:#cfdbe7;flex:1;max-width:120px;margin-inline:6px}
+#pedidosMain #sinFechaTitulo b{display:inline-block;background:#dfe9f4;color:#364e67;margin-left:7px;padding:2px 7px;border-radius:12px}
+#pedidosMain .por-programar .cal-bandeja{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;align-items:stretch}
+#pedidosMain .por-programar .cal-pendiente{flex:0 1 clamp(240px,21vw,305px);padding:10px 13px 12px;border:1px solid #ccd9e6;border-top:3px solid #6788ae;border-radius:12px;box-shadow:0 2px 5px #1028420a;transition:border-color .2s,box-shadow .2s}
+#pedidosMain .por-programar .cal-pendiente:hover{border-color:#6294ce;box-shadow:0 4px 12px #10284214}
+#pedidosMain .por-programar .cal-pendiente.es-repo{border-top-color:#8053a9}
+#pedidosMain .por-programar .cal-pendiente.cal-retira{border-top-color:#158069}
+#pedidosMain .por-programar .cal-espera{background:#edf3fa;border-radius:7px;padding:3px 6px;font-size:11px;white-space:nowrap;color:#475f77}
+#pedidosMain .por-programar .cal-pendiente-cab{align-items:center;row-gap:5px}
+#pedidosMain .por-programar .cal-pendiente-cab strong{font-size:15px;line-height:1.25}
+#pedidosMain .por-programar .cal-productos{grid-template-columns:3.6em minmax(0,1fr) min(28%,5.6em);font-size:13px}
+@media(min-width:768px) and (max-width:1199px){
+ #pedidosMain .pedidos-top{grid-template-columns:auto minmax(200px,1fr) auto}
+ #pedidosMain .cal-vistas button{font-size:13px;padding:8px}
+}
+@media(max-width:767px){
+ #pedidosMain .por-programar .cal-pendiente{flex:1 1 250px;max-width:420px}
+ #pedidosMain .cal-vistas button{padding:7px 8px}
+}
+@media(max-width:420px){
+ #pedidosMain .cal-acciones #refreshBtn .rb-txt{display:none}
+ #pedidosMain .cal-acciones #refreshBtn{min-width:40px}
+ #pedidosMain .pedidos-top{gap:5px;grid-template-columns:minmax(0,1fr) auto}
+ #pedidosMain .cal-vistas{gap:3px}
+ #pedidosMain .cal-vistas button{padding:7px 5px;font-size:12px}
+}
+@media(max-width:359px){
+ #pedidosMain .cal-acciones{grid-row:3;grid-column:1/-1}
+ #pedidosMain .cal-acciones #refreshBtn .rb-txt{display:inline}
+ #pedidosMain .pedidos-top .cal-vistas{grid-column:1/-1;justify-self:center}
+}
