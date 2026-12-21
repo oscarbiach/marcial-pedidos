@@ -173,7 +173,7 @@ async function runQA(){
    paint();await delay(120);
    const filasOk=()=>{const dias=[...document.querySelectorAll('.cal-dia')].map(d=>[...d.querySelectorAll('.cal-pedido>div')].filter(c=>c.offsetHeight));return [0,1,2,3].every(i=>{const ys=dias.filter(d=>d[i]).map(d=>d[i].getBoundingClientRect().top);return Math.max(...ys)-Math.min(...ys)<1})};
    test(filasOk()&&by('[data-pid="0"]').offsetHeight!==by('[data-pid="10"]').offsetHeight,'alineados con distinto alto');
-   by('[data-pid="1"]').style.paddingBottom='92px';await delay(180);test(filasOk(),'ajuste con cambios de altura');
+   by('[data-pid="1"]').style.paddingBottom='92px';await delay(400);test(filasOk(),'ajuste con cambios de altura '+[...document.querySelectorAll('.cal-dia')].map(d=>d.querySelectorAll('.cal-pedido>div')[2]?.getBoundingClientRect().top).join('/'));
    doble(headers()[0]);await delay(100);test(filasOk(),'filas con turno cerrado');doble(headers()[0]);await delay(100);test(filasOk(),'filas al reabrir')
   }
   test(by('.pedidos-top').scrollWidth<=by('.pedidos-top').clientWidth+1,'barra sin recortes');

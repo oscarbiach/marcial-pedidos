@@ -62,7 +62,7 @@ const CalendarioPedidos=(()=>{
   alinearFilas();
   if(!window.ResizeObserver)return;
   observadorFilas??=new ResizeObserver(alinearFilas);
-  raiz.querySelectorAll('.cal-pedido > *,h4[data-pliegue],.cal-dia-cab').forEach(el=>observadorFilas.observe(el))
+  raiz.querySelectorAll('.cal-pedido > *,h4[data-pliegue],.cal-dia-cab').forEach(el=>observadorFilas.observe(el,{box:"border-box"}))
  }
  function alternar(cab){
   const clave=cab.dataset.pliegue, cerrar=!plegados.has(clave);
