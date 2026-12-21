@@ -58,6 +58,12 @@ const CalendarioPedidos=(()=>{
   return '<span class="cal-qty">'+esc(medida)+'</span><span class="cal-prod">'+esc(it.prod)+'</span><span class="cal-corte">'+detalle+'</span>'
  }
  function html(pedidos){
+  const q=String(typeof searchQuery==='string'?searchQuery:'').trim().toLowerCase();
+  const ejemplos=filtrar(window.ViajesMarcial?.ejemplos?.()||[]).filter(p=>!q||[p.cliente,p.direccion,...p.items.map(t=>t.producto)].join(' ').toLowerCase().includes(q));
+  if(ejemplos.length)pedidos=pedidos.concat(ejemplos);
+  function muestra(p){
+   return '<button type="button" class="cal-muestra" data-muestra="'+esc(p.id)+'"><strong>'+esc(p.cliente)+'</strong>'+p.items.map(t=>'<span><b>'+esc(t.cantidad+' '+t.medida)+'</b> '+esc(t.producto)+'</span>').join('')+'</button>'
+  }
   if(ultimoUsuario!==state.who){plegados.clear();ultimoUsuario=state.who}
 
   const porDia=movil.matches;
@@ -77,7 +83,7 @@ const CalendarioPedidos=(()=>{
   const grupos=fechas.map(fecha=>pedidos.filter(p=>p.fechaEntrega===fecha || (actual&&fecha===hoy&&p.fechaEntrega&&p.fechaEntrega<semana)));
   function tarjeta(p){
    const t=p.retiro?'retiro':p.turno||'sin';
-   return '<div class="cal-pedido" data-color="'+t+'">'+pedidoCardHtml(p,"calendario")+'</div>';
+   return '<div class="cal-pedido" data-color="'+t+'">'+(p.muestra?muestra(p):pedidoCardHtml(p,"calendario"))+'</div>';
   }
   const mes=formato(seleccionado,{month:'long'}).toUpperCase()+' '+seleccionado.slice(0,4);
   document.querySelectorAll('#pedidosMain [data-cal-filtro]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.calFiltro===filtroActual())));
@@ -96,7 +102,7 @@ const CalendarioPedidos=(()=>{
   }).join('')+'</div>';
   const titulo='Sin fecha<b>'+sin.length+'</b>';
   const pendientes=sin.length
-   ? '<section class="cal-sinfecha por-programar" data-cal-drop="sinfecha" aria-labelledby="sinFechaTitulo"><div class="cal-sin-cab">'+mIco('calendar')+'<div><h3 id="sinFechaTitulo">'+titulo+'</h3></div></div><div class="cal-bandeja">'+sin.map(sinFechaHtml).join('')+'</div></section>'
+   ? '<section class="cal-sinfecha por-programar" data-cal-drop="sinfecha" aria-labelledby="sinFechaTitulo"><div class="cal-sin-cab">'+mIco('calendar')+'<div><h3 id="sinFechaTitulo">'+titulo+'</h3></div></div><div class="cal-bandeja">'+sin.map(p=>p.muestra?muestra(p):sinFechaHtml(p)).join('')+'</div></section>'
    : '<section class="cal-sinfecha cal-sinfecha-libre" data-cal-drop="sinfecha">Dejar sin fecha</section>';
   return '<div class="calendario'+(porDia?' cal-por-dia':'')+'">'+pendientes+cab+tira+grilla+'</div>';
  }
