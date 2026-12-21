@@ -130,6 +130,9 @@ window.addEventListener('pointermove',e=>{if(!ring.hidden&&e.pointerType==='mous
 document.addEventListener('pointerleave',()=>pointer=null)
 const moving=new Map()
 let moveVersion=0,redrawAfterPreview=false
+function validLines(x){
+ return (x.lineas||[]).filter(l=>l&&String(l.producto||l.literal||'').trim())
+}
 function draw(){
  if(trash&&!cards.some(x=>x.papelera))trash=false
  const list=cards.filter(x=>!!x.papelera===trash)
@@ -140,9 +143,9 @@ function draw(){
  const batch=list
  const scroll=[...rail.children].map(el=>el.scrollTop)
   rail.innerHTML=batch.map(x=>{
-  const rows=x.lineas.map(l=>match(x,l))
+  const lines=validLines(x),rows=lines.map(l=>match(x,l))
   const tag=moving.has(x.id)?'Actualizando…':trash?(x.conciliado?'Ya cargado · Restaurar':'Restaurar'):x.id===chosen?.id?'En carga':x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':rows.some(r=>r.review)?'Revisar':'Identificado'
-  const brief=x.lineas.map((l,i)=>l.producto?[l.cantidad,l.unidad,rows[i].prod].filter(Boolean).join(' '):'').filter(Boolean).join(' · ')||'Revisar productos'
+  const brief=lines.map((l,i)=>l.producto||l.literal?[l.cantidad,rows[i].box?(rows[i].qty===1?'caja':'cajas'):l.unidad,rows[i].prod].filter(Boolean).join(' '):'').filter(Boolean).join(' · ')||'Revisar productos'
   return '<button type="button" class="ptr-card" '+(x.ocupado||moving.has(x.id)?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
  }).join('')
  svg.innerHTML='<line/><circle r="2.3"/>'.repeat(batch.length)
@@ -168,6 +171,18 @@ function indexedProduct(p){
 }
 function match(x,l){
  const raw=l.literal||l.producto||'',ctx=x.sinCliente?{}:x.contexto||{},hist=ctx.hist||{}
+ const short=key(raw).match(/^(?:pan(?:es)? )?(?:cajas? )?(?:de )?(10|12)(?: ?cm)?$/)
+ if(short&&!x.sinCliente&&!l.corte&&(!l.unidad||/^cajas?$/.test(key(l.unidad)))&&(/caja/.test(key(raw))||l.unidad)){
+  const size=short[1],expected=size==='10'?'Pan Liso Clasico - Kalis':'Pan Liso XL Clasico - Kalis'
+  const approved=ctx.apr?.[raw.toLowerCase().trim()]
+  const hits=Number(hist[expected]||0)
+  const total=Object.entries(hist).reduce((n,[name,num])=>n+((/ - Kalis$/i.test(name)&&(/\bXL\b/i.test(name)===(size==='12'))||key(name).includes(size+'cm'))?Number(num):0),0)
+  const p=(state.products||[]).find(p=>p.act!==false&&p.n===(approved||expected))
+  if(p&&(approved||hits>=3&&hits>=.7*total)){
+   const qty=Number(l.cantidad)>0?Number(l.cantidad):''
+   return {prod:p.n,qty,unidades:medidasDe(p).includes('caja')?'caja':'',review:!qty,box:true}
+  }
+ }
  const bread=key(raw+' '+(l.corte||'')).replace(/(10|12)\s+cm\b/g,'$1cm')
  if(/\bkalis\b/.test(bread)&&/\b(10|12)cm\b/.test(bread)){
   const words=bread.split(' '),xl=words.includes('12cm'),gold=words.includes('golden')
@@ -350,15 +365,16 @@ function inspectOrder(x,btn){
  const who=state.who,from=btn.getBoundingClientRect(),d=document.createElement('dialog')
  const date=dateOf(x.entrega,x.dia)
  const info=[x.retiro?'Retiro':'',date?date.split('-').reverse().join('/'):x.entrega,x.horario,x.direccion,x.observacion].filter(Boolean)
- const lines=x.lineas.map(l=>{
-  const r=match(x,l),unit=String(l.unidad||'').trim()
+ const lines=validLines(x).map(l=>{
+  const r=match(x,l),unit=r.box?(r.qty===1?'caja':'cajas'):String(l.unidad||'').trim()
   let name=String(r.prod||l.literal||'Producto sin identificar').trim()
   if(unit&&name.toLowerCase().startsWith(unit.toLowerCase()+' '))name=name.slice(unit.length).trim().replace(/^de /i,'')
   return '<li><strong>'+esc([r.qty||'?',unit].filter(Boolean).join(' '))+'</strong><div>'+esc(name.charAt(0).toUpperCase()+name.slice(1))+'</div></li>'
  }).join('')
  d.className='ptr-view';d.setAttribute('aria-labelledby','ptr-name')
+ const names=[x.agenda&&x.agenda!==x.nombre?'Agenda · '+x.agenda:'',x.perfil&&x.perfil!==x.nombre&&x.perfil!==x.agenda?'Perfil · '+x.perfil:''].filter(Boolean)
  const status=x.sinCliente?'<button type="button" class="pv-assign" disabled>Asignar cliente</button>':'<small>'+esc(btn.querySelector('em')?.textContent)+'</small>'
- d.innerHTML='<article><header><div class="pv-meta">'+status+'<time>'+esc(x.hora)+'</time></div><h2 id="ptr-name">'+esc(x.nombre)+'</h2><button class="pv-close" type="button" aria-label="Cerrar" autofocus>×</button></header><section><div class="pv-link" hidden></div><ul>'+lines+'</ul>'+(info.length?'<p>'+info.map(esc).join(' · ')+'</p>':'')+'</section><footer><button type="button" class="pv-trash" title="Mover a la papelera" aria-label="Mover pretoma a la papelera"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg></button><button type="button">APLICAR</button></footer></article>'
+ d.innerHTML='<article><header><div class="pv-meta">'+status+'<time>'+esc(x.hora)+'</time></div><h2 id="ptr-name">'+esc(x.nombre)+'</h2>'+names.map(n=>'<div style="font-size:12px;color:#526980;margin-top:4px">'+esc(n)+'</div>').join('')+'<button class="pv-close" type="button" aria-label="Cerrar" autofocus>×</button></header><section><div class="pv-link" hidden></div><ul>'+lines+'</ul>'+(info.length?'<p>'+info.map(esc).join(' · ')+'</p>':'')+'</section><footer><button type="button" class="pv-trash" title="Mover a la papelera" aria-label="Mover pretoma a la papelera"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg></button><button type="button">APLICAR</button></footer></article>'
  const close=d.querySelector('.pv-close'),[remove,apply]=d.querySelectorAll('footer button'),sheet=d.firstElementChild
  let ending=false,linking=false
  function finish(){
@@ -554,7 +570,7 @@ async function applyOrder(x){
  if(busy||writing||x.ocupado||!visible())return
  settle()
  if(!clean()){toast(chosen?'Guardá el pedido o tocá Limpiar para abrir otra pretoma.':'Terminá la carga actual antes de abrir otra.');return}
- const who=state.who,rev=epoch,lines=x.lineas||[],lista=$('cargarItemRows')
+ const who=state.who,rev=epoch,lines=validLines(x),lista=$('cargarItemRows')
  if(lines.length>20){toast('El pedido supera los 20 productos.');return}
  const rows=lines.map(l=>match(x,l))
  const nombre=customer(x)
@@ -578,7 +594,7 @@ async function applyOrder(x){
    for(const [i,row] of rows.entries()){
     addItemRowWith('cargar',row)
     const el=lista.lastElementChild
-    el.dataset.ptrIndex=i;el.dataset.ptrProposed=row.prod
+    el.dataset.ptrIndex=x.lineas.indexOf(lines[i]);el.dataset.ptrProposed=row.prod
     if(!row.qty)el.querySelector('.qty-input').placeholder='¿Cant.?'
     if(row.review){el.querySelector('.ac-input').title='Revisá lo pedido: '+[lines[i].cantidad,lines[i].unidad,lines[i].literal||lines[i].producto].filter(Boolean).join(' ')}
    }
