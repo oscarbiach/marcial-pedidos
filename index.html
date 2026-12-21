@@ -1587,7 +1587,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 </style>
 <link rel="stylesheet" href="marca/tokens.css">
 <link rel="stylesheet" href="marca/marcial.css">
-<link rel="stylesheet" href="marca/pedidos.css?v=219">
+<link rel="stylesheet" href="marca/pedidos.css?v=220">
 <link rel="stylesheet" href="seguimiento-clientes.css?v=155">
 <link rel="stylesheet" href="whatsapp-inbox.css?v=195">
 <link rel="stylesheet" href="precios-mensaje.css?v=197">
@@ -4148,15 +4148,15 @@ function pedidoNotasHtml(p) {
   </div>`;
 }
 
-// La intención en curso también se muestra si se redibuja el calendario o se abre el detalle.
+// Al reabrir el detalle, mostrar el pago pendiente hasta recibir la respuesta.
 const pagosGuardando = new Map();
-function pagoPedidoHtml(p, enTarjeta = false) {
-  if (p.enCola || p.errorCola || (enTarjeta && !p.retiro)) return '';
+function pagoPedidoHtml(p) {
+  if (p.enCola || p.errorCola) return '';
   const pagado = pagosGuardando.get(p.id) ?? !!p.pagoConfirmado;
   return `<button type="button" class="pago-pedido" data-pago-pedido="${escAttr(esc(p.id))}"
     aria-pressed="${pagado}" aria-label="Pago confirmado de ${escAttr(esc(p.cliente))}"
     title="Marcar o desmarcar el pago" ${pagosGuardando.has(p.id) ? 'aria-busy="true" aria-disabled="true"' : ''}
-    onclick="cambiarPagoPedido(event,this)"><span class="pago-sin-marcar" aria-hidden="true"><svg class="pago-moneda" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" focusable="false"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H7"/></svg>${enTarjeta ? '' : ' Marcar pago'}</span><span class="pago-confirmado" aria-hidden="true">✓ PAGADO</span></button>`;
+    onclick="cambiarPagoPedido(event,this)"><span class="pago-sin-marcar" aria-hidden="true"><svg class="pago-moneda" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" focusable="false"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H7"/></svg> Marcar pago</span><span class="pago-confirmado" aria-hidden="true">✓ PAGADO</span></button>`;
 }
 
 function pintarPagoPedido(boton,p) {
