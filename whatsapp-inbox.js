@@ -48,7 +48,7 @@ function cuandoLargo(d){   // para la ficha: hoy 10:42 · ayer 18:03 · el marte
 }
 function separador(d){const k=dia(d);if(k===hoyYmd())return 'Hoy';if(k===ayerYmd())return 'Ayer';
   const x=new Date(d);return SEM[x.getDay()][0].toUpperCase()+SEM[x.getDay()].slice(1)+' '+x.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'});}
-const corta=ymd=>{if(!ymd)return '';const [y,m,d]=String(ymd).slice(0,10).split('-');return d+'/'+m;};
+const corta=ymd=>{if(!ymd)return '';const [,m,d]=String(ymd).slice(0,10).split('-');return d+'/'+m;};
 const diasN=n=>n===0?'hoy':n===1?'hace 1 día':'hace '+n+' días';
 
 // ── Contactos ──

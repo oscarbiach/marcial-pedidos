@@ -104,7 +104,6 @@
  }
  function tarjeta(r){
   const p=mapPedido_(r.pedido),control=r.control||{},loaded=!!control.cargado&&p.estado==='Despachado',available=p.estado==='Pendiente'&&r.cola?.etapa==='listo';
-  const checked=!!control.controlado&&control.control_firma===r.firma;
   const short=p.items.filter(it=>faltante(it,(r.items||[]).find(x=>x.item_id===it.id)||{})>0).length;
   const expanded=S.expanded.has(p.id),off=S.busy||!!S.error||!available;
   const remitoOff=S.busy||!!S.error||p.estado!=='Pendiente';

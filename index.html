@@ -267,7 +267,7 @@ body.fijos-ok #fijos { display:block; }
 body.arrastrando-pedido { user-select:none; }
 .order-card.moviendo { opacity:.6; pointer-events:none; }
 /* Zona donde se puede soltar: solo Para hoy/mañana/Sin fecha reciben
-   este resaltado (ver pedidoSectionHtml). */
+   este resaltado. */
 .order-list.dz-over { outline:2px dashed var(--blue); outline-offset:6px; border-radius:14px; }
 .dz-vacia-header, .dz-vacia { display:none; }
 body.arrastrando-pedido .dz-vacia-header { display:flex; }
@@ -1652,7 +1652,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="backend-publico.js"></script>
 <script src="puesto-pasillo-acceso.js?v=208"></script>
 <link rel="stylesheet" href="calendario.css?v=211226q">
-<script src="calendario.js?v=211226q"></script>
+<script src="calendario.js?v=limpieza2112"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=210">
 <link rel="stylesheet" href="hoy.css?v=186">
 <link rel="stylesheet" href="administracion-vista.css?v=tar271">
@@ -1861,7 +1861,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 
     </div>
 
-    <!-- CLIENTES (seguimiento): cada cuánto pide cada cliente, qué días, qué productos y qué observaciones. Solo lectura. Ver seguimiento-clientes-ui.js?v=211226b -->
+    <!-- CLIENTES (seguimiento): cada cuánto pide cada cliente, qué días, qué productos y qué observaciones. Solo lectura. Ver seguimiento-clientes-ui.js?v=limpieza2112 -->
     <div id="tab-clientes" class="tab-panel">
       <div id="sc-raiz" class="sc"></div>
     </div>
@@ -1948,7 +1948,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
   </div>
 </div>
 
-<!-- ── MODAL: ficha del cliente de Clientes (seguimiento). El contenido lo arma seguimiento-clientes-ui.js?v=211226b (pintarFicha) ── -->
+<!-- ── MODAL: ficha del cliente de Clientes (seguimiento). El contenido lo arma seguimiento-clientes-ui.js?v=limpieza2112 (pintarFicha) ── -->
 <div class="overlay" id="scModal">
   <div class="modal" id="sc-ficha" role="dialog" aria-modal="true" aria-labelledby="sc-f-nom"></div>
 </div>
@@ -2185,7 +2185,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="seguimiento-clientes.js?v=208"></script>
 <script src="seguimiento-datos.js"></script>
 <script src="seguimiento-contexto.js?v=155"></script>
-<script src="seguimiento-clientes-ui.js?v=211226b"></script>
+<script src="seguimiento-clientes-ui.js?v=limpieza2112"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════
 //  API — habla con Supabase
@@ -2798,7 +2798,6 @@ Object.defineProperty(google.script, 'run', { get: makeRunner });
 // ═══════════════════════════════════════════════════════════════
 let state = { products:[], pedidos:[], papelera:[], clientes:[], hojas:[], today:'', who:'—', pin:'' };
 let activeTab = 'cargar';
-let showProgramados = false;
 let showDespachados = false;
 let showCancelados = false;
 let searchQuery = '';
@@ -3668,7 +3667,6 @@ function pickerFiltrar() {
 function pickerElegir(nombre) {
   pkProd = nombre;
   pkTexto = '';
-  const info = prodInfo(nombre);
   pkFetear = false; pkSinCuero = false;
   pkUnidades = '';
   pickerPaso(2);
@@ -3973,18 +3971,6 @@ function dirLinkHtml(direccion, clase) {
 //  se cargó ese día, aunque después los pedidos se editen.
 // ═══════════════════════════════════════════════════════════════
 
-// Punto de partida de la ruta.
-//
-// En la COMPUTADORA sale siempre de la distribuidora: la ruta se arma
-// desde el escritorio, donde "mi ubicación" no sirve de nada.
-// En el CELULAR se deja vacío a propósito, así Google arranca desde donde
-// está parado el que reparte — que puede haber salido ya.
-const DIRECCION_DISTRIBUIDORA = 'Marcial Candioti 2957, Santa Fe, Santa Fe';
-
-function origenRuta() {
-  return esMobile() ? '' : DIRECCION_DISTRIBUIDORA;
-}
-
 let repSel = [];
 
 function horarioReparto() {
@@ -3993,6 +3979,11 @@ function horarioReparto() {
   const tarde = ahora >= corte;
   const proximoCambio = tarde ? corte + 11 * 3600000 : corte;
   return { tarde, espera: Math.ceil(proximoCambio - ahora) };
+}
+
+// Preparación y control comparten el corte de las 13 de Argentina.
+function repTurnoVisible(pedido, tarde) {
+  return pedido.turno !== 'tarde' || tarde;
 }
 
 function renderReparto() {
@@ -4402,45 +4393,6 @@ function pedidoCardHtml(p, vista) {
       </div>
       ${(() => { const b = remitoBtnHtml(p); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
     </div>`;
-}
-
-// Los programados se agrupan por la fecha de ENTREGA y de la más cercana
-// a la más lejana: acá la pregunta es "qué tengo que preparar para el
-// jueves", no "cuándo lo cargué".
-function listaPorEntrega(list) {
-  return [...new Set(list.map(p=>p.fechaEntrega))].sort().map(fecha=>{
-    const d=-daysSince(fecha);
-    return `<div class="prog-dia">${nombreDiaCorto(fecha)} ${fmtDate(fecha)} · en ${d} día${d!==1?'s':''}</div>`+Turnos.grupos(list.filter(p=>p.fechaEntrega===fecha),pedidoCardHtml,'pedidos:fecha:'+fecha);
-  }).join('');
-}
-
-// Grupo simple (sin separadores por fecha de carga: esa fecha ahora va
-// dentro de cada tarjeta, como dato secundario — ver cargaLabel). Es uno
-// de los grupos de pendientes: en PC vive como columna propia dentro de
-// .pend-grid (ver CSS), en celular se apila igual que siempre.
-// zona: 'hoy' | 'manana' | 'sinfecha' cuando el grupo acepta que se
-// suelte ahí un pedido arrastrado (ver moverEntregaPorArrastre). Los
-// demás grupos (Atrasados, Más adelante, Despachados, Cancelados) no
-// reciben zona y no se pueden usar como destino.
-function pedidoSectionHtml(titulo, list, zona) {
-  const conDrop = zona && !esMobile();
-  if (!list.length) {
-    // Un grupo vacío se esconde para no hacer ruido — salvo que sea un
-    // destino válido y haya un arrastre en curso: ahí aparece como
-    // "soltar acá" (ver .dz-vacia, solo visible con body.arrastrando-pedido).
-    if (!conDrop) return '';
-    return `<div class="pend-group">
-      <div class="section-header dz-vacia-header"><h3>${titulo}</h3></div>
-      <div class="order-list dz-vacia" id="dz-${zona}">
-        <div class="dz-vacia-msg">Soltar acá</div>
-      </div>
-    </div>`;
-  }
-  const dropAttrs = conDrop ? ` id="dz-${zona}"` : '';
-  return `<div class="pend-group">
-    <div class="section-header"><h3>${titulo}</h3><span class="badge">${list.length}</span></div>
-    <div class="order-list"${dropAttrs}>${Turnos.grupos(list,pedidoCardHtml,'pedidos:'+(zona||titulo))}</div>
-  </div>`;
 }
 
 // Al buscar, los dos grupos históricos se abren en su primera página.
@@ -4973,11 +4925,6 @@ function renderComprometido() {
     : '<p style="font-size:12px;color:#884EA0">Nada comprometido: no hay pedidos pendientes.</p>';
 }
 
-// En PC angosta el panel violeta vive plegado: el botón 🟣 lo muestra.
-function toggleCompPanel() {
-  document.getElementById('compPanel').classList.toggle('open');
-}
-
 // ═══════════════════════════════════════════════════════════════
 //  DESPACHAR VARIOS A LA VEZ
 //  Antes había que abrir cada pedido y tocar "Marcar Despachado" uno por
@@ -5007,8 +4954,6 @@ function entrarDespacho() {
   despActivo = true;
   despSel = [];
   document.body.classList.add('modo-desp');
-  // Los programados plegados serían pendientes que no se pueden tildar.
-  showProgramados = true;
   renderPedidos();
 }
 
@@ -5394,11 +5339,6 @@ function restorePedidoUi(id) {
     })
     .withFailureHandler(e => { toast('Error: ' + e.message); reload(); })
     .restorePedido(id);
-}
-
-function toggleProgramados() {
-  showProgramados = !showProgramados;
-  renderPedidos();
 }
 
 function toggleDespachados() {
@@ -6593,14 +6533,14 @@ function abrirInstalar() {
 </script>
 <script src="whatsapp-temas.js"></script>
 <script src="whatsapp-agenda.js"></script>
-<script src="whatsapp-inbox.js?v=250"></script>
+<script src="whatsapp-inbox.js?v=limpieza2112"></script>
 <script src="whatsapp-client-review.js"></script>
 <script src="whatsapp-carga.js"></script>
 <script src="whatsapp-fotos.js"></script>
 <script src="whatsapp-oportunidades.js"></script>
 <script src="whatsapp-precios.js?v=196"></script>
 <script src="precios-mensaje.js?v=197"></script>
-<script src="stock.js?v=250"></script>
+<script src="stock.js?v=limpieza2112"></script>
 <script src="bitacora-asistencia.js?v=190"></script>
 <script src="bitacora.js?v=250"></script>
 <script src="proveedores-calendario.js?v=211226q"></script>
@@ -6627,14 +6567,14 @@ function abrirInstalar() {
 <script src="comprobantes.js?v=3143166"></script>
 <script src="reparto-fotos.js?v=165"></script>
 <script src="retiros-express.js?v=18145"></script>
-<script src="armado-pedido.js?v=18140"></script>
-<script src="reparto-control.js?v=18140"></script>
-<script src="reparto-mapa.js?v=211226m"></script>
+<script src="armado-pedido.js?v=limpieza2112"></script>
+<script src="reparto-control.js?v=limpieza2112"></script>
+<script src="reparto-mapa.js?v=limpieza2112"></script>
 <script src="ubicacion-cliente.js?v=242"></script>
 <script src="direcciones-pedido.js?v=211226b"></script>
 <script src="ruta-repartidor.js?v=252"></script>
 <link rel="stylesheet" href="viajes.css?v=211226m">
-<script src="viajes.js?v=211226q"></script>
+<script src="viajes.js?v=limpieza2112"></script>
 <script src="reparto-vivo.js?v=211226b"></script>
 <script src="navegacion.js?v=modulos1"></script>
 <script src="camara-entrada.js?v=245"></script>

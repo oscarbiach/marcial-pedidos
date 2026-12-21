@@ -18,7 +18,6 @@
     return fotosDe(row(it),sub).map((path,i)=>{const url=S.fotos.get(path)?.url;return `<div class="ap-photo-tile">${url?`<button class="ap-photo-preview" data-ap="${sub?'ver-foto-sub':'ver-foto'}" data-i="${it.id}" data-path="${esc(path)}" aria-label="Ver foto ${i+1} de ${esc(sub?'sustituto':it.prod)}"><img src="${esc(url)}" alt="Foto ${i+1}"></button>`:'<span>Foto no disponible</span>'}<button class="ap-photo-remove" data-ap="${sub?'quitar-foto-sub':'quitar-foto'}" data-i="${it.id}" data-path="${esc(path)}" aria-label="Eliminar foto ${i+1}${sub?' del sustituto':''}">✕</button></div>`;}).join('');
   }
   const row = it => S.items.get(it.id) || {};
-  const pesa = it => !!S.productos.get(it.prod)?.se_pesa;
   const editable = () => S.ready && S.p?.estado === 'Pendiente' && !S.p.retiro;
   const editando = () => !!document.querySelector('#vj-numpad[open][data-owner="ap-raiz"]') || $('ap-raiz')?.contains(document.activeElement) && document.activeElement.matches('input:not([type="file"])');
   function listo(it) {

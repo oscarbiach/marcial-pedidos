@@ -8,10 +8,10 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-modulos2-calfilas-211226q-viajes-211226p-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1-pt2112p';
+const CACHE = 'dm-marcial-pedidos-211226-v1';
 
 const SHELL = [
-  './viajes.js?v=211226q', './viajes.css?v=211226m',
+  './viajes.js?v=limpieza2112', './viajes.css?v=211226m',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=3143166',
   './comprobantes.css?v=3143163',
@@ -50,9 +50,9 @@ const SHELL = [
   './seguimiento-datos.js',
   './seguimiento-contexto.js?v=155',
   './guia-seguimiento.html',
-  './seguimiento-clientes-ui.js?v=211226b',
+  './seguimiento-clientes-ui.js?v=limpieza2112',
   './seguimiento-clientes.css?v=155',
-  './whatsapp-inbox.js?v=250',
+  './whatsapp-inbox.js?v=limpieza2112',
   './whatsapp-client-review.js',
   './whatsapp-agenda.js',
   './whatsapp-inbox.css?v=195',
@@ -61,7 +61,7 @@ const SHELL = [
   './whatsapp-fotos.js',
   './whatsapp-oportunidades.js',
   './whatsapp-precios.js?v=196',
-  './stock.js?v=250',
+  './stock.js?v=limpieza2112',
   './stock.css',
   './bitacora-asistencia.js?v=190',
   './bitacora.js?v=250',
@@ -75,7 +75,7 @@ const SHELL = [
   './preparacion.js?v=207',
   './preparacion.css',
   './reparto-vivo.js?v=211226b',
-  './reparto-mapa.js?v=211226m',
+  './reparto-mapa.js?v=limpieza2112',
   './ubicacion-cliente.js?v=242',
   './ubicacion-cliente.css?v=242',
   './direcciones-pedido.js?v=211226b',
@@ -104,18 +104,18 @@ const SHELL = [
   './administracion-vista.css?v=tar271',
   './reparto-fotos.js?v=165',
   './reparto-fotos.css?v=165',
-  './armado-pedido.js?v=18140',
+  './armado-pedido.js?v=limpieza2112',
   './peso-fuentes.js?v=117',
   './balanza.js?v=117',
   './armado-pedido.css?v=165',
-  './reparto-control.js?v=18140',
+  './reparto-control.js?v=limpieza2112',
   './reparto-control.css?v=241',
   './cargar-pedido.css?v=174',
   './cargar-pedido.js?v=186',
   './pretoma-viva.css?v=2112p',
   './pretoma-viva.js?v=2112p',
   './calendario.css?v=211226q',
-  './calendario.js?v=211226q',
+  './calendario.js?v=limpieza2112',
   './pantallas-compactas.css?v=210',
   './navegacion.js?v=modulos1',
   './marca/iconos.svg?v=170',
@@ -153,13 +153,17 @@ self.addEventListener('install', e => {
   );
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
+async function activar() {
+  // GitHub Pages comparte origen con otras aplicaciones. Solo retirar
+  // versiones que tengan el index de este proyecto dentro de su caché.
+  const index = new URL('index.html', self.registration.scope).href;
+  for (const nombre of await caches.keys()) {
+    if (nombre === CACHE || !nombre.startsWith('dm-')) continue;
+    if (await caches.match(index, { cacheName: nombre })) await caches.delete(nombre);
+  }
+  await self.clients.claim();
+}
+self.addEventListener('activate', e => e.waitUntil(activar()));
 
 self.addEventListener('fetch', e => {
   const req = e.request;
@@ -181,11 +185,11 @@ self.addEventListener('fetch', e => {
           }
           return res;
         })
-        .catch(() => caches.match(pagina))
+        .catch(() => caches.match(pagina, { cacheName: CACHE }))
     );
     return;
   }
 
   // Iconos y manifest: del cache, y si no están, a la red.
-  e.respondWith(caches.match(req).then(hit => hit || fetch(req)));
+  e.respondWith(caches.match(req, { cacheName: CACHE }).then(hit => hit || fetch(req)));
 });
