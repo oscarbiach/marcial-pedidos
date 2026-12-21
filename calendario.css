@@ -175,8 +175,7 @@ body.arrastrando-pedido .cal-sinfecha-libre {display:block;padding:10px;border:1
  color:#102842;padding:0 42px 0 46px;font:500 16px var(--m-fuente,system-ui);box-shadow:none
 }
 #pedidosMain .pedidos-top .search-input:focus{border-color:#80b0da;box-shadow:0 0 0 3px #deecfb}
-#pedidosMain .entrega-switch{gap:5px;padding:0;background:transparent;flex-wrap:wrap}
-#pedidosMain .pedidos-top>button,#pedidosMain .entrega-switch button,#pedidosMain .cal-vistas button{
+#pedidosMain .pedidos-top>button,#pedidosMain .cal-vistas button{
  border:1px solid #ced9e3;background:white;color:#15344e;border-radius:10px;min-height:43px;
  padding:8px 12px;font:600 14px/1.25 var(--m-fuente,system-ui);box-shadow:none;white-space:nowrap;
  transition:background-color .18s,border-color .18s
@@ -184,20 +183,17 @@ body.arrastrando-pedido .cal-sinfecha-libre {display:block;padding:10px;border:1
 #pedidosMain .cal-vistas{padding:0;border:none;background:none;gap:5px}
 #pedidosMain .pedidos-top button:not(:disabled):hover,#pedidosMain .cal-vistas button:hover{background:#f1f6fc;border-color:#afc8df}
 #pedidosMain :is(.pedidos-top,.cal-vistas) button[aria-pressed=true]{background:#e8f2ff;border-color:#d0e2fa;color:#10467a}
-#pedidosMain .entrega-switch button span{background:#edf2f7;color:inherit}
-#pedidosMain .entrega-switch button[aria-pressed=true] span{background:white}
 #pedidosMain .cal-turno>h4[data-pliegue]{cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation;width:100%;box-sizing:border-box}
 #pedidosMain .cal-turno>h4[data-pliegue]:focus-visible{outline:2px solid #286cad;outline-offset:1px}
 #pedidosMain .cal-plegado>h4{margin-bottom:0}
 #pedidosMain .cal-plegado>.cal-pedido{display:none}
 @media(max-width:767px){
  #pedidosMain .pedidos-top{gap:6px;padding:9px!important}
- #pedidosMain .entrega-switch{width:100%;gap:4px}
- #pedidosMain .pedidos-top>button,#pedidosMain .entrega-switch button{flex:1 1 auto;width:auto;padding:8px 6px;font-size:13px}
+ #pedidosMain .pedidos-top>button{flex:1 1 auto;width:auto;padding:8px 6px;font-size:13px}
 }
 
 /* Pedidos · barra, calendario y renglones */
-#pedidosMain .pedidos-top :is(#retiroToggle,#entregaSwitch,#planPedidos){display:none!important}
+#pedidosMain .pedidos-top #planPedidos{display:none!important}
 #pedidosMain .pedidos-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,40%) minmax(0,1fr);gap:10px;margin-bottom:0}
 #pedidosMain .pedidos-top .cal-vistas{justify-self:start;grid-column:1}
 #pedidosMain .pedidos-top .pedido-search{grid-column:2;width:100%}
