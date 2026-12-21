@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.8.2
+// @version      2.8.3
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -1165,7 +1165,7 @@ async function transfer(task){
  const box=document.createElement('div');
  box.style.cssText='position:fixed;top:12px;right:18px;z-index:2147483645;width:320px;max-width:90vw';
  const root=box.attachShadow({mode:'open'});
- root.innerHTML='<style>:host{font:13px system-ui;color:#153059}@media print{:host{display:none!important}}section{background:white;border-radius:12px;box-shadow:0 5px 20px #1233;border:1px solid #abc;padding:12px;max-height:30vh;overflow:auto}button{float:right;cursor:pointer}p{margin:6px 0}</style><section><button type="button">Detener</button><strong>'+esc(task.label)+'</strong><p></p><div>'+task.lines.map(l=>'<p>'+esc(l.qty+' '+l.unit+' · '+l.name)+' <b>'+esc(l.note)+'</b></p>').join('')+'</div></section>';
+ root.innerHTML='<style>:host{font:13px system-ui;color:#153059}@media print{:host{display:none!important}}section{background:white;border-radius:12px;box-shadow:0 5px 20px #1233;border:1px solid #abc;padding:12px;max-height:30vh;overflow:auto}button{float:right;cursor:pointer}p{margin:6px 0}</style><section><button type="button">Detener</button><strong>'+esc(task.label)+'</strong><p></p><div>'+task.lines.map(l=>'<p>'+esc(String(l.qty).replace('.',',')+' · '+l.name)+' <b>'+esc(l.note)+'</b></p>').join('')+'</div></section>';
  document.body.append(box);
  let stop=false,stage='Abriendo Ventas',scan=false;
  const report=s=>{root.querySelector('p').textContent=s};
@@ -1545,12 +1545,22 @@ async function transfer(task){
    unchanged();
    if(!found.isConnected||field!==product()||C.norm(field.value)!==C.norm(line.query))throw Error('Cambió la búsqueda de productos.');
    tap(found.closest('[role=option],.dx-list-item')||found);
+   // En edición Dubix sustituye el código y la cantidad por campos.
+   const codeLabel=C.norm(line.code.replace(/^@/,''));
+   const codeField=()=>[...document.querySelectorAll('input')].find(e=>e!==product()&&C.norm(e.value)===codeLabel&&visible(e));
+   const finishEdit=async()=>{
+    formGuard();
+    const heading=exactText('General').find(e=>!e.closest('button,a,[role=button],label')&&C.norm(e.innerText)==='GENERAL');
+    if(heading)tap(heading);
+    await pause(350);
+   };
    step('Verificando '+line.code);
    let row;
    for(let n=0;n<34;n++){
     if(!sameCustomer())throw Error('Cambió el cliente.');
     row=findRows().find(r=>r.code===line.code);
     if(row)break;
+    if(n===4&&codeField())await finishEdit();
     await pause(150);
    }
    if(!row){
@@ -1597,25 +1607,47 @@ async function transfer(task){
    if(row.qty!==line.amount){
     step('Cargando cantidad de '+line.name);
     if(!q)throw Error(stage);
-    const {top:rowTop,left:rowLeft}=q.getBoundingClientRect();tap(q);await pause(350);
+    const pos=q.getBoundingClientRect(),rowTop=pos.top,rowLeft=pos.left+(pos.width||0)/2;
+    tap(q);await pause(350);
     const active=await until(()=>{
      const candidates=[...document.querySelectorAll('input')].filter(e=>visible(e)&&(e.inputMode==='decimal'||e.inputMode==='numeric'||e.role==='spinbutton'||e.getAttribute('role')==='spinbutton'||e.type==='number')&&Math.abs(e.getBoundingClientRect().top-rowTop)<50&&Math.abs(e.getBoundingClientRect().left-rowLeft)<140&&C.num(e.value)===row.qty);
-     return candidates.length===1&&candidates[0];
+     const aligned=candidates.filter(e=>{
+      const r=e.getBoundingClientRect();
+      return rowLeft>=r.left-10&&rowLeft<=r.left+(r.width||0)+10;
+     });
+     return aligned.length===1?aligned[0]:candidates.length===1&&candidates[0];
     },2500);
     // Durante la edición, la cantidad deja de ser texto y el subtotal puede ser transitorio.
     formGuard();
-    if(!active.isConnected||active.disabled||active.readOnly||!row.el.isConnected||
-       !row.el.contains(active)||!C.norm(row.el.innerText).includes(C.norm(line.code.replace(/^@/,''))))throw Error('No se confirmó el editor de cantidad.');
+    const codeInput=codeField();
+    let sameRow=row.el.isConnected&&row.el.contains(active)&&C.norm(row.el.innerText).includes(codeLabel);
+    if(codeInput){
+     sameRow=false;
+     for(let p=active.parentElement;p&&p!==document.body;p=p.parentElement){
+      if(!p.contains(codeInput))continue;
+      const nums=[...p.querySelectorAll('input')].filter(e=>visible(e)&&(e.type==='number'||e.getAttribute('role')==='spinbutton'||e.inputMode==='decimal'||e.inputMode==='numeric'));
+      sameRow=nums[0]===active&&Math.abs(codeInput.getBoundingClientRect().top-active.getBoundingClientRect().top)<35;
+      break;
+     }
+    }
+    if(!active.isConnected||active.disabled||active.readOnly||!sameRow)throw Error('No se confirmó el editor de cantidad.');
     type(active,String(line.amount).replace('.',active.type==='number'?'.':','));await pause(300);
     formGuard();
     if(active.isConnected){active.dispatchEvent(new Event('change',{bubbles:true}));active.blur()}
-    await pause(600);
+    await pause(180);
+    if(codeField()||active.isConnected&&visible(active)&&active.parentElement)await finishEdit();
+    await pause(420);
    }
    step('Verificando cantidad de '+line.name);
    await until(()=>getOrder()?.rows.some(r=>r.code===line.code&&Math.abs(r.qty-line.amount)<0.00001),4000);
    }catch(e){
+    if(codeField())await finishEdit();
     await settled();const actual=added();
     if(!actual||product()?.value.trim()||document.activeElement?.matches('input[type=number],[role=spinbutton]'))throw e;
+    if(/^(kg|kgs|kilos?|kilogramos?)$/i.test(line.unit)&&Math.abs(actual.qty-line.amount)<0.00501&&Math.abs(actual.qty-line.amount)>0.00001){
+     line.reviewMessage=line.name+' · Dubix muestra '+String(actual.qty).replace('.',',')+' kg. Ingresado '+String(line.amount).replace('.',',')+' kg. Revisá el redondeo.';
+     return;
+    }
     line.reviewMessage='Revisión manual · '+line.code+' '+line.name+' ya está en el detalle. '+e.message+' Verificá el valor antes de emitir.';
    }
    added();
