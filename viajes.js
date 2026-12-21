@@ -220,104 +220,25 @@
 (() => {
   'use strict';
 
-  const escape = v => String(v ?? '').replace(/[&<>"']/g, c => ({
-    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-  })[c]);
-  const stamp = v => {
-    if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(v)) return null;
-    const n = Date.parse(v);
-    return Number.isFinite(n) ? n : null;
-  };
-  const span = (a, b) => a != null && b != null && b >= a ? b - a : null;
-  function mean(values) {
-    const valid = values.filter(Number.isFinite);
-    return valid.length ? valid.reduce((a,b) => a+b, 0) / valid.length : null;
-  }
-  function time(ms) {
-    if (!Number.isFinite(ms)) return '—';
-    if (ms > 0 && ms < 1000) return '&lt;1 s';
-    const s = Math.round(ms / 1000), minutes = Math.floor(s / 60);
-    const pad = n => String(n).padStart(2, '0');
-    if (minutes >= 60) return Math.floor(minutes / 60) + ' h ' + pad(minutes % 60) + ' min';
-    return minutes ? minutes + ' min ' + pad(s % 60) + ' s' : s + ' s';
-  }
   const icon = path => '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>';
   const flag = icon('M4 22V4c6-6 10 5 16-1v12c-6 6-10-5-16 1');
-  const clock = icon('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2');
-  const back = icon('m8 4-5 5 5 5M3 9h13a5 5 0 0 1 0 10h-4');
-
-  // Maximum four bars on the phone. For long routes, group adjacent segments
-  // and show their means. A missing timestamp never becomes a zero interval.
-  function chart(rows, hasIntervals) {
-    const values = rows.filter(r => Number.isFinite(r.value));
-    if (!values.length) return '<div class="rr-no-data">Sin horarios suficientes para el gráfico</div>';
-    const avg = mean(values.map(r => r.value));
-    const count = Math.min(4, rows.length);
-    const blocks = Array.from({length:count}, (_,i) => {
-      const part = rows.slice(Math.floor(i * rows.length / count), Math.floor((i+1) * rows.length / count));
-      return {
-        label:part.length === 1 ? part[0].label : part[0].start + ' → ' + part[part.length-1].end,
-        value:mean(part.map(r => r.value)),
-        info:part.map(r => escape(r.info) + ' · ' + time(r.value)).join(' / ')
-      };
-    });
-    const max = Math.max(1,...blocks.map(r => r.value ?? 0));
-    const heading = hasIntervals ? (rows.length > 4 ? 'Promedios por tramo' : 'Entre entregas') : 'Tiempos de la ruta';
-    const average = hasIntervals ? '<span>Media · '+time(avg)+'</span>' : '';
-    return '<div class="rr-chart"><div class="rr-heading"><b>'+heading+'</b>'+average+'</div>'+
-      blocks.map((r,i) => '<div class="rr-row" title="'+r.info+'" aria-label="'+r.info+'" role="img">'+
-        '<span>'+r.label+'</span><div class="rr-track"><div style="--rr-delay:'+i*70+'ms;width:'+((r.value ?? 0)/max*100).toFixed(3)+'%"></div></div><b>'+time(r.value)+'</b></div>').join('')+
-      '</div>';
-  }
-
   function html(h = {}) {
-    const start = stamp(h.salida), finish = stamp(h.finalizado_en);
-    // Office closure may happen much later. Do not use it for route duration.
-    const inRoute = raw => {
-      const t = stamp(raw);
-      return t == null || (start != null && t < start) || (finish != null && t > finish) ? null : t;
-    };
-    const returning = inRoute(h.retorno_en);
-    const stops = (Array.isArray(h.paradas) ? h.paradas : []).map((p,i) => {
-      const arrival = inRoute(p.llegada), end = inRoute(p.entrega_en);
-      return {n:i+1, name:p.cliente || 'Parada '+(i+1), result:p.resultado, arrival,
-        end:arrival != null && end != null && end < arrival ? null : end };
-    });
+    const stops = (Array.isArray(h.paradas) ? h.paradas : []).map(p=>({result:p.resultado}));
     const full = stops.filter(s => s.result === 'Entregado').length;
     const partial = stops.filter(s => s.result === 'Parcial').length;
     const failed = stops.filter(s => s.result === 'No entregado').length;
     const ratio = stops.length ? full/stops.length : 0;
-    const visits = stops.map(s => span(s.arrival,s.end));
-    const depot = span(returning,finish), atencion = visits.length && visits.every(Number.isFinite) ? visits.reduce((a,b)=>a+b,0) : null;
-    const deliveries = stops.filter(s => ['Entregado','Parcial'].includes(s.result));
-    // Time between consecutive drop-offs includes the next client's service.
-    const intervals = deliveries.slice(1).map((s,i) => {
-      const prev = deliveries[i];
-      return {label:prev.n+' → '+s.n, start:prev.n, end:s.n, info:prev.name+' → '+s.name, value:span(prev.end,s.end)};
-    });
-    const stages = [
-      {label:'Ida',info:'Salida hasta la primera llegada',value:span(start,stops[0]?.arrival)},
-      {label:'Atención',info:'Tiempo registrado en los domicilios',value:visits.length && visits.every(Number.isFinite) ? visits.reduce((a,b)=>a+b,0) : null},
-      {label:'Regreso',info:'Vuelta al depósito',value:depot}
-    ];
-    if(depot==null)stages.pop();
-    const showIntervals = intervals.some(r => r.value != null);
     const title = h.estado === 'Rendido' ? 'Rendición cerrada' : 'Reparto finalizado';
     const issues = [partial ? partial+(partial === 1 ? ' parcial' : ' parciales') : '',failed ? failed+' sin entregar' : ''].filter(Boolean).join(' · ');
-    const metric = (symbol,label,value) => '<div class="rr-metric"><span>'+symbol+label+'</span><b>'+time(value)+'</b></div>';
     return '<div class="rr-stats" role="region" aria-label="Resumen del reparto">'+
-      '<div class="rr-banner"><div class="rr-summary">'+
+      '<div class="rr-banner" style="grid-column:1/-1"><div class="rr-summary">'+
       '<div class="rr-title" role="heading" aria-level="2">'+flag+title+'</div>'+
-      '<div class="rr-time">'+time(span(start,finish))+'</div>'+
-      '<div class="rr-total">Tiempo total</div>'+
       (issues ? '<div class="rr-issues">'+issues+'</div>' : '')+
       '</div><div class="rr-ring" role="img" aria-label="'+full+' de '+stops.length+' entregas completas">'+
       '<svg viewBox="0 0 112 112" fill="none" stroke-width="8" aria-hidden="true">'+
       '<circle cx="56" cy="56" r="50" stroke="#ffffff2e"/>'+
       '<circle class="rr-progress" cx="56" cy="56" r="50" stroke="#63f1c2" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="'+(100-100*ratio).toFixed(4)+'"/></svg>'+
-      '<b>'+full+'/'+stops.length+'</b><span>Completas</span></div></div>'+
-      '<div class="rr-metrics">'+metric(clock,'Por parada',mean(visits))+(depot==null?metric(flag,'Atención total',atencion):metric(back,'Regreso',depot))+'</div>'+
-      chart(showIntervals ? intervals : stages,showIntervals)+'</div>';
+      '<b>'+full+'/'+stops.length+'</b><span>Completas</span></div></div></div>';
   }
 
   window.ResumenReparto = Object.freeze({ html });
@@ -1722,7 +1643,7 @@ function rendicion(ps){
  const totales=tipos.map(([t,f])=>{const arr=ps.filter(f);return arr.length?'<div class="dinero">'+t+' · '+arr.length+(efectivoDe(arr)>0?'<b>'+cash(efectivoDe(arr))+' en efectivo</b>':'')+'</div>':''}).join('');
  const caja='<section class="caja cuenta"><h2>'+(fin?'Rendición cerrada':'Rendición')+'</h2>'+
  '<div class="suma">'+(fin?'Efectivo rendido':'Efectivo esperado')+'<b>'+cash(efectivo)+'</b></div>'+totales+
- (fin?act('recibo','Ver estadísticas','flag'):!lista.oficina?'':(faltan?'<p class="vj-warn">Por revisar · '+faltan+'</p>':'')+
+ (fin?act('recibo','Ver resumen','flag'):!lista.oficina?'':(faltan?'<p class="vj-warn">Por revisar · '+faltan+'</p>':'')+
  (efectivo>0?'<label>Efectivo contado<input inputmode="decimal" id="vj-efectivo" placeholder="$ 0"></label><div id="vj-saldo" aria-live="polite"></div>':'<input type="hidden" id="vj-efectivo" value="0">')+
  '<div id="vj-cierre">'+act('rendir','Finalizar rendición','check').replace('<button','<button '+(faltan||efectivo>0?'disabled':''))+'</div>')+'</section>';
  return '<div class="rendir">'+cols('<div class="vj-sticky">'+caja+'</div>','<h3>Entregas · '+ps.length+'</h3>'+ps.map(p=>ticket(p,fin)).join(''))+'</div>'
