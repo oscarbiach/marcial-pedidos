@@ -136,7 +136,7 @@ function validLines(x){
 function draw(){
  if(trash&&!cards.some(x=>x.papelera))trash=false
  const list=cards.filter(x=>!!x.papelera===trash)
- bin.hidden=!cards.length
+ bin.hidden=!cards.length||cards.every(x=>x.soloLectura)
  bin.querySelector('span').textContent=trash?'Volver':String(cards.filter(x=>x.papelera).length||'')
  bin.classList.toggle('opened',trash)
  ring.classList.toggle('ptr-trash-mode',trash);binState()
@@ -145,9 +145,9 @@ function draw(){
  const scroll=[...rail.children].map(el=>el.scrollTop)
   rail.innerHTML=batch.map(x=>{
   const lines=validLines(x),rows=lines.map(l=>match(x,l))
-  const tag=moving.has(x.id)?'Actualizando…':trash?(x.conciliado?'Ya cargado · Restaurar':'Restaurar'):x.id===chosen?.id?'En carga':x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':rows.some(r=>r.review)?'Revisar':'Identificado'
+  const tag=x.soloLectura?"Solo lectura":moving.has(x.id)?'Actualizando…':trash?(x.conciliado?'Ya cargado · Restaurar':'Restaurar'):x.id===chosen?.id?'En carga':x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':rows.some(r=>r.review)?'Revisar':'Identificado'
   const brief=lines.map((l,i)=>l.producto||l.literal?[l.cantidad,rows[i].box?(rows[i].qty===1?'caja':'cajas'):l.unidad,rows[i].prod].filter(Boolean).join(' '):'').filter(Boolean).join(' · ')||'Revisar productos'
-  return '<button type="button" class="ptr-card" '+(x.ocupado||moving.has(x.id)?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
+  return '<button type="button" class="ptr-card" '+((x.ocupado&&!x.soloLectura)||moving.has(x.id)?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
  }).join('')
  svg.innerHTML='<line/><circle r="2.3"/>'.repeat(batch.length)
  ;[...rail.children].forEach((btn,i)=>bindCard(btn,batch[i]))
@@ -419,7 +419,7 @@ wipe.onclick=()=>{
 }
 let preview=null
 function inspectOrder(x,btn){
- if(preview||busy||writing||!visible()||x.ocupado)return
+ if(preview||busy||writing||!visible()||(x.ocupado&&!x.soloLectura))return
  const who=state.who,from=btn.getBoundingClientRect(),d=document.createElement('dialog')
  const date=dateOf(x.entrega,x.dia)
  const info=[x.retiro?'Retiro':'',date?date.split('-').reverse().join('/'):x.entrega,x.horario,x.direccion,x.observacion].filter(Boolean)
@@ -431,9 +431,10 @@ function inspectOrder(x,btn){
  }).join('')
  d.className='ptr-view';d.setAttribute('aria-labelledby','ptr-name')
  const names=[x.agenda&&x.agenda!==x.nombre?'Agenda · '+x.agenda:'',x.perfil&&x.perfil!==x.nombre&&x.perfil!==x.agenda?'Perfil · '+x.perfil:''].filter(Boolean)
- const status=x.sinCliente?'<button type="button" class="pv-assign" disabled>Asignar cliente</button>':'<small>'+esc(btn.querySelector('em')?.textContent)+'</small>'
+ const status=x.soloLectura?'<small>Solo lectura</small>':x.sinCliente?'<button type="button" class="pv-assign" disabled>Asignar cliente</button>':'<small>'+esc(btn.querySelector('em')?.textContent)+'</small>'
  d.innerHTML='<article><header><div class="pv-meta">'+status+'<time>'+esc(x.hora)+'</time></div><h2 id="ptr-name">'+esc(x.nombre)+'</h2>'+names.map(n=>'<div style="font-size:12px;color:#526980;margin-top:4px">'+esc(n)+'</div>').join('')+'<button class="pv-close" type="button" aria-label="Cerrar" autofocus>×</button></header><section><div class="pv-link" hidden></div><ul>'+lines+'</ul>'+(info.length?'<p>'+info.map(esc).join(' · ')+'</p>':'')+'</section><footer><button type="button" class="pv-trash" title="Mover a la papelera" aria-label="Mover pretoma a la papelera"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg></button><button type="button">APLICAR</button></footer></article>'
  const close=d.querySelector('.pv-close'),[remove,apply]=d.querySelectorAll('footer button'),sheet=d.firstElementChild
+ if(x.soloLectura)d.querySelector('footer').remove()
  let ending=false,linking=false
  function finish(){
   if(preview!==finish)return
@@ -509,6 +510,10 @@ function bindCard(btn,x){
  btn.title=trash?'Restaurar pedido':'Ver pedido'
  btn.draggable=false
  if(!trash)btn.setAttribute('aria-haspopup','dialog')
+ if(x.soloLectura){
+  btn.onclick=()=>inspectOrder(x,btn)
+  return
+ }
  btn.oncontextmenu=e=>{e.preventDefault();if(e.shiftKey&&!busy&&!writing&&!trash&&visible()&&confirm('¿Ignorar este contacto y retirar sus pendientes?'))action(x,'ignorar').then(refresh).catch(()=>toast('No se pudo ignorar.'))}
  btn.onclick=()=>{if(!busy&&!writing&&visible()){if(trash)discard(x,true);else inspectOrder(x,btn)}}
 }
