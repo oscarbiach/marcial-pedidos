@@ -2501,7 +2501,7 @@ test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus s
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('Pago en el detalle de reparto y botón centrado de retiro con respuesta inmediata',async({browser})=>{
+test('Pago en el detalle de reparto y retiro con respuesta inmediata, reintento y sin duplicados',async({browser})=>{
  const s=await setup(browser);
  try{
   s.db.pedidos[1].fecha_entrega=null;
@@ -2523,33 +2523,20 @@ test('Pago en el detalle de reparto y botón centrado de retiro con respuesta in
   await expect.poll(()=>s.db.pedidos[4].pago_confirmado).toBe(true);
   expect(s.db.pedidos[4].estado).toBe('Despachado');
   await pc.evaluate(()=>closeModal('detailModal'));
-  const centrado=async(card)=>{
-   const boton=card.locator('.pago-pedido'),caja=await card.boundingBox(),b=await boton.boundingBox();
-   expect(Math.abs(caja.x+caja.width/2-b.x-b.width/2)).toBeLessThan(2);
-   if(await boton.getAttribute('aria-pressed')==='false'){
-    const icono=boton.locator('.pago-moneda');
-    await expect(icono).toHaveCSS('color','rgb(170, 48, 48)');
-    const signo=await icono.locator('path').boundingBox();
-    expect(Math.abs(signo.x+signo.width/2-b.x-b.width/2)).toBeLessThan(1);
-    expect(Math.abs(signo.y+signo.height/2-b.y-b.height/2)).toBeLessThan(1);
-   }else{
-    await expect(boton).toHaveCSS('background-color','rgb(23, 103, 78)');
-    await expect(boton.locator('.pago-confirmado')).toHaveCSS('color','rgb(255, 255, 255)');
-   }
-  };
-  await centrado(lista.locator('.cal-dia [data-pid="p3"]'));
-  await centrado(lista.locator('.cal-pendiente[data-pid="p6"]'));
+  await expect(lista.locator('[data-pid="p3"],[data-pid="p6"]')).toHaveCount(2);
+  await expect(lista.locator('.pago-pedido')).toHaveCount(0);
 
   const movil=await s.open('Thiago',{width:390,height:844});await irAPedidos(movil,s);
-  const card=movil.locator('.cal-dia [data-pid="p3"]'),boton=card.locator('.pago-pedido');
+  const card=movil.locator('.cal-dia [data-pid="p3"]'),boton=movil.locator('#detailModal [data-pago-pedido="p3"]');
   const reparto=movil.locator('.cal-dia [data-pid="p1"]');
   await expect(reparto.locator('.pago-pedido')).toHaveCount(0);
-  await reparto.locator('.blk-cliente').click();
+  await reparto.locator('.blk-cliente,.oc-main').click();
   await expect(movil.locator('#detailModal [data-pago-pedido="p1"]')).toHaveAttribute('aria-pressed','true');
   await movil.evaluate(()=>closeModal('detailModal'));
+  await card.locator('.blk-cliente,.oc-main').click();
   await expect(boton.locator('.pago-moneda')).toBeVisible();
   await expect(boton.locator('.pago-confirmado')).toBeHidden();
-  await centrado(card);
+  await expect(boton.locator('.pago-moneda')).toHaveCSS('color','rgb(170, 48, 48)');
   await movil.evaluate(()=>{
    const db=window.__db;window.escriturasPago=0;
    window.__db=q=>{
@@ -2559,21 +2546,20 @@ test('Pago en el detalle de reparto y botón centrado de retiro con respuesta in
    };
   });
   await boton.click();await expect(boton.locator('.pago-confirmado')).toBeVisible();
-  await expect(boton).toHaveAttribute('aria-busy','true');await centrado(card);
-  await expect(movil.locator('#detailModal')).not.toHaveClass(/open/);
+  await expect(boton).toHaveAttribute('aria-busy','true');
+  await expect(boton).toHaveCSS('background-color','rgb(23, 103, 78)');
   await boton.dispatchEvent('click');
   expect(await movil.evaluate(()=>window.escriturasPago)).toBe(1);
-  await movil.evaluate(()=>renderListaPedidos());await expect(boton).toHaveAttribute('aria-pressed','true');
-  await card.locator('.blk-cliente').click();
-  const detalle=movil.locator('#detailModal [data-pago-pedido="p3"]');
-  await expect(detalle).toHaveAttribute('aria-pressed','true');
-  await movil.evaluate(()=>window.resolverPago(true));await expect(detalle).toBeEnabled();
+  await movil.evaluate(()=>{closeModal('detailModal');renderListaPedidos();});
+  await card.locator('.blk-cliente,.oc-main').click();
+  await expect(boton).toHaveAttribute('aria-pressed','true');
+  await movil.evaluate(()=>window.resolverPago(true));await expect(boton).toBeEnabled();
   expect(s.db.pedidos[2].pago_confirmado).toBe(true);
-  await detalle.click();await expect(detalle).toHaveAttribute('aria-pressed','false');
+  await boton.click();await expect(boton).toHaveAttribute('aria-pressed','false');
   await movil.evaluate(()=>window.resolverPago(false));
   await expect(movil.locator('#toast')).toContainText('No se pudo guardar el pago');
-  await expect(detalle).toHaveAttribute('aria-pressed','true');await expect(boton).toHaveAttribute('aria-pressed','true');
-  await detalle.click();await movil.evaluate(()=>window.resolverPago(true));
+  await expect(boton).toHaveAttribute('aria-pressed','true');
+  await boton.click();await movil.evaluate(()=>window.resolverPago(true));
   await expect.poll(()=>s.db.pedidos[2].pago_confirmado).toBe(false);
   await expect(boton).toHaveAttribute('aria-pressed','false');
   expect(s.errors).toEqual([]);
