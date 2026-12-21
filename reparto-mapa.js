@@ -23,8 +23,7 @@
   const S = { abierto: false, fecha: '', turno: 'todos', enReparto:false, paraHoy:true, minutosParada:5, pedidosMapa:new Map(), clientes: new Map(), candidatos:new Set(), pendientes: new Map(), entregados: new Map(), optimizando: false, anterior: null, paradas: [], guardado: [], version: 0,
     meta: null, cargando: false, guardando: false, aviso: null, conflicto: false, soloPendientes: false, ubicando: null,
     buscar: '', ruta: { key: '', modo: null }, generacion: 0, opener: null, drag: null };
-  let mapa, capa, linea, marcadores = new Map(), leaflet, trazoTimer, trazoCtrl, canalEntregas, relojEntregas;
-  let entregas=[];
+  let mapa, capa, marcadores = new Map(), leaflet, trazoTimer, trazoCtrl, canalEntregas, relojEntregas;
   function actualizarDatos(){
     if(S.abierto&&!S.cargando&&!S.guardando&&!S.drag&&!S.optimizando&&!S.aviso?.volver&&iguales(S.paradas,S.guardado))cargar();
   }
@@ -165,7 +164,7 @@
     S.abierto = false; S.ubicando = null; S.generacion++;
     revision++;clearTimeout(timerVivo);pines?.clearLayers();trazo?.([],[]);ultimaVista=elegida='';rutas=[];
     $('rm-raiz').dataset.ruta='';$('rm-raiz').querySelector('.rm-lista').replaceChildren();$('rm-raiz').querySelector('.rm-resumen').replaceChildren();
-    if(canalEntregas)sb.removeChannel(canalEntregas);canalEntregas=null;clearInterval(relojEntregas);entregas=[];
+    if(canalEntregas)sb.removeChannel(canalEntregas);canalEntregas=null;clearInterval(relojEntregas);
     clearTimeout(trazoTimer); trazoCtrl?.abort(); trazoCtrl = null; S.ruta = { key: '', modo: null };
     const r = $('rm-raiz'); if (r) r.hidden = true;
     if (S.opener?.isConnected) S.opener.focus({preventScroll:true});
@@ -300,7 +299,7 @@
 
   function clic(e) {
     const b = e.target.closest('[data-rm]'); if (!b || b.disabled) return;
-    const id = b.dataset.id, i = S.paradas.indexOf(id);
+    const id = b.dataset.id;
     switch (b.dataset.rm) {
       case 'cerrar': goTab(editor()?'reparto':'pedidos'); break;
 
@@ -318,7 +317,6 @@
   // ── Mapa ────────────────────────────────────────────────────────────
   // Un pedido pendiente manda sobre uno ya despachado del mismo cliente.
   const estadoCliente = id => S.pendientes.has(id) ? 'pendiente' : S.entregados.has(id) ? 'entregado' : 'libre';
-  const conPedido = id => S.pendientes.has(id) || S.entregados.has(id);
   function iconoMarcador(c) {
     return pinEstado(estadoCliente(c.id),S.paradas.indexOf(c.id)+1);
   }

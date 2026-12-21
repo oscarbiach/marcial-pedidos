@@ -112,7 +112,7 @@ const CalendarioPedidos=(()=>{
     else if(porDia && !pedidos.some(p=>p.fechaEntrega===seleccionado)){seleccionado=pedidos.find(p=>lunes(p.fechaEntrega)===semana).fechaEntrega;}
   }
   ultimaBusqueda=busqueda;
-  const domingo=sumarDias(semana,6),actual=semana===lunes(hoy),fechas=dias.map((_,i)=>sumarDias(semana,i));
+  const actual=semana===lunes(hoy),fechas=dias.map((_,i)=>sumarDias(semana,i));
   const sin=pedidos.filter(p=>!p.fechaEntrega)
    .sort((a,b)=>(a.fecha||'9999').localeCompare(b.fecha||'9999'));
   const grupos=fechas.map(fecha=>pedidos.filter(p=>p.fechaEntrega===fecha || (actual&&fecha===hoy&&p.fechaEntrega&&p.fechaEntrega<semana)));

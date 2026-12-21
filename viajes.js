@@ -254,7 +254,6 @@ const card=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
 const small=x=>'<small>'+esc(x)+'</small>';
 const line=t=>'<div class="vj-line">'+t+'</div>';
 const ref=id=>d.querySelector('#vj-'+id);
-const field=(id,ph,type='text')=>'<input id="vj-'+id+'" placeholder="'+esc(ph)+'" aria-label="'+esc(ph)+'" type="'+type+'">';
 const turno=p=>p.turno==='manana'?'Mañana':p.turno==='tarde'?'Tarde':'Sin turno';
 const title=p=>esc(p.cliente)+small([p.direccion,turno(p)].filter(Boolean).join(' · '));
 const unidad=(u,n)=>{
@@ -278,7 +277,7 @@ async function rpc(x){
  if(board&&data.plan&&Array.isArray(extras?.data))return {...data,libres:data.libres.concat(extras.data.filter(p=>!p.viaje&&demoLibre(p)))};
  return data
 }
-let vista='',editando=false,mapa=null,origen='',previa=false;
+let vista='',editando=false,mapa=null,origen='';
 function nombreRuta(w){
  if(esPC()){
   const hora=w.creado?new Date(w.creado).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Argentina/Buenos_Aires'}):'';
@@ -297,7 +296,6 @@ function nombreRuta(w){
  return w.nombre+(minuto?' · '+minuto:'')+sufijo
 }
 const label=w=>esc(nombreRuta(w));
-const driver=()=>!lista.plan&&!lista.oficina;
 const active=w=>!['Rendido','Cancelado'].includes(w.estado);
 const coord=p=>Array.isArray(p.geo)&&p.geo.length===2&&p.geo.every(Number.isFinite)&&Math.abs(p.geo[0])<=90&&Math.abs(p.geo[1])<=180&&p.geo.some(Boolean);
 const order=p=>p.pos?'<span class="n">'+p.pos+'</span> ':'';
@@ -307,7 +305,7 @@ const base=()=>lista.libres.filter(p=>(!p.prueba||demoLibre(p))&&(!h||!!p.prueba
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
 function close(){conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
-const demoDia=new URLSearchParams(location.search).get('demo')==='2112',demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
+const demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
 let abrirCircuito='', consultaCircuito=0;
 const esCircuito=w=>w?.prueba&&(w.id===demoId||w.nombre?.startsWith('CLIENTES · '))&&active(w);
 let muestras=[],titularDemo='';
@@ -341,7 +339,6 @@ function equipo(w=h){
  return 'pc'
 }
 const esTablet=()=>equipo()==='ipad',esPC=()=>equipo()==='pc',cel=()=>equipo()==='iphone';
-const trabajo=()=>!esPC();
 const accionRuta=w=>equipo(w)==='ipad'&&w.estado!=='Preparando'?(w.finalizado_en?'Finalizado':'En el celular'):equipo(w)==='iphone'&&w.estado==='Preparando'?'Esperando salida':w.estado==='Regreso'?(w.finalizado_en?(equipo(w)==='pc'&&lista.oficina?'Rendir':'Resumen'):w.retorno_en?'Volviendo':equipo(w)==='iphone'?'Finalizar reparto':'Fin de paradas'):w.estado==='En la calle'?(equipo(w)==='iphone'?'Continuar':'Ver avance'):equipo(w)==='ipad'?'Preparar':'Ver pedidos';
 let listaAnterior=null,revisando='',recibo=false;
 let ficha='',última='',consultando=false;

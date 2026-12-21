@@ -662,7 +662,7 @@
   // una línea por comprobante con fecha y hora. Cada línea tiene una clave, así se puede subir el mismo período
   // varias veces sin que se sume dos veces.
   function parsearDetalle(txt) {
-    const lineas = txt.replace(/^﻿/, '').split(/\r?\n/);
+    const lineas = txt.replace(/^\uFEFF/, '').split(/\r?\n/);
     let desde = null, hasta = null, h = -1;
     lineas.forEach((l, i) => {
       const c = separarLinea(l, ';'), k = sinTilde(c[0]);
@@ -732,7 +732,7 @@
     return { tipo: 'dubix', desde, hasta, filas: [...filas.values()], sin };
   }
   function parsearVentas(txt) {
-    const lineas = txt.replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim());
+    const lineas = txt.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
     let sep = ';', h = -1, cols = null;
     for (let i = 0; i < Math.min(lineas.length, 15); i++) {
       for (const s of [';', ',', '\t']) {
@@ -894,23 +894,6 @@
 
   // ── Ingreso con foto de factura / remito ───────────────────────────
   function elegirFoto() { const i = $('st-foto'); if (i) { i.value = ''; i.click(); } }
-  function achicar(file) {
-    return new Promise((ok, mal) => {
-      if (file.type === 'application/pdf') {
-        const r = new FileReader(); r.onload = () => ok({ tipo: 'application/pdf', datos: String(r.result).split(',')[1] }); r.onerror = mal; r.readAsDataURL(file); return;
-      }
-      const img = new Image(), url = URL.createObjectURL(file);
-      img.onload = () => {
-        const max = 2000, k = Math.min(1, max / Math.max(img.width, img.height));
-        const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        ok({ tipo: 'image/jpeg', datos: c.toDataURL('image/jpeg', 0.85).split(',')[1] });
-      };
-      img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No se pudo abrir la foto')); };
-      img.src = url;
-    });
-  }
   const palabras = t => sinTilde(t).replace(/[^a-z0-9ñ ]/g, ' ').split(/\s+/).filter(w => w.length > 1);
   function parecido(a, b) {
     const A = new Set(palabras(a)), B = new Set(palabras(b)); if (!A.size || !B.size) return 0;
@@ -1160,7 +1143,7 @@
     agregarLinea, elegirFoto, leerFoto, buscarPara, ignorarLinea,
     quitarLinea(i) { guardarCamposMov(); E.lineas.splice(i, 1); pintarMovimiento(); restaurarCamposMov(); },
     lineaCant(i, v, k) { if (E.lineas[i]) E.lineas[i][k === 'cj' ? 'cj' : 'cant'] = v; },
-    elegirCsv, leerCsv, anularImp, _acc, productoNuevo, factor, elegirManana, sinManana, _parsearEntreFechas: t => parsearEntreFechas(t), _parsearDetalle: t => parsearDetalle(t), _parsearCaptura: t => parsearCaptura(t), _parsearTexto: t => parsearTexto(t), pegarTexto, vincular, vincBuscar, vincElegir, _E: () => E,
+    elegirCsv, leerCsv, anularImp, _acc, productoNuevo, factor, elegirManana, sinManana, _parsearEntreFechas: t => parsearEntreFechas(t), _parsearDetalle: t => parsearDetalle(t), _parsearCaptura: t => parsearCaptura(t), _parsearTexto: t => parsearTexto(t), pegarTexto, vincular, vincBuscar, vincElegir,
     _parsearVentas: parsearVentas, _E: E,   // para pruebas
   };
 })();

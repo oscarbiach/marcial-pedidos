@@ -336,7 +336,6 @@
   const accionDe = t => (t.reescribir && t.estado === 'pendiente' ? 'Volver a escribir' : t.tipo === 'recupero' ? 'Recuperar' : t.tipo === 'unica' ? 'Segunda compra' : 'Le toca escribirle');
   const prioDe = t => (t.estado === 'escribi' ? ['En espera', 'low', 'gray'] : t.reescribir || t.atrasado || t.tipo === 'recupero' ? ['Alta', 'high', 'red'] : t.tipo === 'unica' ? ['Media', 'mid', 'amber'] : ['Normal', 'low', 'gray']);
   const prioHtml = t => { const [txt, dot] = prioDe(t); return `<span class="sv-pr"><i class="sv-dot ${dot}"></i>${txt}</span>`; };
-  const desdeTxt = c => (c.dias === 0 ? 'pidió hoy' : `${c.dias} ${c.dias === 1 ? 'día' : 'días'} desde el último pedido`);
   // Un mismo motivo en Hoy, calendario y ficha. No cambia fechas ni registra contactos.
   function motivoAgenda(t) {
     const c = t.c, ritmo = `${c.intervaloPropio ? '' : 'aprox. '}cada ${Math.max(1, Math.round(c.intervalo))} días`;
@@ -821,7 +820,7 @@
   const observacionDe = c => { const cli = ((estadoApp() && estadoApp().clientes) || []).find(x => String(x.n).toLowerCase() === c.nombre.toLowerCase()); return cli && cli.obs ? cli.obs : ''; };
   // Encabezado con datos en línea (.facts de la referencia) y cuatro mini-estadísticas
   function factsFicha(c, dir) {
-    const f = (k, v) => `<div class="sv-fact"><span class="sv-muted">${k}</span><b>${v}</b></div>`, t = E.ag && E.ag.porCliente.get(c.clave);
+    const f = (k, v) => `<div class="sv-fact"><span class="sv-muted">${k}</span><b>${v}</b></div>`;
     return `<div class="sv-facts">${f('Dirección', dir ? esc(dir) : 'Sin completar')}${f('Último pedido', esc(F.fechaLarga(c.ultimo)))}${f('Último despacho', c.ultimaEntrega ? esc(F.fechaLarga(c.ultimaEntrega)) : 'Sin fecha registrada')}${(v2Activo() && (veTodo() || esGestor())) ? f('Vendedor', esc(c.vendedor || 'Atención general')) : ''}${(c.etiquetas || []).length ? `<div class="sv-fact"><span class="sv-muted">Etiquetas</span>${chipsEt(c)}</div>` : ''}</div>`;
   }
   function minisFicha(c) {
