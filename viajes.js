@@ -375,6 +375,31 @@ const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
 function close(){conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const demoDia=new URLSearchParams(location.search).get('demo')==='2112',demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
+let abrirCircuito='', consultaCircuito=0;
+const esCircuito=w=>w?.id===demoId&&w.prueba===true&&active(w);
+function tarjetaCircuito(w,desdeLista=false){
+ if(!esCircuito(w))return '';
+ const titulo=desdeLista?'data-a2="ver" data-k="'+esc(w.id)+'"':'';
+ const nombres=w.paradas?.map(p=>p.cliente.replace(/^PRUEBA\s*·\s*/i,''))||[];
+ return '<button type="button" class="vj-circuito" '+titulo+'><span><strong>PRUEBA · '+(w.total??nombres.length)+' pedidos</strong> · '+esc(w.estado)+'</span><span class="vj-locales">'+nombres.map(n=>'<span>'+esc(n)+'</span>').join('')+'</span><b>Abrir reparto →</b></button>'
+}
+async function mostrarCircuito(){
+ const caja=document.getElementById('pedidos-circuito'),sesion=++consultaCircuito,quien=state.who;
+ if(!caja)return;
+ caja.replaceChildren();
+ if(!state.pin||!quien||activeTab!=='pedidos'||window.PuestosMarcial?.visibleTab?.('reparto')===false)return;
+ try{
+ const {data,error}=await sb.rpc('marcial_viajes',{x:{a:'detalle',v:demoId}});
+ if(error||!esCircuito(data)||!data.paradas?.length||sesion!==consultaCircuito||state.who!==quien||!state.pin||activeTab!=='pedidos')return;
+ caja.innerHTML=tarjetaCircuito(data);
+ caja.firstElementChild.onclick=()=>{
+  if(!state.pin||state.who!==quien||activeTab!=='pedidos')return;
+  abrirCircuito=quien;goTab('reparto');
+  if(activeTab!=='reparto'){abrirCircuito='';return}
+  if(d&&!busy)run(()=>listado(true),'Cargando pedidos…')
+ }
+ }catch{}
+}
 let conteoGuardado='',vistazo='';
 const porFecha=()=>base().filter(p=>p.fecha===fecha);
 const ensayo=new URLSearchParams(location.search).get('ensayo');
@@ -441,7 +466,9 @@ async function listado(auto=false,background=false){
  const prev=ids.length;
  ids=background?ids.filter(k=>base().some(p=>p.pedido===k)):[];
  if(!ids.length||prev!==ids.length)origen='';
- if(demoDia&&auto&&lista.viajes.some(w=>w.id===demoId&&w.prueba))return detalle(demoId);
+ const solicitado=abrirCircuito===state.who;
+ abrirCircuito='';
+ if((solicitado||demoDia&&auto)&&lista.viajes.some(esCircuito))return detalle(demoId);
  const rutas=lista.viajes.filter(active),reales=rutas.filter(w=>!w.prueba),sinPrueba=reales.filter(w=>w.estado!=='Regreso'||!w.finalizado_en);
  if(seleccionPedidos&&esOficina()){
   const sel=seleccionPedidos;seleccionPedidos=null;
@@ -688,8 +715,13 @@ function carriles(foco='') {
  zona.querySelectorAll('[data-turno-lista]').forEach(z=>{z.scrollTop=scroll.get(z.dataset.turnoLista)||0});
  if(foco||activo)buscarTarjeta(foco||activo,false)
 }
+function accesoCircuito(){
+ const w=lista.viajes.find(esCircuito);
+ if(!w)return '';
+ return tarjetaCircuito(w,true)
+}
 function rutasActivas(){
- const rutas=lista.viajes.filter(w=>active(w)&&(!w.prueba||demoDia&&w.id===demoId));
+ const rutas=lista.viajes.filter(w=>active(w)&&!w.prueba);
  return rutas.map(w=>'<button type="button" class="rt-ruta" data-a2="ver" data-k="'+esc(w.id)+'">'+ico(w.finalizado_en?'clipboard':'truck',20)+'<span><b>'+label(w)+'</b> · '+esc(w.finalizado_en?'Para rendir':w.estado==='Regreso'?(w.retorno_en?'Volviendo':'Paradas resueltas'):w.estado)+(w.avisos?' · '+w.avisos+' por revisar':'')+'</span><strong>'+w.terminadas+'/'+w.total+' · '+accionRuta(w)+' →</strong></button>').join('');
 }
 function mostrarHistorial(){
@@ -723,13 +755,13 @@ function calendarioSalida(){
 }
 function cabeceraLista(){
 
- const activas=lista.viajes.filter(w=>active(w)&&(!w.prueba||demoDia&&w.id===demoId));
+ const activas=lista.viajes.filter(w=>active(w)&&!w.prueba);
  const v=activas[0];
  const acceso=!esOficina()||!v?'':activas.length===1?rtBoton('ver',(v.finalizado_en?'Rendir':v.estado)+' · '+v.terminadas+'/'+v.total,'truck',v.id,'rt-ok'):rtBoton('activas','En curso · '+activas.length,'truck','','rt-ok');
  const dia=fecha?new Date(fecha+'T12:00:00').toLocaleDateString('es-AR',{day:'numeric',month:'long'}):'';
  return '<div class="rt-tools">'+(esOficina()?rtBoton('calendario',(fecha===lista.hoy?'Hoy, ':'')+dia,'calendar-days','','rt-dia'):'<div class="rt-tt"><h2>Mis rutas</h2></div>')+
  '<div class="rt-herr">'+acceso+
- (esPC()||lista.viajes.some(w=>!w.prueba&&w.estado==='Rendido')?rtBoton('historial','Historial','history','','rt-sec'):'')+'</div></div>'
+ (esPC()||lista.viajes.some(w=>!w.prueba&&w.estado==='Rendido')?rtBoton('historial','Historial','history','','rt-sec'):'')+'</div></div>'+accesoCircuito()
 }
 function rtDesplazar(el,lista){
  if(!el||!lista)return;
@@ -949,7 +981,7 @@ function pintarTablero(keep=false,ajuste=false) {
   darOrden();dibujarPlano(true);return
  }
  if(!tab){
-  put('',cabeceraLista()+'<div class="rt-rutas rt-personal">'+(rutasActivas()||small('Esperando una ruta de oficina.'))+'</div>',keep);return
+  put('',cabeceraLista()+'<div class="rt-rutas rt-personal">'+(rutasActivas()||(lista.viajes.some(esCircuito)?'':small('Esperando una ruta de oficina.')))+'</div>',keep);return
  }
  if(!keep||!ref('turnos'))put('','<div id="vj-feedback" role="status" class="rt-sr"></div><div class="rt-rutas" id="vj-rutas"></div><div class="rt-board"><div class="rt-pedidos"><div id="vj-cab"></div><div class="rt-turnos" id="vj-turnos"></div></div>'+mapaHTML()+'</div>',keep);
  const cab=cabeceraLista();if(ref('cab')._cab!==cab){ref('cab').innerHTML=cab;ref('cab')._cab=cab}
@@ -2223,7 +2255,7 @@ async function actualizarEstados(){
  }catch{}
 }
 setInterval(actualizarEstados,20000);
-window.ViajesMarcial={desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
+window.ViajesMarcial={mostrarCircuito,desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
 document.addEventListener('visibilitychange',()=>{if(d&&state.who!==user)close()});
 setInterval(()=>{if(d&&(!state.pin||state.who!==user))close()},1200)
 })();
