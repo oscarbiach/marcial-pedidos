@@ -8,4 +8,4 @@ http.createServer((req,res)=>{
     res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2'})[path.extname(file)]||'application/octet-stream');
     res.end(data);
   });
-}).listen(4173,'127.0.0.1');
+}).listen(require('./entorno.cjs').port,'127.0.0.1');

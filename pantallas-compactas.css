@@ -118,6 +118,8 @@
 }
 #pcNav .nav-secciones #inicio-btn{grid-column:1/-1;background:var(--m-superficie-3)}
 #pcNav #inicio-btn span{display:inline}
+#pcNav .nav-secciones :is(#inicio-btn,#adminBtn) span{font:inherit}
+#pcNav .nav-secciones #adminBtn{grid-column:1/-1}
 #appShell #pcNav>.nav-mas{max-width:none;font-size:14px;padding-inline:14px}
 #appShell #pcNav>.nav-mas .ico{display:block}
 #appShell #pcNav>.nav-mas[aria-expanded=true]{background:var(--m-marino-800);color:#fff}

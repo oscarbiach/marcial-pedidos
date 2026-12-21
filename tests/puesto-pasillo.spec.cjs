@@ -67,7 +67,7 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
     await route.fulfill(revocado ? { status: 401, json: { code: '42501' } }
       : { json: { filas: filas[consulta.p_vista], actualizado: '2026-12-02T12:42:00Z' } });
   });
-  const root = 'http://localhost:4173/';
+  const root = require('./entorno.cjs').localhost+'/';
   const url = root + 'puesto-pasillo.html';
   await page.clock.install();
   await page.goto(url + '#activar=' + clave);
