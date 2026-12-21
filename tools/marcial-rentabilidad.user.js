@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.6.0
+// @version      2.7.0
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -844,6 +844,81 @@ function tipRow(t,i){
  return '<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><div style="flex:1;min-width:0">'+esc(t.text)+buttons+'</div>'+
  (choices.length?'<button type="button" data-tip="'+i+'" data-code="'+esc(choices.length===1?choices[0]:'')+'" title="Agregar al detalle" aria-label="Agregar '+esc(t.text.split(' · ')[0])+' al detalle" style="width:28px;height:28px;padding:0;flex:none;border-radius:9px;font:bold 20px/1 system-ui;background:#b2f4df;color:#0c3851;cursor:pointer" '+(adding||transferring?'disabled':'')+'>+</button>':'<small>Revisar código</small>')+'</div>';
 }
+function agreed(row,client,terms,cat){
+ if(!terms?.length)return {review:'No se pudieron verificar los acuerdos'};
+ const matches=d=>C.matchesDeal({code:d.code||d.sku||(d.raw?'@'+d.raw:'')},row.code);
+ const own=terms.filter(d=>d.client!=='GENERAL'&&(d.client===client||d.alias===client));
+ if(new Set(own.map(d=>d.client)).size>1)return {review:'Cliente con varias equivalencias'};
+ const custom=C.advise([],cat,own,[],0).linked.filter(matches);
+ const rules=custom.length?custom:terms.filter(d=>d.client==='GENERAL'&&matches(d));
+ if(!rules.length)return {};
+ if(rules.length!==1||rules[0].pending)return {review:'Acuerdo ambiguo'};
+ const d=rules[0];
+ if(d.note&&C.norm(d.note)!=='POR CAJA')return {review:'Confirmar condición del acuerdo'};
+ if(!custom.length||d.note){
+  const split=C.boxes({...d,client:'GENERAL'},row,cat);
+  if(!split)return {review:'Verificar unidades por caja'};
+  if(!split.count)return {review:'Solo por caja completa de '+split.size+'. Revisá la cantidad antes de bonificar.'};
+  if(split.loose)return {review:'Separá '+split.units+' al '+d.rate+'% y '+split.loose+' sin descuento'};
+ }
+ const unit=row.gross/row.qty;
+ if(!(unit>0)||!(d.price>0)||!(d.base>0)||!Number.isFinite(row.bonus))return {review:'Verificar importes del acuerdo'};
+ if(Math.abs(unit-d.price)<=0.05)return {done:true};
+ if(row.bonus!==0)return {review:'Bonificación previa. Revisar sin acumular'};
+ const rounding=0.06;
+ if(Math.abs(unit-d.base)>rounding)return {review:'Precio base distinto. Final acordado '+ars(d.price)+' con IVA'};
+ const rate=d.rate>0?d.rate:Math.round((1-d.price/d.base)*10000)/100;
+ if(!(rate>0&&rate<100)||Math.abs(d.base*(1-rate/100)-d.price)>Math.min(1,d.base*0.00005+0.015))return {review:'Revisar porcentaje y precio final'};
+ const price=unit*(1-rate/100);return {rate,price,target:d.price};
+}
+// Esta función solo se invoca desde el + de Venta sugerida.
+async function discountSuggestion(order,r,client,original,wait){
+ const context=()=>documentKind()==='sale'&&!transferring&&customer()===client&&!settings.syncError&&Date.now()-settings.syncedAt<900000;
+ if(!context()||order.ratio||order.discount!==0)return 'Revisá el cliente, la planilla y la bonificación general.';
+ const deal=agreed(r,client,settings.terms,settings.catalog);
+ if(deal.review)return deal.review;
+ if(deal.done)return 'Ya tiene el precio acordado.';
+ if(!deal.rate)return '';
+ const rate=String(deal.rate).replace('.',',')+'%';
+ const manual='Revisá Bonif. · acuerdo '+rate+'.';
+ const node=findRows().find(x=>x.code===r.code)?.el;
+ const rates=node?[...node.querySelectorAll('span,div,td,p')].filter(e=>visible(e)&&/^\s*\d+(?:[.,]\d+)?\s*%\s*$/.test(e.innerText||'')):[];
+ const cells=rates.filter(e=>!rates.some(c=>e!==c&&e.contains(c)));
+ if(cells.length!==2||C.num(cells[0].innerText)!==0||C.num(cells[1].innerText)!==r.vat)return manual;
+ const cell=cells[0];
+ cell.scrollIntoView({block:'nearest'});
+ const rect=cell.getBoundingClientRect();
+ const top=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+ if(!top||!(top===cell||cell.contains(top))||rect.left>=cells[1].getBoundingClientRect().left)return manual;
+ const before=new Set([...document.querySelectorAll('input')].filter(visible));
+ const initial=getOrder();
+ if(!context()||!initial||initial.issues.length||initial.discount!==0||saleKey(initial)!==saleKey(order))return manual;
+ cell.click();await wait(330);
+ const field=document.activeElement;
+ const loc=field?.getBoundingClientRect();
+ if(!(field instanceof HTMLInputElement)||!visible(field)||!node.contains(field)||before.has(field)||field.disabled||field.readOnly||
+    Math.abs(loc.top+loc.height/2-rect.top-rect.height/2)>25||Math.abs(loc.left+loc.width/2-rect.left-rect.width/2)>75||
+    !['decimal','numeric'].includes(field.inputMode)&&field.type!=='number'&&field.getAttribute('role')!=='spinbutton'||
+    C.num(field.value)!==0||!context()||!node.isConnected)return manual;
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,String(deal.rate).replace('.',field.type==='number'?'.':','));
+ field.dispatchEvent(new Event('input',{bubbles:true}));
+ if(field.isConnected&&context()){
+  field.dispatchEvent(new Event('change',{bubbles:true}));
+  if(field.isConnected&&document.activeElement===field)field.blur();
+ }
+ for(let n=0;n<18;n++){
+  await wait(160);
+  if(!context())break;
+  const fresh=getOrder(),matches=fresh?.rows.filter(x=>x.code===r.code)||[],after=matches[0];
+  if(!fresh||fresh.issues.length||fresh.discount!==0||matches.length!==1)continue;
+  if(saleKey({rows:fresh.rows.filter(x=>x.code!==r.code)})!==original)break;
+  if(after.qty===r.qty&&after.vat===r.vat&&Math.abs(after.bonus-deal.rate)<0.001&&Math.abs(after.gross/after.qty-deal.price)<=0.06){
+   const diff=Math.abs(after.gross/after.qty-deal.target);
+   return 'Bonificación verificada · '+rate+'.'+(diff>0.05?' Diferencia por redondeo de '+ars(diff)+' por kg o unidad.':'');
+  }
+ }
+ return 'No pude confirmar el '+rate+'. Revisá el importe y Bonif. antes de continuar.';
+}
 async function addTip(code,client,original){
  if(adding||transferring||!code||!code.replace(/^@/,'').trim())return;
  const status=text=>{feedback={text,client,until:Date.now()+12000}};
@@ -908,7 +983,8 @@ async function addTip(code,client,original){
    if(!o||customer()!==client)throw Error('Cambió el comprobante. Revisá el detalle.');
    const rows=o.rows.filter(r=>r.code===code);
    if(rows.length===1&&!o.issues.length&&saleKey({rows:o.rows.filter(r=>r.code!==code)})===original){
-    status(query+' agregado. Revisá '+(/\[kg\]/i.test(rows[0].el?.innerText||'')?'el peso':'la cantidad')+' y el precio.');return;
+    const outcome=await discountSuggestion(o,rows[0],client,original,wait);
+    status(query+' agregado. '+(outcome?outcome+' ':'')+'Revisá '+(/\[kg\]/i.test(rows[0].el?.innerText||'')?'el peso':'la cantidad')+' y el precio.');return;
    }
   }
   throw Error('Revisá el detalle antes de repetir. No pude confirmar '+query+'.');
@@ -963,7 +1039,7 @@ function assistant(order,result,ready){
  if(prefs.deals)html+=block('Bonificaciones sugeridas · '+esc(own[0]?.client||client||'sin cliente identificado'),!ready||!settings.terms?'<div>Acuerdos sin verificar</div>':
  (own.length?linked.map(d=>line(d)+(!d.code?'<div class="small">Verificar producto a mano</div>':'')).join(''):client?'<div>Sin coincidencia exacta en la hoja</div>':'')+
  boxLines.join(''));
- if(prefs.tips)html+=block('Venta sugerida',(!check?'Revisá los renglones':tips.length?tips.map(tipRow).join(''):'Sin sugerencias por ahora')+
+ if(prefs.tips)html+=block('Venta sugerida',(check&&tips.length?'<div class="small">El + aplica la bonificación si corresponde.</div>':'')+(!check?'Revisá los renglones':tips.length?tips.map(tipRow).join(''):'Sin sugerencias por ahora')+
  (feedback?.client===client&&feedback.until>Date.now()?'<div role="status" style="color:#b2f4df;margin:5px 0">'+esc(feedback.text)+'</div>':'')+
  (client?'<div class="small">'+history.length+' compras guardadas en este navegador</div>':'')+
  (client&&check&&result.complete?'<button id="remember">Guardar compra de '+esc(client)+'</button>':''));
@@ -1428,7 +1504,7 @@ async function transfer(task){
   for(const spec of defaults)if(!matchesField(spec))warnings.push('Revisá '+spec.title+' · se esperaba '+spec.target);
   const pending=loaded.filter(l=>l.weight||l.requested&&!l.countedPack);
   if(pending.length)warnings.unshift('Peso pendiente de revisión. Verificá los kg reales de '+pending.map(l=>l.name+(l.requested?' (cantidad pedida)':' (valor provisional de Dubix)')).join(', '));
-  const summary=loaded.length+' de '+task.lines.length+' cargados en la precarga. Bonificaciones solo sugeridas. ';
+  const summary=loaded.length+' de '+task.lines.length+' cargados en la precarga. Sin bonificación automática en la precarga. ';
   if(warnings.length)warn(summary+warnings.join(' · '));
   else report(summary+'Revisá los pesos y precios antes de emitir.');
   if(pendingItems.length){
