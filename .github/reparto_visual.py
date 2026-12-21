@@ -70,7 +70,7 @@ async function runQA(){
   document.body.className='';activeTab='pedidos';state.today=day;
   Object.assign(window,{searchQuery:'',sumarDias:(s,n)=>new Date(Date.parse(s)+86400000*n).toISOString().slice(0,10),pedidoCardHtml:p=>'<div data-pid="'+p.id+'">'+p.cliente+'</div>'});
   const data=['manana','tarde','','retiro'].map((turno,i)=>({turno,id:i,cliente:'Local '+(i+1),fechaEntrega:day,retiro:i===3}));
-  by('main').innerHTML='<div id="tab-pedidos" class="tab-panel active"><div id="pedidosMain">""" +toolbar+ """<div id="pedidosList"></div></div></div>';
+  by('main').innerHTML='<div id="tab-pedidos" class="tab-panel active"><div id="pedidosMain">' + """ +json.dumps(toolbar)+ """ + '<div id="pedidosList"></div></div></div>';
   by('#retiroToggle').hidden=true;by('#planPedidos').hidden=by('#entregaSwitch').hidden=false;
   by('#entregaSwitch').innerHTML=['Retiro','Reparto','Todos'].map((s,i)=>'<button aria-pressed="'+(i===2)+'">'+s+' <span>4</span></button>').join('');
   const paint=()=>by('#pedidosList').innerHTML=CalendarioPedidos.html(data);paint();
