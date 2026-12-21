@@ -171,6 +171,23 @@ function indexedProduct(p){
 }
 function match(x,l){
  const raw=l.literal||l.producto||'',ctx=x.sinCliente?{}:x.contexto||{},hist=ctx.hist||{}
+ const phrase=key(raw).replace(/\b(panes|pancetas|fetas|hamburguesas)\b/g,w=>w==='panes'?'pan':w.slice(0,-1)).replace(/\bhaburguesa\b/g,'hamburguesa').replace(/\bbrioch\b/g,'brioche').replace(/\b(?:de|para|hamburguesa)\b/g,' ').replace(/\s+/g,' ').trim()
+ const alias=phrase.replace(/^(cheddar (?:liquido|feta)) tonadita$/,'$1')
+ const explicit=ctx.apr?.[raw.toLowerCase().trim()]
+ let preferred=x.alias_chat?.[alias]
+ if(alias==='panceta nahuel'){
+  const options=Object.entries(hist).filter(([n])=>/^panceta .* - nahuel$/i.test(n)).sort((a,b)=>b[1]-a[1])
+  if(options.length&&options[0][1]>(options[1]?.[1]||0))preferred=options[0][0]
+ }
+ if(!preferred&&alias==='cheddar feta')preferred=(state.products||[]).find(p=>p.act!==false&&/^cheddar 140 fetas - tonadita$/i.test(p.n))?.n
+ if(!preferred&&phrase==='cheddar liquido tonadita')preferred=(state.products||[]).find(p=>p.act!==false&&/^salsa cheddar 3kg sachet - tonadita$/i.test(p.n))?.n
+ if(preferred&&!l.corte){
+  const p=(state.products||[]).find(p=>p.act!==false&&p.n===(explicit||preferred))
+  if(p){
+   const qty=Number(l.cantidad)>0?Number(l.cantidad):''
+   return {prod:p.n,qty,unidades:medidasDe(p).includes(l.unidad)?l.unidad:'',review:!qty}
+  }
+ }
  const short=key(raw).match(/^(?:pan(?:es)? )?(?:cajas? )?(?:de )?(10|12)(?: ?cm)?$/)
  if(short&&!x.sinCliente&&!l.corte&&(!l.unidad||/^cajas?$/.test(key(l.unidad)))&&(/caja/.test(key(raw))||l.unidad)){
   const size=short[1],expected=size==='10'?'Pan Liso Clasico - Kalis':'Pan Liso XL Clasico - Kalis'
@@ -580,7 +597,7 @@ async function applyOrder(x){
   await absorb()
   if(!visible()||who!==state.who||rev!==epoch||!clean())return
   const fresh=(await api('pt_bandeja')).find(item=>item.id===x.id)
-  if(!fresh||fresh.papelera||fresh.ocupado||['nombre','lineas','entrega','horario','direccion','observacion','retiro','sinCliente','contexto'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(x[k]))){
+  if(!fresh||fresh.papelera||fresh.ocupado||['nombre','lineas','entrega','horario','direccion','observacion','retiro','sinCliente','contexto','alias_chat'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(x[k]))){
    toast('La pretoma cambió. Volvé a abrirla.');mark='';return
   }
   if(!visible()||who!==state.who||rev!==epoch||!clean())return
