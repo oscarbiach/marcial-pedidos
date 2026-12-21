@@ -3,7 +3,17 @@ const CalendarioPedidos=(()=>{
  let semana, seleccionado, ultimoHoy, ultimaBusqueda='', ultimoFiltro='',ultimoDia='';
  const $=id=>document.getElementById(id);
  const movil=matchMedia('(max-width:1099px)');
- let vistaElegida;
+ let filtro='todos', titular;
+ function filtroActual(){
+  if(titular!==state.who){titular=state.who;filtro='todos'}
+  return filtro
+ }
+ function filtrar(lista){
+  const elegido=filtroActual();
+  if(elegido==='todos')return lista;
+  if(elegido==='retiro')return lista.filter(p=>p.retiro);
+  return lista.filter(p=>!p.retiro&&(!p.turno||p.turno===elegido))
+ }
  const reducir=matchMedia('(prefers-reduced-motion: reduce)');
  function lunes(d){return sumarDias(d,-((new Date(d+'T12:00:00Z').getUTCDay()+6)%7));}
  function formato(d,op){return new Intl.DateTimeFormat('es-AR',{...op,timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));}
@@ -50,7 +60,7 @@ const CalendarioPedidos=(()=>{
  function html(pedidos){
   if(ultimoUsuario!==state.who){plegados.clear();ultimoUsuario=state.who}
 
-  const porDia=vistaElegida ? vistaElegida==='dia' : movil.matches;
+  const porDia=movil.matches;
   const hoy=state.today||hoyArg();
   if(!semana || (ultimoHoy!==hoy && seleccionado===ultimoHoy)){semana=lunes(hoy);seleccionado=hoy;}
   ultimoHoy=hoy;
@@ -70,7 +80,7 @@ const CalendarioPedidos=(()=>{
    return '<div class="cal-pedido" data-color="'+t+'">'+pedidoCardHtml(p,"calendario")+'</div>';
   }
   const mes=formato(seleccionado,{month:'long'}).toUpperCase()+' '+seleccionado.slice(0,4);
-  document.querySelectorAll('#pedidosMain [data-vista]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.vista===(porDia?'dia':'semana'))));
+  document.querySelectorAll('#pedidosMain [data-cal-filtro]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.calFiltro===filtroActual())));
   const volver=actual?'':'<button type="button" id="calHoy">Esta semana</button>';
   const cab='<div class="cal-cab"><button type="button" data-paso="-1" aria-label="Semana anterior">'+mIco('chevron-left')+'</button><h2>'+mes+'</h2><button type="button" data-paso="1" aria-label="Semana siguiente">'+mIco('chevron-right')+'</button>'+volver+'</div>';
   const tira='<div class="cal-tira" role="group" aria-label="Días de la semana">'+fechas.map((f,i)=>'<button type="button" data-dia="'+f+'" data-cal-drop="'+f+'" aria-pressed="'+(seleccionado===f)+'" '+(f===hoy?'aria-current="date"':'')+'>'+(f===hoy?'HOY':dias[i])+'<strong>'+Number(f.slice(-2))+'</strong><small>'+grupos[i].length+'</small></button>').join('')+'</div>';
@@ -84,7 +94,7 @@ const CalendarioPedidos=(()=>{
     .map(([t,n])=>'<div class="cal-turno cal-destino" data-turno="'+t+'" data-color="'+(t||'sin')+'">'+n+'</div>').join('');
    return '<section class="cal-dia '+(f===hoy?'es-hoy ':'')+(f===seleccionado?'seleccionado':'')+'" aria-label="'+formato(f,{weekday:'long',day:'numeric',month:'long'})+'" data-cal-drop="'+f+'"><div class="cal-dia-cab"><span>'+dias[i]+'</span><strong>'+Number(f.slice(-2))+'</strong>'+(f===hoy?'<small>Hoy</small>':'')+'</div>'+(bloques||'<p class="cal-vacio">Sin pedidos</p>')+destinos+'</section>';
   }).join('')+'</div>';
-  const titulo='Sin fecha <b>'+sin.length+'</b>';
+  const titulo='Sin fecha<b>'+sin.length+'</b>';
   const pendientes=sin.length
    ? '<section class="cal-sinfecha por-programar" data-cal-drop="sinfecha" aria-labelledby="sinFechaTitulo"><div class="cal-sin-cab">'+mIco('calendar')+'<div><h3 id="sinFechaTitulo">'+titulo+'</h3></div></div><div class="cal-bandeja">'+sin.map(sinFechaHtml).join('')+'</div></section>'
    : '<section class="cal-sinfecha cal-sinfecha-libre" data-cal-drop="sinfecha">Dejar sin fecha</section>';
@@ -102,7 +112,7 @@ const CalendarioPedidos=(()=>{
    pendiente?'<span class="cola-tag">'+(p.errorCola?'Sin enviar':'Enviando…')+'</span>':''
   ].join('');
   const arrastre=pendiente?'':' onmousedown="pedidoPointerDown(event,this.dataset.pid)"';
-  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-detalle" tabindex="0" role="button"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div></div>';
+  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+(p.retiro?' cal-retira':'')+'" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-detalle" tabindex="0" role="button"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div></div>';
  }
  function pintado(pendientes){
   const raiz=$('pedidosList');if(!raiz)return;
@@ -161,11 +171,15 @@ const CalendarioPedidos=(()=>{
   const b=e.target.closest('.calendario button,#pedidosMain .cal-vistas button');if(!b)return;
   if(b.dataset.paso){const n=Number(b.dataset.paso)*7;semana=sumarDias(semana,n);seleccionado=sumarDias(seleccionado,n);}
   else if(b.id==='calHoy'){seleccionado=state.today;semana=lunes(seleccionado);}
-  else if(b.dataset.vista){vistaElegida=b.dataset.vista;if(vistaElegida==='dia')ultimaBusqueda='';}
+  else if(b.dataset.calFiltro){
+   filtro=filtroActual()===b.dataset.calFiltro?'todos':b.dataset.calFiltro;
+   ultimaBusqueda='';
+   renderListaPedidos();return
+  }
   else if(b.dataset.dia){seleccionado=b.dataset.dia;}
   else return;
   renderPedidos();
-  if(b.dataset.vista||b.dataset.dia){const atributo=b.dataset.vista?'data-vista':'data-dia';document.querySelector('#pedidosMain ['+atributo+'="'+b.getAttribute(atributo)+'"]')?.focus({preventScroll:true});}
+  if(b.dataset.dia)document.querySelector('#pedidosMain [data-dia="'+b.dataset.dia+'"]')?.focus({preventScroll:true});
  });
  document.addEventListener('pointerdown',e=>{if(!e.target.closest('#fijos,#calPin'))fijos(false);});
  // El mouse usa el arrastre de Pedidos. En pantallas táctiles el destino son los días de la semana.
@@ -209,8 +223,8 @@ const CalendarioPedidos=(()=>{
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('fijos')&&!$('fijos').hidden){fijos(false);$('calPin').focus();}});
  movil.addEventListener('change',()=>{
-  if(!vistaElegida && movil.matches)ultimaBusqueda='';
+  if(movil.matches)ultimaBusqueda='';
   if(typeof state!=='undefined'&&state.today)renderPedidos();
  });
- return {html,pintado,fijos,linea};
+ return {html,pintado,fijos,linea,filtrar,filtroActual};
 })();
