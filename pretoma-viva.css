@@ -4,9 +4,6 @@
 #pt-ring[hidden],#pt-ring [hidden]{display:none!important}
 .pt-wide #pt-ring{position:absolute;inset:0;align-self:stretch;pointer-events:none;z-index:2}
 #pt-ring *{box-sizing:border-box}
-#pt-ring .ptr-tools{display:flex;gap:7px;align-items:center;padding:6px 0;pointer-events:auto;width:fit-content}
-.pt-wide #pt-ring .ptr-tools{position:sticky;left:0;top:74px;z-index:4;transform:none}
-#pt-ring .ptr-tools button{background:white;font:600 13px system-ui;color:#20465d;cursor:pointer;border:1px solid #ccdde5;border-radius:10px;min-height:35px;padding:7px 11px}
 #pt-ring .ptr-rail{display:flex;overflow:auto;gap:10px;scroll-snap-type:x proximity;padding:6px 4px 14px}
 .pt-wide #pt-ring .ptr-rail{display:contents}
 #pt-ring .ptr-card{scroll-snap-align:center;pointer-events:auto;cursor:pointer;flex:none;width:202px;height:84px;text-align:left;padding:0;color:inherit;background:transparent;font:inherit;border:none;box-shadow:none;touch-action:none;user-select:none;cursor:grab}
@@ -45,3 +42,28 @@
 #pt-ring .ptr-bin span:empty{display:none}
 @media(max-width:900px){#pt-ring .ptr-bin{bottom:92px;left:12px}#pt-ring .ptr-rail{flex-wrap:wrap;justify-content:center;max-height:210px;overflow-y:auto}}
 @media(prefers-reduced-motion:reduce){#pt-ring .ptr-inner{transition:none!important;transform:none!important}}
+#pt-ring line,#pt-ring circle{transition:opacity .14s ease}
+#pt-ring .ptr-away{opacity:0!important}
+#tab-cargar.ptr-many #pt-ring>svg{display:none}
+#pt-ring .ptr-stack{position:fixed;top:var(--ptr-top);bottom:92px;left:10px;width:calc(50vw - 352px);max-width:480px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));align-content:start;gap:9px;overflow:auto;overscroll-behavior:contain;pointer-events:auto;padding:9px;scrollbar-width:thin}
+#pt-ring .ptr-stack+.ptr-stack{left:auto;right:10px}
+#pt-ring .ptr-stack .ptr-card{position:relative;width:100%;height:76px;transform:none;min-width:0}
+#pt-ring .ptr-stack .ptr-inner{padding:7px 10px;gap:2px;border-radius:13px}
+#pt-ring .ptr-stack .ptr-card:hover .ptr-inner{transform:translateY(-2px)}
+#tab-cargar:not(.pt-wide) #pt-ring .ptr-rail{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,194px),1fr));align-items:start;max-height:32dvh;overflow:auto;gap:10px;padding:6px 10px 10px 5px;scrollbar-width:thin}
+#tab-cargar:not(.pt-wide) .ptr-rail .ptr-card{width:100%;min-width:0}
+#tab-cargar .form-card .ptr-link{right:68px;color:#19665f;letter-spacing:0;font-size:11px}
+#tab-cargar .form-card .ptr-link[hidden]{display:none!important}
+dialog.ptr-agenda{position:fixed;inset:0;margin:auto;transform:none;width:min(420px,94vw);box-sizing:border-box;max-height:88dvh;overflow:auto;padding:19px;background:white;border:1px solid #ccdedf;border-radius:18px;color:#193854;font:14px/1.45 system-ui;box-shadow:0 20px 70px #051b3340}
+.ptr-agenda::backdrop{background:#112b4573}
+.ptr-agenda header{display:flex;justify-content:space-between;align-items:center;position:static;color:inherit;background:none;padding:0;height:auto;box-shadow:none}
+.ptr-agenda label{display:block;margin-top:12px}
+.ptr-agenda input,.ptr-agenda button{font:inherit;border-radius:9px;border:1px solid #c8d8df;background:white;color:inherit;padding:9px;box-sizing:border-box}
+.ptr-agenda input,.ptr-agenda section button,.ptr-agenda>button{width:100%;margin-top:5px}
+.ptr-agenda section{max-height:25dvh;overflow:auto}
+.ptr-agenda section button{text-align:left}
+.ptr-agenda section [aria-pressed=true]{background:#def5eb;border-color:#24957a}
+.ptr-agenda button{cursor:pointer}
+.ptr-agenda>button{background:#086b5e;color:white}
+.ptr-agenda p{font-size:13px;margin:12px 0 5px}
+.ptr-agenda button:disabled{opacity:.55;cursor:default}

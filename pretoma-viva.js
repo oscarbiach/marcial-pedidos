@@ -6,10 +6,10 @@ const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replac
 const original=$('n_cliente').placeholder
 const ring=document.createElement('section')
 ring.id='pt-ring';ring.hidden=true;ring.setAttribute('aria-label','Pretomas pendientes')
-ring.innerHTML='<div class="ptr-tools"><button type="button" aria-label="Anteriores">‹</button><span></span><button type="button" aria-label="Siguientes">›</button></div><svg aria-hidden="true"></svg><div class="ptr-rail"></div>'
+ring.innerHTML='<svg aria-hidden="true"></svg><div class="ptr-rail"></div>'
 tab.prepend(ring)
-const rail=ring.lastElementChild,svg=ring.querySelector('svg'),[prev,next]=ring.querySelectorAll('button')
-let cards=[],page=0,chosen=null,owner=null,tick=0,phase=.085,speed=1,prevTime=0,pointer,slow=matchMedia('(prefers-reduced-motion: reduce)').matches,loading=false,mark='',epoch=0,writing=false
+const rail=ring.lastElementChild,svg=ring.querySelector('svg')
+let cards=[],chosen=null,owner=null,tick=0,phase=.085,speed=1,prevTime=0,pointer,slow=matchMedia('(prefers-reduced-motion: reduce)').matches,loading=false,mark='',epoch=0,writing=false
 const visible=()=>activeTab==='cargar'&&state.pin==='ok'&&!document.hidden&&window.PuestosMarcial?.permite('pedido.crear')!==false&&window.PuestosMarcial?.visibleTab('cargar')!==false
 const api=async(name,args={})=>{const {data,error}=await sb.rpc(name,args);if(error)throw error;return data}
 const action=(x,p_op,extras={})=>api('pt_accion',{p_id:x.id,p_op,p_nombre:x.nombre,...extras})
@@ -19,6 +19,7 @@ let settle=()=>{},busy=false
 function frame(t){
  tick=0
  if(!visible()||ring.hidden||busy||drag)return
+ if(tab.classList.contains("ptr-many"))return
  if(!tab.classList.contains('pt-wide')){for(const b of rail.children)b.style.transform='';prevTime=0;return}
  const a=ring.getBoundingClientRect(),b=form.getBoundingClientRect()
  const cx=b.left-a.left+b.width/2,cy=b.top-a.top+b.height/2
@@ -66,10 +67,24 @@ function frame(t){
  if(rail.children.length)run()
 }
 function resize(){
- const side=$('pac')?.offsetWidth>0||($('histCli')?.offsetWidth>0&&innerHeight<rail.children.length*108+190)
- const box=form.getBoundingClientRect(),cx=box.left+box.width/2
- const can=(!!chosen||!ring.hidden&&rail.children.length>0)&&!side&&box.width>0&&Math.min(box.left,document.documentElement.clientWidth-box.right)>=238&&innerHeight>=510
- const top=Math.max(0,$('pcNav')?.getBoundingClientRect().bottom||0)
+ const all=[...rail.querySelectorAll('.ptr-card')]
+ const history=$('histCli')?.offsetWidth>0
+ const box=form.getBoundingClientRect()
+ const can=(!!chosen||!ring.hidden&&all.length>0)&&!$('pac')?.offsetWidth&&box.width>0&&Math.min(box.left,document.documentElement.clientWidth-box.right)>=238&&innerHeight>=510
+ const many=can&&(all.length>4||history&&innerHeight<all.length*108+235)
+ const cols=history?1:2
+ if(!drag&&many&&rail.firstElementChild?.dataset.cols!==String(cols)){
+  const parts=Array.from({length:cols},(_,i)=>{
+   const div=document.createElement('div');div.dataset.cols=cols;div.className='ptr-stack'
+   all.filter((_,j)=>j%cols===i).forEach(b=>{b.style.transform='';div.append(b)})
+   return div
+  })
+  rail.replaceChildren(...parts)
+ }else if(!drag&&!many&&rail.querySelector('.ptr-stack'))rail.replaceChildren(...all)
+ tab.classList.toggle('ptr-many',!!rail.querySelector('.ptr-stack'))
+  const top=Math.max(0,$('pcNav')?.getBoundingClientRect().bottom||0)
+ const roof=Math.max(80,top+10,document.querySelector('body>header')?.getBoundingClientRect().bottom+8||0)
+ tab.style.setProperty('--ptr-top',roof+'px')
  const gap=can?Math.max(0,Math.floor((innerHeight-top-box.height)/2)-Math.max(0,tab.getBoundingClientRect().top-top+scrollY)):0
  if(tab.style.getPropertyValue('--ptr-gap')!==gap+'px')tab.style.setProperty('--ptr-gap',gap+'px')
  tab.classList.toggle('pt-wide',can)
@@ -80,38 +95,33 @@ const mo=new MutationObserver(resize);mo.observe(tab,{childList:true,attributes:
 window.addEventListener('resize',resize)
 window.addEventListener('pointermove',e=>{if(!ring.hidden&&e.pointerType==='mouse')pointer={x:e.clientX,y:e.clientY}},{passive:true})
 document.addEventListener('pointerleave',()=>pointer=null)
-prev.onclick=()=>{if(!busy){page--;draw()}};next.onclick=()=>{if(!busy){page++;draw()}}
 function draw(){
  if(trash&&!cards.some(x=>x.papelera))trash=false
  const list=cards.filter(x=>!!x.papelera===trash)
  bin.hidden=!cards.length
  bin.querySelector('span').textContent=trash?'Volver':String(cards.filter(x=>x.papelera).length||'')
  bin.classList.toggle('opened',trash)
- const pages=Math.ceil(list.length/4)
- page=Math.max(0,Math.min(page,pages-1))
  ring.hidden=!cards.length;tab.classList.toggle('pt-live',!ring.hidden)
- prev.parentElement.hidden=pages<2
- prev.hidden=next.hidden=pages<2
- prev.disabled=page===0;next.disabled=page>=pages-1
- ring.querySelector('.ptr-tools span').textContent=pages<2?'':(page+1)+' / '+pages
- const batch=list.slice(page*4,page*4+4)
- rail.innerHTML=batch.map(x=>{
-  const tag=trash?'Restaurar':x.id===chosen?.id?'En carga':x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':x.estado==='borrador'?'Identificado':'Revisar'
-  const brief=(x.lineas||[]).map(l=>[l.cantidad,match(x,l).prod].filter(Boolean).join(' × ')).join(' · ')||x.motivo||'Revisar mensaje'
+ const batch=list
+ const scroll=[...rail.children].map(el=>el.scrollTop)
+  rail.innerHTML=batch.map(x=>{
+  const tag=trash?(x.conciliado?'Ya cargado · Restaurar':'Restaurar'):x.id===chosen?.id?'En carga':x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':x.lineas.some(l=>match(x,l).review)?'Revisar':'Identificado'
+  const brief=(x.lineas||[]).filter(l=>l.producto).map(l=>[l.cantidad,l.unidad,match(x,l).prod].filter(Boolean).join(' ')).join(' · ')||'Revisar productos'
   return '<button type="button" class="ptr-card" '+(x.ocupado?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
  }).join('')
- svg.innerHTML='<line/><circle r="2.3"/>'.repeat(batch.length)
+ svg.innerHTML='<line/><circle r="2.3"/>'.repeat(Math.min(4,batch.length))
  ;[...rail.children].forEach((btn,i)=>grab(btn,batch[i]))
  resize()
+ ;[...rail.children].forEach((el,i)=>{if(scroll[i])el.scrollTop=scroll[i]})
 }
 function clean(){
  return !chosen&&!window.PedidosACargar?._estado?.activo&&!['n_cliente','n_direccion','n_notas','n_fecha','n_turno'].some(k=>$(k)?.value.trim())&&!$('n_retiro').checked&&
  ![...$('cargarItemRows').querySelectorAll('.ac-input,.qty-input')].some(i=>i.value.trim()&&!(i.classList.contains('qty-input')&&Number(i.value)===1))
 }
 const key=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()
-const tokens=s=>key(s).replace(/\b(muzzas?|muzas?|mozzas?|muzzarellas?|mozzarellas?|musarelas?)\b/g,'mozzarella').replace(/\bcuadrad[ao]s?\b/g,'plancha').replace(/\bsalamines\b/g,'salamin').replace(/\bqueso (para )?fetear\b/g,'tybo').replace(/\b(queso|de|del|para|las|los|la|el|x|cajas?|bolsas?|unidades|unidad)\b/g,' ').replace(/\b(panes|papas|tybos|barras|hormas|hamburguesas)\b/g,w=>w==='panes'?'pan':w.slice(0,-1)).split(/\s+/).filter(Boolean)
+const tokens=s=>key(s).replace(/(\d+)\s+cm\b/g,'$1cm').replace(/\b(fetas|feta)\b/g,'feta').replace(/\ben\b/g,' ').replace(/\b(muzzas?|muzas?|mozzas?|muzzarellas?|muzzarelas?|mozzarellas?|musarelas?)\b/g,'mozzarella').replace(/\bcuadrad[ao]s?\b/g,'plancha').replace(/\bsalamines\b/g,'salamin').replace(/\bqueso (para )?fetear\b/g,'tybo').replace(/\b(queso|de|del|para|las|los|la|el|x|cajas?|bolsas?|unidades|unidad)\b/g,' ').replace(/\b(panes|papas|tybos|barras|hormas|hamburguesas)\b/g,w=>w==='panes'?'pan':w.slice(0,-1)).split(/\s+/).filter(Boolean)
 function match(x,l){
- const raw=l.literal||l.producto||'',ctx=x.contexto||{},hist=ctx.hist||{}
+ const raw=l.literal||l.producto||'',ctx=x.sinCliente?{}:x.contexto||{},hist=ctx.hist||{}
  const learned=ctx.apr?.[raw]||Object.entries(ctx.apr||{}).find(([a])=>key(a)===key(raw))?.[1],parts=tokens(raw)
  const refuerzo=new Map()
  if(parts.length&&!learned){
@@ -124,10 +134,13 @@ function match(x,l){
  const choices=(state.products||[]).filter(p=>p.act!==false&&p.n).map(p=>{
   const exact=key(p.n)===key(raw),has=learned===p.n
   const t=tokens(p.n)
+  if(parts.includes('pan')&&t.includes('pan')&&t.includes('xl')&&t.includes('liso')&&t.includes('kalis'))t.push('12cm')
   if(!has&&!exact&&(!parts.length||!parts.every(w=>t.includes(w))))return null
-  return {p,score:(has?1e6:0)+(exact?1e5:0)+Math.min(8,refuerzo.get(p.n)||0)*250+(hist[p.n]||0)*100+(l.sugerencia?.producto===p.n?10:0)-(/\d+\s*kg/i.test(p.n)&&!/[0-9]/.test(raw)?12:0)-t.length}
+  return {p,score:(has?1e6:0)+(exact?1e5:0)+Math.min(8,refuerzo.get(p.n)||0)*250+(hist[p.n]||0)*100+(!x.sinCliente&&l.sugerencia?.producto===p.n?10:0)}
  }).filter(Boolean).sort((a,b)=>b.score-a.score||a.p.n.localeCompare(b.p.n,'es'))
- const p=choices[0]?.p
+ const winner=choices[0]
+ const size=parts.some(w=>/^\d+cm$/.test(w))
+ const p=winner&&((choices.length===1&&!size)||winner.score>0&&winner.score>(choices[1]?.score??-1)||key(winner.p.n)===key(raw))?winner.p:null
  const qty=Number(l.cantidad)>0?Number(l.cantidad):''
  return {prod:p?.n||raw.toLocaleLowerCase('es-AR'),qty,unidades:p&&medidasDe(p).includes(l.unidad)?l.unidad:'',review:!qty||!p||choices.length>1&&choices[0].score===choices[1].score}
 }
@@ -170,7 +183,8 @@ function delivery(x){
  Turnos.retiro('n')
  const dir=$('n_direccion'),alt=x.direccion&&dir.value.trim()&&key(dir.value)!==key(x.direccion)
  if(!dir.value.trim()&&x.direccion&&!retiro)dir.value=x.direccion
- const notes=[alt&&'Dirección solicitada: '+x.direccion,!fecha&&x.entrega,x.horario&&(!turno||time)&&x.horario,x.observacion,x.motivo,...(x.lineas||[]).map(l=>l.corte&&l.producto+' · '+l.corte)].filter(Boolean)
+ const unidades=(x.lineas||[]).filter(l=>l.unidad&&!match(x,l).unidades).map(l=>[l.cantidad,l.unidad,l.literal||l.producto].filter(Boolean).join(' '))
+ const notes=[...unidades,alt&&'Dirección solicitada: '+x.direccion,!fecha&&x.entrega,x.horario&&(!turno||time)&&x.horario,x.observacion,...(x.lineas||[]).map(l=>l.corte&&l.producto+' · '+l.corte)].filter(Boolean)
  $('n_notas').value=[...new Set(notes)].join(' · ')
  if(notes.length||alt||x.direccion||dir.value)setExtrasOpen('n',true)
 }
@@ -179,11 +193,73 @@ const bin=document.createElement('button')
 bin.type='button';bin.className='ptr-bin';bin.title='Papelera de pretomas';bin.setAttribute('aria-label',bin.title)
 bin.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg><span></span>'
 ring.append(bin)
-bin.onclick=()=>{if(!drag&&!busy&&!writing){trash=!trash;page=0;draw()}}
+bin.onclick=()=>{if(!drag&&!busy&&!writing){trash=!trash;draw()}}
 const wipe=document.createElement('button')
 wipe.type='button';wipe.className='ptr-clear';wipe.textContent='LIMPIAR'
 wipe.title='Vaciar el formulario sin eliminar la pretoma'
 form.querySelector('.field').append(wipe)
+const link=document.createElement('button')
+link.className='ptr-clear ptr-link';link.textContent='Vincular WhatsApp';link.type='button';link.hidden=true
+wipe.after(link)
+let dialog,accessUser
+function checkAccess(){
+ if(accessUser===state.who||window.PuestosMarcial?.permite('whatsapp.vincular')===false)return
+ const who=accessUser=state.who
+ api('pt_agenda',{p_buscar:''}).then(r=>{if(visible()&&who===state.who)link.hidden=!Array.isArray(r);else accessUser=null}).catch(()=>{accessUser=null;link.hidden=true})
+}
+link.onclick=()=>{
+ if(!visible()||busy||writing||link.hidden||dialog)return
+ if(chosen){toast('Guardá o limpiá la carga antes de vincular.');return}
+ const d=dialog=document.createElement('dialog'),who=state.who
+ d.className='ptr-agenda';d.setAttribute('aria-label','Vincular WhatsApp')
+ d.innerHTML='<header><strong>Vincular WhatsApp</strong><button type="button">Cerrar</button></header><label>Chat de WhatsApp<input type="search" placeholder="Nombre o teléfono" autocomplete="off"></label><section></section><label>Ficha de cliente<input list="ptr-clis" placeholder="Elegí un cliente de Marcial" autocomplete="off"></label><datalist id="ptr-clis"></datalist><p role="status">Buscá un contacto y verificá su número.</p><button type="button" disabled>Vincular</button>'
+ document.body.append(d)
+ const [chat,cli]=d.querySelectorAll('input'),[close,save]=d.querySelectorAll('button'),result=d.querySelector('section'),msg=d.querySelector('p')
+ let selected,timer,seq=0,saving=false
+ const current=()=>d.open&&visible()&&who===state.who
+ d.querySelector('datalist').innerHTML=state.clientes.map(c=>'<option value="'+esc(c.n)+'"></option>').join('')
+ close.onclick=()=>d.close()
+ d.onclose=()=>{clearTimeout(timer);d.remove();if(dialog===d)dialog=null}
+ function valid(){
+  save.disabled=saving||!selected||state.clientes.filter(c=>c.n===cli.value.trim()).length!==1
+  if(selected)msg.textContent=save.disabled?'Elegí una ficha de la lista.':selected.nombre+' · '+selected.numero+' → '+cli.value.trim()
+ }
+ cli.oninput=valid
+ chat.oninput=()=>{
+  const query=chat.value.trim(),id=++seq
+  selected=null;valid();result.replaceChildren();clearTimeout(timer)
+  msg.textContent=query.length<3?'Escribí al menos tres caracteres.':'Buscando…'
+  if(query.length<3)return
+  timer=setTimeout(async()=>{
+   try{
+    const rows=await api('pt_agenda',{p_buscar:query})
+    if(!current()||id!==seq)return
+    msg.textContent=rows.length?'Seleccioná el número correcto.':'Sin coincidencias.'
+    for(const row of rows){
+     const btn=document.createElement('button');btn.type='button'
+     btn.textContent=(row.nombre||'Contacto')+' · '+row.numero+(row.ficha?' · Vinculado a '+row.ficha:'')
+     btn.disabled=!!row.ficha
+     btn.onclick=()=>{if(saving)return;selected=row;for(const el of result.children)el.setAttribute('aria-pressed',String(el===btn));valid();cli.focus()}
+     result.append(btn)
+    }
+   }catch{if(current())msg.textContent='No se pudo consultar la agenda.'}
+  },260)
+ }
+ save.onclick=async()=>{
+  valid();if(!current()||save.disabled)return
+  const name=cli.value.trim()
+  if(!confirm('¿Vincular '+selected.nombre+' ('+selected.numero+') a '+name+' para los próximos pedidos?'))return
+  saving=true;save.disabled=cli.disabled=chat.disabled=true
+  try{
+   await api('pt_vincular',{p_contacto:selected.id,p_cliente:name})
+   d.close();mark='';await refresh();toast('WhatsApp vinculado.')
+  }catch(e){
+   msg.textContent=e.message==='ocupado'?'Hay una carga en curso. Esperá a que termine.':'Revisá permisos, vínculo y que la ficha tenga pedidos.'
+   saving=false;cli.disabled=chat.disabled=save.disabled=false
+  }
+ }
+ d.showModal()
+}
 let waveLayer=null
 wipe.onclick=()=>{
  if(writing||$('cargarSubmitBtn')?.disabled)return
@@ -195,7 +271,7 @@ wipe.onclick=()=>{
 }
 function cancel(){
  const d=drag;if(!d)return
- drag=null;clearTimeout(d.timer);d.copy.remove();d.btn.style.visibility=''
+ drag=null;clearTimeout(d.timer);d.copy.remove();d.btn.style.visibility='';d.thread?.forEach(el=>el.classList.remove('ptr-away'))
  bin.classList.remove('target');form.classList.remove('ptr-hover')
  if(d.btn.hasPointerCapture(d.id))d.btn.releasePointerCapture(d.id)
  run()
@@ -212,6 +288,11 @@ function grab(btn,x){
   copy.classList.add('ptr-copy');copy.tabIndex=-1;copy.setAttribute('aria-hidden','true')
   ring.append(copy);copy.style.transform='none';btn.style.visibility='hidden'
   drag={id:e.pointerId,btn,copy,x,ox:e.clientX-r.left,oy:e.clientY-r.top,startX:e.clientX,startY:e.clientY}
+  const i=[...rail.children].indexOf(btn)
+  if(i>=0){
+   drag.thread=[svg.children[2*i],svg.children[2*i+1]].filter(Boolean)
+   drag.thread.forEach(el=>el.classList.add('ptr-away'))
+  }
   btn.setPointerCapture(e.pointerId);move(e)
  }
  btn.onpointermove=move
@@ -346,10 +427,8 @@ async function open(x,btn,held=false){
  try{
   await absorb(held)
   if(!visible()||who!==state.who||rev!==epoch||!clean())return
-  if(nombre&&!x.sinCliente){
-   try{token=(await action(x,'tomar')).token}
-   catch(err){if(err.message!=='coincidencia')throw err}
-  }
+  token=(await action(x,'iniciar')).token
+  if(!token)throw Error('reserva')
   const ok=()=>visible()&&who===state.who&&rev===epoch&&clean()
   if(!ok())return
   const old=[...lista.childNodes]
@@ -360,13 +439,13 @@ async function open(x,btn,held=false){
     const el=lista.lastElementChild
     el.dataset.ptrIndex=i;el.dataset.ptrProposed=row.prod
     if(!row.qty)el.querySelector('.qty-input').placeholder='¿Cant.?'
-    if(row.review){el.querySelector('.ac-input').title='Revisá lo pedido: '+(lines[i].literal||lines[i].producto||'')}
+    if(row.review){el.querySelector('.ac-input').title='Revisá lo pedido: '+[lines[i].cantidad,lines[i].unidad,lines[i].literal||lines[i].producto].filter(Boolean).join(' ')}
    }
    if(rows.length&&lista.children.length!==rows.length)throw Error()
    if(nombre)selectCliente({preventDefault(){},target:$('n_cliente')},nombre)
    delivery(x)
   }catch(err){lista.replaceChildren(...old);throw err}
-  chosen={...x,nombre,token,checked,original:firmaPedido()};token=null
+  chosen={...x,nombre,token,checked,original:firmaPedido(),renew:Date.now()+300000};token=null
   draw()
   resize();typeFields()
   if(!nombre)$('n_cliente').placeholder='Elegí el cliente · '+x.nombre
@@ -379,7 +458,7 @@ async function open(x,btn,held=false){
 }
 function soltar(){
  settle();$('n_cliente').placeholder=original
- const x=chosen;chosen=null
+ const x=chosen;chosen=null;mark=''
  if(x?.token)void action(x,'liberar',{p_token:x.token}).catch(()=>{})
  draw()
 }
@@ -387,20 +466,25 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&chosen&&!writing&&visible()&&!document.querySelector('dialog[open],.ac-list.open')&&confirm('¿Devolver el pedido a pendientes y quitar los cambios sin guardar?'))resetCargarForm()
 })
 function clear(){
- cancel();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
+ dialog?.close();link.hidden=true;accessUser=null;cancel();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
 }
 async function refresh(){
  if(state.pin!=='ok'||owner&&owner!==state.who){clear();return}
- if(!visible()){cancel();if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
+ if(!visible()){dialog?.close();cancel();if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
  if(loading||writing||busy||drag)return
+ if(cards.some(x=>x.vence<=Date.now()&&x.id!==chosen?.id)){cards=cards.filter(x=>x.vence>Date.now()||x.id===chosen?.id);mark='';draw()}
  const now=epoch,user=state.who
  loading=true
  try{
+  if(chosen?.token&&chosen.renew<=Date.now()&&chosen.vence>Date.now()){
+   chosen.renew=Date.now()+300000
+   await action(chosen,'renovar',{p_token:chosen.token}).catch(()=>{})
+  }
   const data=await api('pt_bandeja')
   if(now!==epoch||user!==state.who||busy||drag||!visible())return
-  owner=user
+  owner=user;checkAccess()
   const k=JSON.stringify(data)
-  if(k!==mark){cards=Array.isArray(data)?data:[];mark=k;draw()}
+  if(k!==mark){cards=Array.isArray(data)?data.filter(x=>x.lineas?.some(l=>l.producto)):[];if(chosen&&!cards.some(x=>x.id===chosen.id))cards.unshift(chosen);mark=k;draw()}
   else run()
  }catch{if(now===epoch&&!busy&&!drag)run()}
  finally{loading=false}
@@ -420,15 +504,15 @@ window.PretomaViva={
     const n=row.querySelector('.ac-input').value.trim(),q=row.querySelector('.qty-input')
     return n&&(!(Number(q.value)>0)||prodInfo(n)?.act===false)
    })){toast('Revisá los productos y cantidades.');return false}
-   if(!x.token||x.nombre!==nombre){
+   if(!x.asignada||x.nombre!==nombre){
     x.checked=false
-    try{x.token=(await action(x,'tomar',{p_nombre:nombre})).token}
+    try{x.token=(await action(x,'tomar',{p_token:x.token,p_nombre:nombre})).token}
     catch(err){
      if(err.message!=='coincidencia')throw err
      if(!confirm('Ya hay un pedido reciente de este cliente. ¿Guardar otro pedido distinto?'))return false
-     x.token=(await action(x,'tomar',{p_nombre:nombre,p_revisado:true})).token;x.checked=true
+     x.token=(await action(x,'tomar',{p_token:x.token,p_nombre:nombre,p_revisado:true})).token;x.checked=true
     }
-    x.nombre=nombre
+    x.nombre=nombre;x.asignada=true
    }
    if(!x.token||chosen!==x||!visible()||owner!==state.who||$('n_cliente').value.trim()!==nombre)return false
    if(final!==firmaPedido()){toast('La carga cambió. Revisala y volvé a guardar.');return false}
