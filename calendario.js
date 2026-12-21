@@ -22,7 +22,7 @@ const CalendarioPedidos=(()=>{
  let ultimoUsuario, toque;
  // Vista semanal: ocultar filas enteras cuando no caben, incluidos los cortes.
  // Mantenerlas en el grid permite recalcular sin cambiar el alto de la tarjeta.
- let observadorTarjetas;
+ let observadorTarjetas,contenidoTarjetas;
  function ajustarTarjetas(){
   const grilla=$('pedidosList')?.querySelector('.cal-grilla');
   if(movil.matches||!grilla?.offsetWidth)return;
@@ -44,9 +44,12 @@ const CalendarioPedidos=(()=>{
   }
  }
  function observarTarjetas(raiz){
-  observadorTarjetas?.disconnect();
+  observadorTarjetas?.disconnect();contenidoTarjetas?.disconnect();
   if(movil.matches)return;
   ajustarTarjetas();
+  contenidoTarjetas??=new MutationObserver(ajustarTarjetas);
+  const zona=raiz.querySelector('.cal-grilla');
+  if(zona)contenidoTarjetas.observe(zona,{subtree:true,childList:true,characterData:true});
   if(!window.ResizeObserver)return;
   observadorTarjetas??=new ResizeObserver(ajustarTarjetas);
   raiz.querySelectorAll('.cal-pedido :is(.oc-items,.oc-top,.ped-notas)').forEach(el=>observadorTarjetas.observe(el))
