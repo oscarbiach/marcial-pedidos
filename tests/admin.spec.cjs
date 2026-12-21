@@ -1,3 +1,4 @@
+const {abrirAcceso}=require('./navegacion.cjs');
 // Panel de administración: Supabase simulado, nunca se envía nada a servicios reales.
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
@@ -161,7 +162,7 @@ test('Comprobantes separa pendientes y protege el ID aunque se cambie la escritu
   sb.from=t=>t!=='marcial_comprobantes'?orig(t):{select(){return this},order(){return this},range(){return {data:rows.slice()}},update(values){this.values=values;return this},eq(k,v){if(k==='registro')this.id=v;return this},single(){const item=rows.find(r=>r.registro===this.id);Object.assign(item,this.values);return {data:item}}};
   sb.storage.from=()=>({download:async()=>({error:true})});
  });
- await page.locator('#pcNav .nav-mas').click();await page.locator('#pcNav [data-tab=comprobantes]').click();
+ await page.locator('#pcNav .nav-mas').click();await abrirAcceso(page,'#pcNav [data-tab=comprobantes]');
  const d=page.locator('#cp-panel');
  await expect(d.locator('.row')).toHaveCount(4);
  await expect(d.locator('.stats')).toContainText('350.400,00');
@@ -187,7 +188,7 @@ test('Comprobantes separa pendientes y protege el ID aunque se cambie la escritu
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect((await page.locator('#pcNav').boundingBox()).height).toBeLessThan(65);
  }
- await page.locator('#pcNav [data-tab=pedidos]').click();await expect(d).toBeHidden();
+ await abrirAcceso(page,'#pcNav [data-tab=pedidos]');await expect(d).toBeHidden();
  expect(page.errors).toEqual([]);await page.close();
 });
 
@@ -195,10 +196,12 @@ test('botón solo para Oscar y Joaquín; Productos sale de la navegación y vive
  const s=setup();
  for(const [w,ve] of [['Oscar',true],['Joaquin',true],['Thiago',false],['Mateo',false]]){
   const page=await abrir(browser,s,w);
+  if(w!=='Mateo')await page.locator('#pcNav .nav-mas').click();
   if(ve)await expect(page.locator('#adminBtn')).toBeVisible();else await expect(page.locator('#adminBtn')).toBeHidden();
   if(w!=='Oscar'){await page.close();continue;}
   await expect(page.locator('#pcNav [data-tab="productos"],#bottomNav [data-tab="productos"]')).toHaveCount(0);
   await expect(page.locator('#tab-productos')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.evaluate(()=>goTab('productos'));
   await expect(panel(page)).toBeVisible();await expect(page.locator('#adm-tab-productos')).toHaveAttribute('aria-selected','true');
   await expect(page.locator('#adminPanel #gestion-productos')).toBeVisible();
@@ -211,7 +214,7 @@ test('botón solo para Oscar y Joaquín; Productos sale de la navegación y vive
   await page.keyboard.press('Escape');await expect(page.locator('#gestion-modal')).toHaveCount(0);await expect(panel(page)).toBeVisible();   // Escape cierra solo la ventana de arriba
   await shot(page,'admin-productos');
   await page.keyboard.press('Escape');await expect(panel(page)).toBeHidden();
-  await expect(page.locator('#adminBtn')).toBeFocused();
+  await expect(page.locator('#pcNav .nav-mas')).toBeFocused();
   expect(page.errors).toEqual([]);await page.close();
  }
  await abrir(browser,s,'Thiago').then(async page=>{await page.evaluate(()=>goTab('productos'));await expect(page.locator('#adminPanel')).not.toHaveClass(/open/);await page.close();});
@@ -219,7 +222,7 @@ test('botón solo para Oscar y Joaquín; Productos sale de la navegación y vive
 
 test('bonificaciones de solo lectura en ficha administrativa, importes con IVA y rechazo sin rol',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Joaquin');
- await page.locator('#adminBtn').click();await page.locator('#adm-tab-clientes').click();await page.locator('#adm-cli-lista .adm-fila').first().click();
+ await abrirAcceso(page,'#adminBtn');await page.locator('#adm-tab-clientes').click();await page.locator('#adm-cli-lista .adm-fila').first().click();
  await page.locator('[data-vista-ficha=acuerdos]').click();
  const box=page.locator('#adm-cli-bonificaciones'),row=box.locator('tr').filter({hasText:'Carne'});
  await expect(box.locator('input,select,button')).toHaveCount(0);await expect(row).toContainText('5 %');
@@ -241,7 +244,7 @@ test('bonificaciones desde Precios, ganancia sobre costo y ficha de consulta',as
  await expect(page.locator('#adm-cli-bonificaciones')).toContainText('10.497,50');
  await expect(page.locator('#adminPanel #adm-tab-precios,#adminPanel #adm-tab-bonificaciones')).toHaveCount(0);
  await page.evaluate(()=>{AdminUI.cerrar();closeModal('detailModal');});
- await page.locator('#pcNav [data-tab=tarifas]').click();
+ await abrirAcceso(page,'#pcNav [data-tab=tarifas]');
  await page.locator('[data-tar=bonificaciones]').click();
  await page.setViewportSize({width:1360,height:768});
  const row=box.locator('tr').filter({hasText:'Carne'});
@@ -273,7 +276,7 @@ test('bonificaciones desde Precios, ganancia sobre costo y ficha de consulta',as
  await expect(row.locator('[data-col=caja]')).toBeChecked();
  await box.locator('[data-general]').click();
  await expect(box.locator('.bc-titulo h3')).toHaveText('General');
- await page.locator('#adminBtn').click();
+ await abrirAcceso(page,'#adminBtn');
  await page.locator('#adm-tab-clientes').click();
  await page.locator('#adm-cli-lista .adm-fila').filter({hasText:'Almacén del Centro'}).first().click();
  await page.locator('[data-vista-ficha=acuerdos]').click();
@@ -290,7 +293,7 @@ test('bonificaciones vinculadas mantienen el porcentaje al cambiar la hoja 1',as
  s.db.acuerdos=[acuerdo];
  s.request=q=>q.name==='admin_bonif_estado_lista'?{data:hora}:base(q);
  const page=await abrir(browser,s,'Oscar',{width:1360,height:768});
- await page.locator('#pcNav [data-tab=tarifas]').click();await page.locator('[data-tar=bonificaciones]').click();
+ await abrirAcceso(page,'#pcNav [data-tab=tarifas]');await page.locator('[data-tar=bonificaciones]').click();
  const box=page.locator('#adm-bonificaciones'),row=box.locator('tr').filter({hasText:'Carne'});
  await expect(row.locator('.bc-origen')).toContainText('Hoja 1');
  await expect(row.locator('[data-col=iva],[data-col=costo],[data-col=lista]')).toHaveCount(0);
@@ -321,19 +324,19 @@ test('Reparto muestra el cliente sin acceso a la ficha desde el celular',async({
 
 test('Escape, fondo y foco del panel',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Joaquin');
- await page.locator('#adminBtn').click();await expect(panel(page)).toBeVisible();
+ await abrirAcceso(page,'#adminBtn');await expect(panel(page)).toBeVisible();
  await expect(page.locator('#adm-tab-productos')).toBeFocused();
  await page.keyboard.press('Tab');for(let i=0;i<30;i++)await page.keyboard.press('Tab');
  expect(await page.evaluate(()=>document.getElementById('admin-modal').contains(document.activeElement))).toBe(true);   // el foco queda atrapado
  await page.locator('#adm-tab-productos').focus();await page.keyboard.press('ArrowRight');await expect(page.locator('#adm-tab-clientes')).toHaveAttribute('aria-selected','true');
- await page.locator('#adminPanel').click({position:{x:4,y:4}});await expect(panel(page)).toBeHidden();await expect(page.locator('#adminBtn')).toBeFocused();
- await page.locator('#adminBtn').click();await page.locator('[data-adm="cerrar"]').click();await expect(panel(page)).toBeHidden();
+ await page.locator('#adminPanel').click({position:{x:4,y:4}});await expect(panel(page)).toBeHidden();await expect(page.locator('#pcNav .nav-mas')).toBeFocused();
+ await abrirAcceso(page,'#adminBtn');await page.locator('[data-adm="cerrar"]').click();await expect(panel(page)).toBeHidden();
  await page.close();
 });
 
 test('Historial: buscar, cargar más, corregir fecha, reintento con el mismo op sin duplicar y seguimiento',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Oscar');
- await page.locator('#adminBtn').click();await page.locator('#adm-tab-historial').click();
+ await abrirAcceso(page,'#adminBtn');await page.locator('#adm-tab-historial').click();
  await expect(page.locator('#adm-his-lista .adm-fila')).toHaveCount(30);
  await expect(page.locator('#adm-his-lista')).toContainText('Pidió el 20/11/2026 · Cargado el 20/11/2026');
  await page.locator('[data-adm="his-mas"]').click();
@@ -387,7 +390,7 @@ test('Historial: buscar, cargar más, corregir fecha, reintento con el mismo op 
 
 test('Historial: guardado sin respuesta no queda «Guardando…» y se reintenta',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Joaquin');
- await page.locator('#adminBtn').click();await page.locator('#adm-tab-historial').click();
+ await abrirAcceso(page,'#adminBtn');await page.locator('#adm-tab-historial').click();
  await page.locator('#adm-his-lista .adm-fila').first().click();await page.locator('[data-adm="ayer"]').click();
  s.ctl.colgar=true;await page.locator('#adm-ped-guardar').click();
  await expect(page.locator('#adm-ped-guardar')).toBeDisabled();await expect(page.locator('#adm-ped-guardar')).toHaveText('Guardando…');
@@ -400,7 +403,7 @@ test('Historial: guardado sin respuesta no queda «Guardando…» y se reintenta
 
 test('Clientes: lista, ficha, renombre con confirmación, baja, restaurar y alta',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Oscar');
- await page.locator('#adminBtn').click();await page.locator('#adm-tab-clientes').click();
+ await abrirAcceso(page,'#adminBtn');await page.locator('#adm-tab-clientes').click();
  await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(2);await expect(page.locator('#adm-cli-lista')).not.toContainText('Viejo Cliente');
  await expect(page.locator('#adm-cli-lista .adm-fila').first()).toContainText('2 pedidos · Último 20/11/2026');
  await page.locator('#adm-cli-bajas').check();await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(3);await expect(page.locator('#adm-cli-lista')).toContainText('De baja');
@@ -466,7 +469,7 @@ test('seguimiento: un cliente de baja no figura salvo que pida de nuevo',async({
 
 test('celular 390px: pantalla completa, lista y ficha de a una',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Oscar',{width:390,height:844});
- await page.locator('#adminBtn').click();
+ await abrirAcceso(page,'#adminBtn');
  const c=await panel(page).boundingBox();expect(Math.round(c.width)).toBe(390);expect(Math.round(c.height)).toBe(844);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  await page.locator('#adm-tab-historial').click();
@@ -483,7 +486,7 @@ test('celular 390px: pantalla completa, lista y ficha de a una',async({browser})
 
 test('Clientes: observación visible en la ficha del seguimiento y fusión con vista previa, error y reintento',async({browser})=>{
  const s=setup({fusion:true}),page=await abrir(browser,s,'Oscar');
- await page.locator('#adminBtn').click();await page.locator('#adm-tab-clientes').click();
+ await abrirAcceso(page,'#adminBtn');await page.locator('#adm-tab-clientes').click();
  // Observación: se guarda, se ve en la ficha del seguimiento (solo lectura) y se puede borrar
  await page.locator('#adm-cli-q').fill('almacén');await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);await page.locator('#adm-cli-lista .adm-fila').click();
  await page.locator('#adm-cli-form [name="observaciones"]').fill('Cierra los lunes');await page.locator('#adm-cli-guardar').click();await expect(page.locator('#adm-cli-msg')).toHaveText('Guardado.');
@@ -497,7 +500,7 @@ test('Clientes: observación visible en la ficha del seguimiento y fusión con v
  await shot(page,'fusion-ficha-observacion');
  await page.evaluate(()=>SegUI.cerrarVentanas());
  // Fusión
- await page.locator('#adminBtn').click();await page.locator('#adm-tab-clientes').click();
+ await abrirAcceso(page,'#adminBtn');await page.locator('#adm-tab-clientes').click();
  await page.locator('#adm-cli-q').fill('esteban vergara');await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(2);
  await page.locator('#adm-cli-lista .adm-fila',{hasText:'Don Chegusan'}).click();
  await page.locator('#adm-cli-form [name="direccion"]').fill('Ruta 5 km 3');
@@ -554,7 +557,7 @@ test('Permisos detallados y doble confirmación',async({browser})=>{
   return base(q);
  };
  const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
- await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ await abrirAcceso(p,'#adminBtn');await p.locator('#adm-tab-puestos').click();
  const root=p.locator('#adm-puestos');
  await expect(root.getByRole('switch',{name:'Ubicaciones de clientes'})).toBeVisible();
  await shot(p,'permisos');
@@ -585,7 +588,7 @@ test('Puestos de Pedidos: duplicar, asignar, heredar y revocar',async({browser})
   return base(q);
  };
  const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
- await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ await abrirAcceso(p,'#adminBtn');await p.locator('#adm-tab-puestos').click();
  const root=p.locator('#adm-puestos');
  await root.getByRole('button',{name:'Duplicar'}).click();
  await root.getByLabel('Nombre del puesto').fill('Caja');
@@ -653,7 +656,7 @@ test('Módulos · distinguir un menú desactivado de un perfil laboral restringi
   usuarios:[{id:'u',nombre:'Juan Marcos',puesto:'r',excepciones:{},acceso:{iniciales:{'menu.notas':false},bloqueos:{'bitacora.pagos':'Solo para supervisión de Bitácora'}}}]};
  s.request=async q=>q.name==='marcial_mi_puesto'?{data:{'puestos.administrar':true}}:q.name==='marcial_panel_puestos'?{data:modelo}:base(q);
  const p=await abrir(browser,s,'Oscar');
- await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ await abrirAcceso(p,'#adminBtn');await p.locator('#adm-tab-puestos').click();
  const panel=p.locator('#adm-puestos');
  await panel.locator('.per-segmento button').last().click();
  await expect(panel.locator('.per-incompleto')).toHaveCount(1);
@@ -718,7 +721,7 @@ for(const width of [390,1360])test('Permisos efectivos · resolver requisitos en
   usuarios:[{id:'u',nombre:'Thiago',puesto:'r',excepciones:{}}]};
  s.request=async q=>q.name==='marcial_mi_puesto'?{data:{'puestos.administrar':true}}:q.name==='marcial_panel_puestos'?{data:modelo}:base(q);
  const p=await abrir(browser,s,'Oscar',{width,height:844});
- await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ await abrirAcceso(p,'#adminBtn');await p.locator('#adm-tab-puestos').click();
  const panel=p.locator('#adm-puestos');
  await expect(panel.locator('.per-incompleto')).toHaveCount(2);
  await panel.locator('.per-ver-limites').click();
@@ -835,7 +838,7 @@ for(const width of [390,1360])test('Cada acción en la tuerca respeta los permis
  };
  const p=await abrir(browser,s,'Juan Marcos',{width,height:844});
  await p.evaluate(()=>PuestosMarcial.actualizar());
- await p.locator('#adminBtn').click();
+ await abrirAcceso(p,'#adminBtn');
  await p.locator('#adm-tab-clientes').click();
  await p.locator('#adm-cli-lista .adm-fila').first().click();
  await expect(p.locator('#adm-cli-form [name=nombre]')).toBeEditable();
@@ -883,7 +886,7 @@ test('bonificaciones desde hoja 1, búsqueda, vínculo, deshacer y guardado',asy
   return base(q);
  };
  const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
- await p.locator('#pcNav [data-tab=tarifas]').click();await p.locator('[data-tar=bonificaciones]').click();
+ await abrirAcceso(p,'#pcNav [data-tab=tarifas]');await p.locator('[data-tar=bonificaciones]').click();
  const box=p.locator('#adm-bonificaciones'),dlg=box.locator('dialog'),buscar=dlg.locator('[type=search]'),usar=dlg.getByText('Usar producto');
  await box.locator('.bc-desde').click();await buscar.fill('te a01');await dlg.locator('[data-indice]').click();
  await dlg.locator('.bc-previa input').fill('12,5');
@@ -915,7 +918,7 @@ test('bonificaciones filtra la lista inicial y abre la planilla completa desde e
  const s=setup(),base=s.request;let ids=['c1'];
  s.request=q=>q.name==='admin_clientes_con_bonif'?{data:ids}:base(q);
  const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
- await p.locator('#pcNav [data-tab=tarifas]').click();await p.locator('[data-tar=bonificaciones]').click();
+ await abrirAcceso(p,'#pcNav [data-tab=tarifas]');await p.locator('[data-tar=bonificaciones]').click();
  const box=p.locator('#adm-bonificaciones'),lista=box.locator('.bc-buscar select'),buscar=box.locator('.bc-buscar input').first();
  await expect(lista.locator('option')).toHaveCount(1);await expect(lista).toHaveValue('c1');
  await buscar.fill('La esquina');await expect(lista).toHaveValue('c2');
@@ -970,7 +973,7 @@ test('Precios independiente en Permisos habilita lectura al asignar edición',as
  usuarios:[{id:'u',nombre:'Juan Marcos',puesto:'r',admin:false,excepciones:{},acceso:{iniciales:{},bloqueos:{}}}]};
  s.request=async q=>q.name==='marcial_mi_puesto'?{data:{'puestos.administrar':true}}:q.name==='marcial_panel_puestos'?{data:modelo}:base(q);
  const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
- await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ await abrirAcceso(p,'#adminBtn');await p.locator('#adm-tab-puestos').click();
  const panel=p.locator('#adm-puestos');
  await panel.locator('.per-segmento button').last().click();
  await panel.locator('.per-menu button').filter({hasText:'Precios'}).click();
@@ -995,11 +998,11 @@ test('Precios por usuario separa consulta, bonificaciones y modificación sin tu
  const actualizar=()=>p.evaluate(()=>PuestosMarcial.actualizar());
  await actualizar();
  await expect(p.locator('#adminBtn')).toBeHidden();
- await p.locator('#pcNav [data-tab=whatsapp]').click();
+ await abrirAcceso(p,'#pcNav [data-tab=whatsapp]');
  await expect(p.locator('#pr-q')).toBeVisible();
  reglas['precios.consultar']=false;reglas['admin.bonificaciones']=true;await actualizar();
  await expect(p.locator('#pr-q')).toBeHidden();
- await p.locator('#pcNav [data-tab=tarifas]').click();
+ await abrirAcceso(p,'#pcNav [data-tab=tarifas]');
  await expect(p.locator('#tar-consultar')).toBeHidden();
  await expect(p.locator('[data-tar=precios]')).toBeHidden();
  await expect(p.locator('#adm-bonificaciones .bc-grilla')).toBeVisible();
@@ -1021,7 +1024,7 @@ test('Precios por usuario habilita costos de solo lectura y permite revocar edic
  const p=await abrir(browser,s,'Thiago');
  await p.evaluate(()=>{sb.auth.getSession=async()=>({data:{session:{access_token:'test',user:{id:'thiago'}}}});});
  await p.route('https://script.google.com/**',r=>r.fulfill({json:{ok:true,datos:{productos:[{identidad:{codigo:'P1',nombre:'Queso',rubro:'Lácteos'},base:true,medida:'kg',version:'v1',precios:{costo:800,margen:20,venta:1000},bloqueados:{}}],origen:'1'}}}));
- await p.locator('#pcNav [data-tab=tarifas]').click();
+ await abrirAcceso(p,'#pcNav [data-tab=tarifas]');
  const costo=p.locator('#pe-body [data-pe-field=costo]');
  await expect(costo).toBeDisabled();
  await expect(p.locator('[data-pe=history]')).toBeHidden();
@@ -1074,7 +1077,7 @@ test('Equipo Marcial · directorio, alta, confirmación de baja y puesto ocupado
   return r.fulfill({json:{ok:true}});
  });
  p.on('dialog',d=>d.accept());
- await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ await abrirAcceso(p,'#adminBtn');await p.locator('#adm-tab-puestos').click();
  const box=p.locator('#adm-puestos'),dlg=p.locator('#eq-dialog');
  await box.getByText('Eliminar puesto',{exact:true}).click();
  await expect(dlg).toContainText('Reasigná');await dlg.getByText('Volver').click();
@@ -1113,5 +1116,32 @@ test('Inicio Marcial · ingreso con PIN de una cuenta nueva y reingreso con sesi
  await expect(p.locator('[data-inicio=cargar],[data-inicio=reparto]')).toHaveCount(0);
  await p.reload();
  await expect(p.locator('#tab-inicio')).toBeVisible();
+ await p.close();
+});
+
+test('Menú de módulos respeta destinos, foco y tamaño de pantalla',async({browser})=>{
+ const p=await abrir(browser,setup(),'Oscar',{width:1360,height:768});
+ const nav=p.locator('#pcNav'), abrirMenu=nav.locator('.nav-mas');
+ for(const width of [1360,1920,820,768]){
+  await p.setViewportSize({width,height:768});
+  await expect(abrirMenu).toHaveText('Módulos');
+  await expect(nav.locator(':scope > [data-tab]')).toHaveCount(0);
+  await abrirMenu.click();
+  const panel=nav.locator('.nav-secciones');
+  const rect=await panel.boundingBox();
+  expect(rect.x).toBeGreaterThanOrEqual(0);
+  expect(rect.y+rect.height).toBeLessThanOrEqual(768);
+  await expect(panel.locator('#adminBtn')).toBeVisible();
+  await p.keyboard.press('Escape');
+  await expect(abrirMenu).toBeFocused();
+  await abrirMenu.click();
+  await panel.locator('[data-tab=pedidos]').click();
+  await expect(panel).toBeHidden();
+  await expect(p.locator('#tab-pedidos')).toBeVisible();
+ }
+ await p.setViewportSize({width:390,height:844});
+ await expect(p.locator('#bottomNav [data-tab=pedidos]')).toBeVisible();
+ await expect(p.locator('header > #adminBtn')).toBeVisible();
+ expect(p.errors).toEqual([]);
  await p.close();
 });

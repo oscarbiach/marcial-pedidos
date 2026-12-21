@@ -43,7 +43,7 @@ header h1 {
 }
 #refreshDot { background: var(--m-azul-500); }
 #pcNav { gap: 2px; background: var(--m-superficie-3); padding: 4px; border-radius: var(--m-r-pill); }
-#pcNav button {
+#pcNav button:not(:where(#adminBtn)) {
   display: inline-flex; align-items: center; gap: 7px; background: transparent; color: var(--m-tinta-2);
   border-radius: var(--m-r-pill); padding: 0 16px; min-height: 36px; font: 700 var(--m-t-sm)/1 var(--m-fuente);
   transition: background-color var(--m-dur-1) ease, color var(--m-dur-1) ease;

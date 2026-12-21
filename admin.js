@@ -137,7 +137,9 @@
     SEG.estado = 'nuevo'; SEG.guardando = false; SEG.error = '';   // el seguimiento se vuelve a leer la próxima vez que se abra el panel
     ['cli', 'his'].forEach(k => { E[k].F = null; E[k].tok++; E[k].cargada = false; E[k].cargando = false; clearTimeout(E[k].timer); const s = $(k === 'cli' ? 'adm-clientes' : 'adm-historial'); if (s) { s.innerHTML = ''; } E[k].montado = false; });
     const o = E.origen; E.origen = null;
-    const el = o && o.isConnected && o !== document.body ? o : $('adminBtn');
+    const origen = o && o.isConnected && o !== document.body ? o : $('adminBtn');
+    const el = origen?.closest('#pcNav-secciones') && !origen.getClientRects().length
+      ? document.querySelector('#pcNav .nav-mas') : origen;
     if (el && el.focus) el.focus({ preventScroll: true });
   }
   function reiniciar() {
