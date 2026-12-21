@@ -195,6 +195,7 @@ function aplicarControles(){
     const afectado=Object.keys({...anterior,...reglas}).some(k=>
       /^(admin\.|puestos\.|precios\.|clientes\.|productos\.|seguimiento\.|_panel|_acciones)/.test(k)&&anterior[k]!==reglas[k]);
     if(afectado){
+      document.getElementById('eq-dialog')?.close();
       if(window.AdminUI?.abierto())window.AdminUI.cerrar();
       document.querySelector?.('#gestion-modal[data-catalogo]')?.remove();
       window.GestionUI?.invalidarCatalogo?.();
@@ -337,7 +338,16 @@ function aplicarControles(){
       document.body.append(dlg);dlg.showModal();cancelar.focus();
     });
   }
+  const permisosEquipo={
+    alta:'puestos.alta_usuario',
+    usuario:'puestos.baja_usuario',
+    puesto:'puestos.eliminar_puesto'
+  };
+  function puedeGestionarEquipo(tipo){
+    return PuestosMarcial.accion('puestos.administrar') && PuestosMarcial.accion(permisosEquipo[tipo]);
+  }
   function gestionarEquipo(accionEquipo,ficha,miembros){
+    if(!puedeGestionarEquipo(accionEquipo))return;
     const alta=accionEquipo==='alta',persona=accionEquipo==='usuario';
     const dlg=el('dialog',null);dlg.id='eq-dialog';dlg.setAttribute('aria-labelledby','eq-titulo');
     const form=el('form',null),titulo=el('h2',alta?'Nuevo usuario':persona?'Eliminar usuario':'Eliminar puesto');
@@ -371,7 +381,7 @@ function aplicarControles(){
     dlg.onclose=()=>dlg.remove();
     form.onsubmit=async e=>{
       e.preventDefault();
-      if(problema||enviando||autor!==identidad||!window.PuestosMarcial.permitido())return;
+      if(problema||enviando||autor!==identidad||!puedeGestionarEquipo(accionEquipo))return;
       const texto=nombre.value.trim();
       if(alta&&pin.value!==repetir.value){error.textContent='Los PIN no coinciden.';return;}
       if(!alta&&texto!==ficha.nombre){error.textContent='El nombre no coincide.';return;}
@@ -379,7 +389,7 @@ function aplicarControles(){
       enviando=true;form.inert=true;aceptar.textContent='Guardando…';
       try{
         const {data}=await sb.auth.getSession();
-        if(!data.session||autor!==identidad)throw Error('Volvé a iniciar sesión.');
+        if(!data.session||autor!==identidad||!puedeGestionarEquipo(accionEquipo))throw Error('Revisá tu sesión y los permisos.');
         const r=await fetch(LOGIN_URL.replace(/login$/,'equipo-marcial'),{
           method:'POST',headers:{apikey:SB_ANON,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},
           body:JSON.stringify({accion:accionEquipo,version,nombre:texto,confirmacion:texto,id:alta?undefined:ficha.id,puesto:rol?.value,pin:pin?.value})
@@ -438,6 +448,7 @@ function aplicarControles(){
     }
     if(!soloLectura){
       const gestionar=(texto,tipo,clase)=>{
+        if(!puedeGestionarEquipo(tipo))return;
         const b=accion(texto,()=>{if(!ocupado&&(!modificado()||!descartar||descartar()))gestionarEquipo(tipo,ficha,miembros);});
         b.className=clase;barra.append(b);
       };

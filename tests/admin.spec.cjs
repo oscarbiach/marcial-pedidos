@@ -1069,7 +1069,8 @@ test('Equipo Marcial · directorio, alta, confirmación de baja y puesto ocupado
  const s=setup(),base=s.request;
  const modelo={version:1,catalogo:{'menu.pedidos':'Pedidos'},detalle:{},requisitos:{},puestos:[{id:'r',nombre:'Ventas',reglas:{}},{id:'s',nombre:'Libre',reglas:{}}],
  usuarios:[{id:'a',nombre:'Oscar',puesto:'r',excepciones:{},admin:true}]};
- s.request=q=>q.name==='marcial_mi_puesto'?{data:{'puestos.administrar':true}}:q.name==='marcial_panel_puestos'?{data:modelo}:q.name==='equipo_directorio'?{data:modelo.usuarios.map(u=>({nombre:u.nombre,nueva:u.id!=='a'}))}:base(q);
+ const permisos={'puestos.administrar':true,'puestos.alta_usuario':true,'puestos.baja_usuario':true,'puestos.eliminar_puesto':true};
+ s.request=q=>q.name==='marcial_mi_puesto'?{data:permisos}:q.name==='marcial_panel_puestos'?{data:modelo}:q.name==='equipo_directorio'?{data:modelo.usuarios.map(u=>({nombre:u.nombre,nueva:u.id!=='a'}))}:base(q);
  const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
  await p.evaluate(()=>{sb.auth.getSession=async()=>({data:{session:{access_token:'simulado'}}})});
  await p.route('**/functions/v1/equipo-marcial',r=>{
@@ -1202,5 +1203,28 @@ test('Revocar acceso cierra el visor y bloquea la copia de hojas sin permiso',as
  reglas={...reglas,'reparto.hoja_copiar':true};
  await p.evaluate(()=>PuestosMarcial.actualizar());
  expect(await copiar()).toBe(1);
+ await p.close();
+});
+
+test('Equipo Marcial · separar alta, baja y eliminación de puestos',async({browser})=>{
+ const s=setup(),base=s.request;
+ let permisos={'puestos.administrar':true,'puestos.alta_usuario':true,'puestos.baja_usuario':false,'puestos.eliminar_puesto':false};
+ const modelo={version:1,catalogo:{'menu.pedidos':'Pedidos'},detalle:{},requisitos:{},
+  puestos:[{id:'r',nombre:'Ventas',reglas:{}}],usuarios:[{id:'a',nombre:'Oscar',puesto:'r',excepciones:{},admin:true}]};
+ s.request=q=>q.name==='marcial_mi_puesto'?{data:permisos}:q.name==='marcial_panel_puestos'?{data:modelo}:base(q);
+ const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ await abrirAcceso(p,'#adminBtn');
+ await p.locator('#adm-tab-puestos').click();
+ const box=p.locator('#adm-puestos');
+ await expect(box.locator('.per-segmento')).toBeVisible();
+ await expect(box.locator('.eq-baja')).toHaveCount(0);
+ await box.locator('.per-segmento button').last().click();
+ await expect(box.locator('.eq-baja')).toHaveCount(0);
+ await box.locator('.eq-alta').click();
+ await expect(p.locator('#eq-dialog')).toBeVisible();
+ permisos={...permisos,'puestos.alta_usuario':false};
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(p.locator('#eq-dialog')).toHaveCount(0);
  await p.close();
 });
