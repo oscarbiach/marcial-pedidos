@@ -172,6 +172,17 @@ function indexedProduct(p){
 }
 function match(x,l){
  const raw=l.literal||l.producto||'',ctx=x.sinCliente?{}:x.contexto||{},hist=ctx.hist||{}
+ const butter=key(raw).match(/^mantecas?(?: (?:amigo|amiga|de|x|por favor))* (100|200) ?(?:g|gr|grs|gramos)?$/)
+ if(butter&&!l.corte){
+  const grams=butter[1],label='manteca '+grams+' g'
+  const choices=(state.products||[]).filter(p=>p.act!==false&&p.n&&/^manteca\b/i.test(p.n)&&new RegExp('(?:^|[ x])'+grams+' ?g\\b','i').test(p.n))
+  const byName=name=>choices.find(p=>p.n===name)
+  const ranked=choices.filter(p=>hist[p.n]>0).sort((a,b)=>hist[b.n]-hist[a.n])
+  const habitual=ranked.length&&hist[ranked[0].n]>=2&&hist[ranked[0].n]>=.7*ranked.reduce((sum,p)=>sum+Number(hist[p.n]),0)?ranked[0]:null
+  const p=byName(ctx.apr?.[label])||byName(x.alias_chat?.[label])||habitual
+  const qty=Number(l.cantidad)>0?Number(l.cantidad):''
+  return {prod:p?.n||label,qty,unidades:p&&medidasDe(p).includes(l.unidad)?l.unidad:'',review:!qty||!p,box:l.unidad==='caja',suggested:!!p&&!ctx.apr?.[label]}
+ }
  const phrase=key(raw).replace(/\b(panes|pancetas|fetas|hamburguesas)\b/g,w=>w==='panes'?'pan':w.slice(0,-1)).replace(/\bhaburguesa\b/g,'hamburguesa').replace(/\bbrioch\b/g,'brioche').replace(/\b(?:de|para|hamburguesa)\b/g,' ').replace(/\s+/g,' ').trim()
  const alias=phrase.replace(/^(cheddar (?:liquido|feta)) tonadita$/,'$1')
  const explicit=ctx.apr?.[raw.toLowerCase().trim()]
@@ -416,7 +427,7 @@ function inspectOrder(x,btn){
   const r=match(x,l),unit=r.box?(r.qty===1?'caja':'cajas'):String(l.unidad||'').trim()
   let name=String(r.prod||l.literal||'Producto sin identificar').trim()
   if(unit&&name.toLowerCase().startsWith(unit.toLowerCase()+' '))name=name.slice(unit.length).trim().replace(/^de /i,'')
-  return '<li><strong>'+esc([r.qty||'?',unit].filter(Boolean).join(' '))+'</strong><div>'+esc(name.charAt(0).toUpperCase()+name.slice(1))+'</div></li>'
+  return '<li><strong>'+esc([r.qty||'?',unit].filter(Boolean).join(' '))+'</strong><div>'+esc(name.charAt(0).toUpperCase()+name.slice(1))+(r.suggested?'<small style="display:block;color:#526980;font-size:12px">Sugerido · '+(r.qty?'verificar marca':'falta cantidad')+'</small>':'')+'</div></li>'
  }).join('')
  d.className='ptr-view';d.setAttribute('aria-labelledby','ptr-name')
  const names=[x.agenda&&x.agenda!==x.nombre?'Agenda · '+x.agenda:'',x.perfil&&x.perfil!==x.nombre&&x.perfil!==x.agenda?'Perfil · '+x.perfil:''].filter(Boolean)
