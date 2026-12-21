@@ -1656,8 +1656,8 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="pantallas-compactas.css?v=209">
 <link rel="stylesheet" href="hoy.css?v=186">
 <link rel="stylesheet" href="administracion-vista.css?v=tar271">
-<link rel="stylesheet" href="pretoma-viva.css?v=2112f">
-<script defer src="pretoma-viva.js?v=2112h"></script>
+<link rel="stylesheet" href="pretoma-viva.css?v=2112k">
+<script defer src="pretoma-viva.js?v=2112k"></script>
 </head>
 <body>
 
@@ -1834,6 +1834,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
         <div class="cal-estado"><div id="cal-guardado"></div><div id="frescura" class="frescura"></div></div>
         <button type="button" class="cal-pin" id="calPin" title="Pedidos fijos semanales" aria-label="Pedidos fijos semanales" aria-controls="fijos" aria-expanded="false" onclick="CalendarioPedidos.fijos()"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg?v=170#i-pin-fijo"/></svg></button>
 <section id="fijos" class="fijos" aria-label="Pedidos fijos semanales" hidden></section>
+        <div id="pedidos-circuito"></div>
         <div id="pedidosList"></div>
         <button id="papeleraFab" class="pc-only" title="Papelera de pedidos"
                 onclick="openPapelera()">
@@ -3361,6 +3362,7 @@ function setTab(tab) {
   // momento en que puede haber cargado algo otro vendedor.
   if(tab!=='reparto'&&pendienteRealtimeRefresh&&!document.hidden){pendienteRealtimeRefresh=false;refrescarPorRealtime()}
   if (tab === 'pedidos') {
+    window.ViajesMarcial?.mostrarCircuito?.();
     pintarFrescura();
     if (state.pin && Date.now() - ultimoRefresh > 45000) reload();
   }
@@ -6619,8 +6621,8 @@ function abrirInstalar() {
 <script src="ubicacion-cliente.js?v=242"></script>
 <script src="direcciones-pedido.js?v=211226b"></script>
 <script src="ruta-repartidor.js?v=252"></script>
-<link rel="stylesheet" href="viajes.css?v=211226g">
-<script src="viajes.js?v=211226f"></script>
+<link rel="stylesheet" href="viajes.css?v=211226j">
+<script src="viajes.js?v=211226j"></script>
 <script src="reparto-vivo.js?v=211226b"></script>
 <script src="navegacion.js?v=tesoreria1"></script>
 <script src="camara-entrada.js?v=244"></script>

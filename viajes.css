@@ -1032,3 +1032,10 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
  #vj .rt-mas[open] .rt-grupos{scroll-behavior:smooth;animation:rt-desplegar .42s cubic-bezier(.2,.75,.24,1)}
  @keyframes rt-desplegar{from{clip-path:inset(0 0 100%);opacity:.5}to{clip-path:inset(0);opacity:1}}
 }
+
+#vj button.vj-circuito,#pedidos-circuito button.vj-circuito{margin:6px 0;display:flex;align-items:center;justify-content:space-between;gap:8px 18px;flex-wrap:wrap;text-align:left;width:100%;min-height:46px;border-radius:12px;border:1px solid #e6c575;background:#fff8e6;color:#754308;cursor:pointer;font:550 14px/1.35 var(--m-fuente,system-ui);padding:10px 14px;box-shadow:none}
+.vj-circuito .vj-locales{display:flex;flex-wrap:wrap;gap:6px 18px;color:#213951}
+.vj-circuito .vj-locales span{padding:4px 9px;border-radius:6px;background:white;border:1px solid #eee2c7}
+.vj-circuito .vj-locales:empty{display:none}
+#vj button.vj-circuito:hover,#pedidos-circuito button.vj-circuito:hover{border-color:#ae7313;background:#fff2cb}
+@media(max-width:700px){.vj-circuito .vj-locales{display:grid;width:100%}}
