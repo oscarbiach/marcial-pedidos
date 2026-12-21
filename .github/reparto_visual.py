@@ -37,7 +37,7 @@ if(screenQA==='pc-corregir'||screenQA==='ipad-pasos')A.tareas[0].hecho=true;
 if(screenQA==='pc-pin')C.geo=null;
 if(screenQA==='pc-armar'||screenQA==='pc-bandeja'){C.fecha=null;C.turno='';const D=pedido('D','Café Las Acacias',4);D.fecha='2026-12-19';D.alias='Sucursal';D.turno='tarde';lista.libres.push(D,pedido('E','Otra empresa',5))}
 if(screenQA==='ipad-salir'){for(const p of w.paradas){p.etapa='listo';p.remito=p.vigente=true;for(const t of p.tareas){t.hecho=true;p.controles[t.id]=p.cargas[t.id]=true}}}
-if(screenQA==='pc-salida'){w.estado='En la calle';w.salida='2026-12-18T12:35:00Z'}
+if(screenQA==='pc-salida'){A.resultado='Entregado';w.estado='En la calle';w.salida='2026-12-18T12:35:00Z'}
 window.UbicacionCliente={elegir:async()=>({latitud:-31.60,longitud:-60.69})};
 const sb={from(table){return {select(){return this},is(){return this},eq(){return this},async maybeSingle(){return {data:table==='pedidos'?{cliente_id:7,direccion_id:8,cliente:C.cliente,direccion:C.direccion,estado:'Pendiente',retiro:false}:{id:8,cliente_id:7,direccion:C.direccion}}}}},rpc:async(name,args)=>{
 const {x}=args;
@@ -114,8 +114,12 @@ async function runQA(){
  else if(screenQA==='pc-armar'){
   const pins=()=>document.querySelectorAll('#vj-map .leaflet-marker-icon').length;
   const n=pins();test(!by('[data-libre="D"]')&&!by('[data-libre="C"]'),'hoy separado');
-  const select=by('#vj-dias-grupo');select.value='2026-12-19';select.dispatchEvent(new Event('change',{bubbles:true}));await delay(170);
-  await click('[data-libre="D"] .rt-pick');await click('[data-k="libre"]');await click('[data-libre="C"] .rt-pick');
+  test(!by('.rt-fit,.rt-filtros')&&!by('#vj-cab').innerText.includes('Armar ruta'),'sin barra vieja');
+  await click(action('calendario'));await click('dialog [data-k="D"]');await click(action('calendario'));await click('dialog [data-k="C"]');
+  test(!!by('.rm-pin-orden')?.getAnimations().length,'pin animado');
+  test(!!by('.rt-regreso')?.getAnimations().length,'regreso animado');
+  test(document.querySelectorAll('path.rt-pendiente').length===2,'dos tramos');
+  await click('details[data-productos] summary');
   test(pins()===n+2,'pines solo al sumar');
   test(by('.vj-fechas').innerText.includes('19/12')&&by('.vj-fechas').innerText.includes('sin fecha'),'fechas a cambiar visibles');
   test(!!by('#vj-map path.leaflet-interactive')||!!by('#vj-map .leaflet-overlay-pane path'),'trayecto');
@@ -155,6 +159,8 @@ async function runQA(){
    await click(action('etapaPC')+'[data-k="'+k+'"]');
    test(by('.vj-pc-nav [aria-pressed=true]').dataset.k===k&&by('.vj-pc-nav [aria-current]').dataset.k==='calle'&&!calls.length,'acceso '+k)
   }
+  test(!!by('.rt-entregado')&&!!by('.rt-pendiente')&&by('.rm-pin-entregado')?.textContent==='✓','entregado separado');
+  A.resultado=null;
   await click(action('errorSalida'));
   test(!calls.length,'salida pide confirmar');
   await click(action('confirmarRegresoCarga'));test(!by(action('errorSalida'))&&calls[0]==='deshacerSalida','deshacer salida');
@@ -243,25 +249,3 @@ if failed: raise SystemExit('Revisar '+str(failed))
 
 
 
-# Comprobar los recursos públicos de Pages por separado. Sin sesiones ni consultas a pedidos.
-import urllib.request,time,concurrent.futures
-def comprobar(path):
-  actual=(root/path).read_bytes()
-  url='https://oscarbiach.github.io/marcial-pedidos/'+(path if path!='index.html' else '')
-  if path not in ('sw.js','index.html'):url+='?v=211226d'
-  for attempt in range(5):
-    try:
-      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Marcial-Pedidos-Release-Check'})
-      with urllib.request.urlopen(req,timeout=12) as response:
-        if response.status==200 and response.read()==actual:
-          print('PAGES_OK',path,flush=True)
-          return True
-    except Exception as e:
-      print('PAGES_RETRY',path,type(e).__name__,flush=True)
-    if attempt<4:time.sleep(6)
-  print('PAGES_DISTINTO',path,flush=True)
-  return False
-if 'dm-viajes-211226d-' in (root/'sw.js').read_text():
-  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-    if not all(list(pool.map(comprobar,["index.html","sw.js","viajes.css","viajes.js","reparto-mapa.js"]))):
-      raise SystemExit('Revisar versión de Pages')

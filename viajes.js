@@ -372,12 +372,11 @@ const sector=['Frío','Freezer','Secos'];
 let viendoPreparado=null,enCorreccion=null;
 const base=()=>prueba?lista.libres.filter(p=>p.prueba):lista.libres.filter(p=>!p.prueba);
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
-function close(){grupoDia='actual';conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
+function close(){conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const demoDia=new URLSearchParams(location.search).get('demo')==='2112',demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
-let grupoDia='actual',conteoGuardado='',vistazo='';
-const diaGrupo=p=>p.fecha===fecha?'actual':p.fecha||'libre';
-const porFecha=()=>base().filter(p=>diaGrupo(p)===grupoDia);
+let conteoGuardado='',vistazo='';
+const porFecha=()=>base().filter(p=>p.fecha===fecha);
 const ensayo=new URLSearchParams(location.search).get('ensayo');
 function equipo(w=h){
  if(w?.prueba&&['ipad','iphone'].includes(ensayo))return ensayo;
@@ -636,7 +635,7 @@ async function ponerPin(k){
 function tarjetaLibre(p,abiertas) {
  const k=esc(p.pedido),pos=ids.indexOf(p.pedido)+1,items=rtArticulos(p), extra=nroPedido(p);
  const detalle=items.map(itemBandeja).join('');
- const mas=detalle?'<details data-productos="'+k+'"'+(abiertas.has(p.pedido)?' open':'')+'><summary><span>'+items.length+(items.length===1?' producto':' productos')+'</span><span>Ver menos</span>'+rtIcon('chevron-down')+'</summary><ul>'+detalle+'</ul></details>':'';
+ const mas=detalle?'<details data-productos="'+k+'"'+(abiertas.has(p.pedido)?' open':'')+'><summary><span>'+items.length+(items.length===1?' producto':' productos')+'</span><span>Productos</span>'+rtIcon('chevron-down')+'</summary><ul>'+detalle+'</ul></details>':'';
  const avisos=[];
  const opciones=false;
  const nombre=esc(rotulo(p));
@@ -644,7 +643,7 @@ function tarjetaLibre(p,abiertas) {
  '<div class="rt-top"><button type="button" class="rt-pick" data-a2="elegirLibre" data-k="'+k+'" aria-pressed="'+!!pos+'" aria-label="'+(pos?'Quitar de la ruta a ':'Sumar a la ruta a ')+nombre+'"><b>'+(pos||rtIcon('plus'))+'</b><span>'+esc(p.cliente)+(extra?'<em>'+esc(extra)+'</em>':'')+'</span></button>'+
  (opciones?'<button type="button" class="rt-menu" data-a2="opcionesLibre" data-k="'+k+'" title="Cambiar turno y opciones" aria-label="Opciones de '+nombre+'">'+rtIcon('calendar-clock')+'</button>':'')+'</div>'+
  '<div class="rt-items">'+(p.direccion?'<div class="vj-dir">'+esc(p.alias||p.direccion)+'</div>':'')+mas+
- botonPinRuta(p)+(avisos.length?'<span class="rt-falta">'+avisos.join(' · ')+'</span>':'')+'</div></article>';
+ (!coord(p)?'<span class="rt-falta">Sin ubicación</span>':'')+(avisos.length?'<span class="rt-falta">'+avisos.join(' · ')+'</span>':'')+'</div></article>';
 }
 function rtAvisos(pedidos){
  let avisos='';
@@ -699,21 +698,24 @@ function mostrarHistorial(){
  panel('Historial',cuerpo||small('Todavía no hay repartos cerrados.'))
 }
 
+function calendarioSalida(){
+ const grupos=new Map();
+ for(const p of base())if(p.fecha!==fecha){
+   const k=p.fecha||'';
+   if(!grupos.has(k))grupos.set(k,[]);
+   grupos.get(k).push(p)
+ }
+ const formato=k=>k?new Date(k+'T12:00:00').toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'Sin fecha';
+ const secciones=[...grupos.keys()].sort().map(k=>'<section class="rt-otros"><h3>'+esc(formato(k))+'</h3>'+grupos.get(k).map(alternativaPin).join('')+'</section>').join('');
+ panel('Fecha de salida','<div class="rt-cal"><input type="date" id="vj-fecha" aria-label="Fecha de salida" value="'+esc(fecha)+'">'+(fecha!==lista.hoy?B('otroDia','Hoy',lista.hoy,'','soft'):'')+'</div>'+(secciones?'<h2 class="rt-agenda">Sumar a esta salida</h2>'+secciones:''))
+}
 function cabeceraLista(){
- const otros=[...new Set(base().map(diaGrupo))].filter(x=>!['libre','actual'].includes(x)).sort();
- if(!base().some(p=>diaGrupo(p)===grupoDia))grupoDia='actual';
+
  const activas=lista.viajes.filter(w=>active(w)&&(!w.prueba||demoDia&&w.id===demoId));
  const v=activas[0];
  const acceso=!esOficina()||!v?'':activas.length===1?rtBoton('ver',(v.finalizado_en?'Rendir':v.estado)+' · '+v.terminadas+'/'+v.total,'truck',v.id,'rt-ok'):rtBoton('activas','En curso · '+activas.length,'truck','','rt-ok');
- const filtros=esOficina()?'<div class="rt-filtros">'+['actual','libre'].map(x=>{
- const n=base().filter(p=>diaGrupo(p)===x).length;
- return x==='libre'&&!n?'':'<button type="button" data-a2="grupoDia" data-k="'+x+'" aria-pressed="'+(grupoDia===x)+'">'+(x==='libre'?'Sin fecha':fecha===lista.hoy?'Hoy':cortaDia(fecha))+' · '+n+'</button>'
- }).join('')+(otros.length?'<select id="vj-dias-grupo" aria-label="Pedidos de otra fecha"><option value="actual">Otras fechas</option>'+otros.map(x=>'<option value="'+esc(x)+'" '+(grupoDia===x?'selected':'')+'>'+cortaDia(x)+' · '+base().filter(p=>diaGrupo(p)===x).length+'</option>').join('')+'</select>':'')+'</div>':'';
  const dia=fecha?new Date(fecha+'T12:00:00').toLocaleDateString('es-AR',{day:'numeric',month:'long'}):'';
- return '<div class="rt-tools"><div class="rt-tt"><h2>'+(esOficina()?'Armar ruta':'Mis rutas')+'</h2>'+'</div>'+
- (esOficina()?'<label class="rt-fecha" title="Fecha de salida">'+rtIcon('calendar-days')+'<span>'+'Salida · '+(fecha===lista.hoy?'Hoy, ':'')+esc(dia)+'</span>'+rtIcon('chevron-down')+'<input type="date" id="vj-fecha" aria-label="Día de entrega" value="'+esc(fecha)+'"></label>'+
- (fecha!==lista.hoy?B('otroDia','Hoy',lista.hoy,'','soft'):'')+
- filtros:'')+
+ return '<div class="rt-tools">'+(esOficina()?rtBoton('calendario',(fecha===lista.hoy?'Hoy, ':'')+dia,'calendar-days','','rt-dia'):'<div class="rt-tt"><h2>Mis rutas</h2></div>')+
  '<div class="rt-herr">'+acceso+
  (esPC()||lista.viajes.some(w=>!w.prueba&&w.estado==='Rendido')?rtBoton('historial','Historial','history','','rt-sec'):'')+'</div></div>'
 }
@@ -730,7 +732,7 @@ function buscarTarjeta(k,animar=true){
  if(animar&&rtMovimiento())card.animate([{boxShadow:'var(--m-foco)'},{boxShadow:'var(--m-sombra-1)'}],{duration:780})
 }
 function mapaHTML(){
- return '<div class="rt-lugar"><div class="rm rt-plano"><div id="vj-map" aria-label="Mapa de pedidos"></div><button type="button" class="rt-fit" data-a2="encuadrar" aria-label="Ver todos los pines" title="Ver todos los pines">'+ico('map',20)+'</button></div><div id="vj-orden"></div><span class="rt-sr" role="status" id="vj-voz-orden"></span></div>'
+ return '<div class="rt-lugar"><div class="rm rt-plano"><div id="vj-map" aria-label="Mapa de pedidos"></div></div><div id="vj-orden"></div><span class="rt-sr" role="status" id="vj-voz-orden"></span></div>'
 }
 // Reorden local. Se confirma con Guardar orden o Confirmar ruta, nunca al soltar.
 function datosOrden(p,habilitado){
@@ -936,7 +938,7 @@ function pintarTablero(keep=false,ajuste=false) {
  if(!tab){
   put('',cabeceraLista()+'<div class="rt-rutas rt-personal">'+(rutasActivas()||small('Esperando una ruta de oficina.'))+'</div>',keep);return
  }
- if(!keep||!ref('turnos'))put('','<div id="vj-cab"></div><div id="vj-feedback" role="status" class="rt-sr"></div><div class="rt-rutas" id="vj-rutas"></div><div class="rt-board"><div class="rt-turnos" id="vj-turnos"></div>'+mapaHTML()+'</div>',keep);
+ if(!keep||!ref('turnos'))put('','<div id="vj-feedback" role="status" class="rt-sr"></div><div class="rt-rutas" id="vj-rutas"></div><div class="rt-board"><div class="rt-pedidos"><div id="vj-cab"></div><div class="rt-turnos" id="vj-turnos"></div></div>'+mapaHTML()+'</div>',keep);
  const cab=cabeceraLista();if(ref('cab')._cab!==cab){ref('cab').innerHTML=cab;ref('cab')._cab=cab}
  ref('rutas').hidden=true;
  ref('turnos').parentElement.classList.toggle('rt-demo',prueba);
@@ -1097,7 +1099,7 @@ function arrastrar(e){
 async function diaTablero(dia){
  cerrarPanel();
  const res=await rpc({a:'lista',fecha:dia});
- grupoDia='actual';fecha=dia;fechaElegida=dia!==res.hoy;origen='';lista=res;ids=ids.filter(k=>base().some(p=>p.pedido===k));
+ fecha=dia;fechaElegida=dia!==res.hoy;origen='';lista=res;ids=ids.filter(k=>base().some(p=>p.pedido===k));
  pintarTablero(true,true)
 }
 async function verEnTablero(k,fechaPedido){
@@ -1175,10 +1177,13 @@ async function mapaRuta(ps,box,grande=false){
  const L=window.L,m=L.map(box,{scrollWheelZoom:false,zoomControl:grande,dragging:grande,touchZoom:grande,doubleClickZoom:grande,keyboard:grande});
  if(grande)visor=m;else mapa=m;
  const vigente=()=>box.isConnected&&viaje===h?.id&&(grande?visor:mapa)===m;
+ box.classList.add('rt-cartografia');
  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);
  const marker=(p,kind)=>{
  const sp=document.createElement('span');sp.textContent=p.cliente+' · '+p.direccion;
- L.marker(p.geo,{icon:L.divIcon({className:'marca-vj '+kind,html:p.pos?String(Number(p.pos)):'M',iconSize:[30,30]}),title:p.cliente,zIndexOffset:kind==='actual'?600:0}).addTo(m).bindTooltip(sp)
+ const icon=p===dep?L.divIcon({className:'marca-vj base',html:'M',iconSize:[30,30]}):RepartoMapa.pinEstado(p.resultado==='Entregado'?'entregado':'pendiente',p.resultado==='Entregado'?0:Number(p.pos)).icon;
+ const mk=L.marker(p.geo,{icon,title:p.cliente,zIndexOffset:kind==='actual'?600:0}).addTo(m).bindTooltip(sp);
+ if(grande)RepartoMapa.entradaPin(mk.getElement()?.querySelector('.rm-pin'),Math.min(480,55*(p.pos||0)))
  };
  marker(dep,actual?'base':'actual');
  pts.forEach(p=>marker(p,p.resultado?'pasada':p===actual?'actual':'pend'));
@@ -1186,8 +1191,7 @@ async function mapaRuta(ps,box,grande=false){
  const parcial=actual&&coord(actual)&&!grande;
  fit(parcial?[actual.geo]:puntos.map(p=>p.geo));
  if(!grande||pts.length!==ps.length||!pts.length)return;
- const result=await RepartoMapa.transito('ruta',puntos.map(p=>({latitud:p.geo[0],longitud:p.geo[1]})));
- if(vigente()&&result?.linea?.length){L.polyline(result.linea,{color:'#1d58cf',weight:5,opacity:.8}).addTo(m);fit(result.linea)}
+ if(vigente())RepartoMapa.recorrido(m)(puntos.map(p=>p.geo),pts.map(p=>p.resultado==='Entregado'));
  }catch{if(box.isConnected&&!box.querySelector('.leaflet-pane'))box.textContent='Mapa sin conexión. Las direcciones siguen disponibles.'}
 }
 const puedeOrdenCalle=()=>verMapa()&&h.estado==='En la calle'&&allowed('reparto.mi_ruta')&&allowed('reparto.llegar');
@@ -2007,7 +2011,7 @@ async function accion(b){
   consultaPaso=k===actualPC()?'':k;ficha='';pintar();return
  }
  if(a==='activas')return panel('En curso',rutasActivas());
- if(a==='grupoDia'){grupoDia=k;pintarTablero(true);return}
+ if(a==='calendario'&&esOficina())return calendarioSalida();
  if(a==='pendientes')return pendientesRuta();
  if(a==='elegirRuta')return elegirRuta(k);
  if(a==='incorporarEn')return abrirRuta(i,k);
@@ -2028,7 +2032,7 @@ async function accion(b){
  if(a==='ponerPin')return ponerPin(k);
  if(a==='opcionesLibre')return opcionesLibre(k);
  if(a==='otroTurno')return cambiarTurno(k,i);
- if(a==='encuadrar')return mapa?.ajustar();
+ 
  if(a==='elegirLibre')return elegirLibre(k);
  if(a==='desdePin')return desdePin(k);
  if(enTablero()&&['quitar','orden','crear'].includes(a)){
@@ -2130,7 +2134,7 @@ function montar(panel){
  d.onchange=e=>{let el=e.target;
  if(el.id==='vj-efectivo')saldo();
  
- if(el.dataset.f)run(async()=>{try{await subir(el)}finally{el.value=''}});if(el.id==='vj-dias-grupo'){grupoDia=el.value;pintarTablero(true);return}
+ if(el.dataset.f)run(async()=>{try{await subir(el)}finally{el.value=''}});
  if(el.id==='vj-fecha'){if(el.value)run(()=>diaTablero(el.value),avisoLectura("otroDia"));else el.value=fecha}};
  panel.prepend(d);window.TecladoReparto.montar(d);run(()=>listado(true),'Cargando pedidos…')
 }
