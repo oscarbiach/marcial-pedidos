@@ -195,3 +195,81 @@ body.arrastrando-pedido .cal-sinfecha-libre {display:block;padding:10px;border:1
  #pedidosMain .entrega-switch{width:100%;gap:4px}
  #pedidosMain .pedidos-top>button,#pedidosMain .entrega-switch button{flex:1 1 auto;width:auto;padding:8px 6px;font-size:13px}
 }
+
+/* Pedidos · barra, calendario y renglones */
+#pedidosMain .pedidos-top :is(#retiroToggle,#entregaSwitch,#planPedidos){display:none!important}
+#pedidosMain .pedidos-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,40%) minmax(0,1fr);gap:10px;margin-bottom:0}
+#pedidosMain .pedidos-top .cal-vistas{justify-self:start;grid-column:1}
+#pedidosMain .pedidos-top .pedido-search{grid-column:2;width:100%}
+#pedidosMain .cal-acciones{display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:flex-end;grid-column:3}
+#pedidosMain .cal-acciones button{margin:0;width:auto;min-height:43px;padding:8px 11px;border:1px solid #ced9e3;background:white;color:#15344e;border-radius:10px;font:600 14px var(--m-fuente,system-ui)}
+#pedidosMain .cal-estado{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 14px}
+#pedidosMain .cal-estado :is(.sync-ok,.frescura){font-size:12px;margin:0;padding:7px 0}
+#pedidosMain .cal-estado .frescura:is(.vieja,.rota){padding:7px 10px}
+#pedidosMain .cal-estado #cal-guardado:has(.malo){width:100%}
+#pedidosMain{display:flex;flex-direction:column;min-height:calc(100dvh - 100px)}
+#pedidosMain #pedidosList{display:flex;flex:1;flex-direction:column;min-width:0}
+#pedidosMain #pedidosList>.calendario{flex:1}
+#pedidosMain #pedidosList>:is(.prog-notice,.archived-notice){margin:6px 0 0}
+#pedidosMain .cal-cab{display:grid;grid-template-columns:auto 1fr auto;align-items:center;margin:10px 0 14px;position:relative}
+#pedidosMain .cal-cab h2{text-align:center;font:800 clamp(21px,2vw,32px)/1.25 var(--m-fuente,system-ui);color:#102842;letter-spacing:-.025em;margin:0}
+#pedidosMain .cal-cab button{cursor:pointer;border:1px solid #ced9e3;background:white;color:#163450;border-radius:10px;height:42px;width:42px;display:grid;place-items:center;padding:0}
+#pedidosMain .cal-cab button:hover{background:#e8f2ff}
+#pedidosMain .cal-cab #calHoy{position:absolute;left:52px;width:auto;padding:0 10px}
+#pedidosMain .cal-sinfecha.por-programar{margin:5px 0 14px;padding:10px 12px;background:#f7fafe;border:1px solid #d7e1eb;border-radius:14px;color:#163450}
+#pedidosMain .por-programar .cal-sin-cab{gap:7px;margin-bottom:8px}
+#pedidosMain .por-programar .cal-sin-cab>.ico{background:transparent;color:#526882;padding:0}
+#pedidosMain .por-programar .cal-sin-cab h3{font-size:15px}
+#pedidosMain .por-programar .cal-pendiente{background:white;border:1px solid #d6e0e9;border-radius:10px;min-width:0;color:#102842;overflow-wrap:anywhere}
+#pedidosMain .cal-pendiente-cab strong{font-size:14px}
+#pedidosMain .cal-espera{color:#536a80}
+#pedidosMain .por-programar .cal-bandeja{grid-template-columns:repeat(auto-fill,minmax(min(265px,100%),1fr))}
+#pedidosMain .calendario:not(.cal-por-dia) .cal-pedido :is(.oc-sub,.blk-dir){display:none}
+#pedidosMain .calendario :is(.oc-items,.blk-prods,.cal-productos){
+ display:grid;grid-template-columns:4.1em minmax(0,1fr) min(29%,5.6em);align-items:start;gap:5px .36em;
+ margin:7px 0 0;padding:7px 0 0;border-top:1px solid #e4ebf2;line-height:1.35;font-size:12px;letter-spacing:0;color:#263e56;white-space:normal;overflow-wrap:anywhere
+}
+#pedidosMain .cal-productos span::after{content:none}
+#pedidosMain .cal-qty{font-weight:750;font-variant-numeric:tabular-nums;text-align:right;white-space:normal}
+#pedidosMain .cal-prod{min-width:0}
+#pedidosMain .cal-prod:has(+.cal-corte:empty){grid-column:2/-1}
+#pedidosMain .cal-corte:empty{display:none}
+#pedidosMain .cal-corte{font-size:.88em;color:#924319;font-weight:750;text-align:right}
+#pedidosMain .cal-turno:is([data-color=manana],[data-color=tarde]){
+ --acento:#8aa3bc;--banda:#e3edf8;--texto:#203f60;--lavado:#f6f9fc
+}
+#pedidosMain .cal-turno>.cal-pedido{--acento:inherit;--banda:inherit;--lavado:inherit;--texto:inherit}
+#pedidosMain .cal-turno[data-color=sin]{background:transparent;border:1px dashed #a3b1c0;--banda:transparent;--acento:#adb9c5}
+#pedidosMain :is([data-actual=manana] .es-hoy [data-color=manana],[data-actual=tarde] .es-hoy [data-color=tarde]).cal-turno{
+ --acento:var(--hoy-acento,#145cc5);--banda:var(--hoy-acento,#145cc5);--texto:white;--lavado:#edf4ff
+}
+#pedidosMain .cal-turno h4{color:var(--texto);background:var(--banda)}
+#pedidosMain .cal-turno h4 b{color:#183754;background:#fff}
+#pedidosMain .cal-turno .cal-pedido.cal-enviado,#pedidosMain .cal-turno .cal-pedido:has(.cal-enviado){--banda:#c6daee}
+@media(max-width:1100px){
+ #pedidosMain .pedidos-top{grid-template-columns:auto minmax(0,1fr) auto}
+ #pedidosMain .cal-acciones button{padding:7px;font-size:13px}
+}
+@media(max-width:767px){
+ #pedidosMain{min-height:calc(100dvh - 145px)}
+ #pedidosMain .pedidos-top{grid-template-columns:auto 1fr;gap:7px}
+ #pedidosMain .pedidos-top .pedido-search{grid-column:1/-1;grid-row:1}
+ #pedidosMain .pedidos-top .cal-vistas{grid-row:2}
+ #pedidosMain .cal-acciones{grid-column:2;grid-row:2}
+ #pedidosMain .cal-vistas button{padding:8px;font-size:13px}
+ #pedidosMain .cal-cab #calHoy{position:static;grid-column:1/-1;justify-self:center;height:32px}
+ #pedidosMain .cal-cab h2{font-size:clamp(16px,5vw,22px)}
+}
+
+#pedidosMain .cal-pedido{container-type:inline-size}
+#pedidosMain .calendario .cal-pedido :is(.oc-items,.blk-prods){grid-template-columns:3.65em minmax(0,1fr) min(29%,5.6em);gap:5px .3em}
+@container (max-width:205px){
+ #pedidosMain .calendario .cal-pedido :is(.oc-items,.blk-prods){grid-template-columns:3.5em minmax(0,1fr);padding-inline:0}
+ #pedidosMain .cal-pedido .cal-corte:not(:empty){grid-column:2/-1;text-align:left;margin-top:-4px}
+}
+@container (max-width:148px){
+ #pedidosMain .cal-pedido :is(.order-card,.pedido-blk){padding-inline:5px}
+ #pedidosMain .calendario .cal-pedido :is(.oc-items,.blk-prods){font-size:11.5px;grid-template-columns:3.1em minmax(0,1fr)}
+}
+#pedidosMain .calendario .cal-pedido .cal-qty{padding:0}
+#pedidosMain .cal-acciones button:disabled{opacity:.6}

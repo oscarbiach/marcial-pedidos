@@ -1651,8 +1651,8 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="./vendor/supabase-2.45.4.min.js"></script>
 <script src="backend-publico.js"></script>
 <script src="puesto-pasillo-acceso.js?v=208"></script>
-<link rel="stylesheet" href="calendario.css?v=211226g">
-<script src="calendario.js?v=211226g"></script>
+<link rel="stylesheet" href="calendario.css?v=211226h">
+<script src="calendario.js?v=211226h"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=209">
 <link rel="stylesheet" href="hoy.css?v=186">
 <link rel="stylesheet" href="administracion-vista.css?v=tar271">
@@ -1796,6 +1796,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
              carga, no algo aparte — se elegían los pedidos dos veces, una
              para saber qué subir a la camioneta y otra para la ruta. -->
         <div class="form-card pedidos-top" style="padding:12px">
+          <div class="cal-vistas" role="group" aria-label="Vista de pedidos"><button type="button" data-vista="semana">Semana</button><button type="button" data-vista="dia">Día</button></div>
           <!-- Mismo buscador que en PC (misma lógica, mismos campos): acá
                va primero y a todo el ancho, para que se note apenas se
                entra a Pedidos desde el celular. -->
@@ -1821,12 +1822,12 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
           </button>
           <div class="entrega-switch" id="entregaSwitch" role="group" aria-label="Tipo de entrega" hidden></div>
           <button type="button" id="planPedidos" hidden onclick="RepartoVivo.planificar()">Armar reparto</button>
-          <button class="refresh-btn" id="refreshBtn" onclick="reload(true)">
+          <div class="cal-acciones"><button class="refresh-btn" id="refreshBtn" onclick="reload(true)">
             <span class="rb-ico"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-refresh-cw"/></svg></span><span class="rb-txt">Actualizar</span>
           </button>
-          <button class="desp-btn" id="despBtn" onclick="entrarDespacho()"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-package-check"/></svg>Despachar varios</button>
+          <button class="desp-btn" id="despBtn" onclick="entrarDespacho()"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-package-check"/></svg>Despachar varios</button></div>
         </div>
-        <div id="frescura" class="frescura"></div>
+        <div class="cal-estado"><div id="cal-guardado"></div><div id="frescura" class="frescura"></div></div>
         <button type="button" class="cal-pin" id="calPin" title="Pedidos fijos semanales" aria-label="Pedidos fijos semanales" aria-controls="fijos" aria-expanded="false" onclick="CalendarioPedidos.fijos()"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg?v=170#i-pin-fijo"/></svg></button>
 <section id="fijos" class="fijos" aria-label="Pedidos fijos semanales" hidden></section>
         <div id="pedidosList"></div>
@@ -4274,7 +4275,7 @@ function toggleNotaLarga(id) {
 // Bloque de un pedido (celular). La diferencia con la tarjeta de PC no es
 // decorativa: acá el cliente tiene todo el ancho para él, en vez de
 // pelearlo con las etiquetas de estado y cortarse con puntitos.
-function pedidoBloqueHtml(p) {
+function pedidoBloqueHtml(p, vista) {
   const sinConfirmar = p.enCola || p.errorCola;
 
   const ent = entregaInfo(p);
@@ -4312,7 +4313,7 @@ function pedidoBloqueHtml(p) {
       ${p.direccion ? `<div class="blk-dir">${dirLinkHtml(p.direccion, 'dir-link')}</div>` : ''}
       ${pedidoNotasHtml(p)}
       <div class="blk-prods">
-        ${muestra.map(it => `
+        ${muestra.map(it => vista==="calendario" ? CalendarioPedidos.linea(it) : `
           <span class="blk-q">${itemDespachoLabelCorto(p, it)}</span><span class="blk-n">${esc(it.prod)}${itemTags(it)}${itemPartialTagHtml(p, it)}</span>`).join('')}
         ${resto > 0 ? `<div class="blk-mas">+ ${resto} producto${resto !== 1 ? 's' : ''} más…</div>` : ''}
       </div>
@@ -4325,9 +4326,9 @@ function pedidoBloqueHtml(p) {
     </div>`;
 }
 
-function pedidoCardHtml(p) {
+function pedidoCardHtml(p, vista) {
   // En celular, bloques; en PC, la tarjeta de dos columnas de acá abajo.
-  if (esMobile()) return pedidoBloqueHtml(p);
+  if (esMobile()) return pedidoBloqueHtml(p, vista);
 
   const sinConfirmar = p.enCola || p.errorCola;
 
@@ -4377,7 +4378,7 @@ function pedidoCardHtml(p) {
       </div>
       ${pedidoNotasHtml(p)}
       <div class="oc-items">
-        ${p.items.slice(0, 3).map(it => `
+        ${p.items.slice(0, 3).map(it => vista==="calendario" ? CalendarioPedidos.linea(it) : `
           <span class="oc-q">${itemDespachoLabelCorto(p, it)}</span><span class="oc-p">${esc(it.prod)}${itemTags(it)}${itemPartialTagHtml(p, it)}</span>`).join('')}
         ${p.items.length > 3 ? `<div class="oc-mas">+ ${p.items.length - 3} más…</div>` : ''}
       </div>
@@ -4868,7 +4869,8 @@ function renderListaPedidos() {
     }
   }
 
-  let cuerpo = resumenDelDiaHtml() + CalendarioPedidos.html(pendientes);
+  document.getElementById('cal-guardado').innerHTML=resumenDelDiaHtml();
+  let cuerpo = CalendarioPedidos.html(pendientes);
 
   // Despachados y Cancelados van DEBAJO de todo el bloque de pendientes,
   // a todo el ancho (no como una columna más).

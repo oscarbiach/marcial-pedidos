@@ -32,6 +32,21 @@ const CalendarioPedidos=(()=>{
   const cab=encabezado(e);if(!cab||e.repeat||!['Enter',' '].includes(e.key))return;
   e.preventDefault();alternar(cab)
  });
+ let reloj;
+ function marcarHorario(){
+  clearTimeout(reloj);
+  const calendario=$('pedidosList')?.querySelector('.calendario');
+  if(!calendario)return;
+  const {tarde,espera}=horarioReparto();
+  calendario.dataset.actual=tarde?'tarde':'manana';
+  reloj=setTimeout(marcarHorario,Math.max(500,espera+100))
+ }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)marcarHorario()});
+ function linea(it){
+  const medida=itemLabelCorto(it).replace(/ cajas?$/i,' cj').replace(/ tiras?$/i,' tr').replace(/ (?:unidades|unidad|un[.])$/i,' un');
+  const detalle=it.fetear?'Fetear'+(isPanceta(it.prod)?(it.sinCuero?' sin cuero':' con cuero'):''):'';
+  return '<span class="cal-qty">'+esc(medida)+'</span><span class="cal-prod">'+esc(it.prod)+'</span><span class="cal-corte">'+detalle+'</span>'
+ }
  function html(pedidos){
   if(ultimoUsuario!==state.who){plegados.clear();ultimoUsuario=state.who}
 
@@ -52,12 +67,12 @@ const CalendarioPedidos=(()=>{
   const grupos=fechas.map(fecha=>pedidos.filter(p=>p.fechaEntrega===fecha || (actual&&fecha===hoy&&p.fechaEntrega&&p.fechaEntrega<semana)));
   function tarjeta(p){
    const t=p.retiro?'retiro':p.turno||'sin';
-   return '<div class="cal-pedido" data-color="'+t+'">'+pedidoCardHtml(p)+'</div>';
+   return '<div class="cal-pedido" data-color="'+t+'">'+pedidoCardHtml(p,"calendario")+'</div>';
   }
-  const rango=formato(semana,{day:'numeric',...(semana.slice(0,7)!==domingo.slice(0,7)?{month:'short'}:{})})+' – '+formato(domingo,{day:'numeric',month:movil.matches?'short':'long',year:'numeric'});
+  const mes=formato(seleccionado,{month:'long'}).toUpperCase()+' '+seleccionado.slice(0,4);
+  document.querySelectorAll('#pedidosMain [data-vista]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.vista===(porDia?'dia':'semana'))));
   const volver=actual?'':'<button type="button" id="calHoy">Esta semana</button>';
-  const vistas='<div class="cal-vistas" role="group" aria-label="Vista de pedidos"><button type="button" data-vista="semana" aria-pressed="'+!porDia+'">Semana</button><button type="button" data-vista="dia" aria-pressed="'+porDia+'">Día</button></div>';
-  const cab='<div class="cal-cab"><h2>'+rango+'</h2><div class="cal-nav-semana">'+vistas+volver+'<div class="cal-flechas"><button type="button" data-paso="-1" aria-label="Semana anterior">'+mIco('chevron-left')+'</button><button type="button" data-paso="1" aria-label="Semana siguiente">'+mIco('chevron-right')+'</button></div></div></div>';
+  const cab='<div class="cal-cab"><button type="button" data-paso="-1" aria-label="Semana anterior">'+mIco('chevron-left')+'</button><h2>'+mes+'</h2><button type="button" data-paso="1" aria-label="Semana siguiente">'+mIco('chevron-right')+'</button>'+volver+'</div>';
   const tira='<div class="cal-tira" role="group" aria-label="Días de la semana">'+fechas.map((f,i)=>'<button type="button" data-dia="'+f+'" data-cal-drop="'+f+'" aria-pressed="'+(seleccionado===f)+'" '+(f===hoy?'aria-current="date"':'')+'>'+(f===hoy?'HOY':dias[i])+'<strong>'+Number(f.slice(-2))+'</strong><small>'+grupos[i].length+'</small></button>').join('')+'</div>';
   const grilla='<div class="cal-grilla">'+fechas.map((f,i)=>{
    const grupo=grupos[i],bloques=[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno'],['retiro','Retiros']].map(([t,n])=>{
@@ -69,14 +84,14 @@ const CalendarioPedidos=(()=>{
     .map(([t,n])=>'<div class="cal-turno cal-destino" data-turno="'+t+'" data-color="'+(t||'sin')+'">'+n+'</div>').join('');
    return '<section class="cal-dia '+(f===hoy?'es-hoy ':'')+(f===seleccionado?'seleccionado':'')+'" aria-label="'+formato(f,{weekday:'long',day:'numeric',month:'long'})+'" data-cal-drop="'+f+'"><div class="cal-dia-cab"><span>'+dias[i]+'</span><strong>'+Number(f.slice(-2))+'</strong>'+(f===hoy?'<small>Hoy</small>':'')+'</div>'+(bloques||'<p class="cal-vacio">Sin pedidos</p>')+destinos+'</section>';
   }).join('')+'</div>';
-  const titulo=sin.length===1?'1 pedido sin fecha':sin.length+' pedidos sin fecha';
+  const titulo='Sin fecha <b>'+sin.length+'</b>';
   const pendientes=sin.length
-   ? '<section class="cal-sinfecha por-programar" data-cal-drop="sinfecha" aria-labelledby="sinFechaTitulo"><div class="cal-sin-cab">'+mIco('calendar')+'<div><h3 id="sinFechaTitulo">'+titulo+'</h3><p>Arrastrá cada tarjeta al día de entrega.</p></div></div><div class="cal-bandeja">'+sin.map(sinFechaHtml).join('')+'</div></section>'
+   ? '<section class="cal-sinfecha por-programar" data-cal-drop="sinfecha" aria-labelledby="sinFechaTitulo"><div class="cal-sin-cab">'+mIco('calendar')+'<div><h3 id="sinFechaTitulo">'+titulo+'</h3></div></div><div class="cal-bandeja">'+sin.map(sinFechaHtml).join('')+'</div></section>'
    : '<section class="cal-sinfecha cal-sinfecha-libre" data-cal-drop="sinfecha">Dejar sin fecha</section>';
   return '<div class="calendario'+(porDia?' cal-por-dia':'')+'">'+pendientes+cab+tira+grilla+'</div>';
  }
  function sinFechaHtml(p){
-  const items=p.items.map(it=>'<span><b>'+esc(itemLabelCorto(it))+'</b> '+esc(it.prod)+'</span>').join('');
+  const items=p.items.map(linea).join('');
   const reposicion=esReposicion(p), pendiente=p.enCola||p.errorCola;
   const espera=(Date.parse(state.today)-Date.parse(p.fecha))/86400000;
   const antiguedad=espera>=1?'<span class="cal-espera">'+(espera===1?'Desde ayer':'Hace '+espera+' días')+'</span>':'';
@@ -87,10 +102,11 @@ const CalendarioPedidos=(()=>{
    pendiente?'<span class="cola-tag">'+(p.errorCola?'Sin enviar':'Enviando…')+'</span>':''
   ].join('');
   const arrastre=pendiente?'':' onmousedown="pedidoPointerDown(event,this.dataset.pid)"';
-  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-detalle" tabindex="0" role="button"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>'+pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+(window.RetiroExpress?.boton(p,true)||'')+'</div>';
+  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-detalle" tabindex="0" role="button"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div></div>';
  }
  function pintado(pendientes){
   const raiz=$('pedidosList');if(!raiz)return;
+  marcarHorario();
   const porId=new Map(pendientes.map(p=>[String(p.id),p]));
   for(const card of raiz.querySelectorAll('.cal-pedido [data-pid]')){
    const p=porId.get(card.dataset.pid);if(!p)continue;
@@ -142,14 +158,14 @@ const CalendarioPedidos=(()=>{
  }
  function fijos(force){const panel=$('fijos');if(!panel)return;const abrir=force??panel.hidden;panel.hidden=!abrir;$('calPin').setAttribute('aria-expanded',String(abrir));}
  document.addEventListener('click',e=>{
-  const b=e.target.closest('.calendario button');if(!b)return;
+  const b=e.target.closest('.calendario button,#pedidosMain .cal-vistas button');if(!b)return;
   if(b.dataset.paso){const n=Number(b.dataset.paso)*7;semana=sumarDias(semana,n);seleccionado=sumarDias(seleccionado,n);}
   else if(b.id==='calHoy'){seleccionado=state.today;semana=lunes(seleccionado);}
   else if(b.dataset.vista){vistaElegida=b.dataset.vista;if(vistaElegida==='dia')ultimaBusqueda='';}
   else if(b.dataset.dia){seleccionado=b.dataset.dia;}
   else return;
   renderPedidos();
-  if(b.dataset.vista||b.dataset.dia){const atributo=b.dataset.vista?'data-vista':'data-dia';document.querySelector('.calendario ['+atributo+'="'+b.getAttribute(atributo)+'"]')?.focus({preventScroll:true});}
+  if(b.dataset.vista||b.dataset.dia){const atributo=b.dataset.vista?'data-vista':'data-dia';document.querySelector('#pedidosMain ['+atributo+'="'+b.getAttribute(atributo)+'"]')?.focus({preventScroll:true});}
  });
  document.addEventListener('pointerdown',e=>{if(!e.target.closest('#fijos,#calPin'))fijos(false);});
  // El mouse usa el arrastre de Pedidos. En pantallas táctiles el destino son los días de la semana.
@@ -196,5 +212,5 @@ const CalendarioPedidos=(()=>{
   if(!vistaElegida && movil.matches)ultimaBusqueda='';
   if(typeof state!=='undefined'&&state.today)renderPedidos();
  });
- return {html,pintado,fijos};
+ return {html,pintado,fijos,linea};
 })();
