@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.9.2
+// @version      2.9.3
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -222,25 +222,40 @@ function takeTicket(){
  if(task&&task.created<=Date.now()&&Date.now()-task.created<120000&&task.ref&&task.client&&Array.isArray(task.lines)&&task.lines.length)return task;
 }
 // Consultar la misma ficha de preparación que usa Pesos y fotos, sin modificarla.
-function savedWeights(key){
+function savedWeights(key,visiblePhotos=[]){
  return new Promise(resolve=>{
   const script=document.createElement('script'),event='mv-weights-'+crypto.randomUUID();
   const finish=items=>{clearTimeout(timer);document.removeEventListener(event,receive);resolve(items)};
   const receive=e=>{try{finish(JSON.parse(e.detail))}catch{finish(null)}};
-  const timer=setTimeout(()=>finish(null),4500);
+  const timer=setTimeout(()=>finish(null),9500);
   document.addEventListener(event,receive,{once:true});
   script.dataset.order=key;script.dataset.event=event;
+  script.dataset.visible=JSON.stringify(visiblePhotos);
   script.textContent=`(async()=>{
-   const {order,event}=document.currentScript.dataset;
+   const {order,event,visible}=document.currentScript.dataset;
+   const shown=JSON.parse(visible);
    let items=null;
    try{
     const {data:r,error}=await sb.rpc('prep_leer',{p_id:order});
     if(!error&&String(r?.pedido?.id)===order){
      const flags=new Map((r.productos||[]).map(p=>[p.nombre,p.se_pesa]));
-     items=mapPedido_(r.pedido).items.map(it=>{
+     const products=mapPedido_(r.pedido).items;
+     items=products.map(it=>{
       const x=(r.items||[]).find(x=>String(x.item_id)===String(it.id));
-      return {name:it.prod,qty:it.qty,kg:Number(x?.peso)||null,needs:!!(flags.get(it.prod)||it.fetear||it.unidades==='kg'||x?.medida_real==='kg'),changed:!!(x?.falta||x?.sustituto)};
+      const id=String(it.id);
+      const same=l=>l.name===it.prod&&l.qty===it.qty;
+      const matches=shown.filter(same);
+      const permitted=matches.some(l=>l.photo===id)||matches.length===1&&products.filter(p=>p.prod===it.prod&&p.qty===it.qty).length===1;
+      const paths=permitted&&!x?.falta&&!x?.sustituto?[...new Set([x?.foto,...(Array.isArray(x?.fotos_extra)?x.fotos_extra:[])].filter(p=>typeof p==='string'&&p))]:[];
+      return {id,paths,name:it.prod,qty:it.qty,kg:Number(x?.peso)||null,needs:!!(flags.get(it.prod)||it.fetear||it.unidades==='kg'||x?.medida_real==='kg'),changed:!!(x?.falta||x?.sustituto)};
      });
+     const paths=[...new Set(items.flatMap(it=>it.paths))];
+     const urls=new Map();
+     if(paths.length)try{
+      const signed=await sb.storage.from('preparacion').createSignedUrls(paths,600);
+      for(const p of signed.data||[])if(p.signedUrl)urls.set(p.path,p.signedUrl);
+     }catch{}
+     for(const it of items){it.photoCount=it.paths.length;it.urls=it.paths.map(p=>urls.get(p)).filter(Boolean);delete it.paths}
     }
    }catch{}
    document.dispatchEvent(new CustomEvent(event,{detail:JSON.stringify(items)}));
@@ -251,14 +266,28 @@ function savedWeights(key){
 function eligibleView(section){
  return section.querySelector('button[data-a2="detalleRemito"]');
 }
+function matchPrepared(order,items,l){
+ const same=x=>x.name===l.name&&x.qty===l.qty;
+ const hits=Array.isArray(items)?items.filter(same):[];
+ const exact=l.photo&&hits.find(x=>x.id===l.photo);
+ return {hits,item:exact||(hits.length===1&&order.lines.filter(same).length===1?hits[0]:null)};
+}
+function draftPhotos(order,items,before){
+ return order.lines.map((l,i)=>{
+  const {item}=matchPrepared(order,items,l);
+  if(!l.hasPhoto||!item||item.changed)return before[i];
+  const urls=(item.urls||[]).filter(src=>{
+   try{const u=new URL(src);return u.protocol==='https:'&&u.hostname.endsWith('.supabase.co')&&u.pathname.startsWith('/storage/v1/object/sign/preparacion/')}catch{return false}
+  });
+  return urls.length?urls:before[i];
+ });
+}
 function draftLines(order,items){
  return order.lines.map(l=>{
-  const same=x=>x.name===l.name&&x.qty===l.qty;
-  const hits=Array.isArray(items)?items.filter(same):[];
-  const item=hits.length===1&&order.lines.filter(same).length===1?hits[0]:null;
+  const {item,hits}=matchPrepared(order,items,l);
   const saved=item&&!item.changed&&item.kg>0&&Number.isFinite(item.kg)?item.kg:l.kg;
   const weigh=!!(saved||hits.some(x=>x.needs||x.kg>0)||/^(kg|kgs|kilos?|kilogramos?)$/i.test(l.unit));
-  return dispatchLine({name:l.name,note:l.note,qty:l.qty,unit:l.unit,weightInput:weigh,manualOnly:!!(l.issue||hits.some(x=>x.changed)),unverified:!item},saved);
+  return dispatchLine({name:l.name,note:l.note,qty:l.qty,unit:l.unit,weightInput:weigh,photoCount:Math.max(l.photoCount||0,item?.photoCount||0),manualOnly:!!(l.issue||hits.some(x=>x.changed)),unverified:!item},saved);
  });
 }
 function readyOrder(card){
@@ -347,7 +376,7 @@ function readReady(view){
   const kg=shown?Number(shown[1].replace(',','.')):null;
   if(shown&&!(kg>0))return;
   const photo=row.querySelector('button[data-a2="galeria"]');
-  lines.push({name,qty,unit,note,kg,issue:issue||!qty||extra.length>1||!!(extra.length&&!shown),photo:photo?.dataset.i||'',hasPhoto:!!photo});
+  lines.push({name,qty,unit,note,kg,issue:issue||!qty||extra.length>1||!!(extra.length&&!shown),photo:photo?.dataset.i||'',photoCount:Number(photo?.textContent?.match(/\((\d+)\)/)?.[1]||0),hasPhoto:!!photo});
  }
  return {ref,client,label:client,lines,early:!!view.querySelector('.renglon.enproceso'),done:!!view.querySelector('.vj-remito-estado.hecho')};
 }
@@ -359,17 +388,18 @@ async function fromReady(view,b){
  const label=b.textContent;
  b.disabled=true;b.textContent='Consultando pesos…';
  let items;
- try{items=await savedWeights(order.ref)}finally{b.disabled=false;b.textContent=label}
+ try{items=await savedWeights(order.ref,order.lines.filter(l=>l.hasPhoto&&l.photo).map(({name,qty,photo})=>({name,qty,photo})))}finally{b.disabled=false;b.textContent=label}
  if(!same())return alert('Cambió la ficha. Volvé a abrirla para revisar los datos actuales.');
  const lines=draftLines(order,items);
- reviewWeights({...order,lines,created:Date.now()},before,same,b);
+ reviewWeights({...order,lines,created:Date.now()},draftPhotos(order,items,before),same,b);
 }
 function photoKg(text){
  const values=[];
  for(const row of text.split(/\r?\n/)){
-  if(/precio|importe|tara|bruto|[$€]|\/\s*kg|kg\s*\/|por kg/i.test(row))continue;
-  const matches=[...row.matchAll(/(?:^|[^\d.,])(\d{1,3}[.,]\d{1,3})\s*(kg|kgs|kilos?)\b/gi)];
-  if(!matches.length&&/^(?:peso(?: neto)?\s*:?\s*|kg\s*:?\s*)?\d{1,2}[.,]\d{3}$/i.test(row.trim()))matches.push(row.trim().match(/(\d{1,2}[.,]\d{3})$/));
+  if(/precio|importe|tara|bruto|total|vencimiento|[$€]|\/\s*kg|kg\s*\/|por kg/i.test(row))continue;
+  const normalized=row.replace(/(\d)\s*([.,])\s*(\d)/g,'$1$2$3').replace(/\bk\s+g\b/gi,'kg');
+  const matches=[...normalized.matchAll(/(?:^|[^\d.,])(\d{1,3}[.,]\d{1,3})\s*(kg|kgs|kilos?)\b/gi)];
+  if(!matches.length&&/^(?:peso(?: neto)?\s*:?\s*|kg\s*:?\s*)?\d{1,2}[.,]\d{3}$/i.test(normalized.trim()))matches.push(normalized.trim().match(/(\d{1,2}[.,]\d{3})$/));
   for(const m of matches)values.push(Number(m[1].replace(',','.')));
  }
  return values.length===1&&values[0]>0&&values[0]<=150?values[0]:null;
@@ -443,7 +473,19 @@ async function localReader(frame,signal){
   canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
   const c=canvas.getContext('2d');c.filter='grayscale(1) contrast(1.4)';c.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
   const bytes=await (await new Promise(ok=>canvas.toBlob(ok,'image/png'))).arrayBuffer();
-  return photoKg(await exchange({id:++id,bytes},[bytes]));
+  const first=await exchange({id:++id,bytes},[bytes]);
+  const value=photoKg(first);
+  if(!value||/\b(?:kg|kgs|kilos?)\b/i.test(first))return value;
+  // Si solo se distinguen dígitos, exigir la misma lectura con otro contraste.
+  c.filter='none';
+  const pixels=c.getImageData(0,0,canvas.width,canvas.height);
+  for(let i=0;i<pixels.data.length;i+=4){
+   const gray=pixels.data[i]>135?255:0;
+   pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=gray;
+  }
+  c.putImageData(pixels,0,0);
+  const retry=await (await new Promise(ok=>canvas.toBlob(ok,'image/png'))).arrayBuffer();
+  return photoKg(await exchange({id:++id,bytes:retry},[retry]))===value?value:null;
  };
 }
 function reviewWeights(task,photos,check,btn){
@@ -478,8 +520,9 @@ function reviewWeights(task,photos,check,btn){
   const preset=line.weightInput?line.savedValue:line.savedValue||line.expectedUnits||line.qty;
   if(line.weightInput)input.placeholder='Ingresá el peso real en kg';
   input.value=preset>0?format(preset):'';
-  const read=line.weightInput===undefined&&!task.early&&!line.savedValue&&!line.measured&&urls.length===1;
-  const status=el('div',box,line.manualOnly?'Faltante o cambio · revisalo en Dubix':line.weightInput?(line.savedValue?'Peso guardado (kg) · podés corregirlo':'Sin peso · se agrega el producto para completar los kg en Dubix'):line.unverified?'Sin verificar · revisá si corresponde ingresar kg':read?'Revisando foto…':line.savedValue||line.measured?'Valor guardado · revisalo':input.value?'Cantidad del pedido · revisá el valor':'Completá el valor','color:#87510a;font-size:13px;margin:5px 0');
+  const autoKg=line.weightInput===true&&!line.manualOnly&&!line.savedValue&&!line.measured;
+  const read=(autoKg||line.weightInput===undefined&&!task.early)&&!line.savedValue&&!line.measured&&urls.length===1&&!(line.photoCount>1);
+  const status=el('div',box,autoKg&&read?'Leyendo el peso de la foto…':autoKg&&line.photoCount>1?'Varias fotos · revisá el peso total e ingresalo en kg':autoKg&&line.photoCount&&!urls.length?'No se pudo abrir la foto · ingresá los kg':line.manualOnly?'Faltante o cambio · revisalo en Dubix':line.weightInput?(line.savedValue?'Peso guardado (kg) · podés corregirlo':'Sin peso · se agrega el producto para completar los kg en Dubix'):line.unverified?'Sin verificar · revisá si corresponde ingresar kg':read?'Revisando foto…':line.savedValue||line.measured?'Valor guardado · revisalo':input.value?'Cantidad del pedido · revisá el valor':'Completá el valor','color:#87510a;font-size:13px;margin:5px 0');
   const change=el('button',box,'Cambiar producto',style+'background:#e8f1fc;color:#164269;font-size:13px;padding:7px 10px');
   const skip=el('button',box,line.weightInput?'Dejar peso vacío':'Completar en Dubix',style+'background:transparent;color:#435975;font-size:13px;padding:7px');
   const detail=el('div',box,'','margin-top:5px;color:#006957;overflow-wrap:anywhere');
@@ -515,7 +558,7 @@ function reviewWeights(task,photos,check,btn){
   search.oninput=()=>{f.chosen=null;save.checked=false;showChoice();filter()};
   options.onchange=()=>{f.chosen=catalog[options.value]||null;showChoice();f.edited=true};
   showChoice();
-  input.onfocus=()=>{f.edited=true};input.oninput=()=>{f.manual=true;f.edited=true;status.textContent=f.kg?'Peso manual (kg)':'Editado a mano'};
+  input.onfocus=()=>{if(!autoKg)f.edited=true};input.oninput=()=>{f.manual=true;f.edited=true;status.textContent=f.kg?'Peso manual (kg)':'Editado a mano'};
   skip.onclick=()=>{f.skip=!f.skip;f.edited=true;input.disabled=change.disabled=mode.disabled=f.skip;area.hidden=true;skip.textContent=f.skip?(f.kg?'Volver a ingresar peso':'Volver a incluir'):(f.kg?'Dejar peso vacío':'Completar en Dubix');status.textContent=f.skip?(f.kg?'Se agrega el producto sin completar los kg':'Queda pendiente en Dubix'):'Revisá el valor'};
   f.refresh=filter;return f;
  });
@@ -524,6 +567,7 @@ function reviewWeights(task,photos,check,btn){
  const go=el('button',foot,'Confirmar y abrir Dubix ↗',style+'background:#12355b;color:white');
  go.onclick=e=>{
   if(!e.isTrusted||go.disabled||!dialog.open)return;
+  if(fields.some(f=>f.kg&&f.read&&!f.edited&&!f.skip&&!f.input.value&&f.status.textContent.startsWith('Leyendo'))&&!confirm('Todavía hay fotos en lectura. ¿Continuar sin esos pesos?'))return;
   try{
    const lines=[];
    for(const {i,input,status,skip,chosen,save,manual,kg} of fields){
@@ -553,7 +597,7 @@ function reviewWeights(task,photos,check,btn){
  const pending=fields.filter(f=>f.read);
  if(!pending.length)return;
  const timeout=setTimeout(()=>controller.abort(),90000);
- const manual=f=>{if(!f.edited)f.status.textContent='Revisá la foto y el valor'};
+ const manual=f=>{if(!f.edited)f.status.textContent=f.kg?'No se pudo confirmar el peso · revisá la foto e ingresá los kg':'Revisá la foto y el valor'};
  controller.signal.onabort=()=>pending.forEach(f=>{if(!f.input.value)manual(f)});
  (async()=>{
   const read=await localReader(frame,controller.signal);
@@ -564,6 +608,14 @@ function reviewWeights(task,photos,check,btn){
     const v=await read(f.urls[0]);
     if(f.edited||controller.signal.aborted)continue;
     if(!v){manual(f);continue}
+    if(f.kg){
+     if(!f.skip&&!f.input.value.trim()&&dialog.open&&!go.disabled){
+      f.input.value=format(v);f.edited=true;
+      f.status.textContent='Foto · '+format(v)+' kg · verificá el valor antes de confirmar';
+      f.status.style.color='#006957';
+     }
+     continue;
+    }
     f.status.textContent='Foto · '+format(v)+' kg sugeridos. ';
     const use=el('button',f.status,'Usar valor',style+'color:#153052;background:#edf3f8');
     use.onclick=()=>{f.input.value=format(v);f.input.oninput()};
