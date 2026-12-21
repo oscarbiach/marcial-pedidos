@@ -10,8 +10,47 @@ ring.innerHTML='<svg aria-hidden="true"></svg><div class="ptr-rail"></div>'
 tab.prepend(ring)
 const rail=ring.lastElementChild,svg=ring.querySelector('svg')
 let cards=[],chosen=null,owner=null,tick=0,phase=.085,speed=1,prevTime=0,pointer,slow=matchMedia('(prefers-reduced-motion: reduce)').matches,loading=false,mark='',epoch=0,writing=false
-const visible=()=>activeTab==='cargar'&&state.pin==='ok'&&!document.hidden&&window.PuestosMarcial?.permite('pedido.crear')!==false&&window.PuestosMarcial?.visibleTab('cargar')!==false
+const puedeLeer=()=>state.pin==='ok'&&window.PuestosMarcial?.permite('pedido.pretoma_ver')!==false&&window.PuestosMarcial?.permite('pedido.crear')!==false&&window.PuestosMarcial?.visibleTab('cargar')!==false
+const visible=()=>activeTab==='cargar'&&!document.hidden&&puedeLeer()
 const api=async(name,args={})=>{const {data,error}=await sb.rpc(name,args);if(error)throw error;return data}
+// El perfil de reparto no tiene formulario de carga. Consulta sin tomar el pedido.
+const consulta=document.createElement('details')
+consulta.id='pt-consulta'
+consulta.hidden=true
+consulta.innerHTML='<summary>Pretomas pendientes</summary><div aria-live="polite"></div>'
+$('pedidosMain').prepend(consulta)
+const resumen=consulta.lastElementChild
+let revisionConsulta=0
+async function actualizarConsulta(){
+ const revision=++revisionConsulta
+ consulta.hidden=state.who!=='Mateo'||activeTab!=='pedidos'||!puedeLeer()
+ if(consulta.hidden)consulta.open=false
+ if(!consulta.open||document.hidden){resumen.replaceChildren();return}
+ if(!resumen.childElementCount)resumen.textContent='Consultando…'
+ try{
+  const filas=(await api('pt_bandeja')).filter(x=>!x.papelera&&!x.conciliado)
+  if(revision!==revisionConsulta||!consulta.open||!puedeLeer()||state.who!=='Mateo')return
+  const elementos=filas.map(x=>{
+   const ficha=document.createElement('article')
+   const titulo=document.createElement('strong')
+   titulo.textContent=[x.nombre,x.hora].filter(Boolean).join(' · ')
+   const lista=document.createElement('ul')
+   for(const linea of validLines(x)){
+    const item=document.createElement('li')
+    item.textContent=[linea.cantidad,linea.unidad,linea.producto||linea.literal].filter(Boolean).join(' ')
+    lista.append(item)
+   }
+   ficha.append(titulo,lista)
+   return ficha
+  })
+  resumen.replaceChildren(...elementos)
+  if(!elementos.length)resumen.textContent='Sin pretomas pendientes.'
+ }catch{
+  if(revision===revisionConsulta)resumen.textContent='No se pudieron consultar las pretomas.'
+ }
+}
+consulta.ontoggle=actualizarConsulta
+window.addEventListener('marcial-permisos',()=>{if(!puedeLeer())clear();actualizarConsulta()})
 const action=(x,p_op,extras={})=>api('pt_accion',{p_id:x.id,p_op,p_nombre:x.nombre,...extras})
 function run(){if(!tick&&!ring.hidden&&visible())tick=requestAnimationFrame(frame)}
 const offsets=[0,2.82,4.16,1.14],lanes=[.38,1,0,.70]
@@ -686,11 +725,13 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&chosen&&!writing&&visible()&&!document.querySelector('dialog[open],.ac-list.open')&&confirm('¿Devolver el pedido a pendientes y quitar los cambios sin guardar?'))resetCargarForm()
 })
 function clear(){
+ revisionConsulta++;consulta.hidden=true;consulta.open=false;resumen.replaceChildren()
  moving.clear();moveVersion++
  preview?.()
  if(state.pin!=='ok'||!agendaVisible())dialog?.close();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
 }
 async function refresh(){
+ actualizarConsulta()
  if(preview&&!visible())preview()
  if(dialog&&!dialog.isCurrent())dialog.close()
  if(state.pin!=='ok'||owner&&owner!==state.who){clear();return}
