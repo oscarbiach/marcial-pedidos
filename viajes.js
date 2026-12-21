@@ -476,6 +476,7 @@ async function listado(auto=false,background=false){
  const prev=ids.length;
  ids=background?ids.filter(k=>base().some(p=>p.pedido===k)):[];
  if(!ids.length||prev!==ids.length)origen='';
+ if(auto&&pendienteFoco){const t=base().find(p=>p.pedido===pendienteFoco);if(t?.fecha)fecha=t.fecha}
  const solicitado=abrirCircuito;
  abrirCircuito='';
  if(solicitado&&lista.viajes.some(w=>esCircuito(w)&&w.id===solicitado))return detalle(solicitado);
@@ -1992,10 +1993,10 @@ async function accion(b){
  if(a==='liberarRuta')return liberar();
  if(a==='confirmarLiberar'&&esOficina()){
   if(k&&!p)throw Error('Pedido no disponible');
-  const v=h.id;
+  const v=h.id,seguir=k&&h.paradas.length>1;
   await guardarOperacion({a:k?'sacarPedido':'liberarRuta',k,deposito:i});
   cerrarPanel();actualizarEstados();invalidar();
-  if(k&&h.paradas.length>1){lista=await rpc({a:'lista',fecha});return detalle(v,true)}
+  if(seguir){lista=await rpc({a:'lista',fecha});return detalle(v,true)}
   return listado()
  }
  if(a==='productosRuta'&&p&&esOficina()&&!h.prueba&&h.estado==='Preparando'&&ok('pedido.editar')){

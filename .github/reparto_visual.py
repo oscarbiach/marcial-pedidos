@@ -48,6 +48,7 @@ if(screenQA==='pc-salida'){w.estado='En la calle';w.salida='2026-12-18T12:35:00Z
 window.UbicacionCliente={elegir:async()=>({latitud:-31.60,longitud:-60.69})};
 const sb={from(table){return {select(){return this},is(){return this},eq(){return this},async maybeSingle(){return {data:table==='pedidos'?{cliente_id:7,direccion_id:8,cliente:C.cliente,direccion:C.direccion,estado:'Pendiente',retiro:false}:{id:8,cliente_id:7,direccion:C.direccion}}}}},rpc:async(name,args)=>{
 const {x}=args;
+if(x?.a==='fechaLibre'){calls.push(x.a);return {data:{ok:true}}}
 if(x?.a==='clientesDemo')return {data:screenQA.includes('circuito')?w.paradas:[]};
 if(x?.a==='mapaVivo')return {data:[w]};
 if(x?.a==='sacarPedido'){calls.push(x.a);w.paradas=w.paradas.filter(p=>p.pedido!==x.k);w.version++;return {data:{v:w.id}}}
@@ -80,16 +81,16 @@ async function runQA(){
   let pulso;
   sb.channel=()=>({on(_,opts,cb){if(opts.table==='reparto_pulso')pulso=cb;return this},subscribe(){}});
   sb.removeChannel=()=>{};
-  sb.from=()=>new Proxy({data:[]},{get(t,k,r){return k==='then'?undefined:k==='data'?[]:()=>r}});
+  sb.from=()=>new Proxy({data:[]},{get(t,k,r){return k==='then'||k==='error'?undefined:k==='data'?[]:()=>r}});
   await RepartoMapa.abrir();await delay(400);
-  test(!by('[data-rm="entregas"],[data-rm="guardar"],[data-rm="agregar"]')&&document.querySelectorAll('[data-rm="enfocarPin"]').length===2,'mapa solo consulta');
+  test(!by('.rm-msg-error')&&!by('[data-rm="entregas"],[data-rm="guardar"],[data-rm="agregar"]')&&document.querySelectorAll('[data-rm="enfocarPin"]').length===2,'mapa solo consulta');
   A.resultado='Entregado';pulso();await delay(350);test(!!by('#rm-mapa .rm-pin-entregado')&&!!by('#rm-mapa .rt-entregado'),'avance en vivo');test(true,'fin');return
  }
  if(screenQA.includes('circuito')){
   w.id='06c00162-56e2-46c4-8f8b-b66cc1709460';w.prueba=true;w.total=3;w.paradas=[A,B,C];lista.libres=[];
   w.paradas.forEach((p,i)=>{p.pedido='PRUEBA-0'+(i+1)+'/circuito-211226';p.prueba=true;p.cliente='CLIENTE '+(i+1)});
   if(screenQA==='circuito-pedidos'){
-   activeTab='pedidos';state.today=day;Object.assign(window,{searchQuery:'',sumarDias:(s,n)=>new Date(Date.parse(s)+86400000*n).toISOString().slice(0,10),renderListaPedidos:()=>{by('main').innerHTML='<div id="pedidosMain">'+CalendarioPedidos.html([])+'</div>'}});
+   activeTab='pedidos';state.today=day;Object.assign(window,{esc:String,searchQuery:'',sumarDias:(s,n)=>new Date(Date.parse(s)+86400000*n).toISOString().slice(0,10),renderListaPedidos:()=>{by('main').innerHTML='<div id="pedidosMain">'+CalendarioPedidos.html([])+'</div>'}});
    await ViajesMarcial.mostrarCircuito();test(document.querySelectorAll('.cal-muestra').length===3,'tres tarjetas en pedidos')
   }else if(ipad){
    ViajesMarcial.montar(by('#tab-reparto'));await delay(400);test(!!by('.reunir')&&!by('.prueba'),'preparación normal')
@@ -99,6 +100,12 @@ async function runQA(){
    await click('.rt-pick');test(!!by('.rt-paso'),'incluye pedido')
   }
   test(!calls.length,'sin escritura');test(true,'fin');return
+ }
+ if(screenQA==='pc-fechas'){
+  ViajesMarcial.montar(by('#tab-reparto'));await delay(400);await click('.rt-menu');
+  await click('[data-a2="moverFecha"][data-i="sin"]');test(!!by('[data-carril="fecha:"] .rt-card'),'vuelve a sin fecha');
+  by('.rt-mas').open=true;await click('.rt-menu');by('#vj-destino-fecha').value='2026-12-23';await click('[data-a2="moverFecha"]');
+  test(!!by('[data-carril="fecha:2026-12-23"] .rt-card'),'mover a día nuevo');test(true,'fin');return
  }
  if(screenQA==='pc-quitar'){
   ViajesMarcial.montar(by('#tab-reparto'));await delay(350);await click(action('ver'));
@@ -353,7 +360,7 @@ public class Mini{
 """)
 subprocess.run(['javac','Mini.java'],check=True)
 failed=[]
-for scene,width,height in [('mapa-vivo',1440,900),('pc-quitar',1440,900),('pc-semana',1440,900),('circuito-pedidos',1366,768),('circuito-reparto',1366,768),('ipad-circuito',768,1024),('turnos-portatil',1280,720),('turnos-ancho',1920,1080),('turnos-pc',1440,900),('turnos-movil',390,844),('otros-pc',1920,1080),('otros-chico',1280,720),('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768),('pc-armar',1440,900),('ipad-salir',768,1024),('pc-direcciones',1366,768),('pc-pedidos',1366,768)]:
+for scene,width,height in [('pc-fechas',1440,900),('mapa-vivo',1440,900),('pc-quitar',1440,900),('pc-semana',1440,900),('circuito-pedidos',1366,768),('circuito-reparto',1366,768),('ipad-circuito',768,1024),('turnos-portatil',1280,720),('turnos-ancho',1920,1080),('turnos-pc',1440,900),('turnos-movil',390,844),('otros-pc',1920,1080),('otros-chico',1280,720),('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768),('pc-armar',1440,900),('ipad-salir',768,1024),('pc-direcciones',1366,768),('pc-pedidos',1366,768)]:
  page=root/'prueba_local.html'
  page.write_text(markup.replace('SCREEN_QA',scene))
  with tempfile.TemporaryDirectory() as profile:
