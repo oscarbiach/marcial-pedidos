@@ -578,10 +578,33 @@ function mismoNombre(p){
  const llave=x=>String(x.cliente||'').trim().toLowerCase();
  return disponibles().filter(x=>llave(p)===llave(x)).sort((a,b)=>a.pedido.localeCompare(b.pedido))
 }
-function nroPedido(p){
- const grupo=mismoNombre(p),n=grupo.findIndex(q=>q.pedido===p.pedido)+1;
- return grupo.length>1&&n?'Pedido '+n:''
+// Numerar por semana de entrega, incluso si otro pedido ya está asignado.
+let numerosSemana=new Map();
+function indexarSemana(){
+ const porId=new Map(),grupos=new Map();
+ numerosSemana=new Map();
+ if(!prueba)for(const p of state.pedidos||[]){
+  if(!p.fechaEntrega||p.retiro||p.enCola||p.errorCola||p.estado==='Cancelado'||p.prueba)continue;
+  porId.set(p.id,{pedido:p.id,cliente:p.cliente,fecha:p.fechaEntrega,turno:p.turno})
+ }
+ for(const p of disponibles())porId.set(p.pedido,p);
+ for(const p of porId.values()){
+  if(!p.fecha||!p.cliente)continue;
+  const dia=Date.parse(p.fecha+'T00:00:00Z');
+  if(!Number.isFinite(dia))continue;
+  const semana=Math.floor((dia/86400000+3)/7);
+  const clave=semana+'|'+p.cliente.trim().toLowerCase();
+  if(!grupos.has(clave))grupos.set(clave,[]);
+  grupos.get(clave).push(p)
+ }
+ const turno=t=>t==='manana'?0:t==='tarde'?1:2;
+ for(const grupo of grupos.values()){
+  if(grupo.length<2)continue;
+  grupo.sort((a,b)=>a.fecha.localeCompare(b.fecha)||turno(a.turno)-turno(b.turno)||String(a.pedido).localeCompare(String(b.pedido)));
+  grupo.forEach((p,i)=>numerosSemana.set(p.pedido,'('+(i+1)+'/'+grupo.length+') en la semana'))
+ }
 }
+function nroPedido(p){return numerosSemana.get(p.pedido)||''}
 function rotulo(p){
  const nro=nroPedido(p);
  return [p.cliente,p.alias||(nro&&p.direccion)||nro].filter(Boolean).join(' · ')
@@ -690,6 +713,7 @@ function tarjetasTurno(grupo,abiertos){
  return columnas+(par===grupo.length?'':tarjetaLibre(grupo[par],abiertos))
 }
 function carriles(foco='') {
+ indexarSemana();
  const ps=porFecha(),zona=ref('turnos'), abiertos=new Set([...zona.querySelectorAll('[data-productos][open]')].map(x=>x.dataset.productos));
  const scroll=new Map([...zona.querySelectorAll('[data-turno-lista]')].map(z=>[z.dataset.turnoLista,z.scrollTop]));
  const activo=document.activeElement?.closest('[data-libre]')?.dataset.libre;
@@ -974,6 +998,7 @@ async function dibujarPlano(ajuste=false){
  }catch{if(box.isConnected&&!mapa)box.textContent='Mapa no disponible. Podés elegir las tarjetas.'}
 }
 function pintarTablero(keep=false,ajuste=false) {
+ if(editando)indexarSemana();
  const tab=esOficina()&&!editando;
  if(editando){
   modo='crear';
