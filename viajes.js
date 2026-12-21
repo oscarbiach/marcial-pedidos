@@ -344,7 +344,7 @@ const unidad=(u,n)=>{
 const medida=(n,u)=>n+' '+unidad(u,n);
 const desc=t=>'<b>'+esc(medida(t.cantidad,t.medida))+'</b> · '+esc(t.producto)+' '+esc(t.detalle||'')+(t.sustituto_de?small('En lugar de '+t.sustituto_de):'')+(t.peso&&t.medida!=='kg'?small(t.peso+' kg'):'');
 const num=id=>{const s=ref(id).value.trim().replace(',','.');if(!/^\d+(\.\d{1,3})?$/.test(s))throw Error('Ingresá una cantidad válida.');return Number(s)};
-async function rpc(x){if(x.a==='lista'&&esPC()&&!prueba)x={...x,bandeja:'todos'};const e=epoch;let {data,error}=await sb.rpc('marcial_viajes',{x});if(e!==epoch||!d?.isConnected||state.who!==user)throw Error('Sesión cambiada');if(error)throw Error(error.message);return data}
+async function rpc(x){if(x.a==='lista'&&esPC()&&!prueba)x={...x,bandeja:'todos'};const e=epoch;let {data,error}=await sb.rpc(x.a==='moverDiaTurno'?'reparto_mover_dia_turno':'marcial_viajes',{x});if(e!==epoch||!d?.isConnected||state.who!==user)throw Error('Sesión cambiada');if(error)throw Error(error.message);return data}
 let vista='',editando=false,mapa=null,origen='',previa=false;
 function nombreRuta(w){
  if(esPC()&&!w.prueba){
@@ -673,6 +673,7 @@ function carriles(foco='') {
  const porTurno=t=>(t?ps.filter(p=>p.turno===t):sin).sort((a,b)=>prioridad(a)-prioridad(b)||a.cliente.localeCompare(b.cliente,'es')||a.pedido.localeCompare(b.pedido));
  zona.classList.toggle('rt-editable',!!puedeTurno());
  zona.classList.toggle('rt-sin-pedidos',!ps.length);
+ const desplazado=zona.querySelector('.rt-grupos')?.scrollTop||0;
  zona.innerHTML=columnas.map(([t,titulo])=>{
   const g=porTurno(t), color=t||'sin';
   const cuenta=g.length?'<b>'+g.length+'</b>':'<span>Sin pedidos</span>';
@@ -682,7 +683,8 @@ function carriles(foco='') {
   return '<div role="region" aria-label="Turno '+titulo+'" class="rt-col'+(!g.length?' rt-vacia':'')+'" data-color="'+color+'" data-carril="'+t+'" style="--filas:'+Math.max(1,Math.ceil(g.length/2))+'">'+
   '<div class="rt-enc">'+icono+'<strong>'+titulo+'</strong>'+cuenta+sugerencia+'<span class="rt-target">Soltar en '+titulo+'</span></div>'+
   (g.length?'<div class="rt-lista" data-turno-lista="'+t+'">'+rtAvisos(g)+tarjetasTurno(g,abiertos)+'</div>':'')+'</div>'
- }).join('');
+ }).join('')+pendientesOtros(zona,abiertos);
+ const otros=zona.querySelector('.rt-grupos');if(otros)otros.scrollTop=desplazado;
  zona.querySelectorAll('[data-turno-lista]').forEach(z=>{z.scrollTop=scroll.get(z.dataset.turnoLista)||0});
  if(foco||activo)buscarTarjeta(foco||activo,false)
 }
@@ -698,16 +700,26 @@ function mostrarHistorial(){
  panel('Historial',cuerpo||small('Todavía no hay repartos cerrados.'))
 }
 
-function calendarioSalida(){
+function pendientesOtros(zona,abiertos){
+ if(prueba)return '';
  const grupos=new Map();
  for(const p of base())if(p.fecha!==fecha){
    const k=p.fecha||'';
    if(!grupos.has(k))grupos.set(k,[]);
    grupos.get(k).push(p)
  }
- const formato=k=>k?new Date(k+'T12:00:00').toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'Sin fecha';
- const secciones=[...grupos.keys()].sort().map(k=>'<section class="rt-otros"><h3>'+esc(formato(k))+'</h3>'+grupos.get(k).map(alternativaPin).join('')+'</section>').join('');
- panel('Fecha de salida','<div class="rt-cal"><input type="date" id="vj-fecha" aria-label="Fecha de salida" value="'+esc(fecha)+'">'+(fecha!==lista.hoy?B('otroDia','Hoy',lista.hoy,'','soft'):'')+'</div>'+(secciones?'<h2 class="rt-agenda">Sumar a esta salida</h2>'+secciones:''))
+ if(!grupos.size)return '';
+ const abierto=zona.querySelector('.rt-mas[open]');
+ const fechaBase=new Date(lista.hoy+'T12:00:00');
+ fechaBase.setDate(fechaBase.getDate()+1);
+ const formato=k=>!k?'Sin fecha':k===lista.hoy?'Hoy':new Date(k+'T12:00:00').getTime()===fechaBase.getTime()?'Mañana · '+cortaDia(k):cortaDia(k);
+ const prioridad=k=>!k?0:k>fecha?1:2;
+ const dias=[...grupos.keys()].sort((a,b)=>prioridad(a)-prioridad(b)||a.localeCompare(b));
+ const secciones=dias.map(k=>'<section><h3>'+esc(formato(k))+'</h3><div class="rt-lista" data-turno-lista="dia-'+esc(k)+'">'+tarjetasTurno(grupos.get(k),abiertos)+'</div></section>').join('');
+ return '<details class="rt-mas"'+(abierto?' open':'')+'><summary>'+rtIcon('calendar-days')+'Otros pedidos <b>'+base().filter(p=>p.fecha!==fecha).length+'</b>'+rtIcon('chevron-down')+'</summary><div class="rt-grupos">'+secciones+'</div></details>'
+}
+function calendarioSalida(){
+ panel('Fecha de salida','<div class="rt-cal"><input type="date" id="vj-fecha" aria-label="Fecha de salida" value="'+esc(fecha)+'">'+(fecha!==lista.hoy?B('otroDia','Hoy',lista.hoy,'','soft'):'')+'</div>')
 }
 function cabeceraLista(){
 
@@ -727,7 +739,8 @@ function rtDesplazar(el,lista){
 }
 function buscarTarjeta(k,animar=true){
  const card=rtCard(k);if(!card)return;
- rtDesplazar(card,card.closest('[data-turno-lista]'));
+ const otros=card.closest('.rt-mas');if(otros)otros.open=true;
+ rtDesplazar(card,card.closest('.rt-grupos')||card.closest('[data-turno-lista]'));
  card.querySelector('.rt-pick')?.focus({preventScroll:true});
  if(animar&&rtMovimiento())card.animate([{boxShadow:'var(--m-foco)'},{boxShadow:'var(--m-sombra-1)'}],{duration:780})
 }
@@ -983,24 +996,25 @@ function rtReubicar(p,t,rect){
 }
 async function cambiarTurno(k,t,rect) {
  const p=base().find(v=>v.pedido===k);
- if(!puedeTurno()||!p||modo!=='lista'||p.turno===t||!['manana','tarde'].includes(t))return;
+ if(!puedeTurno()||!p||modo!=='lista'||(p.turno===t&&p.fecha===fecha)||!['manana','tarde'].includes(t))return;
  if(!navigator.onLine)throw Error('Sin conexión. El turno no se cambió.');
  cerrarPanel();
- const anterior=p.turno||'', e=epoch;
+ const anterior=p.turno||'', e=epoch,fechaPrevia=p.fecha||null,nuevoDia=!prueba&&fechaPrevia!==fecha;
+ if(nuevoDia)p.fecha=fecha;
  rtReubicar(p,t,rect);
  const tarjeta=rtCard(k);
  tarjeta?.setAttribute('aria-busy','true');
  try{
-  const res=await rpc({a:'turnoLibre',k,fecha:p.fecha||lista.hoy,turno:t,anterior,prueba});
+  const res=await rpc({a:nuevoDia?'moverDiaTurno':'turnoLibre',k,fecha:p.fecha||lista.hoy,fechaPrevia,turno:t,anterior,prueba});
   if(!res?.ok)throw Error('No se guardó el turno');
   if(!prueba){
-   const fila=state.pedidos.find(y=>y.id===k);
-   if(fila)fila.turno=t;
+   const fila=state.pedidos?.find(y=>y.id===k);
+   if(fila){fila.turno=t;if(nuevoDia)fila.fechaEntrega=p.fecha}
    RepartoVivo.refrescar()
   }
   if(ref('feedback'))ref('feedback').textContent=rotulo(p)+' pasó a '+turno(p);
  }catch(error){
-  if(e===epoch&&d&&modo==='lista'&&base().includes(p))rtReubicar(p,anterior);
+  if(e===epoch&&d&&modo==='lista'&&base().includes(p)){p.fecha=fechaPrevia;rtReubicar(p,anterior)}
   throw error
  }finally{
   tarjeta?.removeAttribute('aria-busy');
@@ -1036,7 +1050,7 @@ function arrastrar(e){
  if(arrastre||busy||modo!=='lista'||!lista||!puedeTurno()||e.button!==0||!e.isPrimary)return;
  const card=e.target.closest('article[data-libre]');
  if(!card||e.target.closest('summary,a,input,select,textarea,button:not(.rt-pick)'))return;
- const g=arrastre={card,k:card.dataset.libre,id:e.pointerId,origen:card.closest('[data-carril]').dataset.carril};
+ const g=arrastre={card,k:card.dataset.libre,id:e.pointerId,origen:card.closest('[data-carril]')?.dataset.carril||''};
  const touch=e.pointerType==='touch';
  let pulsado=false;
  const activar=()=>{
