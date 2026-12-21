@@ -45,8 +45,8 @@
 #pt-ring line,#pt-ring circle{transition:opacity .14s ease}
 #pt-ring .ptr-away{opacity:0!important}
 #tab-cargar.ptr-many #pt-ring>svg{display:none}
-#pt-ring .ptr-stack{position:fixed;top:var(--ptr-top);bottom:92px;left:10px;width:calc(50vw - 352px);max-width:480px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));align-content:start;gap:9px;overflow:auto;overscroll-behavior:contain;pointer-events:auto;padding:9px;scrollbar-width:thin}
-#pt-ring .ptr-stack+.ptr-stack{left:auto;right:10px}
+#pt-ring .ptr-stack{position:fixed;top:var(--ptr-top);bottom:92px;left:max(10px,50vw - 840px);width:calc(50vw - 352px);max-width:480px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));align-content:safe center;gap:9px;overflow:auto;overscroll-behavior:contain;pointer-events:auto;padding:9px;scrollbar-width:thin}
+#pt-ring .ptr-stack+.ptr-stack{left:auto;right:max(10px,50vw - 840px)}
 #pt-ring .ptr-stack .ptr-card{position:relative;width:100%;height:76px;transform:none;min-width:0}
 #pt-ring .ptr-stack .ptr-inner{padding:7px 10px;gap:2px;border-radius:13px}
 #pt-ring .ptr-stack .ptr-card:hover .ptr-inner{transform:translateY(-2px)}

@@ -16,6 +16,36 @@ const action=(x,p_op,extras={})=>api('pt_accion',{p_id:x.id,p_op,p_nombre:x.nomb
 function run(){if(!tick&&!ring.hidden&&visible())tick=requestAnimationFrame(frame)}
 const offsets=[0,2.82,4.16,1.14],lanes=[.38,1,0,.70]
 let settle=()=>{},busy=false
+function orbitPlan(n,b,space,top,bottom,mid,history){
+ const w=Math.min(space-118,550),h=Math.min(mid-top,bottom-mid,520)
+ const x=b.width/2+w
+ if(!history&&h>=b.height/2+65&&w>=195){
+  for(const s of [1,.9,.8,.72]){
+   const X=x/(228*s),Y=h/(110*s),r=Math.min(1.4,X*.75,Y*.75)
+   const length=4*(X+Y-2*r)+2*Math.PI*r
+   if(length/n<1.72)continue
+   return (i,p)=>{
+    const half=length/2,t=((p/(2*Math.PI)+i/n)%1)*length,sign=t>=half?-1:1
+    let d=t%half,xx,yy
+    const a=2*(X-r),arc=r*Math.PI/2,m=2*(Y-r)
+    if(d<a){xx=-X+r+d;yy=-Y}
+    else if(d<a+arc){const q=(d-a)/r;xx=X-r+r*Math.sin(q);yy=-Y+r-r*Math.cos(q)}
+    else if(d<a+arc+m){xx=X;yy=-Y+r+d-a-arc}
+    else{const q=(d-a-arc-m)/r;xx=X-r+r*Math.cos(q);yy=Y-r+r*Math.sin(q)}
+    return [sign*xx*228*s,sign*yy*110*s,s]
+   }
+  }
+ }
+ const sides=history?1:2,rows=Math.ceil(n/sides),height=bottom-top+94
+ const cols=Math.max(1,Math.min(Math.ceil(rows*105/height),Math.floor((space-12)/175)))
+ const step=height/Math.ceil(rows/cols),width=Math.min(290,(space-12)/cols)
+ const s=Math.min(1,step/110,width/245)
+ if(s<.68)return null
+ return (i,p)=>{
+  const j=Math.floor(i/sides),q=p*2+i*2.4
+  return [(i%sides?1:-1)*(b.width/2+6+width*(.5+j%cols)+10*Math.cos(q)),top-47-mid+step*(.5+Math.floor(j/cols))+6*Math.sin(q),s]
+ }
+}
 function frame(t){
  tick=0
  if(!visible()||ring.hidden||busy||drag)return
@@ -38,11 +68,13 @@ function frame(t){
  const limit=Math.min(b.left,document.documentElement.clientWidth-b.right)-234
  const rx=b.width/2+117,ry=b.height/2+60
  const room=Math.min(mid-top,bottom-mid)
+ const plan=rail.children.length>4&&orbitPlan(rail.children.length,b,limit+234,top,bottom,mid,$('histCli')?.offsetWidth)
+ if(rail.children.length>4&&!plan){resize();return}
  for(let i=0;i<rail.children.length;i++){
   const card=rail.children[i],angle=phase+offsets[i],k=lanes[i]
   const u=Math.cos(angle),v=Math.sin(angle)
-  let dx,dy
-  if($('histCli')?.offsetWidth){
+  let dx,dy,zoom=1
+  if(plan){[dx,dy,zoom]=plan(i,phase)}else if($('histCli')?.offsetWidth){
    const span=bottom-top,n=rail.children.length
    dx=-rx-limit*(.5+.4*Math.cos(angle))
    dy=top-mid+span*(i+.5)/n+Math.max(0,span/(2*n)-51)*Math.sin(angle)
@@ -59,7 +91,7 @@ function frame(t){
   }
   const scale=Math.max(Math.abs(dx)/(b.width/2+2),Math.abs(dy)/(b.height/2+2))
   const ax=cx+dx/scale,ay=cy+dy/scale
-  card.style.transform='translate3d('+(cx+dx-101)+'px,'+(cy+dy-42)+'px,0)'
+  card.style.transform='translate3d('+(cx+dx-101)+'px,'+(cy+dy-42)+'px,0) scale('+zoom+')'
   const line=svg.children[i*2],dot=svg.children[i*2+1]
   for(const [key,val] of Object.entries({x1:ax,y1:ay,x2:cx+dx,y2:cy+dy}))line.setAttribute(key,val)
   dot.setAttribute('cx',ax);dot.setAttribute('cy',ay)
@@ -71,7 +103,8 @@ function resize(){
  const history=$('histCli')?.offsetWidth>0
  const box=form.getBoundingClientRect()
  const can=(!!chosen||!ring.hidden&&all.length>0)&&!$('pac')?.offsetWidth&&box.width>0&&Math.min(box.left,document.documentElement.clientWidth-box.right)>=238&&innerHeight>=510
- const many=can&&(all.length>4||history&&innerHeight<all.length*108+235)
+ const edge=Math.min(innerHeight-305,Math.max(0,$('pcNav')?.getBoundingClientRect().bottom||0,document.querySelector('body>header')?.getBoundingClientRect().bottom||0)+60)
+ const many=can&&(all.length>4?!orbitPlan(all.length,box,Math.min(box.left,document.documentElement.clientWidth-box.right),edge,innerHeight-62,box.top+box.height/2,history):history&&innerHeight<all.length*108+235)
  const cols=history?1:2
  if(!drag&&many&&rail.firstElementChild?.dataset.cols!==String(cols)){
   const parts=Array.from({length:cols},(_,i)=>{
@@ -109,7 +142,7 @@ function draw(){
   const brief=(x.lineas||[]).filter(l=>l.producto).map(l=>[l.cantidad,l.unidad,match(x,l).prod].filter(Boolean).join(' ')).join(' · ')||'Revisar productos'
   return '<button type="button" class="ptr-card" '+(x.ocupado?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
  }).join('')
- svg.innerHTML='<line/><circle r="2.3"/>'.repeat(Math.min(4,batch.length))
+ svg.innerHTML='<line/><circle r="2.3"/>'.repeat(batch.length)
  ;[...rail.children].forEach((btn,i)=>grab(btn,batch[i]))
  resize()
  ;[...rail.children].forEach((el,i)=>{if(scroll[i])el.scrollTop=scroll[i]})
