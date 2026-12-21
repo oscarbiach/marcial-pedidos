@@ -1015,7 +1015,7 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 /* Los pedidos de otra fecha quedan debajo del último turno. */
 #vj .rt-turnos:has(.rt-mas) .rt-col:not(.rt-vacia){flex:0 1 auto;min-height:min(108px,20%)}
 #vj .rt-turnos:has(.rt-mas) .rt-col .rt-lista{flex:0 1 auto}
-#vj .rt-mas{flex:none;min-width:0;border-top:1px solid var(--m-linea-2)}
+#vj .rt-mas{margin:0;flex:none;min-width:0;border-top:1px solid var(--m-linea-2)}
 #vj .rt-mas>summary{display:flex;align-items:center;gap:9px;cursor:pointer;list-style:none;padding:10px 8px;font-weight:700;color:var(--m-tinta-2)}
 #vj .rt-mas>summary::-webkit-details-marker{display:none}
 #vj .rt-mas>summary b{font-size:.84em;background:#e0e8f2;border-radius:20px;padding:2px 8px}
