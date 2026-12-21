@@ -342,3 +342,13 @@ body.arrastrando-pedido .cal-sinfecha-libre {display:block;padding:10px;border:1
  #pedidosMain .cal-grilla .cal-dia>.cal-dia-cab{gap:4px;font-size:13px}
  #pedidosMain .cal-grilla .cal-dia-cab strong{font-size:19px}
 }
+
+/* El espacio pertenece al flujo de la columna, nunca al contenido del pedido. */
+@media(min-width:1100px){
+ #pedidosMain .cal-grilla .cal-dia>.cal-turno:not(.cal-destino),
+ #pedidosMain .cal-grilla .cal-turno:not(.cal-plegado)>.cal-pedido{
+  display:flow-root;padding-block-start:var(--cal-aire,0px)
+ }
+ #pedidosMain .cal-grilla .cal-turno>.cal-pedido{--cal-aire:0px}
+ #pedidosMain .cal-grilla .cal-muestra{margin-bottom:7px}
+}

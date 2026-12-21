@@ -20,11 +20,56 @@ const CalendarioPedidos=(()=>{
  // El pliegue es local a cada fecha y turno. Conservarlo durante los refrescos.
  const plegados=new Set();
  let ultimoUsuario, toque;
+ // Igualar sólo los inicios. Leemos todas las posiciones antes de escribir,
+ // descontando el espacio anterior para que cada ajuste sea independiente.
+ let observadorFilas;
+ const aire=new WeakMap();
+ function alinearFilas(){
+  const grilla=$('pedidosList')?.querySelector('.cal-grilla');
+  if(movil.matches||!grilla?.offsetWidth)return;
+  const filas=[],ajustes=new Map();
+  for(const dia of grilla.querySelectorAll('.cal-dia')){
+   let fila=0,acumulado=0;
+   for(const turno of dia.querySelectorAll('.cal-turno:not(.cal-destino)')){
+    if(turno.classList.contains('cal-plegado')){ajustes.set(turno,0);acumulado+=aire.get(turno)||0;continue}
+    let primero=true;
+    for(const p of turno.querySelectorAll('.cal-pedido')){
+     const ancla=primero?turno:p;
+     primero=false;
+     acumulado+=aire.get(ancla)||0;
+     const y=p.getBoundingClientRect().top+(ancla===p?(aire.get(p)||0):0)-acumulado;
+     (filas[fila++]??=[]).push({dia,ancla,y})
+    }
+   }
+  }
+  const extra=new Map();
+  for(const fila of filas){
+   const inicio=Math.max(...fila.map(({dia,y})=>y+(extra.get(dia)||0)));
+   for(const {dia,ancla,y} of fila){
+    const antes=extra.get(dia)||0;
+    const espacio=Math.max(0,Math.round((inicio-y-antes)*64)/64);
+    ajustes.set(ancla,espacio);extra.set(dia,antes+espacio)
+   }
+  }
+  for(const [el,px] of ajustes){
+   if((aire.get(el)||0)===px)continue;
+   el.style.setProperty('--cal-aire',px+'px');aire.set(el,px)
+  }
+ }
+ function observarFilas(raiz){
+  observadorFilas?.disconnect();
+  if(movil.matches)return;
+  alinearFilas();
+  if(!window.ResizeObserver)return;
+  observadorFilas??=new ResizeObserver(alinearFilas);
+  raiz.querySelectorAll('.cal-pedido > *,h4[data-pliegue],.cal-dia-cab').forEach(el=>observadorFilas.observe(el))
+ }
  function alternar(cab){
   const clave=cab.dataset.pliegue, cerrar=!plegados.has(clave);
   if(cerrar)plegados.add(clave);else plegados.delete(clave);
   cab.setAttribute('aria-expanded',String(!cerrar));
   cab.parentElement.classList.toggle('cal-plegado',cerrar);
+  alinearFilas();
  }
  const encabezado=e=>e.target.closest('#pedidosList h4[data-pliegue]');
  document.addEventListener('dblclick',e=>{
@@ -146,6 +191,7 @@ const CalendarioPedidos=(()=>{
   const filtro=filtroEntregaActual(),panel=$('tab-pedidos');
   panel.classList.toggle('cal-retiros',filtro==='retiro');
   panel.classList.toggle('cal-reparto',filtro==='reparto');
+  observarFilas(raiz);
   if(filtro!=='todos' && ultimoFiltro!==filtro){
    const visibles=[...raiz.querySelectorAll('.cal-pendiente,.cal-pedido [data-pid]')].filter(c=>{
     const r=c.getBoundingClientRect();return r.height&&r.bottom>0&&r.top<innerHeight;
