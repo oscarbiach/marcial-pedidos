@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.5.1
+// @version      2.6.0
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -129,7 +129,7 @@ const equivalences=new Map([
 function knownItem(line){return equivalences.get(MarcialCore.norm(line.name))}
 function mappedProduct(line,cat,rule){
  const p=cat[rule.code],kg=rule.code!=='PROD-473';
- if(!p||p.ambiguous||!rule.pattern.test(MarcialCore.norm(p.name)))return null;
+ if(!p||!(line.qty>0)||!Number.isFinite(line.qty)||p.ambiguous||!rule.pattern.test(MarcialCore.norm(p.name)))return null;
  const box=/^cajas?$/i.test(line.unit),weighed=/^(kg|kilos?)$/i.test(line.unit);
  if(!weighed&&!box&&!/^(unidad|unidades|piezas?|un\.?)$/i.test(line.unit))return null;
  if(box&&(kg||line.expectedUnits!==undefined&&line.expectedUnits!==line.qty*28))return null;
@@ -156,6 +156,9 @@ function resolveProduct(line,cat){
  }
  if(candidates.length!==1)return null;
  const p=candidates[0];
+ return quantityFor(line,p,title);
+}
+function quantityFor(line,p,title){
  const raw=p.code.startsWith('@')?p.code.slice(1):'';
  const pack=raw.match(/\((\d+)\s*X\s*CAJA\)$/i);
  let qty=line.qty;
@@ -169,12 +172,37 @@ function resolveProduct(line,cat){
  return {...line,code:p.code,amount:qty,countedPack:!!pack,query:title.replace(/^pan /i,'').split(' ')[0]};
 }
 
+function linkKey(line){
+ return 'marcial.link.v1.'+JSON.stringify([GM_getValue('marcial.sheet',''),...[line.name,line.unit,line.note].map(MarcialCore.norm)]);
+}
+function linkedLine(line,p){
+ if(knownItem(line)?.code===p?.code&&p)return mappedProduct(line,{[p.code]:p},knownItem(line));
+ if(!p?.code||p.ambiguous||!p.name||!(line.qty>0)||!Number.isFinite(line.qty))return null;
+ const title=p.code.replace(/^@/,'');
+ const forced=quantityFor(line,p,title);
+ return forced?{...forced,query:title,linked:true}:null;
+}
 function validatePlan(task,cat){
- const planned=task.lines.map(l=>resolveProduct(l,cat));
- const unknown=task.lines.filter((_,i)=>!planned[i]);
- if(unknown.length)return {error:'Revisá el producto, la presentación o las unidades por caja de '+unknown.map(l=>l.name).join(', ')+'. No se cargaron productos.'};
- if(!planned.length||new Set(planned.map(p=>p.code)).size!==planned.length)return {error:'Revisá el pedido vacío o con productos repetidos. No se cargaron productos.'};
- return {planned};
+ if(!task.lines?.length)return {error:'El pedido está vacío.'};
+ const pending=[],planned=[];
+ const lines=task.lines.map(source=>{
+  const saved=GM_getValue(linkKey(source),null);
+  const p=saved&&(cat[saved.code]||(/^PROD-\d+$/.test(saved.code)&&saved.fromDetail?{...saved}:null));
+  const item=saved?(p&&p.name===saved.name&&p.group===saved.group?linkedLine(source,p):null):resolveProduct(source,cat);
+  if(item&&p?.fromDetail)item.expectedName=p.name;
+  return {source,item};
+ });
+ const seen=new Set(),repeated=new Set();
+ for(const {item} of lines)if(item){
+  if(seen.has(item.code))repeated.add(item.code);
+  seen.add(item.code);
+ }
+ for(const {source,item} of lines){
+  if(!item)pending.push({source,reason:'Falta verificar el producto o la presentación.'});
+  else if(repeated.has(item.code))pending.push({source,reason:'Código repetido · '+item.code+'. Revisá ambos renglones.'});
+  else planned.push({...item,source});
+ }
+ return {planned,pending};
 }
 
 
@@ -493,7 +521,7 @@ function pickupTask(ctx){
   }
   if(knownItem({name})?.code==='PROD-493'&&/^×\s*0[.,]5$/.test(measure))return {name,note,qty:0.5,unit:"horma",review:true};
   const m=measure.match(/^(\d+(?:[.,]\d+)?)\s*(kg|un\.?|unidades?|unidad|cajas?|tiras?|piezas?|bolsas?|potes?|botellas?|latas?)(?:\s*\(=\s*(\d+(?:[.,]\d+)?)\s*(kg|un\.?)\))?$/i);
-  if(!m||!(num(m[1])>0))error('Confirmá la cantidad o el peso de '+name);
+  if(!m||!(num(m[1])>0))return {name,note,measure,qty:0,unit:'sin confirmar'};
   let qty=num(m[1]),unit=/^un\.?$/i.test(m[2])?'unidad':m[2].toLowerCase();
   if(m[3]&&(/^tiras?$/.test(unit)||m[4]==='kg')){
    qty=num(m[3]);unit=m[4]==='kg'?'kg':'unidad';
@@ -1284,13 +1312,31 @@ async function transfer(task){
   }
   for(const spec of defaults)await preset(spec);
   ensureClient();
-  if(!product()&&scanToggle()){scanToggle().click();scan=true;await pause(500)}
-  for(const [i,line] of planned.entries()){
+  if(planned.length&&!product()&&scanToggle()){scanToggle().click();scan=true;await pause(500)}
+  const loaded=[],pendingItems=plan.pending.slice(),checkRows=[];
+  const sheetAtStart=GM_getValue(SHEET,'');
+  const draft=()=>{
+   guard();
+   const o=getOrder();
+   if(stop||!box.isConnected||!input.isConnected||location.href!==originalUrl||!sameCustomer()||
+      !o||o.issues.length||GM_getValue(SHEET,'')!==sheetAtStart)throw Error('Cambió el comprobante o el cliente. Revisá el detalle.');
+   return o;
+  };
+  async function addOne(line){
+   const before=draft(),key=saleKey(before),i=before.rows.length;
+   if(before.rows.some(r=>r.code===line.code))return 'El código ya figura en el detalle.';
+   const unchanged=()=>{if(saleKey(draft())!==key)throw Error('Cambió el detalle de la venta.')};
+   const added=()=>{
+    const o=draft();
+    if(o.rows.length!==i+1||saleKey({rows:o.rows.filter(r=>r.code!==line.code)})!==key)throw Error('Revisá los renglones del comprobante.');
+    return o.rows.find(r=>r.code===line.code);
+   };
    step('Buscando '+line.name);
    const field=await until(product,3500);
-   if(!sameCustomer()||getOrder()?.rows.length!==i)throw Error('Cambió el comprobante. Revisá los renglones.');
+   unchanged();
+   if(field.value.trim())throw Error('Hay una búsqueda en curso. Revisá el detalle.');
    type(field,line.query);await pause(700);
-   const found=await until(()=>{
+   const lookupProduct=()=>{
     const matches=exactText(line.code.replace(/^@/,'')).filter(e=>{
      if(e.closest('header,nav,button,[data-marcial-row-profit]'))return false;
      for(let p=e,n=0;p&&n<6;p=p.parentElement,n++){
@@ -1303,18 +1349,45 @@ async function transfer(task){
     if(line.code.startsWith('@'))return false;
     const entries=[...document.querySelectorAll('li,div,span,[role=option]')].filter(e=>e.textContent.length<200&&visible(e)&&e.innerText.includes("$")&&C.norm(e.innerText).includes(C.norm(line.query))&&C.norm(e.innerText).split(' ').includes(line.code)&&!/Nuevo producto/i.test(e.innerText));
     const opts=entries.filter(e=>!entries.some(m=>m!==e&&e.contains(m)));return opts.length===1&&opts[0];
-   },4000);
-   if(!found.isConnected||!sameCustomer()||getOrder()?.rows.length!==i)throw Error('Cambió el pedido antes de agregar el producto.');
+   };
+   let found;
+   for(let n=0;n<24;n++){
+    if(!sameCustomer())throw Error('Cambió el cliente.');
+    found=lookupProduct();if(found)break;
+    await pause(150);
+   }
+   if(!found){
+    if(product()!==field||C.norm(field.value)!==C.norm(line.query))throw Error('Cambió la búsqueda de productos.');
+    type(field,'');field.blur();await pause(250);unchanged();
+    return 'Dubix no devolvió una coincidencia única para '+line.code+'.';
+   }
+   unchanged();
+   if(!found.isConnected||field!==product()||C.norm(field.value)!==C.norm(line.query))throw Error('Cambió la búsqueda de productos.');
    tap(found.closest('[role=option],.dx-list-item')||found);
    step('Verificando '+line.code);
-   const row=await until(()=>findRows().find(r=>r.code===line.code),5000);
+   let row;
+   for(let n=0;n<34;n++){
+    if(!sameCustomer())throw Error('Cambió el cliente.');
+    row=findRows().find(r=>r.code===line.code);
+    if(row)break;
+    await pause(150);
+   }
+   if(!row){
+    unchanged();
+    if(field.isConnected&&field.value&&C.norm(field.value)===C.norm(line.query)){type(field,'');field.blur();await pause(300)}
+    unchanged();return 'Dubix no confirmó el renglón. Revisá el detalle antes de vincular.';
+   }
+   await until(()=>{const o=getOrder();return o&&!o.issues.length&&o.rows.length===i+1},3500);
+   added();
+   try{
+   if(line.expectedName&&C.norm(row.rawName)!==C.norm(line.expectedName))throw Error('Cambió la descripción del producto.');
    const qtyNode=()=>[...row.el.querySelectorAll('span,div,td,p')].find(n=>qtyRe.test(n.innerText||'')&&visible(n));
    const q=qtyNode()||exactText(row.qty+' [kg]').find(e=>row.el.contains(e)),byWeight=/\[\s*kg\s*\]/i.test(row.el.innerText);
    if(line.verifyKg!==undefined&&byWeight!==line.verifyKg)throw Error('La unidad de Dubix no coincide con '+line.name);
    if(line.verifyPack&&!/\b28\s*U(?:NIDADES)?\s*X\s*CAJA\b/.test(C.norm(row.rawName)))throw Error('Revisá el pan XL. Se esperaban 28 por caja en Dubix.');
    if(byWeight&&!line.countedPack&&!/^(kg|kilos?)$/i.test(line.unit)){
     line.weight=true;
-    report('Peso pendiente de '+line.name+'. El valor de Dubix es provisional.');continue;
+    report('Peso pendiente de '+line.name+'. El valor de Dubix es provisional.');return;
    }
    if(!byWeight&&!line.countedPack&&/^(kg|kilos?)$/i.test(line.unit))throw Error('Revisá la unidad de '+line.name);
    if(!byWeight&&/^cajas?$/i.test(line.unit)){
@@ -1329,21 +1402,129 @@ async function transfer(task){
      const candidates=[...document.querySelectorAll('input')].filter(e=>visible(e)&&(e.inputMode==='decimal'||e.inputMode==='numeric'||e.role==='spinbutton'||e.getAttribute('role')==='spinbutton'||e.type==='number')&&Math.abs(e.getBoundingClientRect().top-rowTop)<50&&Math.abs(e.getBoundingClientRect().left-rowLeft)<140&&C.num(e.value)===row.qty);
      return candidates.length===1&&candidates[0];
     },2500);
-    type(active,String(line.amount).replace('.',active.type==='number'?'.':','));await pause(300);
+    added();type(active,String(line.amount).replace('.',active.type==='number'?'.':','));await pause(300);
     active.dispatchEvent(new Event('change',{bubbles:true}));active.blur();first('General')?.click();await pause(600);
    }
    step('Verificando cantidad de '+line.name);
    await until(()=>getOrder()?.rows.some(r=>r.code===line.code&&Math.abs(r.qty-line.amount)<0.00001),4000);
+   }catch(e){
+    const actual=added();
+    if(!actual||product()?.value.trim()||document.activeElement?.matches('input[type=number],[role=spinbutton]'))throw e;
+    line.reviewMessage='Ya agregado · '+line.code+' '+line.name+'. Revisá cantidad y presentación ('+line.qty+' '+line.unit+').';
+   }
+   added();
   }
-  const finalOrder=await until(()=>{const o=getOrder();return o&&!o.issues.length&&o.rows.length===planned.length&&o},4500);
-  if(!sameCustomer()||!planned.every(l=>finalOrder.rows.some(r=>r.code===l.code&&(l.weight||Math.abs(r.qty-l.amount)<0.00001))))throw Error('No coinciden el cliente o los renglones finales.');
-  const warnings=[];
+  for(const line of planned){
+   const reason=await addOne(line);
+   if(reason)pendingItems.push({source:line.source,reason});
+   else{
+    loaded.push(line);
+    if(line.reviewMessage)checkRows.push(line.reviewMessage);
+   }
+  }
+  const finalOrder=draft();
+  if(finalOrder.rows.length!==loaded.length||!loaded.every(l=>finalOrder.rows.some(r=>r.code===l.code&&(l.reviewMessage||l.weight||Math.abs(r.qty-l.amount)<0.00001))))throw Error('Revisá las cantidades cargadas.');
+  const warnings=checkRows.slice();
   for(const spec of defaults)if(!matchesField(spec))warnings.push('Revisá '+spec.title+' · se esperaba '+spec.target);
-  const pending=planned.filter(l=>l.weight||l.requested&&!l.countedPack);
+  const pending=loaded.filter(l=>l.weight||l.requested&&!l.countedPack);
   if(pending.length)warnings.unshift('Peso pendiente de revisión. Verificá los kg reales de '+pending.map(l=>l.name+(l.requested?' (cantidad pedida)':' (valor provisional de Dubix)')).join(', '));
-  const summary='Bonificaciones solo sugeridas. ';
+  const summary=loaded.length+' de '+task.lines.length+' cargados en la precarga. Bonificaciones solo sugeridas. ';
   if(warnings.length)warn(summary+warnings.join(' · '));
   else report(summary+'Revisá los pesos y precios antes de emitir.');
+  if(pendingItems.length){
+   const section=root.querySelector('section');
+   section.style.maxHeight='min(72vh,580px)';section.scrollTop=0;
+   const list=document.createElement('div');root.querySelector('p').after(list);
+   const heading=document.createElement('strong');list.append(heading);
+   let left=pendingItems.length;
+   const update=()=>heading.textContent=left?'Pendientes · '+left+' de '+task.lines.length:'Sin pendientes de vinculación';
+   update();
+   const el=(parent,tag,text,style='')=>{
+    const x=document.createElement(tag);x.textContent=text;x.style.cssText=style;
+    if(tag==='button')x.type='button';
+    parent.append(x);return x;
+   };
+   const btnCss='float:none;border:0;border-radius:8px;padding:8px 10px;font:600 12px system-ui;margin:4px 4px 0 0;';
+   const control='box-sizing:border-box;width:100%;padding:7px;margin:4px 0;border:1px solid #b6c6d8;border-radius:7px;background:white;color:#102f55';
+   const catalog=Object.values(settings.catalog).filter(p=>p.name&&p.code&&!p.ambiguous);
+   for(const {source,reason} of pendingItems){
+    const card=el(list,'div','','border-top:1px solid #dae4ed;margin-top:9px;padding:10px 0;line-height:1.4');
+    el(card,'b',source.name);
+    el(card,'div',[source.measure||source.qty+' '+source.unit,source.note].filter(Boolean).join(' · '));
+    const msg=el(card,'div',reason,'color:#93470a;margin:4px 0');
+    const link=el(card,'button','Vincular',btnCss+'background:#12385d;color:white');
+    const manual=el(card,'button','Cargar a mano',btnCss+'background:#e7eff8;color:#173b64');
+    const area=el(card,'div','');area.hidden=true;
+    const search=el(area,'input','',control);search.placeholder='Nombre, marca o código de Dubix';
+    const select=el(area,'select','',control);select.setAttribute('aria-label','Producto de Dubix para '+source.name);
+    const hint=el(area,'div','','font-size:12px;color:#385673');
+    const save=el(area,'button','Vincular y agregar',btnCss+'background:#006957;color:white');
+    const selectedProduct=()=>catalog.find(p=>p.code===select.value);
+    function preview(){
+     const p=selectedProduct(),mapped=p&&linkedLine(source,p);
+     const exists=p&&getOrder()?.rows.some(r=>r.code===p.code);
+     save.disabled=!mapped;save.style.opacity=mapped?'1':'.5';
+     save.textContent=exists?'Vincular sin duplicar':'Vincular y agregar';
+     hint.textContent=!p?'Se recordará en este navegador.':!mapped?'No se puede verificar la cantidad o la caja. Cargalo a mano.':
+      p.code+' · '+p.name+(exists?' · Ya está en el detalle. Revisá su cantidad.':' · Cantidad prevista '+mapped.amount)+' · Se recordará en este navegador.';
+    }
+    function filter(){
+     for(const row of getOrder()?.rows||[]){
+      if(/^PROD-\d+$/.test(row.code)&&row.rawName&&!catalog.some(p=>p.code===row.code)&&!settings.catalog[row.code])
+       catalog.push({code:row.code,name:row.rawName,fromDetail:true});
+     }
+     const words=C.norm(search.value).split(' ').filter(Boolean);
+     const found=catalog.filter(p=>words.every(w=>C.norm([p.code,p.name,p.group].join(' ')).includes(w)));
+     select.replaceChildren(new Option(found.length?'Elegí el producto correcto':'Sin coincidencias · podés cargarlo a mano',''));
+     for(const p of found.slice(0,100))select.add(new Option([p.code,p.group,p.name].filter(Boolean).join(' · '),p.code));
+     preview();
+    }
+    link.onclick=()=>{area.hidden=!area.hidden;if(!area.hidden){filter();search.focus()}};
+    manual.onclick=()=>{
+     if(transferring||stop||!input.isConnected||location.href!==originalUrl||!sameCustomer()||documentKind()!=='sale')return;
+     area.hidden=true;msg.textContent='Pendiente manual · agregalo en el detalle de Dubix.';
+     link.textContent='Vincular';manual.hidden=true;
+     if(!product()&&sameCustomer()&&documentKind()==='sale')scanToggle()?.click();
+     if(sameCustomer()&&documentKind()==='sale')product()?.focus();
+    };
+    search.oninput=filter;select.onchange=preview;
+    search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();e.stopPropagation()};
+    save.onclick=async e=>{
+     if(!e.isTrusted||save.disabled||transferring||adding||stop)return;
+     const p=selectedProduct(),line=p&&linkedLine(source,p);
+     if(!line)return;
+     transferring=true;save.disabled=true;search.disabled=true;select.disabled=true;link.disabled=true;
+     const previous=root.querySelector('p').textContent;
+     let toggleBack=false;
+     try{
+      const o=draft();
+      if(Date.now()-settings.syncedAt>=900000||settings.syncError)throw Error('Actualizá la planilla antes de vincular.');
+      const existing=o.rows.filter(r=>r.code===p.code);
+      if(existing.length>1)throw Error('Hay varios renglones con ese código. Revisalos a mano.');
+      if(existing.length){
+       if(!confirm('¿Vincular '+source.name+' con '+p.code+' · '+existing[0].rawName+' que ya está en Dubix? No se sumarán cantidades. Revisá el total manualmente.'))return;
+      }else{
+       if(!product()&&scanToggle()){scanToggle().click();toggleBack=true;await pause(450)}
+       const issue=await addOne(line);
+       if(issue)throw Error(issue);
+      }
+      const rows=draft().rows.filter(r=>r.code===p.code);
+      if(rows.length!==1)throw Error('No pude confirmar el renglón. Revisá el detalle.');
+      if(p.fromDetail&&C.norm(rows[0].rawName)!==C.norm(p.name))throw Error('Cambió el producto. Volvé a verificar el código.');
+      if(line.reviewMessage)throw Error(line.reviewMessage+' No se guardó el vínculo.');
+      GM_setValue(linkKey(source),{code:p.code,name:p.name,group:p.group,fromDetail:!!p.fromDetail});
+      msg.textContent='Vinculado · '+p.code+' · '+(rows[0].rawName||p.name)+(existing.length?' · Revisá el total manualmente.':line.weight?' · Revisá el peso.':' · Revisá la cantidad.');
+      msg.style.color='#006957';area.hidden=true;link.hidden=true;manual.hidden=true;left--;update();
+      const undo=el(card,'button','Olvidar vínculo',btnCss);
+      undo.onclick=()=>{GM_setValue(linkKey(source),null);undo.remove();msg.textContent='Se olvidó el vínculo. El renglón de Dubix se conservó.'};
+     }catch(err){msg.textContent=err.message}
+     finally{
+      if(toggleBack&&sameCustomer()&&documentKind()==='sale'&&product()&&!product().value)scanToggle()?.click();
+      transferring=false;search.disabled=false;select.disabled=false;link.disabled=false;report(previous);preview();
+     }
+    };
+   }
+  }
  }catch(e){warn('Carga detenida. '+e.message+' Revisá lo cargado antes de continuar.')}
  finally{
   transferring=false;
@@ -1352,8 +1533,8 @@ async function transfer(task){
   if(documentKind()==='purchase')box.remove();
   const displayed=editor();
   if(displayed){
-   const initial=clean(displayed.value);
-   const clearOld=setInterval(()=>{if(documentKind()!=='sale'||!box.isConnected||!displayed.isConnected||clean(displayed.value)!==initial){box.remove();clearInterval(clearOld)}},500);
+   const initial=C.norm(displayed.value);
+   const clearOld=setInterval(()=>{if(documentKind()!=='sale'||!box.isConnected||!displayed.isConnected||C.norm(displayed.value)!==initial){box.remove();clearInterval(clearOld)}},500);
   }
  }
 }
