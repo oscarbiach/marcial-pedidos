@@ -1,3 +1,8 @@
+#pt-consulta:not([hidden]){display:block;margin:0 0 12px;padding:0 16px;background:white;border:1px solid #d6e3f0;border-radius:14px;color:#173654}
+#pt-consulta summary{cursor:pointer;font-weight:700;padding:14px 0}
+#pt-consulta>div{max-height:45dvh;overflow:auto;padding-bottom:12px;overflow-wrap:anywhere}
+#pt-consulta article{border-top:1px solid #e2eaf2;padding:12px 0 0}
+#pt-consulta ul{margin:6px 0 10px;padding-left:20px;line-height:1.5}
 #tab-cargar.pt-live{position:relative}
 #tab-cargar.pt-wide{padding-block:var(--ptr-gap) !important;box-sizing:border-box}
 #pt-ring{width:100%;max-width:100%;grid-column:1/-1;align-self:center;position:relative;color:#173654;font:14px/1.35 system-ui;box-sizing:border-box;min-width:0}

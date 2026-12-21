@@ -1145,3 +1145,29 @@ test('Menú de módulos respeta destinos, foco y tamaño de pantalla',async({bro
  expect(p.errors).toEqual([]);
  await p.close();
 });
+
+test('Lectura de pretomas en carga y en el perfil de reparto',async({browser})=>{
+ for(const who of ['Juan Marcos','Mateo']){
+  const s=setup(),original=s.request;
+  const ficha={id:'prueba',nombre:'Cliente de prueba',soloLectura:true,hora:'12:10',vence:Date.now()+86400000,
+   lineas:[{producto:'Queso',cantidad:3,unidad:'kg'}]};
+  s.request=q=>q.name==='pt_bandeja'?{data:[ficha]}:original(q);
+  const p=await abrir(browser,s,who,{width:who==='Mateo'?390:1360,height:768});
+  if(who==='Mateo'){
+   await p.locator('#rv-mateo-nav').click();
+   await p.locator('#pt-consulta summary').click();
+   await expect(p.locator('#pt-consulta')).toContainText('3 kg Queso');
+   await p.locator('#rv-mateo-nav').click();
+   await expect(p.locator('#pt-consulta')).toBeHidden();
+  }else{
+   await abrirAcceso(p,'#pcNav [data-tab=cargar]');
+   await p.locator('.ptr-card').first().click();
+   await expect(p.locator('.ptr-view')).toContainText('Solo lectura');
+   await expect(p.locator('.ptr-view footer,.ptr-view .pv-assign')).toHaveCount(0);
+   await p.keyboard.press('Escape');
+   await expect(p.locator('.ptr-view')).toHaveCount(0);
+  }
+  expect(p.errors).toEqual([]);
+  await p.close();
+ }
+});
