@@ -2740,26 +2740,25 @@ async function abrirMapa(p,ruta=true){
  if(ruta){await p.locator('#rm-raiz').getByRole('checkbox',{name:'En reparto',exact:true}).check();await p.locator('#rm-raiz').getByRole('combobox',{name:'Turno de la ruta'}).selectOption('manana');}
 }
 
-test('Mapa separado: filtros por pedido, día y turno; solo En reparto habilita armar',async({browser})=>{
+test('Mapa separado: filtros por pedido, día y turno; la planificación queda en Reparto',async({browser})=>{
  const s=await setup(browser),names=['Mañana','Tarde','Sin turno','Mañana siguiente','Sin pedido','Ya entregado'];
  s.db.clientes=names.map((nombre,i)=>({id:`60000000-0000-0000-0000-00000000000${i}`,nombre,direccion:`Calle ${i}`,latitud:-31.64+i*.004,longitud:-60.70,eliminado_en:null}));
  s.db.pedidos=[pedido('p1',names[0],{turno:'manana'}),pedido('p2',names[1],{turno:'tarde'}),pedido('p3',names[2],{turno:''}),pedido('p4',names[3],{turno:'manana',fecha_entrega:'2026-11-17'}),pedido('p5',names[5],{turno:'manana',estado:'Despachado'})];
  s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1}];s.db.rutas_turno=[];
- const o=await s.open('Oscar');await abrirMapa(o,false);const rm=o.locator('#rm-raiz'),select=rm.getByRole('combobox',{name:'Turno de la ruta'}),pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
+ const o=await s.open('Oscar');await abrirMapa(o,false);const rm=o.locator('#rm-raiz'),select=rm.getByRole('combobox',{name:'Turno del pedido'}),pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
  await expect(o.locator('#tab-mapa')).toHaveClass(/active/);await expect(o.locator('#pcNav')).toBeVisible();
+ await expect(pin('Sin pedido')).toBeVisible();
+ await rm.getByRole('checkbox',{name:'Solo con pedido'}).check();
  await expect(pin('Sin pedido')).toHaveCount(0);await expect(pin('Mañana siguiente')).toHaveCount(0);await expect(rm.locator('.rm-pin:not(.rm-pin-deposito)')).toHaveCount(4);
  await select.selectOption('tarde');await expect(rm.locator('.rm-pin:not(.rm-pin-deposito)')).toHaveCount(1);await expect(pin('Tarde')).toBeVisible();
  await select.selectOption('');await expect(pin('Sin turno')).toBeVisible();await expect(pin('Tarde')).toHaveCount(0);
  await select.selectOption('manana');await rm.getByRole('checkbox',{name:'Para hoy'}).uncheck();await expect(pin('Mañana siguiente')).toBeVisible();await expect(pin('Ya entregado')).toHaveCount(0);
  await rm.getByRole('checkbox',{name:'Solo con pedido'}).uncheck();await expect(pin('Sin pedido')).toBeVisible();
- await pin('Mañana').click();await expect(rm.locator('.rm-parada')).toHaveCount(0);await expect(rm.getByRole('button',{name:'Guardar ruta'})).toHaveCount(0);
- await rm.getByRole('checkbox',{name:'Para hoy'}).check();await rm.getByRole('checkbox',{name:'En reparto',exact:true}).check();
- await expect(pin('Mañana')).toBeVisible();await expect(pin('Sin pedido')).toHaveCount(0);await expect(pin('Ya entregado')).toHaveCount(0);
- await pin('Mañana').click();await expect(rm.locator('.rm-parada')).toHaveCount(1);await expect(rm.getByRole('button',{name:'Guardar ruta'})).toBeEnabled();
- await rm.getByRole('checkbox',{name:'En reparto',exact:true}).uncheck();await expect(rm.getByRole('button',{name:'Guardar ruta'})).toHaveCount(0);
- expect(s.writes.some(w=>w.name==='ruta_turno_guardar')).toBe(false);
- await rm.getByRole('checkbox',{name:'En reparto',exact:true}).check();await expect(rm.locator('.rm-parada')).toHaveCount(1);
- await o.screenshot({path:'test-results/mapa-oficina.png',animations:'disabled'});
+ await pin('Mañana').click();
+ await expect(rm.locator('.leaflet-tooltip')).toContainText('Mañana');
+ await expect(rm.getByRole('checkbox',{name:'En reparto',exact:true})).toHaveCount(0);
+ await expect(rm.locator('.rm-parada')).toHaveCount(0);
+ await expect(rm.getByRole('button',{name:/guardar ruta|orden óptimo/i})).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óptima',async({browser})=>{
