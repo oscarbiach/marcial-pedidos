@@ -18,14 +18,15 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const icono = (n, cls = '') => `<svg class="ico ico-sm ${cls}" aria-hidden="true"><use href="marca/iconos.svg#i-${n}"/></svg>`;
   const normal = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-  const iguales = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
   const ubicado = c => c && !c.ubicacion_pendiente && Number.isFinite(c.latitud) && Number.isFinite(c.longitud);
-  const S = { abierto: false, fecha: '', turno: 'todos', enReparto:false, paraHoy:true, minutosParada:5, pedidosMapa:new Map(), clientes: new Map(), candidatos:new Set(), pendientes: new Map(), entregados: new Map(), optimizando: false, anterior: null, paradas: [], guardado: [], version: 0,
-    meta: null, cargando: false, guardando: false, aviso: null, conflicto: false, soloPendientes: false, ubicando: null,
-    buscar: '', ruta: { key: '', modo: null }, generacion: 0, opener: null, drag: null };
-  let mapa, capa, marcadores = new Map(), leaflet, trazoTimer, trazoCtrl, canalEntregas, relojEntregas;
+  const S = {
+    abierto:false, fecha:'', turno:'todos', paraHoy:true, soloPendientes:false,
+    pedidosMapa:new Map(), clientes:new Map(), pendientes:new Map(), entregados:new Map(),
+    cargando:false, aviso:null, ubicando:null, buscar:'', generacion:0, opener:null
+  };
+  let mapa, capa, marcadores = new Map(), leaflet, canalEntregas, relojEntregas;
   function actualizarDatos(){
-    if(S.abierto&&!S.cargando&&!S.guardando&&!S.drag&&!S.optimizando&&!S.aviso?.volver&&iguales(S.paradas,S.guardado))cargar();
+    if (S.abierto && !S.cargando) cargar();
   }
 
   // state, sb, hoyArg y toast son globales del script principal de index.html.
@@ -123,7 +124,7 @@
     if(!S.abierto)return;
     if(canalEntregas)sb.removeChannel(canalEntregas);
     canalEntregas=sb.channel('mapa-vivo-'+Date.now()).on('postgres_changes',{event:'*',schema:'public',table:'reparto_pulso'},programarVivo);
-    for(const table of ['pedidos','prep_cola','clientes','cliente_direcciones'])canalEntregas.on('postgres_changes',{event:'*',schema:'public',table},actualizarDatos);
+    for(const table of ['pedidos','clientes','cliente_direcciones'])canalEntregas.on('postgres_changes',{event:'*',schema:'public',table},actualizarDatos);
     canalEntregas.subscribe();
     clearInterval(relojEntregas);relojEntregas=setInterval(()=>{if(!document.hidden){cargarVivo();actualizarDatos()}},15000);
   }
@@ -168,7 +169,6 @@
     revision++;clearTimeout(timerVivo);pines?.clearLayers();trazo?.([],[]);ultimaVista=elegida='';rutas=[];
     $('rm-raiz').dataset.ruta='';$('rm-raiz').querySelector('.rm-lista').replaceChildren();$('rm-raiz').querySelector('.rm-resumen').replaceChildren();
     if(canalEntregas)sb.removeChannel(canalEntregas);canalEntregas=null;clearInterval(relojEntregas);
-    clearTimeout(trazoTimer); trazoCtrl?.abort(); trazoCtrl = null; S.ruta = { key: '', modo: null };
     const r = $('rm-raiz'); if (r) r.hidden = true;
     if (S.opener?.isConnected) S.opener.focus({preventScroll:true});
   }
@@ -220,7 +220,7 @@
   // ── Datos ───────────────────────────────────────────────────────────
   async function pedidosConsulta(fecha){
     let q=sb.from('pedidos').select('id,cliente_id,cliente,estado,direccion_id,turno,fecha_entrega').is('eliminado_en',null).not('retiro','is',true);
-    if(!S.paraHoy&&!S.enReparto)return q.eq('estado','Pendiente').range(0,4999);
+    if(!S.paraHoy)return q.eq('estado','Pendiente').range(0,4999);
     const [conFecha,sinFecha]=await Promise.all([
       q.eq('fecha_entrega',fecha).in('estado',['Pendiente','Despachado']).range(0,4999),
       sb.from('pedidos').select('id,cliente_id,cliente,estado,direccion_id,turno,fecha_entrega,fecha_despacho').is('eliminado_en',null).not('retiro','is',true).is('fecha_entrega',null).eq('estado','Despachado').eq('fecha_despacho',fecha).range(0,4999)
@@ -229,35 +229,30 @@
   }
   async function cargar() {
     const gen = ++S.generacion, fecha = S.fecha, turno = S.turno;
-    S.cargando = true; S.aviso = null; S.conflicto = false; pintarPanel();
+    S.cargando = true; S.aviso = null; pintarPanel();
     try {
-      const [cli, ruta, ped, destinos, cola] = await Promise.all([
+      const [cli, ped, destinos] = await Promise.all([
         !verTodos()?sb.rpc('marcial_mapa_cartera'):sb.from('clientes').select('id,nombre,direccion,latitud,longitud,ubicacion_pendiente').is('eliminado_en', null).order('nombre').range(0, 4999),
-        Promise.resolve({data:null}),
         pedidosConsulta(fecha),
         sb.from('cliente_direcciones').select('id,cliente_id,alias,direccion,latitud,longitud').range(0,4999),
-        sb.from('prep_cola').select('pedido_id,etapa').in('etapa',['por_preparar','preparando','listo']).range(0,4999)
       ]);
-      const err = cli.error || ruta.error || ped.error || destinos.error || cola.error;
+      const err = cli.error || ped.error || destinos.error;
       if (err) throw err;
       if (gen !== S.generacion) return;
       S.clientes = new Map(cli.data.map(c => [c.id, { ...c, latitud: c.latitud == null ? null : Number(c.latitud), longitud: c.longitud == null ? null : Number(c.longitud) }]));
       const porNombre = new Map(cli.data.map(c => [normal(c.nombre), c.id]));
-      const usados=new Set([...(ruta.data?.paradas||[]),...ped.data.map(p=>p.direccion_id)]);
+      const usados=new Set(ped.data.map(p=>p.direccion_id));
       for(const d of destinos.data||[]){
         const c=S.clientes.get(d.cliente_id);if(!c||(!d.alias&&!usados.has(d.id)))continue;
         S.clientes.set(d.id,{...d,latitud:d.latitud==null?null:Number(d.latitud),longitud:d.longitud==null?null:Number(d.longitud),nombre:c.nombre+' · '+(d.alias||'Otra entrega'),destino:true});
       }
-      S.candidatos=new Set();S.pendientes = new Map(); S.entregados = new Map();S.pedidosMapa=new Map();
-      const enReparto=new Set((cola.data||[]).map(x=>x.pedido_id));
+      S.pendientes = new Map(); S.entregados = new Map();S.pedidosMapa=new Map();
       for (const p of ped.data) {
         if(!verTodos() && p.cliente_id && !S.clientes.has(p.cliente_id))continue;
         if(turno!=='todos'&&(p.turno||'')!==turno)continue;
         const id = p.direccion_id ? (S.clientes.has(p.direccion_id)?p.direccion_id:null) : p.cliente_id && S.clientes.has(p.cliente_id) ? p.cliente_id : porNombre.get(normal(p.cliente));
         if(!id)continue;
         S.pedidosMapa.set(id,(S.pedidosMapa.get(id)||0)+1);
-        if(S.enReparto&&p.estado==='Pendiente'&&!enReparto.has(p.id))continue;
-        if(enReparto.has(p.id))S.candidatos.add(id);
         const m = p.estado === 'Despachado' ? S.entregados : S.pendientes;m.set(id, (m.get(id) || 0) + 1);
       }
     } catch(e){
@@ -313,7 +308,7 @@
   function cambio(e){
     const t=e.target;
     if(t.dataset.rm==='rutaViva'){elegida=t.value;mostrarVivo();return}
-    if(t.dataset.rm==='pendientes'){S.soloPendientes=t.checked;refrescar();return}
+    if(t.dataset.rm==='pendientes'){S.soloPendientes=t.checked||!permisoMapa('alternar',true);t.checked=S.soloPendientes;refrescar();return}
     if(t.dataset.rm==='hoy'){S.paraHoy=t.checked;S.fecha=hoyArg();cargar()}
     if(t.dataset.rm==='turno'){S.turno=t.value;cargar()}
   }
@@ -321,7 +316,7 @@
   // Un pedido pendiente manda sobre uno ya despachado del mismo cliente.
   const estadoCliente = id => S.pendientes.has(id) ? 'pendiente' : S.entregados.has(id) ? 'entregado' : 'libre';
   function iconoMarcador(c) {
-    return pinEstado(estadoCliente(c.id),S.paradas.indexOf(c.id)+1);
+    return pinEstado(estadoCliente(c.id),0);
   }
   function pinEstado(est,n) {
     const cls = 'rm-pin rm-pin-' + est + (n ? ' rm-pin-orden' : '');
@@ -334,8 +329,7 @@
     const visibles = new Set();
     for (const c of S.clientes.values()) {
       if (!ubicado(c)) continue;
-      if(S.enReparto&&!S.candidatos.has(c.id)&&!S.paradas.includes(c.id))continue;
-      if(!S.enReparto&&S.soloPendientes&&!S.pedidosMapa.has(c.id))continue;
+      if(S.soloPendientes&&!S.pedidosMapa.has(c.id))continue;
       visibles.add(c.id);
       const { key, icon, tam } = iconoMarcador(c);
       let m = marcadores.get(c.id);
@@ -352,16 +346,16 @@
         if (m._rmKey !== key) { m.setIcon(icon); m._rmKey = key; m.getTooltip().options.offset = [0, -tam / 2 - 4]; }
         if (m.isTooltipOpen()) m.getTooltip().update();
       }
-      m.setZIndexOffset(S.paradas.includes(c.id) ? 1000 : S.pendientes.has(c.id) ? 600 : S.entregados.has(c.id) ? 400 : 0);
+      m.setZIndexOffset(S.pendientes.has(c.id) ? 600 : S.entregados.has(c.id) ? 400 : 0);
     }
     for (const [id, m] of marcadores) if (!visibles.has(id)) { capa.removeLayer(m); marcadores.delete(id); }
   }
   function tooltip(id) {
     const c = S.clientes.get(id); if (!c) return '';
-    const n = S.paradas.indexOf(id) + 1, p = S.pendientes.get(id), d = S.entregados.get(id);
+    const p = S.pendientes.get(id), d = S.entregados.get(id);
     const chips = c.extra?'<span class="rm-chip">Parada extra</span>':[p ? `<span class="rm-chip rm-chip-pendiente">${p} pedido${p > 1 ? 's' : ''} en reparto</span>` : '',
       d ? `<span class="rm-chip rm-chip-entregado">✓ ${d} despachado${d > 1 ? 's' : ''}</span>` : ''].join('') || `<span class="rm-chip">${S.pedidosMapa.has(id)?'Pedido pendiente':'Sin pedidos con estos filtros'}</span>`;
-    return `<div class="rm-tip-cab">${n ? `<span class="rm-tip-n">${n}</span>` : ''}<b>${esc(c.nombre)}</b></div>
+    return `<div class="rm-tip-cab"><b>${esc(c.nombre)}</b></div>
       <div class="rm-tip-dir">${icono('map-pin')}<span>${esc(c.direccion || 'Sin dirección cargada')}</span></div>
       <div class="rm-tip-chips">${chips}</div>
       `; 
@@ -487,7 +481,7 @@
     const r = $('rm-raiz')?.querySelector('.rm-aviso'); if (!r) return;
     const a = S.aviso;
     r.innerHTML = !a ? '' : `<div class="rm-msg rm-msg-${a.tipo}" role="${a.tipo === 'error' ? 'alert' : 'status'}">${esc(a.texto)}
-      ${S.conflicto ? '<button type="button" data-rm="recargar">Recargar ruta</button>' : a.reintentar ? '<button type="button" data-rm="recargar">Reintentar</button>' : a.guardar ? '<button type="button" data-rm="guardar">Reintentar</button>' : a.volver && S.anterior ? '<button type="button" data-rm="volver">Volver al orden anterior</button>' : ''}</div>`;
+      ${a.reintentar ? '<button type="button" data-rm="recargar">Reintentar</button>' : ''}</div>`;
   }
   function pintarSin() {
     const r = $('rm-raiz')?.querySelector('.rm-sin'); if (!r) return;

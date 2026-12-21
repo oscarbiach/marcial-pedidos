@@ -725,7 +725,7 @@ test('Módulos · la consulta de pagos y la creación se habilitan por separado'
 
 test('Permisos efectivos · leer entregas sin editar la ruta, revocar y alternar remito',async({browser})=>{
  const s=setup(),base=s.request;
- let reglas={_permisos_v4:true,'menu.mapa':true,'mapa.ver_todos':true,'mapa.vivo':true,'mapa.ruta':false,'mapa.entregas':true,
+ let reglas={_permisos_v4:true,'menu.mapa':true,'mapa.ver_todos':true,'mapa.alternar':true,'mapa.vivo':true,'mapa.ruta':false,'mapa.entregas':true,
    'mapa.operar_entregas':false,'pedido.remito':true,'pedido.desmarcar_remito':false};
  s.request=async q=>{
    if(q.name==='marcial_mi_puesto')return {data:{...reglas}};
@@ -741,8 +741,15 @@ test('Permisos efectivos · leer entregas sin editar la ruta, revocar y alternar
  await expect(p.locator('.rm-filtro-reparto')).toBeHidden();
  await expect(p.locator('#rm-raiz .rm-lista')).toContainText('Destino de prueba');
  await expect(p.locator('#rm-raiz [data-rm=guardar]')).toHaveCount(0);
+ const filtro=p.locator('#rm-raiz [data-rm=pendientes]');
+ await expect(filtro).toBeVisible();
+ reglas['mapa.alternar']=false;
  reglas['mapa.vivo']=false;reglas['pedido.remito']=false;
  await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(filtro).toBeHidden();
+ await expect(filtro).toBeChecked();
+ await filtro.evaluate(el=>{el.checked=false;el.dispatchEvent(new Event('change',{bubbles:true}))});
+ await expect(filtro).toBeChecked();
  await expect(p.locator('#rm-raiz .rm-lista')).toBeHidden();
  await expect(p.locator('#rm-raiz .rm-lista')).toBeEmpty();
  expect(await p.evaluate(()=>puedeMarcarRemito(false))).toBe(false);
