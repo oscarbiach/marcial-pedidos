@@ -678,9 +678,9 @@ test('peso y foto opcionales; errores de foto conservan datos y cambiar peso ret
  await page.locator('[data-ap="guardar"]').click();await expect(page.locator('.ap-item-status')).toHaveText('Preparado');
  await page.locator('#ap-finalizar').click();await expect(page.locator('#ap-raiz')).toBeHidden();
  await page.evaluate(p=>ArmadoPedido.abrir(mapPedido_(p)),s.db.pedidos[0]);await abrirProducto(page);
- const peso=page.locator('[data-ap="peso"]');await peso.fill('2abc');
+ const peso=page.locator('[data-ap="peso"]');await ingresarNumero(peso,'0');
  await page.locator('[data-ap="guardar"]').click();await expect(page.locator('.ap-inline-error')).toContainText('peso mayor que 0');
- const writes=s.writes.length;await peso.fill('2,35');
+ const writes=s.writes.length;await ingresarNumero(peso,'2,35');
  s.failPhoto(true);await subirFotoPrueba(page);
  await expect(page.locator('.ap-inline-error')).toContainText('Foto sin conexión');
  await expect(peso).toHaveValue('2,35');expect(s.writes).toHaveLength(writes);
@@ -691,14 +691,14 @@ test('peso y foto opcionales; errores de foto conservan datos y cambiar peso ret
  await expect(page.locator('.ap-progress-head b')).toHaveText('1 de 1 productos preparados');
  await page.locator('#ap-finalizar').click();await expect(page.locator('#ap-raiz')).toBeHidden();
  await page.evaluate(p=>ArmadoPedido.abrir(mapPedido_(p)),s.db.pedidos[0]);await abrirProducto(page);
- const original=s.db.prep_items[0].foto;await peso.fill('2,45');
+ const original=s.db.prep_items[0].foto;await ingresarNumero(peso,'2,45');
  await page.locator('[data-ap="guardar"]').click();await expect.poll(()=>s.db.prep_items[0].peso).toBe(2.45);
  expect(s.db.prep_items[0].foto).toBe(null);
  await abrirProducto(page);await subirFotoPrueba(page);await expect(page.locator('.ap-stage')).toHaveText('En preparación');
  await expect.poll(()=>s.db.prep_items[0].foto).not.toBe(original);
  await expect(peso).toHaveValue('2,45');expect(s.db.prep_items[0].peso).toBe(2.45);
  expect(s.uploads.every(u=>u.size>0)).toBe(true);
- await page.locator('[data-ap="falta"]').click();await page.locator('[data-ap="faltante"]').fill('1');
+ await page.locator('[data-ap="falta"]').click();await ingresarNumero(page.locator('[data-ap="faltante"]'),'1');
  await page.locator('[data-ap="guardar"]').click();await expect.poll(()=>s.db.prep_items[0].enviado).toBe(1);
  expect(s.db.prep_items[0].peso).toBe(null);expect(s.db.prep_items[0].foto).toBe(null);
  expect(s.errors).toEqual([]);await s.close();
@@ -727,7 +727,7 @@ test('guardado fallido retiene cambios y los faltantes parciales se pueden corre
 
 test('novedades remotas preservan borradores; pedido despachado deja de ser editable',async({browser})=>{
  const s=await setup(browser);enCola(s,'preparando');const page=await s.open('Oscar');
- await page.evaluate(p=>ArmadoPedido.abrir(mapPedido_(p)),s.db.pedidos[0]);await abrirProducto(page);const peso=page.locator('[data-ap="peso"]');await peso.fill('4,5');
+ await page.evaluate(p=>ArmadoPedido.abrir(mapPedido_(p)),s.db.pedidos[0]);await abrirProducto(page);const peso=page.locator('[data-ap="peso"]');await ingresarNumero(peso,'4,5');await peso.focus();
  s.db.prep_items=[{item_id:1,falta:true,enviado:1}];await s.emit('prep_items');await page.waitForTimeout(300);
  await expect(peso).toBeFocused();await expect(peso).toHaveValue('4,5');
  await page.locator('[data-ap="guardar"]').click();
