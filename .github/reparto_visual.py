@@ -67,7 +67,7 @@ const action=a=>'[data-a2="'+a+'"]';
 const dims=el=>{let r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)};
 async function runQA(){
  if(screenQA.startsWith('turnos')){
-  document.body.className='';activeTab='pedidos';state.today=day;
+  document.body.className='pedidos-ancho';activeTab='pedidos';state.today=day;
   Object.assign(window,{searchQuery:'',sumarDias:(s,n)=>new Date(Date.parse(s)+86400000*n).toISOString().slice(0,10),pedidoCardHtml:p=>'<div data-pid="'+p.id+'">'+p.cliente+'</div>'});
   const data=['manana','tarde','','retiro'].map((turno,i)=>({turno,id:i,cliente:'Local '+(i+1),fechaEntrega:day,retiro:i===3}));
   by('main').innerHTML='<div id="tab-pedidos" class="tab-panel active"><div id="pedidosMain">' + """ +json.dumps(toolbar)+ """ + '<div id="pedidosList"></div></div></div>';
@@ -101,6 +101,7 @@ async function runQA(){
    doble(h);test(h.nextElementSibling.offsetHeight>0,'abrir desde barra')
   }
   doble(headers()[0]);paint();test(headers().filter(h=>h.nextElementSibling.offsetHeight).length===3,'conservar al refrescar');doble(headers()[0]);
+  test(by('.cal-pedido .cal-prod').getBoundingClientRect().width>50,'ancho de producto');
   test(by('.pedidos-top').scrollWidth<=by('.pedidos-top').clientWidth+1,'barra sin recortes');
   test(true,'fin');return
  }
@@ -291,7 +292,7 @@ public class Mini{
 """)
 subprocess.run(['javac','Mini.java'],check=True)
 failed=[]
-for scene,width,height in [('turnos-ancho',1920,1080),('turnos-pc',1440,900),('turnos-movil',390,844),('otros-pc',1920,1080),('otros-chico',1280,720),('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768),('pc-armar',1440,900),('ipad-salir',768,1024),('pc-direcciones',1366,768),('pc-pedidos',1366,768)]:
+for scene,width,height in [('turnos-portatil',1280,720),('turnos-ancho',1920,1080),('turnos-pc',1440,900),('turnos-movil',390,844),('otros-pc',1920,1080),('otros-chico',1280,720),('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768),('pc-armar',1440,900),('ipad-salir',768,1024),('pc-direcciones',1366,768),('pc-pedidos',1366,768)]:
  page=root/'prueba_local.html'
  page.write_text(markup.replace('SCREEN_QA',scene))
  with tempfile.TemporaryDirectory() as profile:
@@ -299,7 +300,7 @@ for scene,width,height in [('turnos-ancho',1920,1080),('turnos-pc',1440,900),('t
  m=re.search(r'<div [^>]*id="res"[^>]*>(.*?)</div>',result.stdout,re.S)
  checks=json.loads(html.unescape(m.group(1))) if m and m.group(1) else []
  print('VISUAL',scene,json.dumps(checks),flush=True)
- if scene in ('turnos-ancho','turnos-pc','turnos-movil','otros-pc','otros-chico','pc-bandeja','pc-ficha','pc-corregir','pc-ruta','pc-armar') and (out/(scene+'.png')).exists():
+ if scene in ('turnos-portatil','turnos-ancho','turnos-pc','turnos-movil','otros-pc','otros-chico','pc-bandeja','pc-ficha','pc-corregir','pc-ruta','pc-armar') and (out/(scene+'.png')).exists():
   import base64,shutil
   if shutil.which('java'):
    pic=subprocess.check_output(['java','-Djava.awt.headless=true','Mini',str(out/(scene+'.png'))])
