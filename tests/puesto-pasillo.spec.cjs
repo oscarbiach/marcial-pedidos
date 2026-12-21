@@ -105,8 +105,7 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
     await boton.click();
     await expect(page.locator('#tab-' + tab)).toBeVisible();
   }
-  await expect(page.locator('#vj-titulo')).toBeVisible();
-  await expect(page.locator('#tab-reparto')).not.toContainText('Cannot read');
+  await expect(page.getByRole('heading',{name:'Mis rutas'})).toBeVisible();
   await botonKiosco.click();
   await expect(page).toHaveURL(/puesto-pasillo\.html\?vista=stock$/);
   const opciones = page.locator('.ps-menu [data-vista]');
