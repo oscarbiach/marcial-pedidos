@@ -1011,3 +1011,20 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
  @keyframes rt-marca{from{transform:scale(.6) rotate(-25deg)}to{transform:scale(1)}}
 }
 @media(max-width:920px){#vj .rt-pedidos .rt-turnos{flex:none}}
+
+/* Los pedidos de otra fecha quedan debajo del último turno. */
+#vj .rt-turnos:has(.rt-mas) .rt-col:not(.rt-vacia){flex:0 1 auto;min-height:min(108px,20%)}
+#vj .rt-turnos:has(.rt-mas) .rt-col .rt-lista{flex:0 1 auto}
+#vj .rt-mas{flex:none;min-width:0;border-top:1px solid var(--m-linea-2)}
+#vj .rt-mas>summary{display:flex;align-items:center;gap:9px;cursor:pointer;list-style:none;padding:10px 8px;font-weight:700;color:var(--m-tinta-2)}
+#vj .rt-mas>summary::-webkit-details-marker{display:none}
+#vj .rt-mas>summary b{font-size:.84em;background:#e0e8f2;border-radius:20px;padding:2px 8px}
+#vj .rt-mas>summary svg:last-child{margin-left:auto;transition:transform .2s}
+#vj .rt-mas[open]>summary svg:last-child{transform:rotate(180deg)}
+#vj .rt-grupos{overflow:auto;overscroll-behavior:contain;max-height:min(34dvh,420px);scrollbar-width:thin}
+#vj .rt-grupos h3{margin:4px 6px;font-size:.92em;color:var(--m-tinta-2)}
+#vj .rt-grupos section+section{margin-top:10px}
+#vj .rt-grupos .rt-lista{overflow:visible}
+#vj .rt-grupos .rt-card:not(.rt-elegida):not(:hover){background:#e9eef4;border-color:#d6dfe9;box-shadow:none}
+@media(prefers-reduced-motion:no-preference){#vj .rt-mas[open] .rt-grupos{animation:vj-entrada .25s ease-out}}
+@media(max-height:720px){#vj .rt-grupos{max-height:26dvh}}

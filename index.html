@@ -1656,8 +1656,8 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="pantallas-compactas.css?v=209">
 <link rel="stylesheet" href="hoy.css?v=186">
 <link rel="stylesheet" href="administracion-vista.css?v=tar271">
-<link rel="stylesheet" href="pretoma-viva.css?v=2112b">
-<script defer src="pretoma-viva.js?v=2112c"></script>
+<link rel="stylesheet" href="pretoma-viva.css?v=2112d">
+<script defer src="pretoma-viva.js?v=2112d"></script>
 </head>
 <body>
 
@@ -4321,7 +4321,7 @@ function pedidoBloqueHtml(p) {
         <span>${cargaLabel(p.fecha)}</span>
         <span>${p.items.length} producto${p.items.length !== 1 ? 's' : ''}</span>
       </div>
-      ${(() => { const b = pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+(window.RetiroExpress?.boton(p,true)||'')+remitoBtnHtml(p); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
+      ${(() => { const b = remitoBtnHtml(p); return b ? `<div class="blk-acc">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -4381,7 +4381,7 @@ function pedidoCardHtml(p) {
           <span class="oc-q">${itemDespachoLabelCorto(p, it)}</span><span class="oc-p">${esc(it.prod)}${itemTags(it)}${itemPartialTagHtml(p, it)}</span>`).join('')}
         ${p.items.length > 3 ? `<div class="oc-mas">+ ${p.items.length - 3} más…</div>` : ''}
       </div>
-      ${(() => { const b = pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+(window.RetiroExpress?.boton(p,true)||'')+remitoBtnHtml(p); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
+      ${(() => { const b = remitoBtnHtml(p); return b ? `<div class="oc-pie">${b}</div>` : ''; })()}
     </div>`;
 }
 
@@ -6613,8 +6613,8 @@ function abrirInstalar() {
 <script src="ubicacion-cliente.js?v=242"></script>
 <script src="direcciones-pedido.js?v=211226b"></script>
 <script src="ruta-repartidor.js?v=252"></script>
-<link rel="stylesheet" href="viajes.css?v=211226e">
-<script src="viajes.js?v=211226e"></script>
+<link rel="stylesheet" href="viajes.css?v=211226f">
+<script src="viajes.js?v=211226f"></script>
 <script src="reparto-vivo.js?v=211226b"></script>
 <script src="navegacion.js?v=tesoreria1"></script>
 <script src="camara-entrada.js?v=244"></script>

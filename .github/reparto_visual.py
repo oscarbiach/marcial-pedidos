@@ -6,6 +6,7 @@ server=ThreadingHTTPServer(('127.0.0.1',0),SimpleHTTPRequestHandler)
 Thread(target=server.serve_forever,daemon=True).start()
 root=Path.cwd()
 source=(root/'index.html').read_text()
+assert "pagoPedidoHtml(p,true)" not in source and "botonPedido(p)" not in source and "boton(p,true)" not in source and "pagoPedidoHtml(p)" in source and "RetiroExpress?.boton(p)" in source
 styles='\n'.join(re.findall(r'<link [^>]*rel="stylesheet"[^>]*>|<style[^>]*>.*?</style>',source,re.S))
 out=Path('capturas')
 out.mkdir(exist_ok=True)
@@ -30,7 +31,7 @@ return {pedido,cliente,pos,tareas,notas:'Separar en dos bolsas',turno:'manana',f
 const A=pedido('A','Rotisería del Parque',1),B=pedido('B','Café Las Acacias',2),C=pedido('C','Pizzería Central',3);
 const w={id:'R1',fecha:day,version:1,estado:'Preparando',paradas:[A,B],total:2,terminadas:0,separados:[],nombre:'Ruta 1 · 18/12',prueba:false};
 const otra={...w,id:"R2",creado:"2026-12-18T12:48:20Z"};w.creado="2026-12-18T12:35:11Z";
-const lista={hoy:day,plan:!ipad,oficina:!ipad,viajes:screenQA==="pc-elegir"?[w,otra]:[w],libres:ipad?[]:[C],dias:{}};
+const lista={puede_turno:true,hoy:day,plan:!ipad,oficina:!ipad,viajes:screenQA==="pc-elegir"?[w,otra]:[w],libres:ipad?[]:[C],dias:{}};
 window.PuestosMarcial={permite:()=>true,accion:()=>true,visibleTab:()=>true,valor:()=>true,envio:()=>true};
 const calls=[];
 if(screenQA==='pc-corregir'||screenQA==='ipad-pasos')A.tareas[0].hecho=true;
@@ -41,6 +42,10 @@ if(screenQA==='pc-salida'){w.estado='En la calle';w.salida='2026-12-18T12:35:00Z
 window.UbicacionCliente={elegir:async()=>({latitud:-31.60,longitud:-60.69})};
 const sb={from(table){return {select(){return this},is(){return this},eq(){return this},async maybeSingle(){return {data:table==='pedidos'?{cliente_id:7,direccion_id:8,cliente:C.cliente,direccion:C.direccion,estado:'Pendiente',retiro:false}:{id:8,cliente_id:7,direccion:C.direccion}}}}},rpc:async(name,args)=>{
 const {x}=args;
+if(x?.a==='moverDiaTurno'){
+ if(name!=='reparto_mover_dia_turno'||x.fecha!==day||x.fechaPrevia!==(x.k==='D'?'2026-12-19':null)) throw Error('fecha incorrecta');
+ calls.push(x.k);return {data:{ok:true}}
+}
 if(x?.a==='incorporar'){
  if(!x.origenes?.C||calls.length||x.ids.join('')!=='ACB'||x.k!=='C')throw Error('Repetido o inválido');
  calls.push(x.a);w.paradas=[A,C,B];lista.libres=[];w.version++;return {data:{detalle:w,v:w.id}}
@@ -113,9 +118,9 @@ async function runQA(){
  if(screenQA==='ipad-salir'){test(!!by(action('salir')),'salida sin elegir cobro')}
  else if(screenQA==='pc-armar'){
   const pins=()=>document.querySelectorAll('#vj-map .leaflet-marker-icon').length;
-  const n=pins();test(!by('[data-libre="D"]')&&!by('[data-libre="C"]'),'hoy separado');
+  const n=pins();test(!by('.rt-col [data-libre="D"]')&&!by('.rt-col [data-libre="C"]')&&!by('.rt-mas').open,'hoy separado');
   test(!by('.rt-fit,.rt-filtros')&&!by('#vj-cab').innerText.includes('Armar ruta'),'sin barra vieja');
-  await click(action('calendario'));await click('dialog [data-k="D"]');test(!!by('#vj-map .rm-pin-orden')?.getAnimations().length,'primer pin animado');await click(action('calendario'));await click('dialog [data-k="C"]');
+  await click('.rt-mas>summary');test(by('.rt-grupos [data-libre]').dataset.libre==='C','sin fecha primero');await click('[data-libre="D"] .rt-pick');test(!!by('#vj-map .rm-pin-orden')?.getAnimations().length,'primer pin animado');await click('[data-libre="C"] .rt-pick');
   test(Array.from(document.querySelectorAll('#vj-map .rm-pin-orden')).some(el=>el.textContent==='2'&&el.getAnimations().length),'segundo pin animado');
   test(!!by('.rt-regreso')?.getAnimations().length,'regreso animado');
   test(document.querySelectorAll('path.rt-pendiente').length===2,'dos tramos');
@@ -123,6 +128,13 @@ async function runQA(){
   test(pins()===n+2,'pines solo al sumar');
   test(by('.vj-fechas').innerText.includes('19/12')&&by('.vj-fechas').innerText.includes('sin fecha'),'fechas a cambiar visibles');
   test(!!by('#vj-map path.leaflet-interactive')||!!by('#vj-map .leaflet-overlay-pane path'),'trayecto');
+  for(const [id,t] of [['D','tarde'],['C','manana']]){
+ const el=by('[data-libre="'+id+'"]'),target=by('[data-carril="'+t+'"] .rt-enc');
+ const send=(node,type,r)=>node.dispatchEvent(new PointerEvent(type,{pointerId:1,isPrimary:true,pointerType:'mouse',button:0,bubbles:true,clientX:r.x+16,clientY:r.y+12}));
+ send(el,'pointerdown',el.getBoundingClientRect());send(window,'pointermove',target.getBoundingClientRect());send(window,'pointerup',target.getBoundingClientRect());await delay(250);
+ test(calls.includes(id)&&!!by('[data-carril="'+t+'"] [data-libre="'+id+'"]'),'arrastre '+id+' a '+t);
+  }
+  test(!by('.rt-mas')&&pins()===n+2,'sin duplicar');
  }else if(screenQA==='ipad-pasos'){
   await click(action('pasos'));await click(action('verPaso')+'[data-k="carga"]');
   test(by('dialog .cargado').dataset.ped==='B','orden inverso en iPad');
@@ -250,26 +262,3 @@ if failed: raise SystemExit('Revisar '+str(failed))
 
 
 
-
-# Comprobar los recursos públicos de Pages por separado. Sin sesiones ni consultas a pedidos.
-import urllib.request,time,concurrent.futures
-def comprobar(path):
-  actual=(root/path).read_bytes()
-  url='https://oscarbiach.github.io/marcial-pedidos/'+(path if path!='index.html' else '')
-  if path not in ('sw.js','index.html'):url+='?v=211226e'
-  for attempt in range(5):
-    try:
-      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Marcial-Pedidos-Release-Check'})
-      with urllib.request.urlopen(req,timeout=12) as response:
-        if response.status==200 and response.read()==actual:
-          print('PAGES_OK',path,flush=True)
-          return True
-    except Exception as e:
-      print('PAGES_RETRY',path,type(e).__name__,flush=True)
-    if attempt<4:time.sleep(6)
-  print('PAGES_DISTINTO',path,flush=True)
-  return False
-if 'dm-viajes-211226e-' in (root/'sw.js').read_text():
-  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-    if not all(list(pool.map(comprobar,["index.html","sw.js","viajes.css","viajes.js","reparto-mapa.js"]))):
-      raise SystemExit('Revisar versión de Pages')
