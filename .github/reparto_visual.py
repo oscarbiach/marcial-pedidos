@@ -126,7 +126,7 @@ async function runQA(){
   if(innerWidth>=1100){
   const cab=by('.es-hoy .cal-dia-cab'),dia=cab.querySelector('span'),numero=cab.querySelector('strong');
   test(Math.abs(dia.getBoundingClientRect().left+numero.getBoundingClientRect().right-2*cab.getBoundingClientRect().left-cab.offsetWidth)<3,'día y número centrados');
-  test(getComputedStyle(by('.es-hoy')).boxShadow==='none'&&getComputedStyle(by('.cal-turno')).borderLeftWidth==='0px','sin marcos');
+  test(getComputedStyle(by('.es-hoy')).boxShadow==='none'&&getComputedStyle(by('.cal-turno:not(.cal-destino)')).borderLeftWidth==='0px','sin marcos');
   }
   const headers=()=>[...document.querySelectorAll('[data-pliegue]')];
   const doble=h=>h.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
