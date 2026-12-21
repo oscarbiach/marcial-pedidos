@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-marcial-pedidos-211226-v8';
+const CACHE = 'dm-marcial-pedidos-211226-v9';
 
 const SHELL = [
   './viajes.js?v=permisos2112', './viajes.css?v=211226m',
@@ -104,7 +104,7 @@ const SHELL = [
   './administracion-vista.css?v=tar271',
   './reparto-fotos.js?v=165',
   './reparto-fotos.css?v=165',
-  './armado-pedido.js?v=limpieza2112',
+  './armado-pedido.js?v=acceso2112',
   './peso-fuentes.js?v=117',
   './balanza.js?v=117',
   './armado-pedido.css?v=165',
