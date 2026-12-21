@@ -48,7 +48,7 @@ function orbitPlan(n,b,space,top,bottom,mid,history){
 }
 function frame(t){
  tick=0
- if(!visible()||ring.hidden||busy||drag)return
+ if(!visible()||ring.hidden||busy||drag||preview)return
  if(tab.classList.contains("ptr-many"))return
  if(!tab.classList.contains('pt-wide')){for(const b of rail.children)b.style.transform='';prevTime=0;return}
  const a=ring.getBoundingClientRect(),b=form.getBoundingClientRect()
@@ -315,38 +315,94 @@ wipe.onclick=()=>{
  form.querySelectorAll('.ac-list.open').forEach(el=>el.classList.remove('open'))
  $('n_cliente').focus({preventScroll:true})
 }
+let preview=null
+function inspectOrder(x,btn){
+ if(preview||busy||writing||drag||!visible()||x.ocupado)return
+ const who=state.who,from=btn.getBoundingClientRect(),d=document.createElement('dialog')
+ const date=dateOf(x.entrega,x.dia)
+ const info=[x.retiro?'Retiro':'',date?date.split('-').reverse().join('/'):x.entrega,x.horario,x.direccion,x.observacion].filter(Boolean)
+ const lines=x.lineas.map(l=>{
+  const r=match(x,l)
+  return '<li><strong>'+esc([r.qty||'?',l.unidad].filter(Boolean).join(' '))+'</strong><div>'+esc(r.prod||l.literal||'Revisar producto')+(r.review?'<small>'+esc(l.duda||'Revisar')+'</small>':'')+'</div></li>'
+ }).join('')
+ d.className='ptr-view';d.setAttribute('aria-labelledby','ptr-name')
+ d.innerHTML='<article><header><small>'+esc([btn.querySelector('em')?.textContent,x.hora].filter(Boolean).join(' · '))+'</small><h2 id="ptr-name">'+esc(x.nombre)+'</h2><button type="button" aria-label="Cerrar" autofocus>×</button></header><section><ul>'+lines+'</ul>'+(info.length?'<p>'+info.map(esc).join(' · ')+'</p>':'')+'</section><footer><button type="button">A papelera</button><button type="button">APLICAR</button></footer></article>'
+ const [close,remove,apply]=d.querySelectorAll('button'),sheet=d.firstElementChild
+ let ending=false
+ function finish(){
+  if(preview!==finish)return
+  preview=null;btn.style.visibility='';d.close();d.remove();run()
+ }
+ preview=finish;document.body.append(d);d.showModal()
+ const end=sheet.getBoundingClientRect()
+ const transform='translate('+(from.left+from.width/2-end.left-end.width/2)+'px,'+(from.top+from.height/2-end.top-end.height/2)+'px) scale('+(from.width/end.width)+','+(from.height/end.height)+')'
+ const pose=slow?{opacity:0}:{transform,opacity:.75}
+ btn.style.visibility='hidden'
+ sheet.animate([pose,{transform:'none',opacity:1}],{duration:slow?100:490,easing:'cubic-bezier(.19,.86,.22,1)'})
+ async function leave(mode){
+  if(ending)return
+  ending=true;d.classList.add('leaving')
+  const target=mode?{opacity:0,transform:slow?'none':'scale(.94)'}:pose
+  await sheet.animate([{transform:'none',opacity:1},target],{duration:slow?80:mode?180:320,easing:'cubic-bezier(.4,0,.22,1)',fill:'forwards'}).finished.catch(()=>{})
+  if(preview!==finish)return
+  finish()
+  if(!mode||!visible()||who!==state.who)return
+  if(!cards.includes(x)||x.vence<=Date.now()){toast('La pretoma cambió. Volvé a abrirla.');return}
+  if(mode==='apply')applyOrder(x)
+  else discard(x,false)
+ }
+ d.oncancel=e=>{e.preventDefault();leave()}
+ d.onclick=e=>{if(e.target===d)leave()}
+ close.onclick=()=>leave()
+ remove.onclick=()=>leave('bin')
+ apply.onclick=()=>leave('apply')
+ d.onclose=finish
+}
 function cancel(){
  const d=drag;if(!d)return
- drag=null;clearTimeout(d.timer);d.copy.remove();d.btn.style.visibility='';d.thread?.forEach(el=>el.classList.remove('ptr-away'))
- bin.classList.remove('target');form.classList.remove('ptr-hover')
+ drag=null;d.copy?.remove();d.btn.style.visibility='';d.thread?.forEach(el=>el.classList.remove('ptr-away'))
+ bin.classList.remove('target')
  if(d.btn.hasPointerCapture(d.id))d.btn.releasePointerCapture(d.id)
  run()
 }
 function inside(r,e){return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
 function grab(btn,x){
- btn.title=trash?'Restaurar pedido':'Arrastrá al formulario o a la papelera'
+ if(!trash)btn.setAttribute('aria-haspopup','dialog')
+ btn.title=trash?'Restaurar pedido':'Ver pedido'
  btn.oncontextmenu=e=>{e.preventDefault();if(e.shiftKey&&!drag&&!busy&&!writing&&!trash&&visible()&&confirm('¿Ignorar este contacto y retirar sus pendientes?'))action(x,'ignorar').then(refresh).catch(()=>toast('No se pudo ignorar.'))}
- btn.onclick=e=>{if(!e.detail&&!drag&&!busy&&visible()){if(trash)discard(x,true);else open(x,btn)}}
+ let suppress=false
+ btn.onclick=e=>{
+  if(suppress&&e.detail){suppress=false;return}
+  if(!drag&&!busy&&!writing&&visible()){if(trash)discard(x,true);else inspectOrder(x,btn)}
+ }
  btn.onpointerdown=e=>{
-  if(e.button!==0||!e.isPrimary||busy||drag||writing||!visible()||x.ocupado)return
-  e.preventDefault();settle()
-  const r=btn.getBoundingClientRect(),copy=btn.cloneNode(true)
-  copy.classList.add('ptr-copy');copy.tabIndex=-1;copy.setAttribute('aria-hidden','true')
-  ring.append(copy);copy.style.transform='none';btn.style.visibility='hidden'
-  drag={id:e.pointerId,btn,copy,x,ox:e.clientX-r.left,oy:e.clientY-r.top,startX:e.clientX,startY:e.clientY}
-  const i=[...rail.children].indexOf(btn)
+  suppress=false
+  if(e.pointerType!=='mouse'||trash||e.button!==0||!e.isPrimary||busy||drag||writing||!visible()||x.ocupado)return
+  const r=btn.getBoundingClientRect()
+  drag={id:e.pointerId,btn,ox:e.clientX-r.left,oy:e.clientY-r.top,startX:e.clientX,startY:e.clientY}
+  btn.setPointerCapture(e.pointerId)
+ }
+ btn.onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  if(!drag.copy){
+   if(Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<7)return
+   suppress=true
+   const copy=drag.copy=btn.cloneNode(true)
+   copy.classList.add('ptr-copy');copy.tabIndex=-1;copy.setAttribute('aria-hidden','true')
+   ring.append(copy);copy.style.transform='none';btn.style.visibility='hidden'
+   const i=[...rail.children].indexOf(btn)
   if(i>=0){
    drag.thread=[svg.children[2*i],svg.children[2*i+1]].filter(Boolean)
    drag.thread.forEach(el=>el.classList.add('ptr-away'))
   }
-  btn.setPointerCapture(e.pointerId);move(e)
+  }
+  move(e)
  }
- btn.onpointermove=move
  btn.onpointerup=e=>{
   if(!drag||drag.id!==e.pointerId)return
-  const restore=trash&&!drag.moved,toBin=inside(bin.getBoundingClientRect(),e)&&drag.moved
+  const toBin=drag.copy&&inside(bin.getBoundingClientRect(),e)
   cancel()
-  if(restore||toBin&&!trash)discard(x,restore)
+  if(toBin)discard(x,false)
  }
  btn.onpointercancel=btn.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancel()}
 }
@@ -354,18 +410,7 @@ function move(e){
  const d=drag;if(!d||d.id!==e.pointerId)return
  d.copy.style.left=Math.max(5,Math.min(innerWidth-207,e.clientX-d.ox))+'px'
  d.copy.style.top=Math.max(5,Math.min(innerHeight-89,e.clientY-d.oy))+'px'
- d.moved ||= Math.hypot(e.clientX-d.startX,e.clientY-d.startY)>6
- const binOver=!trash&&inside(bin.getBoundingClientRect(),e)
- bin.classList.toggle('target',binOver)
- const over=!binOver&&d.moved&&inside(form.getBoundingClientRect(),e)
- if(over===d.over)return
- d.over=over;form.classList.toggle('ptr-hover',over&&!trash);clearTimeout(d.timer)
- if(over)d.timer=setTimeout(()=>{
-  if(d!==drag||!visible())return cancel()
-  cancel()
-  if(trash)discard(d.x,true)
-  else open(d.x,d.btn,true)
- },trash?470:680)
+ bin.classList.toggle('target',inside(bin.getBoundingClientRect(),e))
 }
 async function discard(x,restore){
  if(!visible()||busy||writing)return
@@ -383,12 +428,12 @@ async function discard(x,restore){
 }
 window.addEventListener('blur',cancel)
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){e.stopImmediatePropagation();cancel()}},true)
-async function absorb(held){
+async function absorb(){
  if(!form.animate)return
  const layer=document.createElement('div')
  layer.className='ptr-water';form.append(layer);waveLayer=layer
  try{
-  const wave=layer.animate(slow?[{opacity:.18},{opacity:.8}]:[{transform:'scaleY('+(held ? .32 : 0)+')'},{transform:'scaleY(1)'}],{duration:slow?550:held?1250:1750,easing:'cubic-bezier(.22,.52,.46,1)',fill:'forwards'})
+  const wave=layer.animate(slow?[{opacity:.18},{opacity:.8}]:[{transform:'scaleY(0)'},{transform:'scaleY(1)'}],{duration:slow?80:850,easing:'cubic-bezier(.22,.52,.46,1)',fill:'forwards'})
   await wave.finished
   if(!layer.isConnected)return
   const pulse=layer.animate([
@@ -460,7 +505,7 @@ function typeFields(){
  }
  paint(start)
 }
-async function open(x,btn,held=false){
+async function applyOrder(x){
  if(busy||writing||x.ocupado||!visible())return
  settle()
  if(!clean()){toast(chosen?'Guardá el pedido o tocá Limpiar para abrir otra pretoma.':'Terminá la carga actual antes de abrir otra.');return}
@@ -471,7 +516,12 @@ async function open(x,btn,held=false){
  let token,checked=false
  busy=true
  try{
-  await absorb(held)
+  await absorb()
+  if(!visible()||who!==state.who||rev!==epoch||!clean())return
+  const fresh=(await api('pt_bandeja')).find(item=>item.id===x.id)
+  if(!fresh||fresh.papelera||fresh.ocupado||['nombre','lineas','entrega','horario','direccion','observacion','retiro','sinCliente','contexto'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(x[k]))){
+   toast('La pretoma cambió. Volvé a abrirla.');mark='';return
+  }
   if(!visible()||who!==state.who||rev!==epoch||!clean())return
   token=(await action(x,'iniciar')).token
   if(!token)throw Error('reserva')
@@ -512,14 +562,16 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&chosen&&!writing&&visible()&&!document.querySelector('dialog[open],.ac-list.open')&&confirm('¿Devolver el pedido a pendientes y quitar los cambios sin guardar?'))resetCargarForm()
 })
 function clear(){
+ preview?.()
  if(state.pin!=='ok'||!agendaVisible())dialog?.close();cancel();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
 }
 async function refresh(){
+ if(preview&&!visible())preview()
  if(dialog&&!dialog.isCurrent())dialog.close()
  if(state.pin!=='ok'||owner&&owner!==state.who){clear();return}
  if(!visible()){cancel();if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
  if(loading||writing||busy||drag)return
- if(cards.some(x=>x.vence<=Date.now()&&x.id!==chosen?.id)){cards=cards.filter(x=>x.vence>Date.now()||x.id===chosen?.id);mark='';draw()}
+ if(!preview&&cards.some(x=>x.vence<=Date.now()&&x.id!==chosen?.id)){cards=cards.filter(x=>x.vence>Date.now()||x.id===chosen?.id);mark='';draw()}
  const now=epoch,user=state.who
  loading=true
  try{
@@ -531,7 +583,7 @@ async function refresh(){
   if(now!==epoch||user!==state.who||busy||drag||!visible())return
   owner=user
   const k=JSON.stringify(data)
-  if(k!==mark){cards=Array.isArray(data)?data.filter(x=>x.lineas?.some(l=>l.producto)):[];if(chosen&&!cards.some(x=>x.id===chosen.id))cards.unshift(chosen);mark=k;draw()}
+  if(k!==mark&&!preview){cards=Array.isArray(data)?data.filter(x=>x.lineas?.some(l=>l.producto)):[];if(chosen&&!cards.some(x=>x.id===chosen.id))cards.unshift(chosen);mark=k;draw()}
   else run()
  }catch{if(now===epoch&&!busy&&!drag)run()}
  finally{loading=false}
