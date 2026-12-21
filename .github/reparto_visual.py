@@ -37,7 +37,7 @@ if(screenQA==='pc-corregir'||screenQA==='ipad-pasos')A.tareas[0].hecho=true;
 if(screenQA==='pc-pin')C.geo=null;
 if(screenQA==='pc-armar'||screenQA==='pc-bandeja'){C.fecha=null;C.turno='';const D=pedido('D','Café Las Acacias',4);D.fecha='2026-12-19';D.alias='Sucursal';D.turno='tarde';lista.libres.push(D,pedido('E','Otra empresa',5))}
 if(screenQA==='ipad-salir'){for(const p of w.paradas){p.etapa='listo';p.remito=p.vigente=true;for(const t of p.tareas){t.hecho=true;p.controles[t.id]=p.cargas[t.id]=true}}}
-if(screenQA==='pc-salida'){A.resultado='Entregado';w.estado='En la calle';w.salida='2026-12-18T12:35:00Z'}
+if(screenQA==='pc-salida'){w.estado='En la calle';w.salida='2026-12-18T12:35:00Z'}
 window.UbicacionCliente={elegir:async()=>({latitud:-31.60,longitud:-60.69})};
 const sb={from(table){return {select(){return this},is(){return this},eq(){return this},async maybeSingle(){return {data:table==='pedidos'?{cliente_id:7,direccion_id:8,cliente:C.cliente,direccion:C.direccion,estado:'Pendiente',retiro:false}:{id:8,cliente_id:7,direccion:C.direccion}}}}},rpc:async(name,args)=>{
 const {x}=args;
@@ -115,8 +115,8 @@ async function runQA(){
   const pins=()=>document.querySelectorAll('#vj-map .leaflet-marker-icon').length;
   const n=pins();test(!by('[data-libre="D"]')&&!by('[data-libre="C"]'),'hoy separado');
   test(!by('.rt-fit,.rt-filtros')&&!by('#vj-cab').innerText.includes('Armar ruta'),'sin barra vieja');
-  await click(action('calendario'));await click('dialog [data-k="D"]');await click(action('calendario'));await click('dialog [data-k="C"]');
-  test(!!by('.rm-pin-orden')?.getAnimations().length,'pin animado');
+  await click(action('calendario'));await click('dialog [data-k="D"]');test(!!by('#vj-map .rm-pin-orden')?.getAnimations().length,'primer pin animado');await click(action('calendario'));await click('dialog [data-k="C"]');
+  test(Array.from(document.querySelectorAll('#vj-map .rm-pin-orden')).some(el=>el.textContent==='2'&&el.getAnimations().length),'segundo pin animado');
   test(!!by('.rt-regreso')?.getAnimations().length,'regreso animado');
   test(document.querySelectorAll('path.rt-pendiente').length===2,'dos tramos');
   await click('details[data-productos] summary');
@@ -159,8 +159,9 @@ async function runQA(){
    await click(action('etapaPC')+'[data-k="'+k+'"]');
    test(by('.vj-pc-nav [aria-pressed=true]').dataset.k===k&&by('.vj-pc-nav [aria-current]').dataset.k==='calle'&&!calls.length,'acceso '+k)
   }
+  A.resultado='Entregado';await click(action('etapaPC')+'[data-k="recorrido"]');
   test(!!by('.rt-entregado')&&!!by('.rt-pendiente')&&by('.rm-pin-entregado')?.textContent==='✓','entregado separado');
-  A.resultado=null;
+  A.resultado=null;await click(action('etapaPC')+'[data-k="calle"]');
   await click(action('errorSalida'));
   test(!calls.length,'salida pide confirmar');
   await click(action('confirmarRegresoCarga'));test(!by(action('errorSalida'))&&calls[0]==='deshacerSalida','deshacer salida');
