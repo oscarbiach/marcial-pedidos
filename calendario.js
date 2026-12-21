@@ -20,60 +20,43 @@ const CalendarioPedidos=(()=>{
  // El pliegue es local a cada fecha y turno. Conservarlo durante los refrescos.
  const plegados=new Set();
  let ultimoUsuario, toque;
- // Igualar sólo los inicios. Leemos todas las posiciones antes de escribir,
- // descontando el espacio anterior para que cada ajuste sea independiente.
- let observadorFilas,cambiosTarjetas;
- const aire=new WeakMap();
- function alinearFilas(){
+ // Vista semanal: ocultar filas enteras cuando no caben, incluidos los cortes.
+ // Mantenerlas en el grid permite recalcular sin cambiar el alto de la tarjeta.
+ let observadorTarjetas;
+ function ajustarTarjetas(){
   const grilla=$('pedidosList')?.querySelector('.cal-grilla');
   if(movil.matches||!grilla?.offsetWidth)return;
-  const filas=[],ajustes=new Map();
-  for(const dia of grilla.querySelectorAll('.cal-dia')){
-   let fila=0,acumulado=0;
-   for(const turno of dia.querySelectorAll('.cal-turno:not(.cal-destino)')){
-    if(turno.classList.contains('cal-plegado')){ajustes.set(turno,0);acumulado+=aire.get(turno)||0;continue}
-    let primero=true;
-    for(const p of turno.querySelectorAll('.cal-pedido')){
-     const ancla=primero?turno:p;
-     primero=false;
-     acumulado+=aire.get(ancla)||0;
-     const y=p.getBoundingClientRect().top+(ancla===p?(aire.get(p)||0):0)-acumulado;
-     (filas[fila++]??=[]).push({dia,ancla,y})
-    }
-   }
+  const cambios=[];
+  for(const card of grilla.querySelectorAll('.cal-pedido > .order-card')){
+   const items=card.querySelector('.oc-items');
+   if(!items||!card.offsetHeight)continue;
+   const filas=Array.from(items.querySelectorAll('.cal-qty'),qty=>[qty,qty.nextElementSibling,qty.nextElementSibling.nextElementSibling]);
+   const limite=card.clientHeight-26;
+   const total=Number(card.dataset.totalProductos)||filas.length;
+   let n=filas.findIndex(f=>f.some(el=>el&&el.offsetHeight&&el.offsetTop+el.offsetHeight>limite));
+   if(n<0)n=filas.length;
+   cambios.push({card,filas,n,restan:total-n})
   }
-  const extra=new Map();
-  for(const fila of filas){
-   const inicio=Math.max(...fila.map(({dia,y})=>y+(extra.get(dia)||0)));
-   for(const {dia,ancla,y} of fila){
-    const antes=extra.get(dia)||0;
-    const espacio=Math.max(0,Math.round((inicio-y-antes)*64)/64);
-    ajustes.set(ancla,espacio);extra.set(dia,antes+espacio)
-   }
-  }
-  for(const [el,px] of ajustes){
-   if((aire.get(el)||0)===px)continue;
-   el.style.setProperty('--cal-aire',px+'px');aire.set(el,px)
+  for(const {card,filas,n,restan} of cambios){
+   filas.forEach((f,i)=>f.forEach(el=>el?.classList.toggle('cal-fuera',i>=n)));
+   if(restan)card.dataset.mas= n?'+'+restan+' más…':restan+(restan===1?' producto':' productos');
+   else delete card.dataset.mas
   }
  }
- function observarFilas(raiz){
-  observadorFilas?.disconnect();cambiosTarjetas?.disconnect();
+ function observarTarjetas(raiz){
+  observadorTarjetas?.disconnect();
   if(movil.matches)return;
-  alinearFilas();
-  // Los cambios de productos y estilos se agrupan en una sola lectura antes
-  // del siguiente cuadro. No observar las envolturas donde se escribe el espacio.
-  cambiosTarjetas??=new MutationObserver(alinearFilas);
-  raiz.querySelectorAll('.cal-pedido > *').forEach(el=>cambiosTarjetas.observe(el,{childList:true,subtree:true,characterData:true,attributeFilter:['style','open']}));
+  ajustarTarjetas();
   if(!window.ResizeObserver)return;
-  observadorFilas??=new ResizeObserver(alinearFilas);
-  raiz.querySelectorAll('.cal-pedido > *,h4[data-pliegue],.cal-dia-cab').forEach(el=>observadorFilas.observe(el,{box:"border-box"}))
+  observadorTarjetas??=new ResizeObserver(ajustarTarjetas);
+  raiz.querySelectorAll('.cal-pedido :is(.oc-items,.oc-top,.ped-notas)').forEach(el=>observadorTarjetas.observe(el))
  }
  function alternar(cab){
   const clave=cab.dataset.pliegue, cerrar=!plegados.has(clave);
   if(cerrar)plegados.add(clave);else plegados.delete(clave);
   cab.setAttribute('aria-expanded',String(!cerrar));
   cab.parentElement.classList.toggle('cal-plegado',cerrar);
-  alinearFilas();
+  ajustarTarjetas();
  }
  const encabezado=e=>e.target.closest('#pedidosList h4[data-pliegue]');
  document.addEventListener('dblclick',e=>{
@@ -176,6 +159,11 @@ const CalendarioPedidos=(()=>{
   for(const card of raiz.querySelectorAll('.cal-pedido [data-pid]')){
    const p=porId.get(card.dataset.pid);if(!p)continue;
    const nombre=card.querySelector('.oc-main,.blk-cliente');
+   if(!movil.matches){
+    if(p.items?.length)card.dataset.totalProductos=p.items.length;
+    if(nombre)nombre.title=p.cliente;
+    const nota=card.querySelector('.ped-notas');if(nota)nota.title=p.notas||'';
+   }
    card.querySelectorAll('.sp-Pendiente,.turno-chip,.oc-chip,.blk-fecha,.datos-carga,.blk-quien').forEach(e=>e.remove());
    const sub=card.querySelector('.oc-sub');if(sub&&!sub.textContent.trim())sub.remove();
    if(p.fechaEntrega&&p.fechaEntrega<state.today){
@@ -195,7 +183,7 @@ const CalendarioPedidos=(()=>{
   const filtro=filtroEntregaActual(),panel=$('tab-pedidos');
   panel.classList.toggle('cal-retiros',filtro==='retiro');
   panel.classList.toggle('cal-reparto',filtro==='reparto');
-  observarFilas(raiz);
+  observarTarjetas(raiz);
   if(filtro!=='todos' && ultimoFiltro!==filtro){
    const visibles=[...raiz.querySelectorAll('.cal-pendiente,.cal-pedido [data-pid]')].filter(c=>{
     const r=c.getBoundingClientRect();return r.height&&r.bottom>0&&r.top<innerHeight;

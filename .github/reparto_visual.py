@@ -175,12 +175,15 @@ async function runQA(){
    state.today="2026-12-14";data.splice(0,data.length);
    for(let j=0;j<4;j++)for(let i=0;i<4;i++)data.push({turno:j===2&&i>=2?'tarde':'manana',retiro:j===3&&i>0,id:j*10+i,cliente:'Negocio '+(j+1)+' · '+(i+1),fechaEntrega:'2026-12-'+(14+j)});
    const pedidoOriginal=window.pedidoCardHtml;
-   window.pedidoCardHtml=p=>pedidoOriginal(p).replace('class="order-card"','style="padding-bottom:'+(6+(p.id*13)%49)+'px" class="order-card"');
+   window.pedidoCardHtml=p=>pedidoOriginal(p).replace('<div class="oc-items">',(p.id%3===0?'<div class="ped-notas"><span class="pn-txt">Fetear sin cuero y entregar antes de las 10 por el portón lateral</span></div>':'')+'<div class="oc-items">').replace('Pan clásico',p.id%2?'Pan clásico':'Panceta ahumada con cuero presentación entera');
    paint();await delay(120);
-   const filasOk=()=>{const dias=[...document.querySelectorAll('.cal-dia')].map(d=>[...d.querySelectorAll('.cal-pedido>div')].filter(c=>c.offsetHeight));return [0,1,2,3].every(i=>{const ys=dias.filter(d=>d[i]).map(d=>d[i].getBoundingClientRect().top);return Math.max(...ys)-Math.min(...ys)<1})};
-   test(filasOk()&&by('[data-pid="0"]').offsetHeight!==by('[data-pid="10"]').offsetHeight,'alineados con distinto alto');
-   by('[data-pid="1"]').style.paddingBottom='92px';await delay(400);test(filasOk(),'ajuste con cambios de altura '+[...document.querySelectorAll('.cal-dia')].map(d=>d.querySelectorAll('.cal-pedido>div')[2]?.getBoundingClientRect().top).join('/'));
-   doble(headers()[0]);await delay(100);test(filasOk(),'filas con turno cerrado');doble(headers()[0]);await delay(100);test(filasOk(),'filas al reabrir')
+   const iguales=()=>[...document.querySelectorAll('.cal-pedido>.order-card')].filter(c=>c.offsetHeight).every(c=>c.offsetHeight===160);
+   test(iguales(),'todas de 160');
+   test(!!by('[data-mas]')&&!!by('.cal-qty:not(.cal-fuera)'),'indicador de productos ocultos');
+   const completas=()=>[...document.querySelectorAll('.cal-pedido .oc-items span:not(.cal-fuera)')].every(el=>!el.offsetHeight||el.getBoundingClientRect().bottom<=el.closest('.order-card').getBoundingClientRect().bottom-20);
+   test(completas(),'sin cortar productos ni cortes');
+   by('[data-pid="1"] .cal-prod').textContent='Hamburguesas congeladas individuales'.repeat(4);await delay(220);test(iguales()&&completas(),'tarjeta larga');
+   doble(headers()[0]);await delay(100);test(iguales(),'plegado');doble(headers()[0]);await delay(100);test(iguales()&&completas(),'reapertura')
   }
   test(by('.pedidos-top').scrollWidth<=by('.pedidos-top').clientWidth+1,'barra sin recortes');
   test(true,'fin');return
@@ -398,26 +401,3 @@ if failed: raise SystemExit('Revisar '+str(failed))
 
 
 
-
-# Comprobar los recursos públicos de Pages por separado. Sin sesiones ni consultas a pedidos.
-import urllib.request,time,concurrent.futures
-def comprobar(path):
-  actual=(root/path).read_bytes()
-  url='https://oscarbiach.github.io/marcial-pedidos/'+(path if path!='index.html' else '')
-  if path not in ('sw.js','index.html'):url+='?v=211226p'
-  for attempt in range(5):
-    try:
-      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Marcial-Pedidos-Release-Check'})
-      with urllib.request.urlopen(req,timeout=12) as response:
-        if response.status==200 and response.read()==actual:
-          print('PAGES_OK',path,flush=True)
-          return True
-    except Exception as e:
-      print('PAGES_RETRY',path,type(e).__name__,flush=True)
-    if attempt<4:time.sleep(6)
-  print('PAGES_DISTINTO',path,flush=True)
-  return False
-if 'viajes-211226p-' in (root/'sw.js').read_text():
-  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-    if not all(list(pool.map(comprobar,["index.html","sw.js","viajes.js"]))):
-      raise SystemExit('Revisar versión de Pages')
