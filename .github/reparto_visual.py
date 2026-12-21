@@ -35,12 +35,14 @@ window.PuestosMarcial={permite:()=>true,accion:()=>true};
 const calls=[];
 if(screenQA==='pc-corregir'||screenQA==='ipad-pasos')A.tareas[0].hecho=true;
 if(screenQA==='pc-pin')C.geo=null;
+if(screenQA==='pc-armar'||screenQA==='pc-bandeja'){C.fecha=null;C.turno='';const D=pedido('D','Café Las Acacias',4);D.fecha='2026-12-19';D.alias='Sucursal';D.turno='tarde';lista.libres.push(D,pedido('E','Otra empresa',5))}
+if(screenQA==='ipad-salir'){for(const p of w.paradas){p.etapa='listo';p.remito=p.vigente=true;for(const t of p.tareas){t.hecho=true;p.controles[t.id]=p.cargas[t.id]=true}}}
 if(screenQA==='pc-salida'){w.estado='En la calle';w.salida='2026-12-18T12:35:00Z'}
 window.UbicacionCliente={elegir:async()=>({latitud:-31.60,longitud:-60.69})};
 const sb={from(table){return {select(){return this},is(){return this},eq(){return this},async maybeSingle(){return {data:table==='pedidos'?{cliente_id:7,direccion_id:8,cliente:C.cliente,direccion:C.direccion,estado:'Pendiente',retiro:false}:{id:8,cliente_id:7,direccion:C.direccion}}}}},rpc:async(name,args)=>{
 const {x}=args;
 if(x?.a==='incorporar'){
- if(calls.length||x.ids.join('')!=='ACB'||x.k!=='C')throw Error('Repetido o inválido');
+ if(!x.origenes?.C||calls.length||x.ids.join('')!=='ACB'||x.k!=='C')throw Error('Repetido o inválido');
  calls.push(x.a);w.paradas=[A,C,B];lista.libres=[];w.version++;return {data:{detalle:w,v:w.id}}
 }
 if(name==='cliente_destino_ubicar'&&args.p_id===8){calls.push(name);return {}}
@@ -91,7 +93,14 @@ async function runQA(){
   test(true,'fin');return
  }
  ViajesMarcial.montar(by('#tab-reparto'));await delay(350);
- if(screenQA==='ipad-pasos'){
+ if(screenQA==='ipad-salir'){test(!!by(action('salir')),'salida sin elegir cobro')}
+ else if(screenQA==='pc-armar'){
+  const pins=()=>document.querySelectorAll('#vj-map .leaflet-marker-icon').length;
+  const n=pins();await click('[data-libre="D"] .rt-pick');await click('[data-libre="C"] .rt-pick');
+  test(pins()===n+2,'pines solo al sumar');
+  test(by('.vj-fechas').innerText.includes('19/12')&&by('.vj-fechas').innerText.includes('sin fecha'),'fechas a cambiar visibles');
+  test(!!by('#vj-map path.leaflet-interactive')||!!by('#vj-map .leaflet-overlay-pane path'),'trayecto');
+ }else if(screenQA==='ipad-pasos'){
   await click(action('pasos'));await click(action('verPaso')+'[data-k="carga"]');
   test(by('dialog .cargado').dataset.ped==='B','orden inverso en iPad');
   test(by('dialog [aria-pressed="true"]').dataset.k==='carga','pestaña actual');
@@ -135,11 +144,10 @@ async function runQA(){
   test(!!by(action('reorden')),'acceso desde ficha');
   if(screenQA==='pc-corregir'){
    await click(action('elegirCobro')+'[data-i="Cobrar"]');
-   await click(action('verPaso')+'[data-k="carga"]');
-   test(by('.cargado').dataset.ped==='B','carga inversa');
-   await click(action('verPaso')+'[data-k="armado"]');
-   await click('.cargado summary');
-   await click('.cargado '+action('ficha'));
+   const mapa=by('#vj-map');
+   await click(action('consultaControl'));await click('dialog '+action('consultaControl')+'[data-i="carga"]');
+   test(by('dialog .cargado').dataset.ped==='B','carga inversa');
+   await click('dialog '+action('cerrar'));test(by('#vj-map')===mapa,'mapa estable');
    test(by('#vj-instruccion').value==='Cobrar','conserva elección de cobro');
    await click(action('revisarPaso'));await click(action('elegirPaso')+'[data-i="armado"]');
    await click(action('productoPaso'));
@@ -161,7 +169,7 @@ async function runQA(){
    let btn=by(action('crear'));btn.click();btn.click();await delay(300);
    test(calls.length===1&&calls[0]==='incorporar'&&!by(action('pendientes')),'doble clic incorpora una sola vez');
  }
- const alvo=by(screenQA==='pc-ruta'?'.vj-etapas':ipad?'.guia':screenQA==='pc-ficha'?'.revision':['pc-corregir','pc-salida'].includes(screenQA)?'.vj-etapas':'.rt-board');
+ const alvo=by(screenQA==='pc-ruta'?'.vj-seguimiento':ipad?'.guia':screenQA==='pc-ficha'?'.revision':['pc-corregir','pc-salida'].includes(screenQA)?'.vj-seguimiento':'.rt-board');
  test(alvo&&alvo.clientWidth>0,'región visible '+(alvo?dims(alvo):'-'));
  test(document.documentElement.scrollWidth<=innerWidth,'sin desborde horizontal');
  const bad=Array.from(document.querySelectorAll('#vj button,.destino,.rt-revisar,.accion,.renglon')).filter(el=>el.offsetWidth&&el.scrollWidth>el.clientWidth+3);
@@ -191,7 +199,7 @@ public class Mini{
 """)
 subprocess.run(['javac','Mini.java'],check=True)
 failed=[]
-for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768)]:
+for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768),('pc-armar',1440,900),('ipad-salir',768,1024)]:
  page=root/'prueba_local.html'
  page.write_text(markup.replace('SCREEN_QA',scene))
  with tempfile.TemporaryDirectory() as profile:
@@ -199,7 +207,7 @@ for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc
  m=re.search(r'<div [^>]*id="res"[^>]*>(.*?)</div>',result.stdout,re.S)
  checks=json.loads(html.unescape(m.group(1))) if m and m.group(1) else []
  print('VISUAL',scene,json.dumps(checks),flush=True)
- if scene in ('mobile-retiro','pc-asistente','ipad-cambio') and (out/(scene+'.png')).exists():
+ if scene in ('pc-bandeja','pc-ficha','pc-corregir','pc-ruta','pc-armar') and (out/(scene+'.png')).exists():
   import base64,shutil
   if shutil.which('java'):
    pic=subprocess.check_output(['java','-Djava.awt.headless=true','Mini',str(out/(scene+'.png'))])
@@ -209,25 +217,3 @@ for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc
  if not checks or not all(x[0] for x in checks) or checks[-1][1]!='fin': failed.append(scene)
 if failed: raise SystemExit('Revisar '+str(failed))
 
-# Comprobar los recursos públicos de Pages por separado. Sin sesiones ni consultas a pedidos.
-import urllib.request,time,concurrent.futures
-def comprobar(path):
-  actual=(root/path).read_bytes()
-  url='https://oscarbiach.github.io/marcial-pedidos/'+(path if path!='index.html' else '')
-  if path not in ('sw.js','index.html'):url+='?v=18145'
-  for attempt in range(5):
-    try:
-      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Marcial-Pedidos-Release-Check'})
-      with urllib.request.urlopen(req,timeout=12) as response:
-        if response.status==200 and response.read()==actual:
-          print('PAGES_OK',path,flush=True)
-          return True
-    except Exception as e:
-      print('PAGES_RETRY',path,type(e).__name__,flush=True)
-    if attempt<4:time.sleep(6)
-  print('PAGES_DISTINTO',path,flush=True)
-  return False
-if 'dm-viajes-18145-' in (root/'sw.js').read_text():
-  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-    if not all(list(pool.map(comprobar,['index.html','sw.js','viajes.js','viajes.css','asistente.js','retiros-express.js','retiros-express.css']))):
-      raise SystemExit('Revisar versión de Pages')

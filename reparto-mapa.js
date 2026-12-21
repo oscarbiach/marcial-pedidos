@@ -249,7 +249,7 @@
         const id = p.direccion_id ? (S.clientes.has(p.direccion_id)?p.direccion_id:null) : p.cliente_id && S.clientes.has(p.cliente_id) ? p.cliente_id : porNombre.get(normal(p.cliente));
         if(!id)continue;
         S.pedidosMapa.set(id,(S.pedidosMapa.get(id)||0)+1);
-        if(p.estado==='Pendiente'&&!enReparto.has(p.id))continue;
+        if(S.enReparto&&p.estado==='Pendiente'&&!enReparto.has(p.id))continue;
         if(enReparto.has(p.id))S.candidatos.add(id);
         const m = p.estado === 'Despachado' ? S.entregados : S.pendientes;m.set(id, (m.get(id) || 0) + 1);
       }
@@ -879,7 +879,7 @@
   function mapaDePedidos(box, tocar) {
     const m=mapaBase(box), marcas=L.layerGroup().addTo(m), deposito=[DEPOSITO.latitud,DEPOSITO.longitud];
     marcarDeposito(m);
-    let limites='', claveRuta='', linea, tiempo, controlador, puntos=[], cerrado=false;
+    let ultimaVista='',limites='', claveRuta='', linea, tiempo, controlador, puntos=[], cerrado=false;
     const ajustar=()=>{m.invalidateSize();m.fitBounds(puntos.length?[deposito,...puntos]:VISTA,{paddingTopLeft:[42,66],paddingBottomRight:[48,Math.min(98,Math.max(60,box.clientHeight*.21))],maxZoom:15,animate:false})};
     // La lista de paradas ocupa parte del mapa cuando cambia la selección.
     const obs=new ResizeObserver(()=>{
@@ -890,7 +890,7 @@
     const leyenda=L.control({position:'bottomleft'});
     leyenda.onAdd=()=>{
       const el=L.DomUtil.create('div','rm-leyenda');
-      el.innerHTML='<span><i class="rm-ley rm-ley-pendiente"></i>En reparto</span><span><i class="rm-ley rm-ley-orden">1</i>En ruta</span><span><i class="rm-ley rm-ley-deposito">'+icono('house')+'</i>Depósito</span>';
+      el.innerHTML='<span><i class="rm-ley rm-ley-pendiente"></i>Con pedido</span><span><i class="rm-ley rm-ley-orden">1</i>En ruta</span><span><i class="rm-ley rm-ley-deposito">'+icono('house')+'</i>Depósito</span>';
       L.DomEvent.disableClickPropagation(el);return el;
     };
     leyenda.addTo(m);
@@ -954,6 +954,9 @@
     m.on('zoomend moveend resize',despejar);
     function dibujarPedidos(pedidos,seleccion,ajuste=false) {
       if(cerrado)return;
+      const vista=JSON.stringify([seleccion,pedidos.map(p=>[p.pedido,p.geo,p.cliente,p.direccion])]);
+      if(!ajuste&&vista===ultimaVista)return;
+      ultimaVista=vista;
       anclas=[];guias.clearLayers();marcas.clearLayers();
       const grupos=new Map(),coordenadas=new Map();
       for(const p of pedidos){
