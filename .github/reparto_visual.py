@@ -141,7 +141,7 @@ async function runQA(){
  else if(screenQA.startsWith('otros')){
  await click('.rt-mas>summary');await delay(500);
  const panel=by('.rt-grupos'),ult=panel.querySelectorAll('article')[22];
- test(Math.abs(panel.getBoundingClientRect().bottom-by('#vj-turnos').getBoundingClientRect().bottom)<4,'usa toda la altura');
+ test(Math.abs(panel.getBoundingClientRect().bottom-by('#vj-turnos').getBoundingClientRect().bottom)<4,'usa toda la altura '+dims(panel)+' | '+dims(by('#vj-turnos')));
  test(getComputedStyle(panel.querySelector('article')).backgroundColor===getComputedStyle(by('.rt-col article')).backgroundColor,'tarjetas iguales');
  panel.scrollTo({top:panel.scrollHeight,behavior:'instant'});test(ult.getBoundingClientRect().bottom<=panel.getBoundingClientRect().bottom+1,'última tarjeta completa');
  panel.scrollTo({top:0,behavior:'instant'});test(true,'fin');return

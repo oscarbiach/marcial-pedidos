@@ -1030,5 +1030,5 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #vj .rt-grupos .rt-lista{overflow:visible}
 @media(prefers-reduced-motion:no-preference){
  #vj .rt-mas[open] .rt-grupos{scroll-behavior:smooth;animation:rt-desplegar .42s cubic-bezier(.2,.75,.24,1)}
- @keyframes rt-desplegar{from{clip-path:inset(0 0 100%);opacity:.5;transform:translateY(-8px)}to{clip-path:inset(0);opacity:1;transform:none}}
+ @keyframes rt-desplegar{from{clip-path:inset(0 0 100%);opacity:.5}to{clip-path:inset(0);opacity:1}}
 }
