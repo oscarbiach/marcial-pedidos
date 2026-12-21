@@ -942,7 +942,8 @@ test('Precios en pantalla completa conserva la edición de bonificaciones',async
  const p=await abrir(browser,setup(),'Oscar',{width:1360,height:768});
  await p.evaluate(()=>{sb.auth.getSession=async()=>({data:{session:{access_token:'test',user:{id:'oscar'}}}});});
  await p.route('https://script.google.com/**',r=>r.fulfill({json:{ok:true,datos:{productos:Array.from({length:16},(_,i)=>({identidad:{codigo:'P'+i,nombre:'Queso '+i,rubro:'Lácteos'},base:true,medida:'kg',version:'v'+i,precios:{costo:800,margen:20,venta:1000},bloqueados:{}})),origen:'1'}}}));
- await p.locator('#pcNav [data-tab=tarifas]').click();
+ await p.evaluate(()=>goTab('inicio'));
+ await p.locator('[data-inicio=tarifas]').click();
  await expect(p.locator('#adm-precios')).toBeVisible();
  await expect(p.locator('#adminPanel')).toBeHidden();
  await expect(p.locator('#pe-list')).toContainText('Queso 0');
@@ -1031,4 +1032,86 @@ test('Precios por usuario habilita costos de solo lectura y permite revocar edic
  reglas['precios.editar']=false;await p.evaluate(()=>PuestosMarcial.actualizar());
  await expect(costo).toBeDisabled();
  expect(p.errors).toEqual([]);await p.close();
+});
+
+test('Inicio Marcial · operación diaria, navegación y permisos en PC y teléfono',async({browser})=>{
+ const s=setup(),original=s.request,reglas={'menu.mapa':false,'menu.stock':false};
+ s.request=q=>q.name==='marcial_mi_puesto'?{data:reglas}:original(q);
+ const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
+ await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab(InicioMarcial.inicial(state.who))});
+ const inicio=p.locator('#tab-inicio');
+ await expect(inicio.locator('h1')).toHaveText('Operación diaria');
+ await expect(inicio.locator('[data-inicio=pedidos]')).toBeVisible();
+ await expect(inicio.locator('[data-inicio=mapa],[data-inicio=stock]')).toHaveCount(0);
+ await p.locator('#installBar').evaluate(b=>b.classList.remove('show'));
+ await p.screenshot({path:'../inicio-pc.png'});
+ await inicio.locator('[data-inicio=pedidos]').click();
+ await expect(p.locator('#tab-pedidos')).toBeVisible();
+ await p.locator('#inicio-btn').click();
+ for(const width of [1920,1024,390]){
+  await p.setViewportSize({width,height:844});
+  await expect(inicio.locator('[data-inicio=cargar]')).toBeVisible();
+  expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
+ await p.screenshot({path:'../inicio-movil.png'});
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+test('Equipo Marcial · directorio, alta, confirmación de baja y puesto ocupado',async({browser})=>{
+ const s=setup(),base=s.request;
+ const modelo={version:1,catalogo:{'menu.pedidos':'Pedidos'},detalle:{},requisitos:{},puestos:[{id:'r',nombre:'Ventas',reglas:{}},{id:'s',nombre:'Libre',reglas:{}}],
+ usuarios:[{id:'a',nombre:'Oscar',puesto:'r',excepciones:{},admin:true}]};
+ s.request=q=>q.name==='marcial_mi_puesto'?{data:{'puestos.administrar':true}}:q.name==='marcial_panel_puestos'?{data:modelo}:q.name==='equipo_directorio'?{data:modelo.usuarios.map(u=>({nombre:u.nombre,nueva:u.id!=='a'}))}:base(q);
+ const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
+ await p.evaluate(()=>{sb.auth.getSession=async()=>({data:{session:{access_token:'simulado'}}})});
+ await p.route('**/functions/v1/equipo-marcial',r=>{
+  const b=r.request().postDataJSON();
+  expect(b.confirmacion).toBe(b.nombre);
+  if(b.accion==='alta')modelo.usuarios.push({id:'b',nombre:b.nombre,puesto:b.puesto,excepciones:{}});
+  else if(b.accion==='usuario')modelo.usuarios=modelo.usuarios.filter(u=>u.id!==b.id);
+  else modelo.puestos=modelo.puestos.filter(t=>t.id!==b.id);
+  modelo.version++;
+  return r.fulfill({json:{ok:true}});
+ });
+ p.on('dialog',d=>d.accept());
+ await p.locator('#adminBtn').click();await p.locator('#adm-tab-puestos').click();
+ const box=p.locator('#adm-puestos'),dlg=p.locator('#eq-dialog');
+ await box.getByText('Eliminar puesto',{exact:true}).click();
+ await expect(dlg).toContainText('Reasigná');await dlg.getByText('Volver').click();
+ await box.getByLabel('Puesto',{exact:true}).selectOption('s');
+ await box.getByText('Eliminar puesto',{exact:true}).click();
+ await dlg.locator('input').fill('Libre');await dlg.getByText('Eliminar',{exact:true}).click();
+ await expect(box.getByLabel('Puesto',{exact:true}).locator('option')).toHaveCount(1);
+ await box.locator('.per-segmento button').last().click();
+ await box.getByText('Nuevo usuario',{exact:true}).click();
+ await dlg.getByLabel('Nombre de ingreso').fill('Prueba temporal');
+ await dlg.locator('select').selectOption('r');
+ for(const campo of await dlg.locator('input[type=password]').all())await campo.fill('123456');
+ await dlg.getByText('Crear usuario',{exact:true}).click();
+ await expect(box.getByLabel('Usuario',{exact:true})).toHaveValue('b');
+ await expect(p.locator('#whoPick [data-nuevo]')).toHaveText('Prueba temporal');
+ await box.getByText('Eliminar usuario',{exact:true}).click();
+ await dlg.locator('input').fill('Prueba temporal');await dlg.getByText('Eliminar',{exact:true}).click();
+ await expect(box.getByLabel('Usuario',{exact:true})).toHaveValue('a');
+ await expect(p.locator('#whoPick [data-nuevo]')).toHaveCount(0);
+ expect(p.errors).toEqual([]);await p.close();
+});
+
+test('Inicio Marcial · ingreso con PIN de una cuenta nueva y reingreso con sesión',async({browser})=>{
+ const s=setup(),p=await browser.newPage({viewport:{width:1360,height:768},serviceWorkers:'block'});
+ await p.exposeFunction('__db',q=>q.name==='equipo_directorio'?{data:[{nombre:'Prueba temporal',nueva:true}]}:q.name==='marcial_mi_puesto'?{data:{'menu.reparto':false,'menu.cargar':false}}:s.request(q));
+ const cliente=mockClient.replace('getSession:async()=>({data:{session:null}})','getSession:async()=>({data:{session:localStorage.getItem("demo")?{user:{id:"test"}}:null}}),setSession:async()=>{localStorage.setItem("demo","1");return {error:null}}');
+ await p.route('**/vendor/supabase-2.45.4.min.js',r=>r.fulfill({body:cliente,contentType:'text/javascript'}));
+ await p.route('https://**/*',r=>r.abort());
+ await p.route('**/functions/v1/equipo-marcial',r=>r.fulfill({json:{quien:'Prueba temporal',access_token:'simulado',refresh_token:'simulado'}}));
+ await p.goto('http://127.0.0.1:4173');
+ await p.locator('#whoPick [data-nuevo]').click();
+ await expect(p.locator('#pinInput')).toHaveAttribute('maxlength','6');
+ await p.locator('#pinInput').fill('123456');await p.locator('#pinBtn').click();
+ await expect(p.locator('#tab-inicio')).toBeVisible();
+ await expect(p.locator('[data-inicio=pedidos]')).toBeVisible();
+ await expect(p.locator('[data-inicio=cargar],[data-inicio=reparto]')).toHaveCount(0);
+ await p.reload();
+ await expect(p.locator('#tab-inicio')).toBeVisible();
+ await p.close();
 });

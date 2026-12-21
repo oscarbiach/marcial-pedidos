@@ -1658,6 +1658,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="administracion-vista.css?v=tar271">
 <link rel="stylesheet" href="pretoma-viva.css?v=2112f">
 <script defer src="pretoma-viva.js?v=2112j"></script>
+<link rel="stylesheet" href="inicio-equipo.css?v=1">
 </head>
 <body>
 
@@ -1711,6 +1712,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <div id="appShell" style="display:none">
   <header>
     <span class="m-marca hdr-marca" role="img" aria-label="Marcial Distribuidora"><img src="marca/logo/logo-horizontal.svg" alt="" width="196" height="36"></span>
+    <button type="button" id="inicio-btn" title="Ir al inicio" aria-label="Ir al inicio"></button>
     <h1 id="appTitle">Cargar Pedido</h1>
     <div id="refreshDot" title="Actualizando…"></div>
     <button type="button" id="tar-mateo" hidden onclick="goTab(Tarifas.permitido()?'tarifas':'whatsapp')">Precios</button>
@@ -1746,6 +1748,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 
   <main>
     <!-- CARGAR PEDIDO (página principal) -->
+    <section id="tab-inicio" class="tab-panel" aria-label="Inicio"></section>
     <div id="tab-cargar" class="tab-panel active">
       <div class="form-card">
         <div class="field">
@@ -2703,14 +2706,15 @@ async function entrarConPin(pin, elegido) {
   if (!VENDEDORES.includes(esperado)) return { ok:false, error:'Elegí un usuario' };
   let resp;
   try {
-    resp = await fetch(esperado === 'PASILLO' ? LOGIN_PASILLO_URL : LOGIN_URL, {
+    const nueva=InicioMarcial.nuevo(esperado);
+    resp = await fetch(nueva?LOGIN_URL.replace(/login$/,'equipo-marcial'):esperado === 'PASILLO' ? LOGIN_PASILLO_URL : LOGIN_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'apikey': SB_ANON,
         'Authorization': 'Bearer ' + SB_ANON
       },
-      body: JSON.stringify({ pin: pin, quien: esperado })
+      body: JSON.stringify(nueva?{accion:'ingresar',nombre:esperado,pin}:{ pin: pin, quien: esperado })
     });
   } catch (e) {
     const err = new Error('No se pudo conectar'); err.transitorio = true; throw err;
@@ -2917,6 +2921,7 @@ function marcarRefrescando(on) {
 window.addEventListener('load', async () => {
   const destino = new URL(location.href);
   const pidePasillo = destino.searchParams.get('usuario') === 'pasillo';
+  const cargarDirectorio=InicioMarcial.directorio();
   if (pidePasillo) {
     destino.searchParams.delete('usuario');
     if (location.protocol !== 'file:') history.replaceState(null, '', destino);
@@ -2938,8 +2943,10 @@ window.addEventListener('load', async () => {
   const perfilCoincide = pasillo || (!pidePasillo && savedWho !== 'PASILLO');
   if (savedWho) localStorage.setItem('dm_ped_who', savedWho);
 
+  await Promise.race([cargarDirectorio,new Promise(resolve=>setTimeout(resolve,3000))]);
   if (sesion && perfilCoincide && VENDEDORES.includes(savedWho)) {
     state.who = savedWho;
+    activeTab=InicioMarcial.inicial(savedWho);
     if (state.who === 'Mateo') activeTab = 'reparto';
     if (pasillo) {
       const anterior = sessionStorage.getItem('marcial.pasillo.pestana');
@@ -2987,7 +2994,7 @@ function pickWho(name) {
   document.getElementById('whoPick').style.display = 'none';
   document.getElementById('whoPin').style.display = 'block';
   const campo = document.getElementById('pinInput');
-  campo.maxLength = name === 'PASILLO' ? 6 : 4;
+  campo.maxLength = name === 'PASILLO'||InicioMarcial.nuevo(name) ? 6 : 4;
   campo.placeholder = '•'.repeat(campo.maxLength);
   campo.value = '';
   document.getElementById('pinError').textContent = '';
@@ -3035,6 +3042,7 @@ async function submitPin() {
   }
 
   state.who = r.quien || pendingWho;
+  activeTab=InicioMarcial.inicial(state.who);
   if (state.who === 'Mateo') activeTab = 'reparto';
   if (state.who === 'PASILLO') activeTab = 'cargar';
   state.pin = 'ok';   // sentinela de "sesión iniciada"
@@ -3048,6 +3056,7 @@ async function submitPin() {
 }
 
 function openWhoModal() {
+  InicioMarcial.directorio();
   showWhoPick();
   document.getElementById('whoModal').classList.add('open');
 }
@@ -3308,7 +3317,7 @@ window.addEventListener('online', () => refrescarSiCorresponde(20000));
 // ═══════════════════════════════════════════════════════════════
 //  TABS
 // ═══════════════════════════════════════════════════════════════
-const TAB_TITLES = { tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Tesorería', pagos:'Tesorería', llegadas:'Llegadas de proveedores' };
+const TAB_TITLES = { inicio:'Inicio', tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Tesorería', pagos:'Tesorería', llegadas:'Llegadas de proveedores' };
 
 function setTab(tab) {
   window.cerrarMenuSecciones?.();
@@ -3319,7 +3328,7 @@ function setTab(tab) {
   if(tab==='bitacora'&&!window.Bitacora?.permitido())tab='pedidos';
   if(tab==='mapa'&&!window.RepartoMapa?.puede())tab='pedidos';
   if(tab==='tarifas'&&!window.Tarifas?.permitido())tab='pedidos';
-  const delegado=tab==='tarifas'||tab==='whatsapp'||['reparto','mapa','llegadas','comprobantes','pagos','notas','stock','bitacora'].includes(tab) && window.PuestosMarcial?.visibleTab(tab)===true;
+  const delegado=tab==='inicio'||tab==='tarifas'||tab==='whatsapp'||['reparto','mapa','llegadas','comprobantes','pagos','notas','stock','bitacora'].includes(tab) && window.PuestosMarcial?.visibleTab(tab)===true;
   if (!delegado && state.who === 'Juan Marcos' && !['cargar','pedidos','whatsapp','clientes','bitacora','stock'].includes(tab)) tab = 'pedidos';
   // Productos ya no es una pestaña: vive en el panel de Administración (admin.js).
   if (tab === 'productos') { if (window.AdminUI && window.GestionUI && GestionUI.admin()) { AdminUI.abrir('productos'); return; } tab = 'pedidos'; }
@@ -3341,6 +3350,7 @@ function setTab(tab) {
   else window.Tarifas?.cerrarConsulta();
   if(activeTab==='comprobantes'&&tab!=='comprobantes')window.Comprobantes?.cerrar();
   activeTab = tab;
+  document.body.classList.toggle('en-inicio',tab==='inicio');
   document.body.classList.toggle('tarifas-ancho',tab==='tarifas');
   if (window.RepartoVivo) RepartoVivo.navegacion();
   document.body.classList.toggle('reparto-vivo', tab === 'reparto' && !!window.RepartoVivo && RepartoVivo.activo());
@@ -3385,6 +3395,7 @@ function setTab(tab) {
   if(tab==='bitacora')Bitacora.abrir();
   if(tab==='llegadas')CalendarioProveedores.abrir();
   if(tab==='pagos')ProveedoresPagos.abrir();
+  if(tab==='inicio')InicioMarcial.actualizar();
   if(tab==='tarifas'){
     window.Tarifas.abrir();
     if(consultar)window.Tarifas.consultar();
@@ -6607,7 +6618,7 @@ function abrirInstalar() {
 <script src="bonificaciones-cliente.js?v=tar271"></script>
 <script src="precios-editor.js?v=265"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=tar271"></script><script defer src="asistente.js?v=18145"></script>
+<script src="puestos.js?v=equipo1"></script><script defer src="asistente.js?v=18145"></script>
 <script src="admin.js?v=tar271"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=3143166"></script>
@@ -6624,5 +6635,6 @@ function abrirInstalar() {
 <script src="reparto-vivo.js?v=211226b"></script>
 <script src="navegacion.js?v=tesoreria1"></script>
 <script src="camara-entrada.js?v=244"></script>
+<script src="inicio-equipo.js?v=1"></script>
 </body>
 </html>

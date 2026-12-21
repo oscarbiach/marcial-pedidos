@@ -252,6 +252,10 @@ function aplicarControles(){
     if(!id)return;
     try{
       const nuevas=await rpc('marcial_mi_puesto');
+      if(numero===carga&&state.who===id&&nuevas?._baja){
+        await volverALogin_('Esta cuenta fue dada de baja.');
+        location.reload();return false;
+      }
       if(numero===carga && state.pin && state.who===id && nuevas && !Array.isArray(nuevas) && typeof nuevas==='object' && (JSON.stringify(reglas)!==JSON.stringify(nuevas)))aplicar(nuevas);return !!(numero===carga && state.pin && state.who===id && nuevas && !Array.isArray(nuevas) && typeof nuevas==='object');
     }catch{ /* Conservar las restricciones vigentes si se corta la conexión. */ }
   }
@@ -331,6 +335,73 @@ function aplicarControles(){
       document.body.append(dlg);dlg.showModal();cancelar.focus();
     });
   }
+  function gestionarEquipo(accionEquipo,ficha,miembros){
+    const alta=accionEquipo==='alta',persona=accionEquipo==='usuario';
+    const dlg=el('dialog',null);dlg.id='eq-dialog';dlg.setAttribute('aria-labelledby','eq-titulo');
+    const form=el('form',null),titulo=el('h2',alta?'Nuevo usuario':persona?'Eliminar usuario':'Eliminar puesto');
+    titulo.id='eq-titulo';form.append(titulo);
+    const problema=alta?'':persona
+      ?ficha.nombre===identidad?'No podés eliminar tu propia cuenta.':''
+      :miembros.length?'Reasigná primero a '+miembros.map(u=>u.nombre).join(', ')+'.':'';
+    const aviso=el('p',problema||(alta?'La cuenta recibirá los permisos del puesto. Usá un PIN exclusivo de seis números.':
+      persona?'Se bloqueará el ingreso de '+ficha.nombre+'. Sus pedidos y registros seguirán disponibles.':
+      'Se eliminará el puesto «'+ficha.nombre+'». Esta acción es permanente.'));
+    form.append(aviso);
+    const campo=(label,input)=>{const l=el('label',label);l.append(input);form.append(l);return input;};
+    let nombre,rol,pin,repetir;
+    if(alta){
+      nombre=campo('Nombre de ingreso',el('input',null,{required:true,autocomplete:'off',maxLength:40,minLength:2}));
+      rol=campo('Puesto',selector([['','Elegí un puesto'],...datos.puestos.map(p=>[p.id,p.nombre])],'',()=>{}));rol.required=true;
+      const secreto=()=>el('input',null,{type:'password',inputMode:'numeric',required:true,pattern:'[0-9]{6}',maxLength:6,autocomplete:'new-password'});
+      pin=campo('PIN de 6 números',secreto());repetir=campo('Repetir PIN',secreto());
+    }else if(!problema){
+      nombre=campo('Escribí «'+ficha.nombre+'» para confirmar',el('input',null,{required:true,autocomplete:'off'}));
+    }
+    const error=el('div','');error.setAttribute('role','alert');
+    const pie=el('footer',null),cancelar=accion(problema?'Volver':'Cancelar',()=>dlg.close());
+    cancelar.className='adm-btn';
+    const aceptar=el('button',alta?'Crear usuario':'Eliminar',{type:'submit',className:'adm-btn '+(alta?'primario':'eq-rojo')});
+    pie.append(cancelar);if(!problema)pie.append(aceptar);
+    form.append(error,pie);dlg.append(form);
+    const autor=identidad,version=datos.version;
+    let enviando=false;
+    dlg.oncancel=e=>{if(enviando)e.preventDefault()};
+    dlg.onclose=()=>dlg.remove();
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(problema||enviando||autor!==identidad||!window.PuestosMarcial.permitido())return;
+      const texto=nombre.value.trim();
+      if(alta&&pin.value!==repetir.value){error.textContent='Los PIN no coinciden.';return;}
+      if(!alta&&texto!==ficha.nombre){error.textContent='El nombre no coincide.';return;}
+      if(!confirm(alta?'¿Crear la cuenta de '+texto+' con el puesto '+rol.selectedOptions[0].textContent+'?':'¿Confirmás la eliminación de '+texto+'?'))return;
+      enviando=true;form.inert=true;aceptar.textContent='Guardando…';
+      try{
+        const {data}=await sb.auth.getSession();
+        if(!data.session||autor!==identidad)throw Error('Volvé a iniciar sesión.');
+        const r=await fetch(LOGIN_URL.replace(/login$/,'equipo-marcial'),{
+          method:'POST',headers:{apikey:SB_ANON,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},
+          body:JSON.stringify({accion:accionEquipo,version,nombre:texto,confirmacion:texto,id:alta?undefined:ficha.id,puesto:rol?.value,pin:pin?.value})
+        });
+        const resp=await r.json();
+        if(!resp.ok)throw Error(resp.error||'No se pudo guardar. Actualizá el panel.');
+        dlg.close();
+        await InicioMarcial.directorio();
+        if(identidad!==autor||panel.hidden)return;
+        const actualizado=await rpc('marcial_panel_puestos');
+        if(identidad!==autor||panel.hidden)return;
+        datos=actualizado;
+        elegido=(modo==='usuario'?datos.usuarios.find(u=>u.nombre===(alta?texto:identidad))||datos.usuarios[0]:datos.puestos[0]).id;
+        pintar();
+        const avisoPanel=panel.querySelector('.per-aviso');
+        if(avisoPanel)avisoPanel.textContent=resp.aviso||(alta?'Usuario creado.':persona?'Usuario dado de baja.':'Puesto eliminado.');
+      }catch(err){
+        if(dlg.open)error.textContent=err.message;else mostrarError(Error('Cambio registrado. Volvé a abrir Permisos para actualizar.'));
+      }finally{
+        enviando=false;form.inert=false;aceptar.textContent=alta?'Crear usuario':'Eliminar';
+      }
+    };
+    panel.append(dlg);dlg.showModal();(alta?nombre:cancelar).focus();
+  }
   function pintar(copia){
     const persona=modo==='usuario',filas=persona?datos.usuarios:datos.puestos;
     const ficha=filas.find(x=>x.id===elegido);
@@ -362,6 +433,14 @@ function aplicarControles(){
     if(!persona&&!soloLectura){
       if(ficha)barra.append(accion('Duplicar',navegar(()=>{elegido=null;pintar(ficha)})));
       barra.append(accion('Nuevo puesto',navegar(()=>{elegido=null;pintar()})));
+    }
+    if(!soloLectura){
+      const gestionar=(texto,tipo,clase)=>{
+        const b=accion(texto,()=>{if(!ocupado&&(!modificado()||!descartar||descartar()))gestionarEquipo(tipo,ficha,miembros);});
+        b.className=clase;barra.append(b);
+      };
+      if(persona)gestionar('Nuevo usuario','alta','eq-alta');
+      if(ficha)gestionar(persona?'Eliminar usuario':'Eliminar puesto',modo,'eq-baja');
     }
     cab.append(segmento,barra);
     const form=el('form',null),info=el('div',null,{className:'per-info'}),resumen=el('div',null);
