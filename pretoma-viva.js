@@ -231,17 +231,30 @@ const wipe=document.createElement('button')
 wipe.type='button';wipe.className='ptr-clear';wipe.textContent='LIMPIAR'
 wipe.title='Vaciar el formulario sin eliminar la pretoma'
 form.querySelector('.field').append(wipe)
-const link=document.createElement('button')
-link.className='ptr-clear ptr-link';link.textContent='Vincular WhatsApp';link.type='button';link.hidden=true
-wipe.after(link)
-let dialog,accessUser
-function checkAccess(){
- if(accessUser===state.who||window.PuestosMarcial?.permite('whatsapp.vincular')===false)return
- const who=accessUser=state.who
- api('pt_agenda',{p_buscar:''}).then(r=>{if(visible()&&who===state.who)link.hidden=!Array.isArray(r);else accessUser=null}).catch(()=>{accessUser=null;link.hidden=true})
+let dialog
+const panel=$('adminPanel'),clientes=$('adm-clientes')
+const agendaVisible=()=>state.pin==='ok'&&panel.classList.contains('open')&&!clientes.hidden&&window.PuestosMarcial?.permite('whatsapp.vincular')!==false
+async function mountAgenda(){
+ const bar=clientes.querySelector('.adm-barra')
+ if(!agendaVisible()){dialog?.close();return}
+ if(!bar||bar.querySelector('.ptr-link-admin'))return
+ const link=document.createElement('button'),user=state.who
+ link.type='button';link.className='adm-btn ptr-link-admin';link.textContent='Vincular WhatsApp';link.hidden=true
+ bar.append(link)
+ try{
+  const rows=await api('pt_agenda',{p_buscar:''})
+  if(user!==state.who||!Array.isArray(rows)){link.remove();return}
+  link.hidden=false
+  link.onclick=()=>{if(user===state.who&&agendaVisible()&&!dialog)openAgenda()}
+ }catch{link.remove()}
 }
-link.onclick=()=>{
- if(!visible()||busy||writing||link.hidden||dialog)return
+if(panel&&clientes){
+ const observer=new MutationObserver(mountAgenda)
+ observer.observe(panel,{attributes:true,attributeFilter:['class']})
+ observer.observe(clientes,{childList:true,attributes:true,attributeFilter:['hidden']})
+ mountAgenda()
+}
+function openAgenda(){
  if(chosen){toast('Guardá o limpiá la carga antes de vincular.');return}
  const d=dialog=document.createElement('dialog'),who=state.who
  d.className='ptr-agenda';d.setAttribute('aria-label','Vincular WhatsApp')
@@ -249,7 +262,7 @@ link.onclick=()=>{
  document.body.append(d)
  const [chat,cli]=d.querySelectorAll('input'),[close,save]=d.querySelectorAll('button'),result=d.querySelector('section'),msg=d.querySelector('p')
  let selected,timer,seq=0,saving=false
- const current=()=>d.open&&visible()&&who===state.who
+ const current=()=>d.open&&agendaVisible()&&who===state.who
  d.querySelector('datalist').innerHTML=state.clientes.map(c=>'<option value="'+esc(c.n)+'"></option>').join('')
  close.onclick=()=>d.close()
  d.onclose=()=>{clearTimeout(timer);d.remove();if(dialog===d)dialog=null}
@@ -291,7 +304,7 @@ link.onclick=()=>{
    saving=false;cli.disabled=chat.disabled=save.disabled=false
   }
  }
- d.showModal()
+ d.isCurrent=current;d.showModal()
 }
 let waveLayer=null
 wipe.onclick=()=>{
@@ -499,11 +512,12 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&chosen&&!writing&&visible()&&!document.querySelector('dialog[open],.ac-list.open')&&confirm('¿Devolver el pedido a pendientes y quitar los cambios sin guardar?'))resetCargarForm()
 })
 function clear(){
- dialog?.close();link.hidden=true;accessUser=null;cancel();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
+ if(state.pin!=='ok'||!agendaVisible())dialog?.close();cancel();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
 }
 async function refresh(){
+ if(dialog&&!dialog.isCurrent())dialog.close()
  if(state.pin!=='ok'||owner&&owner!==state.who){clear();return}
- if(!visible()){dialog?.close();cancel();if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
+ if(!visible()){cancel();if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
  if(loading||writing||busy||drag)return
  if(cards.some(x=>x.vence<=Date.now()&&x.id!==chosen?.id)){cards=cards.filter(x=>x.vence>Date.now()||x.id===chosen?.id);mark='';draw()}
  const now=epoch,user=state.who
@@ -515,7 +529,7 @@ async function refresh(){
   }
   const data=await api('pt_bandeja')
   if(now!==epoch||user!==state.who||busy||drag||!visible())return
-  owner=user;checkAccess()
+  owner=user
   const k=JSON.stringify(data)
   if(k!==mark){cards=Array.isArray(data)?data.filter(x=>x.lineas?.some(l=>l.producto)):[];if(chosen&&!cards.some(x=>x.id===chosen.id))cards.unshift(chosen);mark=k;draw()}
   else run()
