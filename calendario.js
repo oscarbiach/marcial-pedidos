@@ -22,7 +22,7 @@ const CalendarioPedidos=(()=>{
  let ultimoUsuario, toque;
  // Igualar sólo los inicios. Leemos todas las posiciones antes de escribir,
  // descontando el espacio anterior para que cada ajuste sea independiente.
- let observadorFilas;
+ let observadorFilas,cambiosTarjetas;
  const aire=new WeakMap();
  function alinearFilas(){
   const grilla=$('pedidosList')?.querySelector('.cal-grilla');
@@ -57,9 +57,13 @@ const CalendarioPedidos=(()=>{
   }
  }
  function observarFilas(raiz){
-  observadorFilas?.disconnect();
+  observadorFilas?.disconnect();cambiosTarjetas?.disconnect();
   if(movil.matches)return;
   alinearFilas();
+  // Los cambios de productos y estilos se agrupan en una sola lectura antes
+  // del siguiente cuadro. No observar las envolturas donde se escribe el espacio.
+  cambiosTarjetas??=new MutationObserver(alinearFilas);
+  raiz.querySelectorAll('.cal-pedido > *').forEach(el=>cambiosTarjetas.observe(el,{childList:true,subtree:true,characterData:true,attributeFilter:['style','open']}));
   if(!window.ResizeObserver)return;
   observadorFilas??=new ResizeObserver(alinearFilas);
   raiz.querySelectorAll('.cal-pedido > *,h4[data-pliegue],.cal-dia-cab').forEach(el=>observadorFilas.observe(el,{box:"border-box"}))
