@@ -128,6 +128,8 @@ const mo=new MutationObserver(resize);mo.observe(tab,{childList:true,attributes:
 window.addEventListener('resize',resize)
 window.addEventListener('pointermove',e=>{if(!ring.hidden&&e.pointerType==='mouse')pointer={x:e.clientX,y:e.clientY}},{passive:true})
 document.addEventListener('pointerleave',()=>pointer=null)
+const moving=new Map()
+let moveVersion=0,redrawAfterPreview=false
 function draw(){
  if(trash&&!cards.some(x=>x.papelera))trash=false
  const list=cards.filter(x=>!!x.papelera===trash)
@@ -138,9 +140,10 @@ function draw(){
  const batch=list
  const scroll=[...rail.children].map(el=>el.scrollTop)
   rail.innerHTML=batch.map(x=>{
-  const tag=trash?(x.conciliado?'Ya cargado · Restaurar':'Restaurar'):x.id===chosen?.id?'En carga':x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':x.lineas.some(l=>match(x,l).review)?'Revisar':'Identificado'
-  const brief=(x.lineas||[]).filter(l=>l.producto).map(l=>[l.cantidad,l.unidad,match(x,l).prod].filter(Boolean).join(' ')).join(' · ')||'Revisar productos'
-  return '<button type="button" class="ptr-card" '+(x.ocupado?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
+  const rows=x.lineas.map(l=>match(x,l))
+  const tag=moving.has(x.id)?'Actualizando…':trash?(x.conciliado?'Ya cargado · Restaurar':'Restaurar'):x.id===chosen?.id?'En carga':x.ocupado?'En uso':x.coincide?'Posible duplicado':x.sinCliente?'Asignar cliente':rows.some(r=>r.review)?'Revisar':'Identificado'
+  const brief=x.lineas.map((l,i)=>l.producto?[l.cantidad,l.unidad,rows[i].prod].filter(Boolean).join(' '):'').filter(Boolean).join(' · ')||'Revisar productos'
+  return '<button type="button" class="ptr-card" '+(x.ocupado||moving.has(x.id)?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
  }).join('')
  svg.innerHTML='<line/><circle r="2.3"/>'.repeat(batch.length)
  ;[...rail.children].forEach((btn,i)=>bindCard(btn,batch[i]))
@@ -153,6 +156,16 @@ function clean(){
 }
 const key=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()
 const tokens=s=>key(s).replace(/(\d+)\s+cm\b/g,'$1cm').replace(/\b(fetas|feta)\b/g,'feta').replace(/\ben\b/g,' ').replace(/\b(muzzas?|muzas?|mozzas?|muzzarellas?|muzzarelas?|mozzarellas?|musarelas?)\b/g,'mozzarella').replace(/\bcuadrad[ao]s?\b/g,'plancha').replace(/\bsalamines\b/g,'salamin').replace(/\bqueso (para )?fetear\b/g,'tybo').replace(/\b(queso|de|del|para|las|los|la|el|x|cajas?|bolsas?|unidades|unidad)\b/g,' ').replace(/\b(panes|papas|tybos|barras|hormas|hamburguesas)\b/g,w=>w==='panes'?'pan':w.slice(0,-1)).split(/\s+/).filter(Boolean)
+const productWords=new WeakMap()
+function indexedProduct(p){
+ let row=productWords.get(p)
+ if(!row||row.name!==p.n){
+  const words=tokens(p.n)
+  row={name:p.n,normalized:key(p.n),words,xl:['pan','xl','liso','kalis'].every(w=>words.includes(w))}
+  productWords.set(p,row)
+ }
+ return row
+}
 function match(x,l){
  const raw=l.literal||l.producto||'',ctx=x.sinCliente?{}:x.contexto||{},hist=ctx.hist||{}
  const learned=ctx.apr?.[raw]||Object.entries(ctx.apr||{}).find(([a])=>key(a)===key(raw))?.[1],parts=tokens(raw)
@@ -164,11 +177,10 @@ function match(x,l){
    if(nombre&&tokens(alias).join(' ')===concepto)refuerzo.set(nombre,(refuerzo.get(nombre)||0)+Number(n))
   }
  }
+ const normalized=key(raw)
  const choices=(state.products||[]).filter(p=>p.act!==false&&p.n).map(p=>{
-  const exact=key(p.n)===key(raw),has=learned===p.n
-  const t=tokens(p.n)
-  if(parts.includes('pan')&&t.includes('pan')&&t.includes('xl')&&t.includes('liso')&&t.includes('kalis'))t.push('12cm')
-  if(!has&&!exact&&(!parts.length||!parts.every(w=>t.includes(w))))return null
+  const idx=indexedProduct(p),exact=idx.normalized===normalized,has=learned===p.n
+  if(!has&&!exact&&(!parts.length||!parts.every(w=>idx.words.includes(w)||(w==='12cm'&&idx.xl&&parts.includes('pan')))))return null
   return {p,score:(has?1e6:0)+(exact?1e5:0)+Math.min(8,refuerzo.get(p.n)||0)*250+(hist[p.n]||0)*100+(!x.sinCliente&&l.sugerencia?.producto===p.n?10:0)}
  }).filter(Boolean).sort((a,b)=>b.score-a.score||a.p.n.localeCompare(b.p.n,'es'))
  const winner=choices[0]
@@ -334,7 +346,7 @@ function inspectOrder(x,btn){
  let ending=false,linking=false
  function finish(){
   if(preview!==finish)return
-  preview=null;btn.style.visibility='';d.close();d.remove();run()
+  preview=null;btn.style.visibility='';d.close();d.remove();if(redrawAfterPreview){redrawAfterPreview=false;draw()}run()
  }
  preview=finish;document.body.append(d);d.showModal()
  const end=sheet.getBoundingClientRect()
@@ -410,18 +422,39 @@ function bindCard(btn,x){
  btn.onclick=()=>{if(!busy&&!writing&&visible()){if(trash)discard(x,true);else inspectOrder(x,btn)}}
 }
 async function discard(x,restore){
- if(!visible()||busy||writing)return
+ if(!visible()||busy||writing||moving.has(x.id)||!cards.includes(x))return
  const active=chosen?.id===x.id
  if(active&&!confirm('¿Enviar a la papelera y quitar del formulario? Se perderán los cambios sin guardar.'))return
- busy=true
+ if(active)settle()
+ const before=active?firmaPedido():null,who=state.who,oldTrash=trash
+ const op={papelera:x.papelera,conciliado:x.conciliado}
+ moving.set(x.id,op);moveVersion++
+ x.papelera=!restore
+ if(restore){x.conciliado=false;trash=false}
+ draw()
+ let failed=false
  try{
   await action(x,restore?'restaurar':'descartar')
-  if(active&&chosen?.id===x.id){chosen=null;resetCargarForm()}
-  x.papelera=!restore
-  if(restore)trash=false
-  draw()
- }catch{toast('No se pudo mover. Revisá permisos o si está en uso.')}
- finally{busy=false;run();refresh()}
+ }catch{
+  failed=true
+ }
+ if(moving.get(x.id)!==op)return
+ moving.delete(x.id);moveVersion++;mark=''
+ if(who!==state.who)return
+ if(failed){
+  Object.assign(x,op)
+  if(restore&&!preview)trash=oldTrash
+  toast('No se pudo mover la pretoma. Revisá la conexión o los permisos.')
+ }else if(active&&chosen?.id===x.id){
+  chosen=null
+  if(firmaPedido()===before)resetCargarForm()
+  else toast('Se conservan tus cambios como pedido manual.')
+ }
+ if(failed||!!x.papelera===trash){
+  if(preview)redrawAfterPreview=true
+  else draw()
+ }
+ run()
 }
 async function absorb(){
  if(!form.animate)return
@@ -557,6 +590,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&chosen&&!writing&&visible()&&!document.querySelector('dialog[open],.ac-list.open')&&confirm('¿Devolver el pedido a pendientes y quitar los cambios sin guardar?'))resetCargarForm()
 })
 function clear(){
+ moving.clear();moveVersion++
  preview?.()
  if(state.pin!=='ok'||!agendaVisible())dialog?.close();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
 }
@@ -566,8 +600,8 @@ async function refresh(){
  if(state.pin!=='ok'||owner&&owner!==state.who){clear();return}
  if(!visible()){if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
  if(loading||writing||busy)return
- if(!preview&&cards.some(x=>x.vence<=Date.now()&&x.id!==chosen?.id)){cards=cards.filter(x=>x.vence>Date.now()||x.id===chosen?.id);mark='';draw()}
- const now=epoch,user=state.who
+ if(!preview&&!moving.size&&cards.some(x=>x.vence<=Date.now()&&x.id!==chosen?.id)){cards=cards.filter(x=>x.vence>Date.now()||x.id===chosen?.id);mark='';draw()}
+ const now=epoch,user=state.who,version=moveVersion
  loading=true
  try{
   if(chosen?.token&&chosen.renew<=Date.now()&&chosen.vence>Date.now()){
@@ -575,10 +609,22 @@ async function refresh(){
    await action(chosen,'renovar',{p_token:chosen.token}).catch(()=>{})
   }
   const data=await api('pt_bandeja')
+  if(version!==moveVersion)return
   if(now!==epoch||user!==state.who||busy||!visible())return
   owner=user
   const k=JSON.stringify(data)
-  if(k!==mark&&!preview){cards=Array.isArray(data)?data.filter(x=>x.lineas?.some(l=>l.producto)):[];if(chosen&&!cards.some(x=>x.id===chosen.id))cards.unshift(chosen);mark=k;draw()}
+  if(k!==mark&&!preview){
+   const next=Array.isArray(data)?data.filter(x=>x.lineas?.some(l=>l.producto)):[]
+   for(const old of cards){
+    if(!moving.has(old.id))continue
+    const i=next.findIndex(c=>c.id===old.id)
+    if(i<0)next.push(old)
+    else next[i]=old
+   }
+   cards=next
+   if(chosen&&!cards.some(x=>x.id===chosen.id))cards.unshift(chosen)
+   mark=k;draw()
+  }
   else run()
  }catch{if(now===epoch&&!busy)run()}
  finally{loading=false}
@@ -590,6 +636,7 @@ window.PretomaViva={
  async reservar(nombre){
   settle();if(writing||busy)return false
   if(!chosen)return null
+  if(moving.has(chosen.id)){toast("Se está moviendo esta pretoma a la papelera.");return false}
   if(!visible()||owner!==state.who||(!chosen.sinCliente&&nombre!==chosen.nombre)||!nombre){toast('Revisá el cliente de la pretoma.');return false}
   writing=true
   const x=chosen,final=firmaPedido()
