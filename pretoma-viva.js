@@ -168,6 +168,23 @@ function indexedProduct(p){
 }
 function match(x,l){
  const raw=l.literal||l.producto||'',ctx=x.sinCliente?{}:x.contexto||{},hist=ctx.hist||{}
+ const bread=key(raw+' '+(l.corte||'')).replace(/(10|12)\s+cm\b/g,'$1cm')
+ if(/\bkalis\b/.test(bread)&&/\b(10|12)cm\b/.test(bread)){
+  const words=bread.split(' '),xl=words.includes('12cm'),gold=words.includes('golden')
+  const simple=words.every(w=>['pan','panes','de','caja','cajas','kalis','liso','lisos','10cm','12cm','xl','clasico','golden','max'].includes(w))
+  const allowed=simple&&!(xl&&words.includes('10cm'))&&!(gold&&words.includes('clasico'))&&!(words.includes('max')&&(xl||words.includes('liso')))&&!(words.includes('xl')&&!xl)
+  const variant=gold?'Golden':'Clasico'
+  const names=xl?['Pan Liso XL '+variant+' - Kalis']:['Pan Liso '+variant+' - Kalis','Pan Max '+variant+' - Kalis']
+  const opts=allowed?(state.products||[]).filter(p=>p.act!==false&&names.includes(p.n)):[]
+  const specified=words.includes('max')||words.includes('liso')||words.includes('lisos')
+  const resolved=opts.find(p=>p.n===l.producto&&l.opciones?.length===1&&l.opciones[0]===p.n)
+  const picked=(!specified&&!xl&&resolved)||opts.find(p=>xl||words.includes('max')&&p.n.startsWith('Pan Max ')||(words.includes('liso')||words.includes('lisos'))&&p.n.startsWith('Pan Liso '))
+   ||!specified&&opts.find(p=>p.n===ctx.apr?.[bread])
+   ||!specified&&opts.find(p=>hist[p.n]>=3&&hist[p.n]*10>=opts.reduce((s,v)=>s+Number(hist[v.n]||0),0)*7)
+  const qty=Number(l.cantidad)>0?Number(l.cantidad):''
+  const label=allowed&&!specified&&!words.includes('clasico')?'Kalis '+(gold?'Golden ':'')+(xl?'12':'10')+' cm':[raw,l.corte].filter(Boolean).join(' ')
+  return {prod:picked?.n||label,qty,unidades:picked&&medidasDe(picked).includes(l.unidad)?l.unidad:'',review:!qty||!picked}
+ }
  const learned=ctx.apr?.[raw]||Object.entries(ctx.apr||{}).find(([a])=>key(a)===key(raw))?.[1],parts=tokens(raw)
  const refuerzo=new Map()
  if(parts.length&&!learned){
