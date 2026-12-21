@@ -113,7 +113,9 @@ async function runQA(){
  if(screenQA==='ipad-salir'){test(!!by(action('salir')),'salida sin elegir cobro')}
  else if(screenQA==='pc-armar'){
   const pins=()=>document.querySelectorAll('#vj-map .leaflet-marker-icon').length;
-  const n=pins();await click('[data-libre="D"] .rt-pick');await click('[data-libre="C"] .rt-pick');
+  const n=pins();test(!by('[data-libre="D"]')&&!by('[data-libre="C"]'),'hoy separado');
+  const select=by('#vj-dias-grupo');select.value='2026-12-19';select.dispatchEvent(new Event('change',{bubbles:true}));await delay(170);
+  await click('[data-libre="D"] .rt-pick');await click('[data-k="libre"]');await click('[data-libre="C"] .rt-pick');
   test(pins()===n+2,'pines solo al sumar');
   test(by('.vj-fechas').innerText.includes('19/12')&&by('.vj-fechas').innerText.includes('sin fecha'),'fechas a cambiar visibles');
   test(!!by('#vj-map path.leaflet-interactive')||!!by('#vj-map .leaflet-overlay-pane path'),'trayecto');
@@ -139,7 +141,7 @@ async function runQA(){
    await click('dialog '+action('cerrar'));test(cam()?.dataset.i==='A0','volver al mismo producto');
   }
  }else if(screenQA==='pc-pin'){
-  await click(action('ponerPin'));
+  await click('.rt-pick');await click(action('crear'));test(!!by('.vj-sin-pin')&&!calls.length,'no confirma sin pin');await click(action('ponerPin'));
   test(calls.length===1&&calls[0]==='cliente_destino_ubicar','destino alternativo');
   test(!by(action('ponerPin'))&&C.geo[0]===-31.60,'pin en la tarjeta');
   const retiro={retiro:true,id:'QA',cliente:'QA',estado:'Pendiente'};
@@ -148,11 +150,16 @@ async function runQA(){
   PuestosMarcial.accion=k=>k!=='pedido.foto_retiro';
   test(!RetiroExpress.boton(retiro,true),'cámara por permiso');
  }else if(screenQA==='pc-salida'){
-  await click(action('ver'));await click(action('errorSalida'));
+  await click(action('ver'));
+  for(const k of ['preparacion','recorrido','rendicion','calle']){
+   await click(action('etapaPC')+'[data-k="'+k+'"]');
+   test(by('.vj-pc-nav [aria-pressed=true]').dataset.k===k&&by('.vj-pc-nav [aria-current]').dataset.k==='calle'&&!calls.length,'acceso '+k)
+  }
+  await click(action('errorSalida'));
   test(!calls.length,'salida pide confirmar');
   await click(action('confirmarRegresoCarga'));test(!by(action('errorSalida'))&&calls[0]==='deshacerSalida','deshacer salida');
  }else if(screenQA==='pc-elegir'){
-  await click(action('elegirRuta'));const dlg=by('#vj-panel');
+  await click('.rt-pick');await click(action('elegirRuta'));const dlg=by('#vj-panel');
   test(dlg.innerText.includes('09:35')&&dlg.innerText.includes('09:48'),'rutas homónimas');
   const rect=dlg.getBoundingClientRect();
   test(Math.abs(rect.top+rect.height/2-innerHeight/2)<18&&Math.abs(rect.left+rect.width/2-innerWidth/2)<18,'selector centrado '+dims(dlg));
@@ -179,7 +186,7 @@ async function runQA(){
    test(by('#vj-revision').children[1].classList.contains('nueva'),'alta movida al segundo lugar');
    test(document.querySelectorAll('.leaflet-marker-icon').length>=3,'pines de Leaflet');
   }
- }else test(!!by(action('elegirRuta')),'agregar desde la tarjeta');
+ }else test(!by('.rt-ruta')&&!by('.rt-card .sumar-ruta'),'sin franja ni botones repetidos');
  await delay(350);
  if(screenQA==='pc-ruta')test(by('#vj-revision [data-orden]')&&!by(action('arriba'))&&!by(action('abajo')),'paradas arrastrables sin flechas');
  if(screenQA==='pc-ruta'){
@@ -234,27 +241,3 @@ for scene,width,height in [('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc
  if not checks or not all(x[0] for x in checks) or checks[-1][1]!='fin': failed.append(scene)
 if failed: raise SystemExit('Revisar '+str(failed))
 
-
-
-# Comprobar los recursos públicos de Pages por separado. Sin sesiones ni consultas a pedidos.
-import urllib.request,time,concurrent.futures
-def comprobar(path):
-  actual=(root/path).read_bytes()
-  url='https://oscarbiach.github.io/marcial-pedidos/'+(path if path!='index.html' else '')
-  if path not in ('sw.js','index.html'):url+='?v=211226b'
-  for attempt in range(5):
-    try:
-      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Marcial-Pedidos-Release-Check'})
-      with urllib.request.urlopen(req,timeout=12) as response:
-        if response.status==200 and response.read()==actual:
-          print('PAGES_OK',path,flush=True)
-          return True
-    except Exception as e:
-      print('PAGES_RETRY',path,type(e).__name__,flush=True)
-    if attempt<4:time.sleep(6)
-  print('PAGES_DISTINTO',path,flush=True)
-  return False
-if 'dm-viajes-211226b-' in (root/'sw.js').read_text():
-  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-    if not all(list(pool.map(comprobar,["index.html","sw.js","viajes.css","viajes.js","reparto-mapa.js","reparto-vivo.js","direcciones-pedido.js","seguimiento-clientes-ui.js","calendario.js"]))):
-      raise SystemExit('Revisar versión de Pages')
