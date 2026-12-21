@@ -7,7 +7,34 @@ const CalendarioPedidos=(()=>{
  const reducir=matchMedia('(prefers-reduced-motion: reduce)');
  function lunes(d){return sumarDias(d,-((new Date(d+'T12:00:00Z').getUTCDay()+6)%7));}
  function formato(d,op){return new Intl.DateTimeFormat('es-AR',{...op,timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));}
+ // El pliegue es local a cada fecha y turno. Conservarlo durante los refrescos.
+ const plegados=new Set();
+ let ultimoUsuario, toque;
+ function alternar(cab){
+  const clave=cab.dataset.pliegue, cerrar=!plegados.has(clave);
+  if(cerrar)plegados.add(clave);else plegados.delete(clave);
+  cab.setAttribute('aria-expanded',String(!cerrar));
+  cab.parentElement.classList.toggle('cal-plegado',cerrar);
+ }
+ const encabezado=e=>e.target.closest('#pedidosList h4[data-pliegue]');
+ document.addEventListener('dblclick',e=>{
+  const cab=encabezado(e);if(!cab||performance.now()-(cab._dobleTacto??-1000)<550)return;
+  e.preventDefault();alternar(cab)
+ });
+ document.addEventListener('pointerup',e=>{
+  if(e.pointerType!=='touch'||!e.isPrimary)return;
+  const cab=encabezado(e),ahora=performance.now();
+  if(cab&&toque?.cab===cab&&ahora-toque.t<380&&Math.hypot(e.clientX-toque.x,e.clientY-toque.y)<32){
+   toque=null;cab._dobleTacto=ahora;alternar(cab)
+  }else toque=cab?{cab,t:ahora,x:e.clientX,y:e.clientY}:null;
+ });
+ document.addEventListener('keydown',e=>{
+  const cab=encabezado(e);if(!cab||e.repeat||!['Enter',' '].includes(e.key))return;
+  e.preventDefault();alternar(cab)
+ });
  function html(pedidos){
+  if(ultimoUsuario!==state.who){plegados.clear();ultimoUsuario=state.who}
+
   const porDia=vistaElegida ? vistaElegida==='dia' : movil.matches;
   const hoy=state.today||hoyArg();
   if(!semana || (ultimoHoy!==hoy && seleccionado===ultimoHoy)){semana=lunes(hoy);seleccionado=hoy;}
@@ -34,7 +61,8 @@ const CalendarioPedidos=(()=>{
   const tira='<div class="cal-tira" role="group" aria-label="Días de la semana">'+fechas.map((f,i)=>'<button type="button" data-dia="'+f+'" data-cal-drop="'+f+'" aria-pressed="'+(seleccionado===f)+'" '+(f===hoy?'aria-current="date"':'')+'>'+(f===hoy?'HOY':dias[i])+'<strong>'+Number(f.slice(-2))+'</strong><small>'+grupos[i].length+'</small></button>').join('')+'</div>';
   const grilla='<div class="cal-grilla">'+fechas.map((f,i)=>{
    const grupo=grupos[i],bloques=[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno'],['retiro','Retiros']].map(([t,n])=>{
-    const ps=grupo.filter(p=>(p.retiro?'retiro':p.turno||'')===t);return ps.length?'<section class="cal-turno" data-turno="'+t+'" data-color="'+(t||'sin')+'"><h4>'+n+' <b>'+ps.length+'</b></h4>'+ps.map(tarjeta).join('')+'</section>':'';
+    const ps=grupo.filter(p=>(p.retiro?'retiro':p.turno||'')===t);const clave=f+':'+(t||'sin'),cerrado=plegados.has(clave);
+    return ps.length?'<section class="cal-turno'+(cerrado?' cal-plegado':'')+'" data-turno="'+t+'" data-color="'+(t||'sin')+'"><h4 tabindex="0" role="button" title="Doble clic para plegar o desplegar" data-pliegue="'+clave+'" aria-expanded="'+!cerrado+'">'+n+' <b>'+ps.length+'</b></h4>'+ps.map(tarjeta).join('')+'</section>':'';
    }).join('');
    const destinos=state.who==='Mateo'?'':[['manana','Turno mañana'],['tarde','Turno tarde'],['','Sin turno']]
     .filter(([t])=>!grupo.some(p=>!p.retiro&&(p.turno||'')===t))

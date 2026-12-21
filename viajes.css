@@ -1015,16 +1015,20 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 /* Los pedidos de otra fecha quedan debajo del último turno. */
 #vj .rt-turnos:has(.rt-mas) .rt-col:not(.rt-vacia){flex:0 1 auto;min-height:min(108px,20%)}
 #vj .rt-turnos:has(.rt-mas) .rt-col .rt-lista{flex:0 1 auto}
-#vj .rt-mas{flex:none;min-width:0;border-top:1px solid var(--m-linea-2)}
+#vj .rt-mas{margin:0;flex:none;min-width:0;border-top:1px solid var(--m-linea-2)}
 #vj .rt-mas>summary{display:flex;align-items:center;gap:9px;cursor:pointer;list-style:none;padding:10px 8px;font-weight:700;color:var(--m-tinta-2)}
 #vj .rt-mas>summary::-webkit-details-marker{display:none}
 #vj .rt-mas>summary b{font-size:.84em;background:#e0e8f2;border-radius:20px;padding:2px 8px}
 #vj .rt-mas>summary svg:last-child{margin-left:auto;transition:transform .2s}
 #vj .rt-mas[open]>summary svg:last-child{transform:rotate(180deg)}
-#vj .rt-grupos{overflow:auto;overscroll-behavior:contain;max-height:min(34dvh,420px);scrollbar-width:thin}
+#vj .rt-mas[open]{position:relative;flex:1 0 max(145px,28%);min-height:0;overflow:hidden}
+#vj .rt-mas>summary{height:44px;box-sizing:border-box}
+#vj .rt-grupos{position:absolute;inset:44px 0 0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding-block:8px;padding-bottom:8px;overflow-anchor:none}
+#vj .rt-grupos section{background:none;border:none;padding:0;box-shadow:none}
 #vj .rt-grupos h3{margin:4px 6px;font-size:.92em;color:var(--m-tinta-2)}
 #vj .rt-grupos section+section{margin-top:10px}
 #vj .rt-grupos .rt-lista{overflow:visible}
-#vj .rt-grupos .rt-card:not(.rt-elegida):not(:hover){background:#e9eef4;border-color:#d6dfe9;box-shadow:none}
-@media(prefers-reduced-motion:no-preference){#vj .rt-mas[open] .rt-grupos{animation:vj-entrada .25s ease-out}}
-@media(max-height:720px){#vj .rt-grupos{max-height:26dvh}}
+@media(prefers-reduced-motion:no-preference){
+ #vj .rt-mas[open] .rt-grupos{scroll-behavior:smooth;animation:rt-desplegar .42s cubic-bezier(.2,.75,.24,1)}
+ @keyframes rt-desplegar{from{clip-path:inset(0 0 100%);opacity:.5}to{clip-path:inset(0);opacity:1}}
+}
