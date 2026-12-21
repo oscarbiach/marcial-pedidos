@@ -18,7 +18,7 @@ markup="""<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
 <script>
 const screenQA='SCREEN_QA', ipad=screenQA.startsWith('ipad'),state={pin:'QA',who:'QA',hojas:[]};let activeTab='reparto',despActivo=false;window.RepartoRed={pedir:async p=>p};
 if(ipad)Object.defineProperty(navigator,'userAgent',{value:'iPad'});
-Object.defineProperty(navigator,'onLine',{value:false});
+Object.defineProperty(navigator,'onLine',{value:false,configurable:true});
 if(!ipad)document.body.classList.add('rv-lectura');
 const check=[], by=s=>document.querySelector(s);
 const record=()=>by('#res').textContent=JSON.stringify(check);
@@ -128,11 +128,12 @@ async function runQA(){
   test(pins()===n+2,'pines solo al sumar');
   test(by('.vj-fechas').innerText.includes('19/12')&&by('.vj-fechas').innerText.includes('sin fecha'),'fechas a cambiar visibles');
   test(!!by('#vj-map path.leaflet-interactive')||!!by('#vj-map .leaflet-overlay-pane path'),'trayecto');
+  Object.defineProperty(navigator,'onLine',{value:true});
   for(const [id,t] of [['D','tarde'],['C','manana']]){
  const el=by('[data-libre="'+id+'"]'),target=by('[data-carril="'+t+'"] .rt-enc');
  const send=(node,type,r)=>node.dispatchEvent(new PointerEvent(type,{pointerId:1,isPrimary:true,pointerType:'mouse',button:0,bubbles:true,clientX:r.x+16,clientY:r.y+12}));
  send(el,'pointerdown',el.getBoundingClientRect());send(window,'pointermove',target.getBoundingClientRect());send(window,'pointerup',target.getBoundingClientRect());await delay(250);
- test(calls.includes(id)&&!!by('[data-carril="'+t+'"] [data-libre="'+id+'"]'),'arrastre '+id+' a '+t);
+ test(calls.includes(id)&&!!by('[data-carril="'+t+'"] [data-libre="'+id+'"]'),'arrastre '+id+' a '+t+' '+(by('#vj-aviso')?.innerText||''));
   }
   test(!by('.rt-mas')&&pins()===n+2,'sin duplicar');
  }else if(screenQA==='ipad-pasos'){
