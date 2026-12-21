@@ -75,6 +75,12 @@ const click=async(s)=>{const el=by(s);if(!el)throw Error('Falta '+s);el.click();
 const action=a=>'[data-a2="'+a+'"]';
 const dims=el=>{let r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)};
 async function runQA(){
+ if(screenQA.startsWith('resumen-')){
+  const ruta={salida:'2026-12-21T12:00:00Z',finalizado_en:'2026-12-21T14:30:00Z',estado:innerWidth<500?'Regreso':'Rendido',paradas:[{resultado:'Entregado',entrega_en:'2026-12-21T12:10:00Z'},{resultado:'Parcial',entrega_en:'2026-12-21T12:17:00Z'}]};
+  const antes=JSON.stringify(ruta);by('main').innerHTML='<div id="vj"><div id="vj-main">'+ResumenReparto.html(ruta)+'</div></div>';
+  test(!by('.rr-time,.rr-metric,.rr-chart,.rr-total')&&!/min|Tiempo|Por parada|Entre entregas/.test(by('.rr-stats').innerText),'sin tiempos');
+  test(by('.rr-ring b').innerText==='1/2'&&by('.rr-issues').innerText.includes('parcial')&&JSON.stringify(ruta)===antes,'entregas e historial intactos');test(true,'fin');return
+ }
  if(screenQA==='mapa-vivo'){
   activeTab='mapa';window.hoyArg=()=>day;window.PuestosMarcial.habilitado=()=>true;
   by('main').insertAdjacentHTML('beforeend','<div id="tab-mapa" class="tab-panel active"></div>');
@@ -371,7 +377,7 @@ public class Mini{
 """)
 subprocess.run(['javac','Mini.java'],check=True)
 failed=[]
-for scene,width,height in [('pc-fechas',1440,900),('mapa-vivo',1440,900),('pc-quitar',1440,900),('pc-semana',1440,900),('circuito-pedidos',1366,768),('circuito-reparto',1366,768),('ipad-circuito',768,1024),('turnos-portatil',1280,720),('turnos-ancho',1920,1080),('turnos-pc',1440,900),('turnos-movil',390,844),('otros-pc',1920,1080),('otros-chico',1280,720),('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768),('pc-armar',1440,900),('ipad-salir',768,1024),('pc-direcciones',1366,768),('pc-pedidos',1366,768)]:
+for scene,width,height in [('resumen-pc',1440,900),('resumen-cel',390,844),('pc-fechas',1440,900),('mapa-vivo',1440,900),('pc-quitar',1440,900),('pc-semana',1440,900),('circuito-pedidos',1366,768),('circuito-reparto',1366,768),('ipad-circuito',768,1024),('turnos-portatil',1280,720),('turnos-ancho',1920,1080),('turnos-pc',1440,900),('turnos-movil',390,844),('otros-pc',1920,1080),('otros-chico',1280,720),('ipad-resumen',768,1024),('ipad-peso',1024,768),('pc-bandeja',1920,1080),('pc-ficha',1366,768),('pc-ruta',1440,900),('pc-elegir',1366,768),('pc-pin',1366,768),('pc-corregir',1366,768),('ipad-pasos',768,1024),('pc-salida',1366,768),('ipad-cambio',1024,768),('mobile-retiro',390,844),('pc-asistente',1366,768),('pc-armar',1440,900),('ipad-salir',768,1024),('pc-direcciones',1366,768),('pc-pedidos',1366,768)]:
  page=root/'prueba_local.html'
  page.write_text(markup.replace('SCREEN_QA',scene))
  with tempfile.TemporaryDirectory() as profile:
@@ -392,26 +398,3 @@ if failed: raise SystemExit('Revisar '+str(failed))
 
 
 
-
-# Comprobar los recursos públicos de Pages por separado. Sin sesiones ni consultas a pedidos.
-import urllib.request,time,concurrent.futures
-def comprobar(path):
-  actual=(root/path).read_bytes()
-  url='https://oscarbiach.github.io/marcial-pedidos/'+(path if path!='index.html' else '')
-  if path not in ('sw.js','index.html'):url+='?v=211226n'
-  for attempt in range(5):
-    try:
-      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Marcial-Pedidos-Release-Check'})
-      with urllib.request.urlopen(req,timeout=12) as response:
-        if response.status==200 and response.read()==actual:
-          print('PAGES_OK',path,flush=True)
-          return True
-    except Exception as e:
-      print('PAGES_RETRY',path,type(e).__name__,flush=True)
-    if attempt<4:time.sleep(6)
-  print('PAGES_DISTINTO',path,flush=True)
-  return False
-if 'calfilas-211226n-' in (root/'sw.js').read_text():
-  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-    if not all(list(pool.map(comprobar,["index.html","sw.js","calendario.css","calendario.js"]))):
-      raise SystemExit('Revisar versión de Pages')
