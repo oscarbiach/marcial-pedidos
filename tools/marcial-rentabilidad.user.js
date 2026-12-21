@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.9.0
+// @version      2.9.1
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -204,7 +204,7 @@ function validatePlan(task,cat){
   seen.add(item.code);
  }
  for(const {source,item} of lines){
-  if(!item)pending.push({source,reason:source.manualOnly?'Elegiste cargarlo a mano.':'Falta verificar el producto o la presentación.'});
+  if(!item)pending.push({source,reason:source.missingKg?'Falta el peso real. Completalo a mano en Dubix.':source.manualOnly?'Pendiente de carga manual.':'Falta verificar el producto o la presentación.'});
   else if(repeated.has(item.code))pending.push({source,reason:'Código repetido · '+item.code+'. Revisá ambos renglones.'});
   else planned.push({...item,source});
  }
@@ -222,63 +222,44 @@ function takeTicket(){
  if(task&&task.created<=Date.now()&&Date.now()-task.created<120000&&task.ref&&task.client&&Array.isArray(task.lines)&&task.lines.length)return task;
 }
 // Consultar la misma ficha de preparación que usa Pesos y fotos, sin modificarla.
-const earlyChecks=new Map();
-function earlyMatch(order,items){
- if(!items?.length||items.length!==order.lines.length)return false;
- const left=items.slice();
- return order.lines.every(l=>{
-  if(l.kg||!Number.isInteger(l.qty)||!/^(cajas?|unidad(?:es)?|un\.?|u|paquetes?|pomos?|latas?|bolsas?|potes?|botellas?|piezas?|barras?|tiras?)$/i.test(l.unit))return false;
-  const i=left.findIndex(x=>x.name===l.name&&x.qty===l.qty&&x.fixed===true);
-  if(i<0)return false;
-  left.splice(i,1);return true;
+function savedWeights(key){
+ return new Promise(resolve=>{
+  const script=document.createElement('script'),event='mv-weights-'+crypto.randomUUID();
+  const finish=items=>{clearTimeout(timer);document.removeEventListener(event,receive);resolve(items)};
+  const receive=e=>{try{finish(JSON.parse(e.detail))}catch{finish(null)}};
+  const timer=setTimeout(()=>finish(null),4500);
+  document.addEventListener(event,receive,{once:true});
+  script.dataset.order=key;script.dataset.event=event;
+  script.textContent=`(async()=>{
+   const {order,event}=document.currentScript.dataset;
+   let items=null;
+   try{
+    const {data:r,error}=await sb.rpc('prep_leer',{p_id:order});
+    if(!error&&String(r?.pedido?.id)===order){
+     const flags=new Map((r.productos||[]).map(p=>[p.nombre,p.se_pesa]));
+     items=mapPedido_(r.pedido).items.map(it=>{
+      const x=(r.items||[]).find(x=>String(x.item_id)===String(it.id));
+      return {name:it.prod,qty:it.qty,kg:Number(x?.peso)||null,needs:!!(flags.get(it.prod)||it.fetear||it.unidades==='kg'||x?.medida_real==='kg'),changed:!!(x?.falta||x?.sustituto)};
+     });
+    }
+   }catch{}
+   document.dispatchEvent(new CustomEvent(event,{detail:JSON.stringify(items)}));
+  })();`;
+  try{document.documentElement.append(script);script.remove()}catch{finish(null)}
  });
 }
-function eligibleView(card){
- const order=readReady(card);
- if(!order)return;
- if(!order.early)return readyView(card);
- const key=order.ref,now=Date.now(),cached=earlyChecks.get(key);
- if(cached&&cached.until>now)return earlyMatch(order,cached.items)?readyView(card):undefined;
- for(const [k,v] of earlyChecks)if(v.until<=now)earlyChecks.delete(k);
- const entry={until:now+15000};
- earlyChecks.set(key,entry);
- const script=document.createElement('script');
- script.dataset.order=key;
- const event='mv-fixed-'+crypto.randomUUID();
- script.dataset.event=event;
- const receive=e=>{
-  try{entry.items=JSON.parse(e.detail);entry.until=Date.now()+60000}catch{}
-  attachCards();
- };
- document.addEventListener(event,receive,{once:true});
- setTimeout(()=>document.removeEventListener(event,receive),14000);
- script.textContent=`(async()=>{
-  const {order,event}=document.currentScript.dataset;
-  try{
-   const {data:r,error}=await sb.rpc('prep_leer',{p_id:order});
-   if(error||String(r?.pedido?.id)!==order||r.pedido.remito_hecho||r.pedido.estado!=='Pendiente')return;
-   const flags=new Map((r.productos||[]).map(p=>[p.nombre,p.se_pesa]));
-   const items=mapPedido_(r.pedido).items.map(it=>{
-    const x=(r.items||[]).find(x=>x.item_id===it.id);
-    const fixed=flags.get(it.prod)===false||(!flags.has(it.prod)&&/^Pan .+ - Kalis$/i.test(it.prod));
-    return {name:it.prod,qty:it.qty,fixed:fixed&&!it.fetear&&!x?.falta&&!x?.sustituto&&!Number(x?.peso)&&it.unidades!=='kg'&&x?.medida_real!=='kg'};
-   });
-   document.dispatchEvent(new CustomEvent(event,{detail:JSON.stringify(items)}));
-  }catch{}
- })();`;
- document.documentElement.append(script);script.remove();
+function eligibleView(section){
+ return section.querySelector('button[data-a2="detalleRemito"]');
 }
-function readyView(section){
- const save=section.querySelector('button[data-a2="guardarDoc"]'),detail=section.querySelector('button[data-a2="detalleRemito"]');
- if(!save||!detail||!save.dataset.k||save.dataset.k!==detail.dataset.k||save.disabled||detail.disabled||
- section.querySelector('.vj-warn,.vj-remito-estado.hecho,.renglon.falla'))return;
- const rows=[...section.querySelectorAll(':scope > .renglon')];
- const label=save.textContent.trim();
- if(!rows.length)return;
- if(label==='Guardar'){
-  if(!rows.every(row=>['ok','enproceso'].some(c=>row.classList.contains(c))))return;
- }else if(!/^Remito listo(?:\s*·\s*Guardar)?$/i.test(label)||!rows.every(row=>row.classList.contains('ok')))return;
- return detail;
+function draftLines(order,items){
+ return order.lines.map(l=>{
+  const same=x=>x.name===l.name&&x.qty===l.qty;
+  const hits=Array.isArray(items)?items.filter(same):[];
+  const item=hits.length===1&&order.lines.filter(same).length===1?hits[0]:null;
+  const saved=item&&!item.changed&&item.kg>0&&Number.isFinite(item.kg)?item.kg:l.kg;
+  const weigh=!!(saved||hits.some(x=>x.needs||x.kg>0)||/^(kg|kgs|kilos?|kilogramos?)$/i.test(l.unit));
+  return dispatchLine({name:l.name,note:l.note,qty:l.qty,unit:l.unit,weightInput:weigh,manualOnly:!!(l.issue||hits.some(x=>x.changed)),unverified:!item},saved);
+ });
 }
 function readyOrder(card){
  const root=card.closest('#rc-raiz:not([hidden])'),mark=card.querySelector('button[data-rc="remito"]');
@@ -346,36 +327,42 @@ function launchTask(task,b){
 
 }
 function readReady(view){
- const ref=readyView(view)?.dataset.k;
+ const ref=eligibleView(view)?.dataset.k;
  const client=view.querySelector(':scope > h3')?.firstChild?.textContent.trim();
  const rows=[...view.querySelectorAll(':scope > .renglon')];
- if(!ref||!client||!rows.length||view.querySelector('.vj-warn'))return;
+ if(!ref||!client||!rows.length)return;
  const lines=[];
  for(const row of rows){
   const desc=row.querySelector(':scope > div'),label=desc?.querySelector('b');
   const m=label?.textContent.trim().match(/^(\d+(?:[.,]\d{1,3})?)\s+(.+)$/);
-  if(!m||desc.querySelector('br')||desc.querySelectorAll('b').length!==1)return;
+  if(!m)return;
+  const issue=row.classList.contains('falla')||!!desc.querySelector('br')||desc.querySelectorAll('b').length!==1;
   const qty=Number(m[1].replace(',','.')),unit=m[2].trim();
   const raw=[...desc.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').replace(/^\s*·\s*/,'').trim();
   const note=raw.match(/\s+((?:fetear\b|pieza entera\b|sin fetear\b|sin cuero\b|con cuero\b).*)$/i)?.[1]||'';
   const name=raw.slice(0,raw.length-note.length).trim();
   const extra=[...desc.querySelectorAll('small')];
   const shown=extra[0]?.textContent.trim().match(/^(\d+(?:[.,]\d{1,3})?)\s*kg$/i);
-  if(!name||!(qty>0)||extra.length>1||extra.length&&!shown)return;
+  if(!name||!(qty>=0))return;
   const kg=shown?Number(shown[1].replace(',','.')):null;
   if(shown&&!(kg>0))return;
   const photo=row.querySelector('button[data-a2="galeria"]');
-  lines.push({name,qty,unit,note,kg,photo:photo?.dataset.i||'',hasPhoto:!!photo});
+  lines.push({name,qty,unit,note,kg,issue:issue||!qty||extra.length>1||!!(extra.length&&!shown),photo:photo?.dataset.i||'',hasPhoto:!!photo});
  }
- return {ref,client,label:client,lines,early:view.querySelector('button[data-a2="guardarDoc"]').textContent.trim()==='Guardar'};
+ return {ref,client,label:client,lines,early:!!view.querySelector('.renglon.enproceso'),done:!!view.querySelector('.vj-remito-estado.hecho')};
 }
-function fromReady(view,b){
+async function fromReady(view,b){
  const order=readReady(view);
- if(!order||order.early&&!eligibleView(view))return alert('Revisá los productos o cambios de la ficha. No se abrió Dubix.');
- const lines=order.lines.map(l=>dispatchLine({name:l.name,note:l.note,qty:l.qty,unit:l.unit,requested:!l.kg&&/^(kg|kilos?)$/i.test(l.unit)},l.kg));
+ if(!order)return alert('No se pudo leer la ficha. Revisá los productos antes de abrir Dubix.');
  const photos=()=>[...view.querySelectorAll(':scope > .renglon')].map(row=>[...row.querySelectorAll('button[data-a2="galeria"] img')].map(img=>img.src));
- const before=photos();
- reviewWeights({...order,lines,created:Date.now()},before,()=>view.isConnected&&(!order.early||eligibleView(view))&&JSON.stringify(readReady(view))===JSON.stringify(order)&&JSON.stringify(photos())===JSON.stringify(before),b);
+ const before=photos(),same=()=>view.isConnected&&JSON.stringify(readReady(view))===JSON.stringify(order)&&JSON.stringify(photos())===JSON.stringify(before);
+ const label=b.textContent;
+ b.disabled=true;b.textContent='Consultando pesos…';
+ let items;
+ try{items=await savedWeights(order.ref)}finally{b.disabled=false;b.textContent=label}
+ if(!same())return alert('Cambió la ficha. Volvé a abrirla para revisar los datos actuales.');
+ const lines=draftLines(order,items);
+ reviewWeights({...order,lines,created:Date.now()},before,same,b);
 }
 function photoKg(text){
  const values=[];
@@ -468,7 +455,7 @@ function reviewWeights(task,photos,check,btn){
  const style='padding:10px 12px;border:0;border-radius:10px;cursor:pointer;font:600 14px system-ui;';
  const ctl='min-width:0;box-sizing:border-box;width:100%;font:500 16px system-ui;background:white;color:#102f55;border-radius:8px;border:1px solid #8ba2b8;padding:8px;';
  el('h3',dialog,task.client,'margin:16px 0 5px;font-size:20px');
- el('p',dialog,task.early?'Pedido en preparación. Revisá las cantidades antes de abrir el borrador. Si cambia el pedido, actualizá el remito.':'Ingresá el valor final. La medida se toma del renglón de Dubix. Solo se prepara un borrador.','margin:0 0 12px');
+ el('p',dialog,task.done?'Este pedido ya tiene remito. Revisá el comprobante existente para evitar duplicados.':task.lines.some(l=>l.weightInput!==undefined)?'Revisá los pesos y cantidades. Podés completar los kilos acá o dejar el producto pendiente en Dubix. Solo se prepara un borrador.':'Ingresá el valor final. La medida se toma del renglón de Dubix. Solo se prepara un borrador.','margin:0 0 12px');
  const format=n=>String(n).replace('.',',');
  let catalog=GM_getValue('marcial.catalog.v2',{}).catalog||{};
  dialog.tabIndex=-1;dialog.setAttribute('autofocus','');
@@ -488,19 +475,30 @@ function reviewWeights(task,photos,check,btn){
   const input=el('input',box,'',ctl+'margin:7px 0 2px');
   input.setAttribute('aria-label','Valor para Dubix de '+line.name);
   input.inputMode='decimal';input.placeholder='Cantidad o peso';
-  const preset=line.savedValue||line.expectedUnits||line.qty;
+  const preset=line.weightInput?line.savedValue:line.savedValue||line.expectedUnits||line.qty;
+  if(line.weightInput)input.placeholder='Ingresá el peso real en kg';
   input.value=preset>0?format(preset):'';
-  const read=!task.early&&!line.savedValue&&!line.measured&&urls.length===1;
-  const status=el('div',box,read?'Revisando foto…':line.savedValue||line.measured?'Valor guardado · revisalo':input.value?'Cantidad del pedido · revisá el valor':'Completá el valor','color:#87510a;font-size:13px;margin:5px 0');
+  const read=line.weightInput===undefined&&!task.early&&!line.savedValue&&!line.measured&&urls.length===1;
+  const status=el('div',box,line.manualOnly?'Faltante o cambio · revisalo en Dubix':line.weightInput?(line.savedValue?'Peso guardado (kg) · podés corregirlo':'Falta el peso real en kg'):line.unverified?'Sin verificar · revisá si corresponde ingresar kg':read?'Revisando foto…':line.savedValue||line.measured?'Valor guardado · revisalo':input.value?'Cantidad del pedido · revisá el valor':'Completá el valor','color:#87510a;font-size:13px;margin:5px 0');
   const change=el('button',box,'Cambiar producto',style+'background:#e8f1fc;color:#164269;font-size:13px;padding:7px 10px');
-  const skip=el('button',box,'Cargar a mano',style+'background:transparent;color:#435975;font-size:13px;padding:7px');
+  const skip=el('button',box,'Completar en Dubix',style+'background:transparent;color:#435975;font-size:13px;padding:7px');
   const detail=el('div',box,'','margin-top:5px;color:#006957;overflow-wrap:anywhere');
   const area=el('div',box,'');area.hidden=true;
   const search=el('input',area,'',ctl+'margin:6px 0');search.placeholder='Producto, marca o código';
   const options=el('select',area,'',ctl);options.setAttribute('aria-label','Cambiar '+line.name);
   const remember=el('label',area,'','display:flex;gap:5px;align-items:center;margin-top:7px');
   const save=el('input',remember,'');save.type='checkbox';el('span',remember,'Recordar vínculo en este navegador');
-  const f={i,input,status,urls,read,edited:false,skip:false,save,chosen:null};
+  const f={i,input,status,urls,read,edited:false,skip:!!line.manualOnly,save,chosen:null,kg:!!line.weightInput};
+  if(line.manualOnly){input.disabled=change.disabled=skip.disabled=true;skip.textContent='Pendiente en Dubix'}
+  const mode=el('button',box,'Ingresar peso (kg)',style+'background:#e8f1fc;color:#164269;font-size:13px;padding:7px 10px');
+  mode.hidden=line.weightInput!==false||!!line.manualOnly;
+  mode.onclick=()=>{
+   f.kg=!f.kg;f.manual=false;f.edited=true;
+   input.value=f.kg?'':format(line.qty);
+   input.placeholder=f.kg?'Peso real en kg':'Cantidad';
+   mode.textContent=f.kg?'Volver a cantidad':'Ingresar peso (kg)';
+   status.textContent=f.kg?'Ingresá el peso real en kg':'Cantidad del pedido';input.focus();
+  };
   function showChoice(){
    const p=f.chosen;
    detail.textContent=p?'Dubix · '+[p.code,p.group,p.name].filter(Boolean).join(' · '):'';
@@ -517,8 +515,8 @@ function reviewWeights(task,photos,check,btn){
   search.oninput=()=>{f.chosen=null;save.checked=false;showChoice();filter()};
   options.onchange=()=>{f.chosen=catalog[options.value]||null;showChoice();f.edited=true};
   showChoice();
-  input.onfocus=()=>{f.edited=true};input.oninput=()=>{f.manual=true;f.edited=true;status.textContent='Editado a mano'};
-  skip.onclick=()=>{f.skip=!f.skip;f.edited=true;input.disabled=change.disabled=f.skip;area.hidden=true;skip.textContent=f.skip?'Volver a incluir':'Cargar a mano';status.textContent=f.skip?'Queda pendiente en Dubix':'Revisá el valor'};
+  input.onfocus=()=>{f.edited=true};input.oninput=()=>{f.manual=true;f.edited=true;status.textContent=f.kg?'Peso manual (kg)':'Editado a mano'};
+  skip.onclick=()=>{f.skip=!f.skip;f.edited=true;input.disabled=change.disabled=mode.disabled=f.skip;area.hidden=true;skip.textContent=f.skip?'Volver a incluir':'Completar en Dubix';status.textContent=f.skip?'Queda pendiente en Dubix':'Revisá el valor'};
   f.refresh=filter;return f;
  });
  const foot=el('div',dialog,'','position:sticky;bottom:0;background:white;display:flex;gap:8px;justify-content:flex-end;padding:10px 0;border-top:1px solid #dae4ed');
@@ -528,14 +526,14 @@ function reviewWeights(task,photos,check,btn){
   if(!e.isTrusted||go.disabled||!dialog.open)return;
   try{
    const lines=[];
-   for(const {i,input,status,skip,chosen,save,manual} of fields){
+   for(const {i,input,status,skip,chosen,save,manual,kg} of fields){
     const source=task.lines[i];
-    if(skip){lines.push({...source,manualOnly:true});continue}
+    if(skip||kg&&!input.value.trim()){lines.push({...source,manualOnly:true,missingKg:!!kg,qty:source.qty});continue}
     const raw=input.value.trim(),qty=Number(raw.replace(',','.'));
     if(!/^\d+(?:[.,]\d{1,3})?$/.test(raw)||!(qty>0&&qty<=10000)){
      status.textContent='Ingresá un valor positivo con hasta 3 decimales';input.focus();return;
     }
-    const line={...source,dubixMeasure:true,entered:!!manual,orderQty:source.qty,qty,requested:false,review:false};
+    const line={...source,dubixMeasure:true,entered:!!manual&&!kg,manualKg:!!kg&&!!manual,savedValue:kg?qty:source.savedValue,orderQty:source.qty,qty,requested:false,review:false};
     if(chosen)line.override={code:chosen.code,name:chosen.name,group:chosen.group,remember:save.checked};
     lines.push(line);
    }
@@ -1635,6 +1633,7 @@ async function transfer(task){
    const src=line.source||line,origin=src.unit,ordered=src.orderQty??src.qty;
    const byBox=/^cajas?$/i.test(origin);
    let amount=line.qty;
+   if(src.manualKg&&!kg)throw Error('Ingresaste kilos y Dubix usa ['+measure+']. Revisá la cantidad a mano.');
    if(!src.entered){
     if(kg){
      if(src.savedValue>0)amount=src.savedValue;
@@ -1791,6 +1790,7 @@ async function transfer(task){
      if(sameCustomer()&&documentKind()==='sale')product()?.focus();
     };
     search.oninput=filter;select.onchange=preview;
+    if(source.manualOnly&&source.weightInput!==undefined){link.hidden=true;continue}
     const suggested=validatePlan({lines:[{...source,manualOnly:false}]},settings.catalog).planned?.[0];
     if(suggested){
      const retry=el(card,'button','Reintentar '+suggested.code,btnCss+'background:#e8f1fc;color:#173b64');
