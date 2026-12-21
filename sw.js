@@ -65,7 +65,7 @@ const SHELL = [
   './stock.css',
   './bitacora-asistencia.js?v=190',
   './bitacora.js?v=250',
-  './proveedores-calendario.js?v=211226b',
+  './proveedores-calendario.js?v=236',
   './proveedores-calendario.css?v=217',
   './proveedores-pagos.js?v=252',
   './proveedores-pagos.css?v=163',

@@ -63,7 +63,7 @@
     nav.setAttribute('aria-controls','tab-'+destino.toLowerCase());
   }
   function detener() {
-    S.generation++;
+    marcados.clear();titular='';S.generation++;
     const canal = S.canal;
     S.canal = null; S.live = false; S.loading = false; S.again = false;
     S.tabAnterior = ''; S.intentos = 0; S.lecturaSimple = false; S.ultimaLectura = 0; S.dirty = false;
@@ -233,6 +233,7 @@
     b.textContent=marcados.size?'Ver mapa · '+marcados.size:'Armar reparto'
   }
   function planificar(){
+    barraPlan();
     if(!puedePlan())return;
     const ids=[...marcados];marcados.clear();actualizarAccionesPedidos();
     ViajesMarcial.desdePedidos(ids)
@@ -254,6 +255,7 @@
     });barraPlan()
   }
   function accionPedido(b){
+    barraPlan();
     if(!puedePlan()||activeTab!=='pedidos'||despActivo)return;
     const id=b.dataset.envioPedido,p=state.pedidos.find(p=>p.id===id);if(!p||!elegible(p))return;
     if(ViajesMarcial.estado(id))return ViajesMarcial.verEnTablero(id,p.fechaEntrega);
