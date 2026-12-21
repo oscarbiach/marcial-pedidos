@@ -223,6 +223,24 @@ const {readFileSync}=require('node:fs');
  await login('Joaquin');
  assert.equal((await resolver(accionesModulos))['pagos.crear'],true);
  assert.equal((await resolver(accionesModulos))['bitacora.fichar'],false);
+ // Las operaciones de equipo siguen requiriendo administración y además
+ // obedecen su propia excepción. Una versión inválida evita cualquier alta o baja.
+ const equipo=migracion('20261221193500_equipo_marcial');
+ await db.exec(equipo.slice(equipo.indexOf('create function public.equipo_operar'),equipo.indexOf('revoke all on function public.equipo_operar')));
+ await db.exec(migracion('20261221201500_permisos_equipo'));
+ const accionesEquipo={alta:'puestos.alta_usuario',usuario:'puestos.baja_usuario',puesto:'puestos.eliminar_puesto'};
+ for(const [accion,clave] of Object.entries(accionesEquipo)){
+   const heredado=await resolver({'puestos.administrar':true});
+   assert.equal(heredado[clave],true);
+   assert.equal((await resolver({'puestos.administrar':false,[clave]:true}))[clave],false);
+   const intento=()=>one(`select public.equipo_operar('${accion}',auth.uid(),null,-1,'prueba')`);
+   for(const permitido of [false,true]){
+     const permisos=await resolver({'puestos.administrar':true,[clave]:permitido});
+     await db.exec(`update marcial_roles.asignacion set excepciones=excepciones||'{"puestos.administrar":true,"${clave}":${permitido}}'::jsonb where usuario=auth.uid()`);
+     assert.equal(permisos[clave],permitido);
+     await assert.rejects(intento,permitido?/Los permisos cambiaron/:/permiso para esta acción/);
+   }
+ }
  console.log('OK',Object.keys(datos.catalogo).length,'reglas, cartera, excepciones y confirmación');
  }finally{await db.close()}
 })().catch(e=>{console.error(e.message,e.position,e.detail);process.exitCode=1});
