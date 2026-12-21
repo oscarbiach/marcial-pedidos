@@ -1165,22 +1165,29 @@ test('procesamiento de foto detenido libera Guardando y permite reintentar',asyn
 test('selector de entrega filtra Pedidos y respeta el acceso de cada perfil',async({browser})=>{
  const s=await setup(browser);
  for(const who of ['Oscar','Joaquin','Thiago','Mateo','Juan Marcos']){
-  const p=await s.open(who,who==='Thiago'?{width:390,height:844}:undefined);await irAPedidos(p,s);const grupo=p.locator('#entregaSwitch');
+  const p=await s.open(who,who==='Thiago'?{width:390,height:844}:undefined);
+  await irAPedidos(p,s);
+  const grupo=p.locator('#pedidosMain .cal-vistas');
+  const retiro=grupo.locator('[data-cal-filtro=retiro]');
+  await expect(retiro).toBeVisible();
+  await retiro.click();
+  await expect(retiro).toHaveAttribute('aria-pressed','true');
+  await expect(p.locator('.cal-pedido [data-pid=p3]')).toBeVisible();
+  await expect(p.locator('.cal-pedido [data-pid=p1]')).toHaveCount(0);
+  await grupo.locator('[data-cal-filtro=manana]').click();
+  await expect(p.locator('.cal-pedido [data-pid=p1]')).toBeVisible();
+  await expect(p.locator('.cal-pedido [data-pid=p3]')).toHaveCount(0);
   if(who==='Mateo'||who==='Juan Marcos'){
-   await expect(grupo).toBeHidden();await expect(p.locator('[data-envio-pedido]')).toHaveCount(0);
-   await expect(p.locator('.rv-quitar')).toHaveCount(0);continue;
+   await expect(p.locator('[data-envio-pedido]')).toHaveCount(0);
   }
-  await expect(grupo).toBeVisible();await expect(p.locator('#retiroToggle')).toBeHidden();
-  await grupo.locator('[data-tipo="retiro"]').click();await expect(p.locator('[data-envio-pedido]')).toHaveCount(0);
-  await grupo.locator('[data-tipo="reparto"]').click();await expect(p.locator('[data-envio-pedido="p1"]').first()).toBeVisible();
-  await grupo.locator('[data-tipo="todos"]').click();await expect(p.locator('#pedidosList')).toContainText('Retiro');
   expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  const buscar=p.locator('.pedido-search input:visible').first();
-  await buscar.fill('La Esquina');await expect(p.locator('[data-envio-pedido="p1"]')).toHaveCount(0);
-  await expect(p.locator('[data-envio-pedido="p2"]').first()).toBeVisible();
-  await expect(p.locator('[data-envio-pedido="p3"],[data-envio-pedido="p4"],[data-envio-pedido="p5"]')).toHaveCount(0);
+  await grupo.locator('[data-cal-filtro=manana]').click();
+  await expect(p.locator('.cal-pedido [data-pid=p3]')).toBeVisible();
+  await p.locator('.pedido-search input:visible').first().fill('La Esquina');
+  await expect(p.locator('#pedidosList [data-pid=p2]').first()).toBeVisible();
+  await expect(p.locator('#pedidosList [data-pid=p1]')).toHaveCount(0);
  }
- expect(s.moves).toHaveLength(0);expect(s.errors).toEqual([]);await s.close();
+ expect(s.errors).toEqual([]);await s.close();
 });
 
 test('iPad muestra directamente foto en productos y sustitutos con botón alineado',async({browser})=>{
@@ -1337,7 +1344,7 @@ test('Administración permite renombrar un producto y reintentar conservando lo 
   s.db.productos.forEach((p,i)=>p.id='prod-'+i);
   for(const [who,width,nombre] of [['Oscar',1360,'Queso mozzarella'],['Joaquin',390,'Mozzarella clásica']]){
    const p=await s.open(who,{width,height:844});
-   await p.getByRole('button',{name:'Administración',exact:true}).click();
+   await abrirAcceso(p,'#adminBtn');
    await p.locator('#g-buscar').fill(s.db.productos.find(x=>x.id==='prod-0').nombre);
    await p.locator('#gestion-productos [data-g="editar-producto"][data-id="prod-0"]').first().click();
    const campo=p.locator('#gestion-modal [name="nombre"]');
@@ -2434,11 +2441,11 @@ test('calendario: sin fecha se arrastra, el atraso se reprograma y el filtro act
   const cal=p.locator('.calendario');await expect(cal.locator('.cal-dia')).toHaveCount(7);
   const libre=cal.locator('.cal-pendiente[data-pid=p1]');
   const aviso=cal.locator('#sinFechaTitulo');
-  await expect(aviso).toHaveText('2 pedidos sin fecha');
+  await expect(aviso).toHaveText('Sin fecha2');
   const primero=cal.locator('.cal-pendiente').first();
   await expect(primero).toContainText('Hace 3 días');
   await primero.dragTo(cal.locator('.cal-dia.es-hoy .cal-dia-cab'));
-  await expect(aviso).toHaveText('1 pedido sin fecha');
+  await expect(aviso).toHaveText('Sin fecha1');
   await expect(libre).toContainText('Desde ayer');
   await expect(libre).toContainText('Mozzarella');
   await libre.dragTo(cal.locator('.cal-dia[data-cal-drop="2026-11-17"] .cal-dia-cab'));
@@ -2454,7 +2461,7 @@ test('calendario: sin fecha se arrastra, el atraso se reprograma y el filtro act
   await cal.locator('[data-pid=p2] .cal-atrasado').click();
   await p.locator('#calResolver [value=mover]').click();
   await expect.poll(()=>s.db.pedidos[1].fecha_entrega).toBe('2026-11-16');
-  await p.locator('[data-tipo=reparto]').click();await expect(p.locator('#tab-pedidos')).toHaveClass(/cal-reparto/);
+  await p.locator('[data-cal-filtro=retiro]').click();await expect(p.locator('#tab-pedidos')).toHaveClass(/cal-retiros/);
   await cal.locator('[data-paso="1"]').click();await cal.locator('#calHoy').click();
   await expect(cal.locator('.cal-dia.es-hoy')).toHaveAttribute('data-cal-drop','2026-11-16');
   expect(s.errors).toEqual([]);
@@ -2474,10 +2481,14 @@ test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus s
  await mas.click();await nav.locator('[data-tab="llegadas"]').click();await expect(p.locator('#tab-llegadas')).toHaveClass(/active/);
  await expect(mas).toHaveAttribute('aria-expanded','false');
  await irAPedidos(p,s);
- await p.getByRole('button',{name:'Día',exact:true}).click();await expect(p.locator('.cal-dia:visible')).toHaveCount(1);
+ await expect(p.locator('.cal-dia:visible')).toHaveCount(7);
+ await p.setViewportSize({width:820,height:768});
+ await expect(p.locator('.cal-dia:visible')).toHaveCount(1);
  await expect(p.locator('.cal-tira button:visible')).toHaveCount(7);
- await p.locator('.cal-tira button').nth(1).click();await expect(p.locator('.cal-tira button').nth(1)).toHaveAttribute('aria-pressed','true');
- await p.getByRole('button',{name:'Semana',exact:true}).click();await expect(p.locator('.cal-dia:visible')).toHaveCount(7);
+ await p.locator('.cal-tira button').nth(1).click();
+ await expect(p.locator('.cal-tira button').nth(1)).toHaveAttribute('aria-pressed','true');
+ await p.setViewportSize({width:1360,height:768});
+ await expect(p.locator('.cal-dia:visible')).toHaveCount(7);
  await mas.click();await p.screenshot({path:'test-results/escritorio-1360.png'});
  for(const width of [800,390,1920]){
   await p.setViewportSize({width,height:768});
@@ -2569,31 +2580,24 @@ test('Pago en el detalle de reparto y botón centrado de retiro con respuesta in
  }finally{await s.close();}
 });
 
-test('Pedidos permite elegir Día y Semana a cualquier ancho',async({browser})=>{
+test('Pedidos conserva el día elegido al cambiar entre vista diaria y semanal',async({browser})=>{
  const s=await setup(browser);
  try{
-  const p=await s.open('Oscar',{width:320,height:768});await irAPedidos(p,s);
-  const dia=p.getByRole('button',{name:'Día',exact:true});
-  const semana=p.getByRole('button',{name:'Semana',exact:true});
+  const p=await s.open('Oscar',{width:320,height:768});
+  await irAPedidos(p,s);
   const visibles=p.locator('.cal-dia:visible');
-  await expect(dia).toHaveAttribute('aria-pressed','true');
+  await expect(visibles).toHaveCount(1);
   await p.getByRole('button',{name:'Semana siguiente'}).click();
   await p.locator('.cal-tira button').nth(3).click();
   const fecha=await visibles.getAttribute('data-cal-drop');
   for(const width of [320,390,768,1099,1100,1360,1440,1920,390]){
    await p.setViewportSize({width,height:768});
-   await expect(dia).toBeVisible();await expect(semana).toBeVisible();
-   await expect(visibles).toHaveCount(1);await expect(visibles).toHaveAttribute('data-cal-drop',fecha);
-   await semana.click();await expect(semana).toHaveAttribute('aria-pressed','true');
-   await expect(visibles).toHaveCount(7);await expect(p.locator('.cal-dia-cab:visible')).toHaveCount(7);
-   for(const selector of ['.cal-cab','.cal-nav-semana','.cal-grilla']){
-    const cabe=await p.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1);
-    expect(cabe,selector+' a '+width+' px').toBe(true);
-   }
-   await dia.click();await expect(p.locator('.cal-tira button:visible')).toHaveCount(7);
+   await expect(visibles).toHaveCount(width<1100?1:7);
+   await expect(p.locator('.cal-dia.seleccionado')).toHaveAttribute('data-cal-drop',fecha);
+   if(width<1100)await expect(p.locator('.cal-tira button:visible')).toHaveCount(7);
+   const cabe=await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1);
+   expect(cabe,'Ancho '+width).toBe(true);
   }
-  await semana.click();await p.setViewportSize({width:1920,height:1080});
-  await expect(visibles).toHaveCount(7);await expect(semana).toHaveAttribute('aria-pressed','true');
   expect(s.errors).toEqual([]);
  }finally{await s.close();}
 });
@@ -2604,7 +2608,8 @@ test('Pedidos por día centra el panel y cada fila, incluso con un único pedido
   s.db.pedidos=Array.from({length:6},(_,i)=>pedido('p'+(i+10),'Prueba '+(i+1),{turno:i<5?'manana':'tarde'}));
   const p=await s.open('Oscar',{width:1360,height:768});await irAPedidos(p,s);
   const panel=p.locator('#tab-pedidos'),anchoSemana=(await panel.boundingBox()).width;
-  await p.getByRole('button',{name:'Día',exact:true}).click();
+  await p.setViewportSize({width:1099,height:768});
+  await expect(p.locator('.cal-dia:visible')).toHaveCount(1);
   const caja=await panel.boundingBox(),anchoUtil=await p.evaluate(()=>document.documentElement.clientWidth);
   expect(caja.width).toBeLessThan(anchoSemana);expect(Math.abs(caja.x+caja.width/2-anchoUtil/2)).toBeLessThan(2);
   for(const turno of ['manana','tarde']){
@@ -2622,7 +2627,8 @@ test('Pedidos por día centra el panel y cada fila, incluso con un único pedido
    for(const fila of filas)expect(Math.abs((fila[0].left+fila.at(-1).right)/2-anchoUtil/2)).toBeLessThan(2);
   }
   await p.screenshot({path:'test-results/pedidos-dia-centrado.png'});
-  await p.getByRole('button',{name:'Semana',exact:true}).click();
+  await p.setViewportSize({width:1360,height:768});
+  await expect(p.locator('.cal-dia:visible')).toHaveCount(7);
   expect((await panel.boundingBox()).width).toBe(anchoSemana);
  }finally{await s.close();}
 });

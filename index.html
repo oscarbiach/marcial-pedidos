@@ -1385,27 +1385,6 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 }
 .rep-hoja button.rh-x:hover { border-color:var(--red); color:var(--red); background:var(--lred); }
 
-/* ── «Solo retiros» (pestaña Pedidos): chip con el verde de RETIRO ── */
-.retiro-toggle {
-  flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px;
-  border:1.5px solid #117A65; background:#fff; color:#0E6251;
-  border-radius:999px; padding:9px 15px; font-size:14px; font-weight:700; font-family:inherit;
-  cursor:pointer; white-space:nowrap; transition:transform .15s ease-out, background-color .15s ease, color .15s ease;
-}
-.retiro-toggle:hover { background:#E8F8F5; }
-.retiro-toggle:active { transform:scale(.97); }
-.retiro-toggle:focus-visible { outline:3px solid #117A65; outline-offset:2px; }
-.retiro-toggle.activo { background:#117A65; color:#fff; box-shadow:0 2px 8px -2px rgba(17,122,101,.55); }
-.retiro-toggle .rt-n {
-  flex:none; min-width:22px; padding:1px 7px; border-radius:999px; background:#117A65; color:#fff;
-  font-size:12px; font-weight:800; line-height:20px; text-align:center;
-}
-.retiro-toggle.activo .rt-n { background:#fff; color:#0E6251; }
-.retiro-toggle .rt-n[hidden] { display:none; }
-.retiro-vacio { display:flex; align-items:center; justify-content:center; gap:7px; text-align:center; color:var(--gray); padding:40px 16px; }
-@media(max-width:767.98px) { .retiro-toggle { flex:1; } }
-@media(prefers-reduced-motion:reduce) { .retiro-toggle { transition:none; } }
-
 /* ── «Remito hecho» (Joaquín y Oscar): pendiente neutro, hecho en verde de confirmación ── */
 .oc-pie { display:flex; justify-content:flex-end; margin-top:8px; }
 .blk-acc { display:flex; justify-content:flex-end; padding:0 0 12px; margin-top:-4px; }
@@ -1618,7 +1597,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="proveedores-pagos.css?v=163">
 <link rel="stylesheet" href="stock-pantalla.css?v=185">
 <link rel="stylesheet" href="preparacion.css">
-<link rel="stylesheet" href="reparto-vivo.css?v=241">
+<link rel="stylesheet" href="reparto-vivo.css?v=242">
 <link rel="stylesheet" href="turnos.css?v=157">
 <link rel="stylesheet" href="armado-pedido.css?v=165">
 <link rel="stylesheet" href="reparto-fotos.css?v=165">
@@ -1651,7 +1630,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="./vendor/supabase-2.45.4.min.js"></script>
 <script src="backend-publico.js"></script>
 <script src="puesto-pasillo-acceso.js?v=208"></script>
-<link rel="stylesheet" href="calendario.css?v=211226q">
+<link rel="stylesheet" href="calendario.css?v=211226r">
 <script src="calendario.js?v=limpieza2112"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=211">
 <link rel="stylesheet" href="hoy.css?v=186">
@@ -1821,13 +1800,6 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
             <button class="search-clear" aria-label="Borrar búsqueda" onclick="clearSearch()"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-x"/></svg></button>
             <div class="ac-list"></div>
           </div>
-          <!-- Filtro rápido: solo los pedidos que pasa a buscar el cliente.
-               Se suma (Y) al buscador; no cambia ningún dato. -->
-          <button type="button" class="retiro-toggle" id="retiroToggle" aria-pressed="false" onclick="toggleSoloRetiros()"
-            title="Mostrar solo los pedidos que retira el cliente en el depósito">
-            <svg class="ico ico-sm" aria-hidden="true"><use href="marca/iconos.svg#i-store"/></svg><span>Solo retiros</span><span class="rt-n" id="retiroToggleN"></span>
-          </button>
-          <div class="entrega-switch" id="entregaSwitch" role="group" aria-label="Tipo de entrega" hidden></div>
           <button type="button" id="planPedidos" hidden onclick="RepartoVivo.planificar()">Armar reparto</button>
           <div class="cal-acciones"><button class="refresh-btn" id="refreshBtn" aria-label="Actualizar" onclick="reload(true)">
             <span class="rb-ico"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-refresh-cw"/></svg></span><span class="rb-txt">Actualizar</span>
@@ -2805,9 +2777,6 @@ let esperaBusquedaPedidos;
 const HISTORICOS_POR_PAGINA = 20;
 const paginaBusqueda = {desp:0, canc:0};
 let ultimoFiltroHistorial = '';
-// «Solo retiros» (barra de Pedidos): filtro de presentación, en memoria. Se combina con el buscador.
-let soloRetiros = false;
-let tipoEntregaPedidos='todos';
 function filtroEntregaActual(){return CalendarioPedidos.filtroActual();}
 // '' = texto escrito a mano (coincidencia parcial).
 // 'cliente' | 'producto' = salió de la lista desplegable (coincidencia exacta).
@@ -4868,7 +4837,6 @@ function renderListaPedidos() {
     const pedido = state.pedidos.find(p => p.id === pagoDetalle.dataset.pagoPedido);
     if (pedido) pintarPagoPedido(pagoDetalle,pedido);
   }
-  actualizarRetiroToggle(coincidencias);
   CalendarioPedidos.pintado(pendientes);
   actualizarBarraDesp();
   aplicarFlipPendiente();
@@ -5373,31 +5341,6 @@ function pedidosPorBusqueda() {
   return state.pedidos.filter(p =>
     norm(p.cliente).includes(q) ||
     (p.items || []).some(it => norm(it.prod).includes(q)));
-}
-function toggleSoloRetiros() {
-  soloRetiros = !soloRetiros;
-  renderPedidos();
-}
-// El botón muestra cuántos retiros PENDIENTES hay con la búsqueda actual (lo que hay que preparar o entregar).
-function actualizarRetiroToggle(coincidencias) {
-  const b = document.getElementById('retiroToggle'); if (!b) return;
-  const oficina=!!window.RepartoVivo?.envia(),grupo=document.getElementById('entregaSwitch');
-  b.hidden=oficina;grupo.hidden=!oficina;
-  if(oficina){
-    const pendientes=coincidencias.filter(p=>p.estado==='Pendiente'),retiros=pendientes.filter(p=>p.retiro).length;
-    const opciones=[['retiro','Retiro','store',retiros],['reparto','Reparto','truck',pendientes.length-retiros],['todos','Todos','layout-dashboard',pendientes.length]];
-    if(!grupo.childElementCount){
-      grupo.innerHTML=opciones.map(([k,n,i])=>`<button type="button" data-tipo="${k}">${mIco(i,'ico-sm')}${n} <span></span></button>`).join('');
-      grupo.onclick=e=>{const btn=e.target.closest('[data-tipo]');if(btn&&window.RepartoVivo?.envia()){tipoEntregaPedidos=btn.dataset.tipo;renderPedidos();}};
-    }
-    for(const [k,,,n] of opciones){const btn=grupo.querySelector('[data-tipo="'+k+'"]');btn.setAttribute('aria-pressed',String(tipoEntregaPedidos===k));btn.querySelector('span').textContent=n;}
-    return;
-  }
-  b.classList.toggle('activo', soloRetiros);
-  b.setAttribute('aria-pressed', soloRetiros ? 'true' : 'false');
-  const n = coincidencias.filter(p => p.retiro && p.estado === 'Pendiente').length;
-  const c = document.getElementById('retiroToggleN');
-  c.textContent = n ? String(n) : ''; c.hidden = !n;
 }
 
 // Cartel que deja claro que el filtro es exacto y sobre qué campo: si no,
