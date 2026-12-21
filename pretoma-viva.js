@@ -139,6 +139,7 @@ function draw(){
  bin.hidden=!cards.length
  bin.querySelector('span').textContent=trash?'Volver':String(cards.filter(x=>x.papelera).length||'')
  bin.classList.toggle('opened',trash)
+ ring.classList.toggle('ptr-trash-mode',trash);binState()
  ring.hidden=!cards.length;tab.classList.toggle('pt-live',!ring.hidden)
  const batch=list
  const scroll=[...rail.children].map(el=>el.scrollTop)
@@ -286,8 +287,37 @@ let trash=false
 const bin=document.createElement('button')
 bin.type='button';bin.className='ptr-bin';bin.title='Papelera de pretomas';bin.setAttribute('aria-label',bin.title)
 bin.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg><span></span>'
-ring.append(bin)
-bin.onclick=()=>{if(!busy&&!writing){trash=!trash;draw()}}
+const binTools=document.createElement('div'),emptyBin=document.createElement('button')
+let emptying=false
+binTools.className='ptr-bin-tools'
+emptyBin.type='button';emptyBin.className='ptr-empty';emptyBin.hidden=true
+emptyBin.textContent='Vaciar papelera'
+binTools.append(bin,emptyBin);ring.append(binTools)
+function binState(){
+ const allowed=window.PuestosMarcial?.permite('pedido.papelera')!==false
+ binTools.hidden=!cards.length
+ emptyBin.hidden=!trash||!allowed
+ emptyBin.disabled=emptying||moving.size>0||!cards.some(x=>x.papelera&&!x.ocupado&&x.id!==chosen?.id)
+ emptyBin.textContent=emptying?'Vaciando…':'Vaciar papelera'
+ bin.setAttribute('aria-label',trash?'Volver a pendientes':'Papelera de pretomas')
+}
+emptyBin.onclick=async()=>{
+ if(emptying||!trash||!visible()||writing||busy||moving.size||emptyBin.hidden)return
+ const ids=cards.filter(x=>x.papelera&&!x.ocupado&&x.id!==chosen?.id).map(x=>x.id)
+ if(!ids.length||!confirm('¿Eliminar definitivamente '+(ids.length===1?'1 pretoma':ids.length+' pretomas')+' de la papelera? Los pedidos guardados se conservan.'))return
+ const user=state.who
+ emptying=true;moveVersion++;binState()
+ try{
+  const result=await api('pt_vaciar_papelera',{p_ids:ids})
+  if(user!==state.who||!visible())return
+  const removed=new Set(result)
+  cards=cards.filter(x=>!removed.has(x.id))
+  mark='';draw()
+  toast(removed.size===ids.length?'Papelera vaciada.':'Se retiraron '+removed.size+' de '+ids.length+' pretomas. Revisá las restantes.')
+ }catch{if(user===state.who)toast('No se pudo vaciar la papelera. Revisá la conexión y los permisos.')}
+ finally{emptying=false;moveVersion++;binState();refresh()}
+}
+bin.onclick=()=>{if(!emptying&&!busy&&!writing){trash=!trash;draw()}}
 const wipe=document.createElement('button')
 wipe.type='button';wipe.className='ptr-clear';wipe.textContent='LIMPIAR'
 wipe.title='Vaciar el formulario sin eliminar la pretoma'
@@ -472,7 +502,7 @@ function bindCard(btn,x){
  btn.onclick=()=>{if(!busy&&!writing&&visible()){if(trash)discard(x,true);else inspectOrder(x,btn)}}
 }
 async function discard(x,restore){
- if(!visible()||busy||writing||moving.has(x.id)||!cards.includes(x))return
+ if(emptying||!visible()||busy||writing||moving.has(x.id)||!cards.includes(x))return
  const active=chosen?.id===x.id
  if(active&&!confirm('¿Enviar a la papelera y quitar del formulario? Se perderán los cambios sin guardar.'))return
  if(active)settle()
@@ -489,7 +519,7 @@ async function discard(x,restore){
   failed=true
  }
  if(moving.get(x.id)!==op)return
- moving.delete(x.id);moveVersion++;mark=''
+ moving.delete(x.id);binState();moveVersion++;mark=''
  if(who!==state.who)return
  if(failed){
   Object.assign(x,op)
@@ -649,7 +679,7 @@ async function refresh(){
  if(dialog&&!dialog.isCurrent())dialog.close()
  if(state.pin!=='ok'||owner&&owner!==state.who){clear();return}
  if(!visible()){if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
- if(loading||writing||busy)return
+ if(loading||writing||busy||emptying)return
  if(!preview&&!moving.size&&cards.some(x=>x.vence<=Date.now()&&x.id!==chosen?.id)){cards=cards.filter(x=>x.vence>Date.now()||x.id===chosen?.id);mark='';draw()}
  const now=epoch,user=state.who,version=moveVersion
  loading=true
