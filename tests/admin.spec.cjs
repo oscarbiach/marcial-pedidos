@@ -119,8 +119,8 @@ function setup(opts={}){
  }
  return {db,ctl,request};
 }
-async function abrir(browser,s,who,viewport={width:1440,height:1000}){
- const page=await browser.newPage({viewport,serviceWorkers:'block'});
+async function abrir(browser,s,who,viewport={width:1440,height:1000},device={}){
+ const page=await browser.newPage({...device,viewport,serviceWorkers:'block'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.errors=errors;
  await page.clock.install({time:new Date('2026-11-20T15:00:00Z')});
  await page.exposeFunction('__db',s.request);
@@ -317,14 +317,44 @@ test('bonificaciones vinculadas mantienen el porcentaje al cambiar la hoja 1',as
  expect(page.errors).toEqual([]);await page.close();
 });
 
-test('Reparto muestra el cliente sin acceso a la ficha desde el celular',async({browser})=>{
- const s=setup({reparto:true}),page=await abrir(browser,s,'Oscar',{width:390,height:844});
- await page.evaluate(()=>goTab('reparto'));
- const tarjeta=page.locator('.rv-card[data-id="p1"]');
- await expect(tarjeta.locator('h3')).toHaveText('Almacén del Centro');
+for(const escenario of ['sin llegada','solo llegada','sin entrega','sin cobro','con cobro']){
+test('Reparto móvil · cliente sin acceso a ficha · '+escenario,async({browser})=>{
+ const s=setup({reparto:true}),base=s.request;
+ const viaje={id:'viaje-1',estado:'En la calle',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
+ const pendiente=['sin llegada','solo llegada'].includes(escenario);
+ const parada={pos:1,pedido:'p1',cliente:'Almacén del Centro',direccion:'Calle 123',
+  llegada:pendiente?null:'2026-11-20T12:00:00Z',instruccion:'Cobrar',
+  items:[{id:1,cantidad:1,producto:'Queso'}],bajas:{1:{n:1}},cargas:{}};
+ let cobro=escenario==='con cobro';
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.ruta':true,
+   'reparto.llegar':escenario!=='sin llegada','reparto.entregar':!pendiente&&escenario!=='sin entrega',
+   'reparto.cobrar':cobro}};
+  if(q.name==='marcial_viajes'){
+   if(q.args.x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(q.args.x.a==='detalle')return {data:{...viaje,paradas:[parada]}};
+  }
+  return base(q);
+ };
+ const page=await abrir(browser,s,'Oscar',{width:390,height:844},{userAgent:'Mozilla/5.0 (iPhone)',hasTouch:true});
+ await page.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+ const tarjeta=page.locator('#tab-reparto');
+ await expect(tarjeta).toContainText('Almacén del Centro');
+ await expect(tarjeta.locator('[data-a2=llegue]')).toHaveCount(escenario==='solo llegada'?1:0);
+ await expect(tarjeta.locator('[data-a2=entrega]')).toHaveCount(escenario==='con cobro'?1:0);
+ if(escenario==='sin entrega')await expect(tarjeta).toContainText('Solo lectura');
+ if(escenario==='sin cobro')await expect(tarjeta).toContainText('Cobro pendiente');
+ if(cobro){
+  await expect(tarjeta.locator('[data-a2=pago]').first()).toBeVisible();
+  cobro=false;
+  await page.evaluate(()=>PuestosMarcial.actualizar());
+  await expect(tarjeta).toContainText('Cobro pendiente');
+ }
+ await expect(tarjeta.locator('[data-a2=pago]')).toHaveCount(0);
  await expect(tarjeta.locator('[data-ficha-nombre]')).toHaveCount(0);
  expect(page.errors).toEqual([]);await page.close();
 });
+}
 
 test('Escape, fondo y foco del panel',async({browser})=>{
  const s=setup(),page=await abrir(browser,s,'Joaquin');

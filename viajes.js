@@ -1562,15 +1562,20 @@ window.addEventListener('resize',()=>requestAnimationFrame(()=>ajustarPantalla()
 const enMano=v=>['Efectivo','Mixto por verificar'].includes(v);
 const conTransf=v=>!!v?.includes('por verificar');
 function calle(p){
- const k=p.pedido,fin=done(p,'bajas'),dif=p.items.some(t=>p.bajas[t.id]&&Number(p.bajas[t.id].n)!==Number(t.cantidad)),cobrar=(p.instruccion==='Cobrar'||(!p.instruccion&&allowed('reparto.cobrar')))&&!p.pagado&&p.items.some(t=>Number(p.bajas[t.id]?.n)>0);
+ const k=p.pedido,fin=done(p,'bajas');
+ const dif=p.items.some(t=>p.bajas[t.id]&&Number(p.bajas[t.id].n)!==Number(t.cantidad));
+ const puedeCobrar=allowed('reparto.cobrar');
+ const cobrar=(p.instruccion==='Cobrar'||(!p.instruccion&&puedeCobrar))&&!p.pagado&&p.items.some(t=>Number(p.bajas[t.id]?.n)>0);
  const llegada='Parada '+p.pos+' de '+h.paradas.length,cual=nombreNegocio(p);
  if(!p.llegada)return guia('nav',llegada,'Próxima entrega',cual+'<p class="domicilio">'+esc(p.direccion)+'</p>'+
  (verMapa()&&coord(p)?'<div id="vj-chico" class="visor"></div>':'')+ir(p)+
- (ok('reparto.llegar')?act('llegue','Llegué','pin',k):'')+small(h.paradas[p.pos]?'Después · '+h.paradas[p.pos].cliente:'Última parada'),'En la calle','camino');
+ (allowed('reparto.llegar')?act('llegue','Llegué','pin',k):'')+small(h.paradas[p.pos]?'Después · '+h.paradas[p.pos].cliente:'Última parada'),'En la calle','camino');
+ if(!allowed('reparto.entregar'))return guia('nav',llegada,'Entrega en curso',cual+small('Solo lectura. No tenés permiso para registrar la entrega.'),'','camino');
  const problema=act('devolucion','Devolución o diferencia','problem',k,'','amber');
  const estado=avisoBaja(p,p.bajas);
  const nota='<textarea id="vj-nota" aria-label="Nota de entrega" hidden></textarea>';
  if(!fin||revisando===k)return guia('box',llegada,'Productos a bajar',cual+'<div id="vj-consigna">'+avisoBaja(p,marcas(p,'bajas'))+'</div>'+listaProductos(p,'bajas')+problema+nota,avance(p,'bajas'),'entregar descargar');
+ if(cobrar&&!puedeCobrar)return guia('clipboard',llegada,'Cobro pendiente',cual+small('Esta entrega requiere un usuario con permiso de cobro.')+act('volverBaja','Revisar productos','back',k,'','pale'),'','entregar');
  const medios=[['Efectivo','Efectivo','money'],['Transferencia por verificar','Transferencia','nav'],['Mixto por verificar','Efectivo + transf.','money'],['Pendiente','No pagó','problem']];
  if(!p.instruccion)medios[3]=['Sin cobro','Sin cobro','check'];
  const pago=cobrar?'<div class="pagos nuevos"><input type="hidden" id="vj-pago" value=""><div>'+medios.map(([v,l,i])=>act('pago',l,i,k,v,'pale')).join('')+'</div></div>'+
@@ -1901,6 +1906,9 @@ async function enviar(x){
 
 async function accion(b){
  const {a2:a,k,i}=b.dataset, p=h?.paradas.find(t=>t.pedido===k);let x={a,k,i};
+ if(a==='llegue'&&!allowed('reparto.llegar'))throw Error('Sin permiso para registrar la llegada.');
+ if(['baja','bajaPedido','entrega','ausente','parcial','pago','devolucion','volverBaja'].includes(a)&&!allowed('reparto.entregar'))throw Error('Sin permiso para registrar la entrega.');
+ if(a==='pago'&&!allowed('reparto.cobrar'))throw Error('Sin permiso para registrar el cobro.');
  if(['iniciarPedido','completarArmado','verPreparado','reabrirProducto','separar','ajustar','simular','simularSub','faltante','sustituto','revisar','corregir','salir','control','carga','controlPedido','cargaPedido','incidencia'].includes(a)&&!esTablet())throw Error('Usá el iPad');
  if(['llegue','baja','bajaPedido','entrega','ausente','parcial','pago','retornar','finalizar','reabrir','devolucion','volverBaja'].includes(a)&&!cel())throw Error('Usá el iPhone');
  if(['guardarDoc','rendir','recibir','verificar','reorden','crear'].includes(a)&&!esPC())throw Error('Solo oficina');
@@ -2207,6 +2215,11 @@ function invalidar(){
  pendiente=true;
  if(!temporizador&&!consultando)temporizador=setTimeout(sincronizar,70)
 }
+function actualizarPermisos(){
+ if(!d?.isConnected||user!==state.who||!cel()||modo!=='viaje'||h?.estado!=='En la calle')return;
+ cerrarPanel();
+ pintar(true);
+}
 function actualizarEditor(now){
  const cambio=planActual(h)!==planActual(now);
  const p=adicional&&base().find(p=>p.pedido===adicional.pedido);
@@ -2260,7 +2273,7 @@ async function actualizarEstados(){
  }catch{}
 }
 setInterval(actualizarEstados,20000);
-window.ViajesMarcial={ejemplos,mostrarCircuito,desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
+window.ViajesMarcial={actualizarPermisos,ejemplos,mostrarCircuito,desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
 document.addEventListener('visibilitychange',()=>{if(d&&state.who!==user)close()});
 setInterval(()=>{if(d&&(!state.pin||state.who!==user))close()},1200)
 })();

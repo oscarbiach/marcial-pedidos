@@ -231,8 +231,13 @@ function aplicarControles(){
       window.RepartoVivo?.navegacion();
       if(typeof renderPedidos==='function')renderPedidos();
     }
-    if(state.pin && typeof activeTab!=='undefined' && activeTab==='reparto' &&
-       (cambiaRemito||Object.keys(reglas).some(k=>k.startsWith('reparto.')&&cambia(k))))window.RepartoVivo?.refrescar();
+    if(state.pin && typeof activeTab!=='undefined' && activeTab==='reparto'){
+      const cambioReparto=Object.keys({...anterior,...reglas}).some(k=>k.startsWith('reparto.')&&cambia(k));
+      if(cambiaRemito||cambioReparto)window.RepartoVivo?.refrescar();
+      if(['reparto.ruta','reparto.llegar','reparto.entregar','reparto.cobrar','reparto.foto'].some(cambia)){
+        window.ViajesMarcial?.actualizarPermisos?.();
+      }
+    }
     if(anterior._permisos_v4 && ['mapa.entregas','mapa.operar_entregas','reparto.mi_ruta','menu.mapa','reparto.ruta'].some(cambia))window.RutaRepartidor?.cerrar?.();
     window.RepartoMapa?.acceso(true);
     if(reglas['seguimiento.ficha']===false)document.getElementById('scModal')?.classList.remove('open');
