@@ -15,7 +15,7 @@
     error:'', itemError:null, timer:null, debounce:null, interacting:false, repaint:false, choosing:false, extras:new Set() };
   const fotosDe = (x,sub=false) => {const first=sub?x.sustituto_foto:x.foto;return first?[...new Set([first,...(sub?x.sustituto_fotos_extra:x.fotos_extra)||[]])]:[];};
   function miniaturas(it,sub=false){
-    return fotosDe(row(it),sub).map((path,i)=>{const url=S.fotos.get(path)?.url;return `<div class="ap-photo-tile">${url?`<button class="ap-photo-preview" data-ap="${sub?'ver-foto-sub':'ver-foto'}" data-i="${it.id}" data-path="${esc(path)}" aria-label="Ver foto ${i+1} de ${esc(sub?'sustituto':it.prod)}"><img src="${esc(url)}" alt="Foto ${i+1}"></button>`:'<span>Foto no disponible</span>'}<button class="ap-photo-remove" data-ap="${sub?'quitar-foto-sub':'quitar-foto'}" data-i="${it.id}" data-path="${esc(path)}" aria-label="Eliminar foto ${i+1}${sub?' del sustituto':''}">✕</button></div>`;}).join('');
+    return fotosDe(row(it),sub).map((path,i)=>{const url=permite('ver_foto') && S.fotos.get(path)?.url;return `<div class="ap-photo-tile">${url?`<button class="ap-photo-preview" data-ap="${sub?'ver-foto-sub':'ver-foto'}" data-i="${it.id}" data-path="${esc(path)}" aria-label="Ver foto ${i+1} de ${esc(sub?'sustituto':it.prod)}"><img src="${esc(url)}" alt="Foto ${i+1}"></button>`:'<span>Foto no disponible</span>'}<button class="ap-photo-remove" data-ap="${sub?'quitar-foto-sub':'quitar-foto'}" data-i="${it.id}" data-path="${esc(path)}" aria-label="Eliminar foto ${i+1}${sub?' del sustituto':''}">✕</button></div>`;}).join('');
   }
   const row = it => S.items.get(it.id) || {};
   const editable = () => S.ready && S.p?.estado === 'Pendiente' && !S.p.retiro;
@@ -37,13 +37,31 @@
     const aviso = $('ap-draft-'+id); if (aviso) aviso.textContent='Cambios sin guardar';
     const fin = $('ap-finalizar'); if (fin) fin.disabled=true;
   }
+  const acciones = ['armado','foto','quitar_foto','ver_foto','peso','faltante','sustituir'];
+  const permite = accion => window.PuestosMarcial?.valor('_permisos_v4')
+    ? PuestosMarcial.accion('reparto.'+accion)
+    : window.PuestosMarcial?.permite('reparto.'+accion) !== false;
+  const acceso = () => window.PuestosMarcial?.valor('menu.reparto') !== false &&
+    (permite('armado') || permite('foto') || permite('ver_foto') || permite('quitar_foto'));
+
+  window.addEventListener('marcial-permisos', () => {
+    if (!S.open) return;
+    if (S.usuario !== state.who || !acceso() || S.permisos.some(k => !permite(k))) {
+      cerrar(true);
+      toast('Cambió tu acceso a preparación. Volvé a abrir el pedido.');
+    }
+  });
+
   function abrir(p) {
+    if (!acceso()) return;
     if (S.open && !cerrar()) return;
     S.epoch++; S.revision++; S.open=true; S.p=p; S.cola=null; S.items=new Map(); S.productos=new Map();
     S.retirados=[]; S.drafts.clear(); S.active=null; S.ready=false; S.busy=false; S.error=''; S.actionError=''; S.itemError=null; S.choosing=false;
     S.interacting=false; S.repaint=false;
     S.extras.clear();
-    S.returnId=p.id; S.returnFocus=document.activeElement;
+    S.usuario=state.who;
+    S.permisos=acciones.filter(permite);
+    S.returnFocus=document.activeElement;
     let r=$('ap-raiz');
     if (!r) {
       r=document.createElement('section'); r.id='ap-raiz'; r.className='ap';
@@ -62,14 +80,15 @@
     if (!S.open) return true;
     if (!force && S.busy) { toast('Esperá a que termine de guardarse.'); return false; }
     if (!force && S.drafts.size && !confirm('Hay cambios sin guardar. ¿Volvés al reparto sin guardarlos?')) return false;
-    S.open=false; S.epoch++; S.drafts.clear(); S.choosing=false;
+    S.interacting=false; S.backdropDown=false;
+    S.open=false; S.epoch++; S.drafts.clear(); S.choosing=false; S.fotoPara=null;
+    $('ap-raiz').replaceChildren();
     for(const [path,foto] of S.fotos) if(foto.url.startsWith('blob:')){URL.revokeObjectURL(foto.url);S.fotos.delete(path);}
     clearInterval(S.timer); clearTimeout(S.debounce);
+    S.fotos.clear();
     $('ap-raiz').hidden=true; document.body.classList.remove('ap-abierto'); $('appShell').inert=false;
     if (!force) {
-      const target=[...document.querySelectorAll('#rv-raiz .rv-card')].find(el=>el.dataset.id===S.returnId);
-      const focus=target || (S.returnFocus?.isConnected ? S.returnFocus : null);
-      focus?.focus({preventScroll:true});
+      if (S.returnFocus?.isConnected) S.returnFocus.focus({preventScroll:true});
       window.RepartoVivo?.refrescar();
     }
     return true;
@@ -106,7 +125,7 @@
       S.retirados=archivo.data||[];
       const fotos=[...new Set([...(detalle.data||[]).flatMap(x=>[...fotosDe(x),...fotosDe(x,true)]),...S.retirados.flatMap(RepartoFotos.rutasRetiradas)].filter(Boolean))];
       const faltan=fotos.filter(f=>!S.fotos.has(f) || S.fotos.get(f).hasta<Date.now());
-      if(faltan.length){
+      if(permite('ver_foto') && faltan.length){
         const urls=await pedir(sb.storage.from('preparacion').createSignedUrls(faltan,3600));
         if(epoch!==S.epoch) return;
         (urls.data || []).forEach(f=>{if(f.signedUrl)S.fotos.set(f.path,{url:f.signedUrl,hasta:Date.now()+3300000});});
@@ -141,7 +160,7 @@
   function producto(it,index) {
     const x=row(it),d=borrador(it),open=S.active===it.id,ok=listo(it),zero=d.falta && numero(d.enviado)===0;
     const medida=it.fetear?'kg':typeof it.unidades==='string'?it.unidades:medidaDe(prodInfo(it.prod),false,it.unidades);
-    const url=x.foto && S.fotos.get(x.foto)?.url,dirty=S.drafts.has(it.id);
+    const url=permite('ver_foto') && x.foto && S.fotos.get(x.foto)?.url,dirty=S.drafts.has(it.id);
     return `<article class="ap-item ${ok&&!dirty?'ap-done':''} ${x.falta||x.sustituto?'ap-incidencia':''} ${x.revisar_edicion?'ap-edit-warning':''} ${open?'ap-active':''}" id="ap-item-${it.id}">
       <button class="ap-item-head" data-ap="abrir" data-i="${it.id}" aria-expanded="${open}" aria-controls="ap-editor-${it.id}">
         <span class="ap-number" ${x.revisar_edicion?'aria-label="Preparación a revisar"':''}>${x.revisar_edicion?'!':ok?'✓':index+1}</span><span class="ap-item-name"><b>${esc(it.prod)}</b><small>${esc(cantidad(it))}${repTagsTexto(it)?' · '+esc(repTagsTexto(it)):''}</small></span>
@@ -194,7 +213,7 @@
         ${!S.ready?'<p class="ap-empty">Cargando el armado…</p>':!editable()?'<p class="ap-error">Este pedido ya no está disponible para preparar.</p>':''}
         ${p.notas?`<aside class="ap-observacion ${esReposicion(p)?'nota-reposicion':''}"><b>Observación del pedido</b><p>${esc(p.notas)}</p></aside>`:''}
         ${S.ready?p.items.map(producto).join(''):''}
-        ${S.ready?RepartoFotos.retirados(S.retirados,S.fotos,esc):''}
+        ${S.ready&&permite('ver_foto')?RepartoFotos.retirados(S.retirados,S.fotos,esc):''}
         ${!soloFotos()&&state.who!=='Mateo'&&S.ready&&total&&stage==='listo'?'<button class="ap-operations" data-ap="operaciones">Ver resumen para remito →</button>':''}
       </div>
       <footer class="ap-footer" ${soloFotos()?'hidden':''}><div><b>${S.drafts.size?'Cambios sin guardar':complete?'Todo preparado':total-done===1?'Queda 1 producto':`Quedan ${total-done} productos`}</b></div><button id="ap-finalizar" data-ap="etapa" ${disabled?'disabled':''}>${S.busy?'Guardando…':next}</button></footer>
@@ -295,7 +314,7 @@
     }catch(e){S.itemError={id:it.id,message:e.message};pintar();}
   }
   async function guardarFoto(it,ruta,sub,quitar,out,epoch,preservar=false){
-    if(epoch!==S.epoch)return false;
+    if(epoch!==S.epoch || !permite(quitar?'quitar_foto':'foto'))return false;
     const patch={...out};delete patch.fotos_extra;delete patch.sustituto_fotos_extra;
     const {data,error}=await pedir(sb.rpc('prep_foto',{p_item:it.id,p_ruta:ruta,p_sub:sub,p_quitar:quitar,p_quien:state.who,p_cambios:patch}));
     if(error)throw error;if(!data)throw Error('No llegó la confirmación de la foto.');
@@ -316,7 +335,7 @@
   }
   async function subirFoto(file) {
     const d=S.fotoPara;S.fotoPara=null;
-    if(!file||!d||d.epoch!==S.epoch||S.busy){pintar();return;}
+    if(!file||!d||d.epoch!==S.epoch||S.busy||!permite('foto')){pintar();return;}
     S.busy=true;S.revision++;S.itemError=null;pintar();
     try{
       if(!soloFotos())await iniciarEdicion(d.epoch);
@@ -378,7 +397,7 @@
     $('ap-raiz').appendChild(v);filtrar();buscar.focus();
   }
   function clic(e) {
-    if(RepartoFotos.verRetirado(e,S.retirados,S.fotos,'ap-viewer',pintar))return;
+    if(permite('ver_foto') && RepartoFotos.verRetirado(e,S.retirados,S.fotos,'ap-viewer',pintar))return;
     if(e.target===$('ap-raiz')){if(S.backdropDown)cerrar();S.backdropDown=false;return;}
     const b=e.target.closest('[data-ap]');if(!b||b.disabled)return;
     const a=b.dataset.ap,it=S.p.items.find(x=>String(x.id)===b.dataset.i);
@@ -386,6 +405,10 @@
     if(a==='refrescar')return cargar();
     if(a==='abrir'){S.active=S.active===it.id?null:it.id;pintar();return;}
     if(soloFotos()&&!['foto','foto-sub','quitar-foto','quitar-foto-sub','ver-foto','ver-foto-sub'].includes(a))return;
+    if (a.startsWith('ver-foto') && !permite('ver_foto')) return;
+    if (a.startsWith('quitar-foto') && !permite('quitar_foto')) return;
+    if (a.startsWith('foto') && !permite('foto')) return;
+    if (a==='leer-foto' && (!permite('ver_foto') || !permite('peso'))) return;
     if(a==='operaciones'){const id=S.p.id;if(cerrar())RepartoControl.remito(id);return;}
     if(a==='etapa')return cambiarEtapa();
     if(!it || S.busy || !editable())return;

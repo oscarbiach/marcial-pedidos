@@ -1304,3 +1304,29 @@ test('Rutas actuales · bandeja por turno y selección sin modificar pedidos',as
  expect(p.errors).toEqual([]);
  await p.close();
 });
+
+test('Armado cierra al revocar edición, conserva solo fotos y bloquea la reapertura sin acceso',async({browser})=>{
+ const s=setup(),base=s.request;
+ const reglas={_permisos_v4:true,'menu.reparto':true,'reparto.armado':true,'reparto.foto':true};
+ s.request=async q=>q.name==='marcial_mi_puesto'?{data:{...reglas}}:base(q);
+ const p=await abrir(browser,s,'Oscar');
+ try{
+  const abrirArmado=()=>p.evaluate(()=>ArmadoPedido.abrir({id:'demo',cliente:'Prueba',items:[]}));
+  const actualizar=()=>p.evaluate(()=>PuestosMarcial.actualizar());
+  const panel=p.locator('#ap-raiz');
+  await actualizar();await abrirArmado();
+  await expect(panel).toBeVisible();
+  reglas['pedido.remito']=false;await actualizar();
+  await expect(panel).toBeVisible();
+  reglas['reparto.armado']=false;await actualizar();
+  await expect(panel).toBeHidden();
+  await expect(panel).toBeEmpty();
+  await expect(p.locator('#appShell')).toHaveJSProperty('inert',false);
+  await abrirArmado();
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('.ap-footer')).toBeHidden();
+  reglas['reparto.foto']=false;await actualizar();await abrirArmado();
+  await expect(panel).toBeHidden();
+  expect(p.errors).toEqual([]);
+ }finally{await p.close();}
+});
