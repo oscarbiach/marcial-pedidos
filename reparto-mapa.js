@@ -876,10 +876,74 @@
     goTab('mapa');
   }
   // El tablero tiene su propio conjunto de paradas, sin tocar el borrador de Mapa.
+  // La geometría se guarda por tramo. Un cambio de entrega sólo repinta su destino.
+  function recorrido(m){
+    const capa=L.layerGroup().addTo(m);
+    let firma='',estados=[],tramos=[],timer,ctrl,fin=false;
+    const movimiento=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function revelar(linea,delay,duration){
+      const path=linea.getElement();
+      if(!movimiento()||!path?.animate)return;
+      const len=path.getTotalLength();
+      if(!len)return;
+      const dash=len+'px '+(len+4)+'px';
+      path.animate([{strokeDasharray:dash,strokeDashoffset:len+'px'},{strokeDasharray:dash,strokeDashoffset:'0px'}],
+       {duration,delay,easing:'cubic-bezier(.35,.05,.35,1)',fill:'backwards'});
+    }
+    function pintar(partes,calle){
+      capa.clearLayers();
+      const ms=Math.max(130,Math.min(720,2300/partes.length));
+      tramos=partes.map((p,i)=>{
+        const vuelta=i===partes.length-1;
+        const tipo=vuelta?'regreso':estados[i]?'entregado':'pendiente';
+        const linea=L.polyline(p,{interactive:false,color:vuelta?'#d76a17':estados[i]?'#158550':'#224f93',weight:vuelta?4:5,opacity:calle?.96:.8,dashArray:vuelta?'9 8':calle?null:'6 6',className:'rt-tramo rt-'+tipo}).addTo(capa);
+        revelar(linea,90+i*ms,ms);
+        return linea
+      })
+    }
+    function actualizar(pts,hechos){
+      const key=JSON.stringify(pts),antes=estados;estados=hechos;
+      if(key===firma){
+        tramos.slice(0,-1).forEach((l,i)=>{
+          if(antes[i]===hechos[i])return;
+          l.setStyle({color:hechos[i]?'#158550':'#224f93'});
+          const el=l.getElement();el.classList.toggle('rt-entregado',hechos[i]);el.classList.toggle('rt-pendiente',!hechos[i]);
+          el.getAnimations?.().forEach(a=>a.cancel());revelar(l,0,740)
+        });return
+      }
+      firma=key;clearTimeout(timer);ctrl?.abort();capa.clearLayers();tramos=[];
+      if(pts.length<3)return;
+      pintar(pts.slice(1).map((p,i)=>[pts[i],p]),false);
+      if(!navigator.onLine||pts.length>100)return;
+      timer=setTimeout(async()=>{
+        const own=ctrl=new AbortController(),timeout=setTimeout(()=>own.abort(),9000);
+        try{
+          const dir=pts.map(([lat,lng])=>lng+','+lat).join(';');
+          const res=await fetch(OSRM+dir+'?overview=false&geometries=geojson&steps=true&alternatives=false',{signal:own.signal});
+          if(!res.ok)return;
+          const legs=(await res.json()).routes?.[0]?.legs;
+          if(fin||ctrl!==own||firma!==key||legs?.length!==pts.length-1)return;
+          const partes=legs.map(l=>l.steps.flatMap(s=>s.geometry.coordinates.map(([x,y])=>[y,x])));
+          if(partes.every(p=>p.length>1))pintar(partes,true)
+        }catch{}finally{clearTimeout(timeout)}
+      },440)
+    }
+    m.once('unload',()=>{fin=true;clearTimeout(timer);ctrl?.abort()});
+    return actualizar
+  }
+  function entradaPin(el,delay){
+    if(!el?.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    const frames=[{opacity:0,transform:'translateY(-44px) scale(.4)'},{opacity:1,transform:'translateY(3px) scale(1.18,.88)',offset:.49},{transform:'translateY(-6px) scale(.97,1.06)',offset:.68},{transform:'translateY(1px) scale(1.03,.98)',offset:.86},{transform:'none'}];
+    el.animate(frames,{duration:740,delay,fill:'backwards',easing:'ease-out'});
+    const onda=document.createElement('i');onda.className='rt-onda';el.parentElement.append(onda);
+    const efecto=onda.animate([{transform:'scale(.65)',opacity:.9},{transform:'scale(2.45)',opacity:0}],{duration:820,delay:delay+315,easing:'ease-out',fill:'both'});
+    efecto.onfinish=()=>onda.remove()
+  }
   function mapaDePedidos(box, tocar) {
+    box.classList.add('rt-cartografia');
     const m=mapaBase(box), marcas=L.layerGroup().addTo(m), deposito=[DEPOSITO.latitud,DEPOSITO.longitud];
     marcarDeposito(m);
-    let ultimaVista='',limites='', claveRuta='', linea, tiempo, controlador, puntos=[], cerrado=false;
+    let ultimaVista='',limites='',  puntos=[], cerrado=false;
     const ajustar=()=>{m.invalidateSize();m.fitBounds(puntos.length?[deposito,...puntos]:VISTA,{paddingTopLeft:[42,66],paddingBottomRight:[48,Math.min(98,Math.max(60,box.clientHeight*.21))],maxZoom:15,animate:false})};
     // La lista de paradas ocupa parte del mapa cuando cambia la selección.
     const obs=new ResizeObserver(()=>{
@@ -890,39 +954,12 @@
     const leyenda=L.control({position:'bottomleft'});
     leyenda.onAdd=()=>{
       const el=L.DomUtil.create('div','rm-leyenda');
-      el.innerHTML='<span><i class="rm-ley rm-ley-pendiente"></i>Con pedido</span><span><i class="rm-ley rm-ley-orden">1</i>En ruta</span><span><i class="rm-ley rm-ley-deposito">'+icono('house')+'</i>Depósito</span>';
+      el.innerHTML='<span><i class="rm-ley rm-ley-pendiente"></i>Pendiente</span><span><i class="rm-ley rm-ley-entregado">✓</i>Entregado</span><span><i class="rt-ley-regreso"></i>Regreso</span><span><i class="rm-ley rm-ley-deposito">'+icono('house')+'</i>Depósito</span>';
       L.DomEvent.disableClickPropagation(el);return el;
     };
     leyenda.addTo(m);
-    const movimiento=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const dibujar=recorrido(m);
     let previos=new Map();
-    function trazo(){
-      const el=linea?.getElement();if(!el||!movimiento()||!el.animate)return;
-      const largo=el.getTotalLength();if(!largo)return;
-      el.getAnimations().forEach(a=>a.cancel());
-      el.animate([{strokeDasharray:largo+' '+largo,strokeDashoffset:largo},{strokeDasharray:largo+' '+largo,strokeDashoffset:0}],{duration:Math.min(920,330+largo*.38),easing:'cubic-bezier(.22,.7,.3,1)'})
-    }
-    function lineaRuta(ruta) {
-      const key=JSON.stringify(ruta);
-      if(key===claveRuta)return;
-      claveRuta=key;
-      clearTimeout(tiempo);controlador?.abort();
-      if(linea){linea.remove();linea=null}
-      if(!ruta.length)return;
-      const pts=[deposito,...ruta,deposito];
-      linea=L.polyline(pts,{color:'#5B87BF',weight:3,dashArray:'8 8',opacity:.85,interactive:false}).addTo(m);
-      trazo();if(!navigator.onLine||pts.length>100)return;
-      tiempo=setTimeout(async()=>{
-        const ctrl=controlador=new AbortController(),fin=setTimeout(()=>ctrl.abort(),9000);
-        try{
-          const dir=pts.map(([lat,lng])=>lng+','+lat).join(';');
-          const res=await fetch(OSRM+dir+'?overview=full&geometries=geojson&steps=false&alternatives=false',{signal:ctrl.signal});
-          if(!res.ok)return;
-          const arr=(await res.json()).routes?.[0]?.geometry?.coordinates;
-          if(!cerrado&&ctrl===controlador&&key===claveRuta&&arr?.length){linea.setLatLngs(arr.map(([lng,lat])=>[lat,lng])).setStyle({color:'#1F4675',weight:5,dashArray:null,opacity:.9});trazo()}
-        }catch{}finally{clearTimeout(fin)}
-      },420)
-    }
     // Alejar los símbolos que se superponen sin cambiar las coordenadas de la ruta.
     const guias=L.layerGroup().addTo(m);
     let anclas=[];
@@ -962,7 +999,7 @@
     m.on('zoomend moveend resize',despejar);
     function dibujarPedidos(pedidos,seleccion,ajuste=false) {
       if(cerrado)return;
-      const vista=JSON.stringify([seleccion,pedidos.map(p=>[p.pedido,p.geo,p.cliente,p.direccion])]);
+      const vista=JSON.stringify([seleccion,pedidos.map(p=>[p.pedido,p.geo,p.cliente,p.direccion,p.resultado])]);
       if(!ajuste&&vista===ultimaVista)return;
       ultimaVista=vista;
       anclas=[];guias.clearLayers();marcas.clearLayers();
@@ -977,12 +1014,12 @@
       if(limites!==encuadre||ajuste){limites=encuadre;ajustar()}
       for(const grupo of grupos.values()){
         const numeros=grupo.map(p=>seleccion.indexOf(p.pedido)+1).filter(Boolean).sort((a,b)=>a-b);
-        const n=numeros[0]||0, pin=pinEstado('pendiente',n);
+        const n=numeros[0]||0, listo=grupo.every(p=>p.resultado==='Entregado'),pin=listo?pinEstado('entregado',0):pinEstado('pendiente',n);
         const title=grupo.map(p=>p.cliente).join(' · ');
         const mk=L.marker(grupo[0].geo,{title,keyboard:true,riseOnHover:true,icon:pin.icon,zIndexOffset:n?900:300}).addTo(marcas);
         anclas.push({pin:mk,ll:grupo[0].geo});
         const el=mk.getElement();
-        if(movimiento()&&el.animate&&grupo.some(p=>previos.get(p.pedido)!==seleccion.indexOf(p.pedido)))el.animate([{opacity:0,translate:'0 -24px',scale:'.55'},{opacity:1,translate:'0 3px',scale:'1.14',offset:.67},{opacity:1,translate:'0 0',scale:'1'}],{duration:390,delay:previos.size?0:Math.min(n*36,270),fill:'backwards'})
+        if(grupo.some(p=>previos.get(p.pedido)!==seleccion.indexOf(p.pedido)+'/'+p.resultado))entradaPin(el.querySelector('.rm-pin'),previos.size?0:Math.min(60*n,540));
         mk.getElement().setAttribute('aria-label',grupo.length>1?grupo.length+' pedidos · '+title:title);
         if(grupo.length>1){
           const badge=document.createElement('b');badge.className='rm-juntos';badge.textContent=grupo.length;mk.getElement().appendChild(badge);
@@ -995,9 +1032,11 @@
         const elegir=()=>{mk.closeTooltip();tocar(grupo)};
         mk.on('click',elegir);mk.on('keypress',ev=>{if(ev.originalEvent.key==='Enter')elegir()});
       }
-      previos=new Map(seleccion.map((id,i)=>[id,i]));despejar();lineaRuta(seleccion.map(k=>coordenadas.get(k)).filter(Boolean));
+      previos=new Map(pedidos.map(p=>[p.pedido,seleccion.indexOf(p.pedido)+'/'+p.resultado]));despejar();
+      const ids=seleccion.filter(k=>coordenadas.has(k)),listos=new Set(pedidos.filter(p=>p.resultado==='Entregado').map(p=>p.pedido));
+      dibujar(ids.length?[deposito,...ids.map(k=>coordenadas.get(k)),deposito]:[],ids.map(k=>listos.has(k)));
     }
-    return {actualizar:dibujarPedidos,ajustar,remove(){cerrado=true;obs.disconnect();clearTimeout(tiempo);controlador?.abort();m.remove()}};
+    return {actualizar:dibujarPedidos,ajustar,remove(){cerrado=true;obs.disconnect();m.remove()}};
   }
-  window.RepartoMapa = Object.freeze({ mapaDePedidos, origen:DEPOSITO,optimizarSalida:async paradas=>{if(!puedePlanificar()||!permisoMapa("optimizar")||!permisoMapa("orden"))throw Error("Sin permiso para optimizar"); const r=await matrizViaje([DEPOSITO,...paradas]);return {orden:ordenOptimo(r.costo).slice(1),calles:r.calles}}, transito, horaTransito, planificar, puedePlanificar, abrir, cerrar, puede, acceso, cargarLeaflet, abierto: () => S.abierto });
+  window.RepartoMapa = Object.freeze({ recorrido,pinEstado,entradaPin,mapaDePedidos, origen:DEPOSITO,optimizarSalida:async paradas=>{if(!puedePlanificar()||!permisoMapa("optimizar")||!permisoMapa("orden"))throw Error("Sin permiso para optimizar"); const r=await matrizViaje([DEPOSITO,...paradas]);return {orden:ordenOptimo(r.costo).slice(1),calles:r.calles}}, transito, horaTransito, planificar, puedePlanificar, abrir, cerrar, puede, acceso, cargarLeaflet, abierto: () => S.abierto });
 })();
