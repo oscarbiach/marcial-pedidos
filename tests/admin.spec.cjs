@@ -1,3 +1,4 @@
+const {baseURL:testURL}=require('./entorno.cjs');
 const {abrirAcceso}=require('./navegacion.cjs');
 // Panel de administración: Supabase simulado, nunca se envía nada a servicios reales.
 const {test,expect}=require('@playwright/test');
@@ -126,7 +127,7 @@ async function abrir(browser,s,who,viewport={width:1440,height:1000}){
  await page.route('**/vendor/supabase-2.45.4.min.js',r=>r.fulfill({body:mockClient,contentType:'text/javascript'}));
  await page.route('https://**/*',r=>r.abort());
  await page.route('**/manifest.webmanifest?hora=*',r=>r.fulfill({status:200,headers:{Date:'Fri, 20 Nov 2026 15:00:00 GMT'},body:''}));
- await page.goto('http://127.0.0.1:4173');
+ await page.goto(testURL);
  await expect(page.locator('#whoModal')).toHaveClass(/open/);
  await page.evaluate(async({w})=>{state.who=w;state.pin='ok';ultimoRefresh=Date.now();document.getElementById('whoModal').classList.remove('open');
   const d=await sbGetAppData();state={...state,...d,who:w,pin:'ok'};mostrarApp();},{w:who});
@@ -168,21 +169,24 @@ test('Comprobantes separa pendientes y protege el ID aunque se cambie la escritu
  await expect(d.locator('.stats')).toContainText('350.400,00');
  await shot(page,'comprobantes');
  await d.locator('[data-f=rev]').click();await expect(d.locator('.row')).toHaveCount(1);
- await d.locator('#cp-confirm').click();await d.locator('[name=transaccion]').fill('001 ab0');
+ await d.locator('.row').click();
+ await d.locator('#cp-edit').click();await d.locator('[name=transaccion]').fill('001 ab0');
  await d.getByText('Guardar y confirmar').click();await expect(d.locator('[role=alert]')).toContainText('ID ya registrado');
  await d.locator('[name=transaccion]').fill('001AB1');await d.getByText('Guardar y confirmar').click();
  await expect(d.locator('.stats')).toContainText('447.600,00');
  await d.locator('#cp-delete').click();await d.getByText('Mover a papelera',{exact:true}).click();
  await expect(d.locator('.stats')).toContainText('350.400,00');
- await d.locator('[data-f=trash]').click();await d.locator('#cp-restore').click();
+ await d.locator('[data-f=trash]').click();await d.locator('.row').click();await d.locator('#cp-restore').click();
  await expect(d.locator('.stats')).toContainText('447.600,00');
  await d.locator('#cp-new').click();await shot(page,'comprobantes-alta');
+ await d.locator('#cp-manual').click();
  await d.locator('#cp-cancel').click();
- await d.locator('[data-f=ok]').click();await d.locator('#cp-edit').click();
+ await d.locator('[data-f=ok]').click();await d.locator('.row').first().click();await d.locator('#cp-edit').click();
  await d.getByText('Guardar por revisar').click();
  await expect(d.locator('.row').first()).toContainText('Por revisar');
  await d.locator('#cp-confirm').click();
  await expect(d.locator('.row').first()).toContainText('Confirmado');
+ await page.keyboard.press('Escape');
  for(const width of [1440,1536,1920]){
   await page.setViewportSize({width,height:900});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -1113,7 +1117,7 @@ test('Inicio Marcial · ingreso con PIN de una cuenta nueva y reingreso con sesi
  await p.route('**/vendor/supabase-2.45.4.min.js',r=>r.fulfill({body:cliente,contentType:'text/javascript'}));
  await p.route('https://**/*',r=>r.abort());
  await p.route('**/functions/v1/equipo-marcial',r=>r.fulfill({json:{quien:'Prueba temporal',access_token:'simulado',refresh_token:'simulado'}}));
- await p.goto('http://127.0.0.1:4173');
+ await p.goto(testURL);
  await p.locator('#whoPick [data-nuevo]').click();
  await expect(p.locator('#pinInput')).toHaveAttribute('maxlength','6');
  await p.locator('#pinInput').fill('123456');await p.locator('#pinBtn').click();
@@ -1138,6 +1142,7 @@ test('Menú de módulos respeta destinos, foco y tamaño de pantalla',async({bro
   expect(rect.x).toBeGreaterThanOrEqual(0);
   expect(rect.y+rect.height).toBeLessThanOrEqual(768);
   await expect(panel.locator('#adminBtn')).toBeVisible();
+  if(SHOTS)await shot(p,'modulos-'+width);
   await p.keyboard.press('Escape');
   await expect(abrirMenu).toBeFocused();
   await abrirMenu.click();
@@ -1226,5 +1231,37 @@ test('Equipo Marcial · separar alta, baja y eliminación de puestos',async({bro
  permisos={...permisos,'puestos.alta_usuario':false};
  await p.evaluate(()=>PuestosMarcial.actualizar());
  await expect(p.locator('#eq-dialog')).toHaveCount(0);
+ await p.close();
+});
+
+test('Rutas actuales · bandeja por turno y selección sin modificar pedidos',async({browser})=>{
+ const s=setup(),base=s.request,hoy='2026-11-20';
+ const libres=['manana','tarde',null].map((turno,i)=>({pedido:'prueba'+i,cliente:'Local '+i,fecha:hoy,turno,
+  direccion:'Dirección de prueba',tareas:[{cantidad:2,medida:'kg',producto:'Queso'}]}));
+ const cambios=[];
+ s.request=q=>{
+  if(q.name==='marcial_viajes'){
+   if(!['lista','estados'].includes(q.args.x.a))cambios.push(q.args.x.a);
+   return {data:{hoy,plan:true,oficina:true,viajes:[],libres,puede_turno:false}};
+  }
+  if(q.name==='reparto_gestion_paradas')return {data:[]};
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'mapa.guardar':true,'reparto.enviar':true,'pedido.fecha_entrega':false}};
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1360,height:768});
+ await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+ const board=p.locator('#vj-turnos');
+ for(const [i,turno] of ['Mañana','Tarde','Sin turno'].entries()){
+  await expect(board.getByRole('region',{name:'Turno '+turno})).toContainText('Local '+i);
+ }
+ const primero=board.locator('[data-libre="prueba0"]');
+ await primero.locator('summary').click();
+ await expect(primero).toContainText('Queso');
+ await primero.locator('.rt-pick').click();
+ await expect(primero.locator('.rt-pick')).toHaveAttribute('aria-pressed','true');
+ await primero.locator('.rt-pick').click();
+ await expect(primero.locator('.rt-pick')).toHaveAttribute('aria-pressed','false');
+ expect(cambios).toEqual([]);
+ expect(p.errors).toEqual([]);
  await p.close();
 });

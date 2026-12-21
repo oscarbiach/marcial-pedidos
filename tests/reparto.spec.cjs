@@ -1,3 +1,4 @@
+const {baseURL:testURL}=require('./entorno.cjs');
 const {abrirAcceso}=require('./navegacion.cjs');
 const {test,expect}=require('@playwright/test');
 const mockClient = `window.supabase={createClient:()=>({
@@ -19,6 +20,18 @@ async function setup(browser,{soloPrecios=false,turnosPlegados=false,horaServido
  const itemRows=id=>db.prep_items.filter(x=>db.pedidos.find(p=>p.id===id)?.pedido_items.some(i=>i.id===x.item_id));
  async function emit(table){await Promise.all(pages.filter(p=>!p.isClosed()).map(p=>p.evaluate(t=>(window.__listeners||[]).filter(([name])=>name===t).forEach(([,cb])=>cb({})),table)));}
  async function request(q){
+  if(q.name==='reparto_gestion_paradas'&&q.args.x.a==='clientesDemo')return {data:[]};
+  if(q.name==='marcial_viajes'){
+   const {a}=q.args.x;
+   if(a==='estados')return {data:[]};
+   if(a!=='lista')return {error:{message:'Falta simular la acción de rutas '+a}};
+   const oficina=['Oscar','Joaquin','Thiago'].includes(q.who);
+   const libres=db.pedidos.filter(p=>p.estado==='Pendiente'&&!p.retiro&&!p.eliminado_en).map(p=>({
+    pedido:p.id,cliente:p.cliente,direccion:p.direccion,fecha:p.fecha_entrega,turno:p.turno,
+    tareas:p.pedido_items.map(item=>({...item,medida:item.medida||'unidad'}))
+   }));
+   return {data:{hoy:'2026-11-16',plan:oficina,oficina,viajes:[],libres:oficina?libres:[]}};
+  }
   if(q.name==='puesto_pasillo_pin_guardar'){writes.push(q);return {data:null};}
   if(q.name==='puesto_pasillo_retiro'){
    db.turnoRetiro||={es_hoy:true,listo:false};
@@ -208,7 +221,7 @@ async function setup(browser,{soloPrecios=false,turnosPlegados=false,horaServido
   await page.route('**/vendor/supabase-2.45.4.min.js',r=>r.fulfill({body:mockClient,contentType:'text/javascript'}));
   await page.route('https://**/*',r=>r.abort());
   await page.route('**/manifest.webmanifest?hora=*',r=>r.fulfill({status:200,headers:{Date:new Date(horaServidor).toUTCString()},body:''}));
-  await page.goto('http://127.0.0.1:4173');
+  await page.goto(testURL);
   // Esperar el inicio asincrónico (reloj y sesión) antes de simular el perfil.
   await expect(page.locator('#whoModal')).toHaveClass(/open/);
   // These flows exercise the orders inside each shift. Open their groups as a
@@ -223,8 +236,8 @@ async function setup(browser,{soloPrecios=false,turnosPlegados=false,horaServido
     SegUI.aplicarAcceso();mostrarApp(); if(w!=='Mateo')goTab(soloPrecios||w==='Juan Marcos'?'pedidos':'reparto');
   },{w:who,products:db.productos,soloPrecios});
   if(soloPrecios||who==='Juan Marcos')return page;
-  await expect(page.locator('.rv-connection')).toHaveText('En vivo');
-  await expect(page.locator('.rv-empty').filter({hasText:'Cargando'})).toHaveCount(0);
+  await expect(page.locator('#tab-reparto :is(#vj-turnos,.rt-personal)')).toBeVisible();
+  await expect(page.locator('#tab-reparto')).not.toContainText('Cannot read');
   if(!turnosPlegados){await page.evaluate(()=>RepartoVivo.montar());await page.clock.runFor(400);}
   return page;
  }
@@ -943,7 +956,7 @@ test('desmarcar preparado y deshacer faltante dejan el producto editable',async(
 });
 
 test('LED rojo usa dos decimales, incluyendo más de cien kilos; rechaza texto ajeno',async({page})=>{
- await page.goto('http://127.0.0.1:4173/balanza.js');await page.addScriptTag({url:'/balanza.js'});
+ await page.goto(testURL+'/balanza.js');await page.addScriptTag({url:'/balanza.js'});
  const results=await page.evaluate(()=>['885\n','025','4.98','texto 885','999999',''].map(t=>Balanza.resultadoTexto(t,'recorte')));
  expect(results[0]).toMatchObject({peso:8.85});
  expect(results[1]).toMatchObject({peso:0.25});
@@ -1455,7 +1468,7 @@ test('Cámaras recuerdan la conexión al reabrir y permiten olvidarla sin enviar
    if(url.pathname.endsWith('/estado'))return r.fulfill({json:{modo:'rtsp',estado:'en_vivo'}});
    return r.fulfill({contentType:'image/jpeg',body:jpeg});
   });
-  await p.goto('http://127.0.0.1:4173/prueba-recordar');jpeg=await p.screenshot({type:'jpeg'});
+  await p.goto(testURL+'/prueba-recordar');jpeg=await p.screenshot({type:'jpeg'});
   const d=p.locator('#camara-configuracion');
   await p.getByRole('button',{name:'Ver cámaras',exact:true}).click();
   await expect(d.locator('details')).toHaveAttribute('open','');
@@ -1548,17 +1561,19 @@ test('Juan Marcos tiene las interfaces habilitadas y Bitácora en PC y móvil',a
  for(const mobile of [false,true]){
   const p=await s.open('Juan Marcos',mobile?{width:390,height:844}:undefined,mobile?{hasTouch:true}:{});
   const nav=mobile?'#bottomNav':'#pcNav';
-  if(mobile)await p.locator(nav+' .nav-mas').click();
+  await p.evaluate(()=>StockUI.aplicarAcceso());
+  await p.locator(nav+' .nav-mas').click();
   await expect(p.locator('#notas-bell')).toBeHidden();
-  for(const tab of ['cargar','pedidos','whatsapp','clientes','bitacora'])await expect(p.locator(`${nav} [data-tab="${tab}"]`)).toBeVisible();
-  for(const tab of ['reparto','notas','productos','stock']){
+  for(const tab of ['cargar','pedidos','whatsapp','clientes','bitacora','stock'])await expect(p.locator(`${nav} [data-tab="${tab}"]`)).toBeVisible();
+  for(const tab of ['reparto','notas','productos']){
    await expect(p.locator(`${nav} [data-tab="${tab}"]`)).toBeHidden();
    await p.evaluate(t=>goTab(t),tab);await expect(p.locator('#tab-pedidos')).toHaveClass(/active/);
-   if(mobile)await p.locator(nav+' .nav-mas').click();
+   await p.locator(nav+' .nav-mas').click();
   }
   await p.locator(`${nav} [data-tab="whatsapp"]`).click();await expect(p.locator('#tab-whatsapp')).toHaveClass(/active/);
   expect(await p.evaluate(()=>GestionUI.oficina())).toBe(false);
-  await p.evaluate(()=>{state.who='Oscar';mostrarApp();});
+  await p.evaluate(()=>{state.who='Oscar';activeTab=InicioMarcial.inicial(state.who);mostrarApp();});
+  if(!mobile)await p.locator(nav+' .nav-mas').click();
   await expect(p.locator('#notas-bell')).toBeVisible();await expect(p.locator(`${nav} [data-tab="reparto"]`)).toBeVisible();
  }
  expect(s.errors).toEqual([]);await s.close();
@@ -1706,6 +1721,7 @@ test('Thiago no ve WhatsApp y el cambio de usuario restaura la pestaña',async({
  await expect(p.locator('#tab-pedidos')).toHaveClass(/active/);
  await expect(p.locator('#wa-layout')).toHaveCount(0);
  await p.evaluate(()=>{state.who='Oscar';mostrarApp();SegUI.aplicarAcceso();});
+ await p.locator('#pcNav .nav-mas').click();
  await expect(p.locator('#pcNav [data-tab="tarifas"]')).toBeVisible();
  await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeHidden();
  expect(s.errors).toEqual([]);await s.close();
@@ -1714,6 +1730,7 @@ test('Thiago no ve WhatsApp y el cambio de usuario restaura la pestaña',async({
 test('Juan Marcos consulta stock comprometido sin obtener administración',async({browser})=>{
  const s=await setup(browser),p=await s.open('Juan Marcos');
  await p.evaluate(async()=>{await StockUI.aplicarAcceso();state.pedidos=[{id:'pan',cliente:'Hifry',estado:'Pendiente',fechaEntrega:'2026-11-16',items:[{prod:'Pan clásico',qty:2}]}];});
+ await p.locator('#pcNav .nav-mas').click();
  await expect(p.locator('#pcNav [data-tab="stock"]')).toBeVisible();
  await abrirAcceso(p,'#pcNav [data-tab="stock"]');
  await expect(p.locator('#tab-stock #stock-pantalla')).toBeVisible();
@@ -1725,6 +1742,7 @@ test('Juan Marcos consulta stock comprometido sin obtener administración',async
  await p.locator('[data-sp="cerrar"]').click();
  await expect(p.locator('#tab-stock #stock-pantalla.sp-normal')).toBeVisible();
  await p.evaluate(async()=>{state.who='Mateo';await StockUI.aplicarAcceso();});
+ await p.locator('#pcNav .nav-mas').click();
  await expect(p.locator('#pcNav [data-tab="stock"]')).toBeHidden();
  await expect(p.locator('#stock-pantalla')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
@@ -2352,7 +2370,7 @@ test('Llegadas de proveedores: semana laborable para Oscar, Joaquín y Thiago',a
    const p=await s.open(who);
    const boton=p.locator('#pcNav [data-tab="llegadas"]');
    if(['Oscar','Joaquin','Thiago'].includes(who)){
-     await boton.click();await expect(p.locator('.cp-day')).toHaveCount(5);
+     await abrirAcceso(p,'#pcNav [data-tab="llegadas"]');await expect(p.locator('.cp-day')).toHaveCount(5);
      await expect(p.locator('.cp-card')).toContainText('Proveedor de ejemplo');
      await p.getByRole('button',{name:'Semana siguiente'}).click();await expect(p.locator('.cp-empty')).toHaveCount(5);
      await p.getByRole('button',{name:'Esta semana'}).click();await expect(p.locator('.cp-card')).toHaveCount(1);
@@ -2445,11 +2463,12 @@ test('calendario: sin fecha se arrastra, el atraso se reprograma y el filtro act
 
 test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus secciones',async({browser})=>{
  const s=await setup(browser);enCola(s,'por_preparar');
- const p=await s.open('Oscar',{width:1360,height:768}),nav=p.locator('#pcNav'),mas=nav.getByRole('button',{name:'Más',exact:true});
- await expect(nav.locator('button:visible')).toHaveCount(4);
+ const p=await s.open('Oscar',{width:1360,height:768}),nav=p.locator('#pcNav'),mas=nav.locator('.nav-mas');
+ await expect(nav.locator('button:visible')).toHaveCount(1);
+ await expect(mas).toHaveText('Módulos');
  const altos=await nav.locator('button:visible').evaluateAll(bs=>bs.map(b=>Math.round(b.getBoundingClientRect().top)));
  expect(new Set(altos).size).toBe(1);
- await expect(p.locator('.rv-oficina [data-stage="preparando"]')).toBeVisible();
+ await expect(p.locator('#vj-turnos')).toBeVisible();
  await mas.click();await expect(mas).toHaveAttribute('aria-expanded','true');await p.keyboard.press('Escape');await expect(mas).toBeFocused();
  await mas.click();await p.locator('#appTitle').click();await expect(mas).toHaveAttribute('aria-expanded','false');
  await mas.click();await nav.locator('[data-tab="llegadas"]').click();await expect(p.locator('#tab-llegadas')).toHaveClass(/active/);
@@ -2464,9 +2483,7 @@ test('Oscar a 1360 × 768: navegación, tarjetas por día y acceso a todas sus s
   await p.setViewportSize({width,height:768});
   expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   const menu=p.locator(width<768?'#bottomNav':'#pcNav');
-  if(width<1440){
-    const trigger=menu.locator('.nav-mas');if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
-  }
+  const trigger=menu.locator('.nav-mas');if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
   const llegada=menu.locator('[data-tab="llegadas"]');await expect(llegada).toBeInViewport();
   await llegada.click();await expect(p.locator('#tab-llegadas')).toHaveClass(/active/);
  }
@@ -2726,7 +2743,7 @@ function prepararRuta(s){
 }
 async function abrirMapa(p,ruta=true){
  const nav=p.locator(p.viewportSize().width<768?'#bottomNav':'#pcNav'),b=nav.locator('[data-tab="mapa"]');
- if(!await b.isVisible())await nav.getByRole('button',{name:'Más',exact:true}).click();
+ if(!await b.isVisible())await nav.locator('.nav-mas').click();
  await b.click();await expect(p.locator('#rm-raiz')).toBeVisible();
  if(ruta){await p.locator('#rm-raiz').getByRole('checkbox',{name:'En reparto',exact:true}).check();await p.locator('#rm-raiz').getByRole('combobox',{name:'Turno de la ruta'}).selectOption('manana');}
 }

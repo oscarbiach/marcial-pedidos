@@ -1,3 +1,4 @@
+const {baseURL:testURL}=require('./entorno.cjs');
 const {test,expect} = require('@playwright/test');
 const clone = value => JSON.parse(JSON.stringify(value));
 const initial = [
@@ -31,7 +32,7 @@ async function open(page, options={}) {
     await route.fulfill({json:{ok:true,datos:data}});
   });
   await page.route('**/editor-prueba',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="marca/tokens.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="precios-editor.css"><link rel="stylesheet" href="administracion-vista.css"></head><body style="margin:0;font-family:var(--m-fuente)"><main id="admin-modal" style="height:95vh;max-width:1400px;margin:15px auto"><h1>Lista de precios</h1><section id="adm-precios" style="height:80vh;padding:16px"></section></main><script>window.sb={auth:{getSession:async()=>({data:{session:{access_token:'test.jwt.signature',user:{id:'oscar'}}}})}};window.GestionUI={admin:()=>true};</script><script src="precios-editor.js"></script><script>PreciosEditor.abrir();</script></body></html>`}));
-  await page.goto('http://127.0.0.1:4173/editor-prueba');
+  await page.goto(testURL+'/editor-prueba');
   await expect(page.locator('#pe-message')).toHaveText(state.products.length+' productos en la lista original');
   return state;
 }

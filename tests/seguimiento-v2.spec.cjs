@@ -1,3 +1,4 @@
+const {baseURL:testURL}=require('./entorno.cjs');
 // Seguimiento v2 (pestaña Clientes): Hoy, Agenda semanal y Clientes. Supabase simulado: nunca se envía nada a servicios reales.
 // Con SEG_SHOTS=<carpeta> guarda capturas (deviceScaleFactor 1).
 const {test,expect}=require('@playwright/test');
@@ -117,7 +118,7 @@ async function abrir(browser,s,who,{viewport={width:1440,height:1000},contexto={
  await page.route('**/vendor/supabase-2.45.4.min.js',r=>r.fulfill({body:mockClient,contentType:'text/javascript'}));
  await page.route('https://**/*',r=>r.abort());
  await page.route('**/manifest.webmanifest?hora=*',r=>r.fulfill({status:200,headers:{Date:'Tue, 24 Nov 2026 15:00:00 GMT'},body:''}));
- await page.goto('http://127.0.0.1:4173');
+ await page.goto(testURL);
  await expect(page.locator('#whoModal')).toHaveClass(/open/);
  await page.evaluate(async({w})=>{state.who=w;state.pin='ok';ultimoRefresh=Date.now();document.getElementById('whoModal').classList.remove('open');
   const d=await sbGetAppData();state={...state,...d,who:w,pin:'ok'};mostrarApp();},{w:who});
@@ -554,7 +555,7 @@ test('Etapas 3 y 4: contexto, reposición pendiente y guía interactiva',async({
  await page.locator('.sc-contexto').scrollIntoViewIfNeeded();
  await page.screenshot({path:'test-results/seguimiento-contexto.png'});
  expect(s.db.llamadas).toEqual([]);sinErrores(page);
- await page.goto('http://127.0.0.1:4173/guia-seguimiento.html');
+ await page.goto(testURL+'/guia-seguimiento.html');
  await page.getByRole('button',{name:'✓ Le escribí',exact:true}).click();
  await expect(page.locator('#estado')).toHaveText('Ya contactados · en espera');
  await page.getByRole('button',{name:'Anotar respuesta'}).click();await page.getByRole('button',{name:'Tiene stock',exact:true}).click();
