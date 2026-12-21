@@ -346,7 +346,7 @@ const desc=t=>'<b>'+esc(medida(t.cantidad,t.medida))+'</b> · '+esc(t.producto)+
 const num=id=>{const s=ref(id).value.trim().replace(',','.');if(!/^\d+(\.\d{1,3})?$/.test(s))throw Error('Ingresá una cantidad válida.');return Number(s)};
 const especiales=['liberarRuta','sacarPedido','fechaLibre','sumarDemo'];
 const demoLibre=p=>p.prueba&&p.pedido.endsWith('/circuito-211226');
-const demos=()=>sb.rpc('reparto_gestion_paradas',{x:{a:'clientesDemo'}});
+const demos=async()=>sb.rpc('reparto_gestion_paradas',{x:{a:'clientesDemo'}});
 async function rpc(x){
  const board=x.a==='lista'&&esPC();
  if(board)x={...x,bandeja:'todos'};
@@ -407,7 +407,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-muestra]');
  if(!b||activeTab!=='pedidos')return;
  const p=ejemplos().find(t=>t.id===b.dataset.muestra);if(!p)return;
- if(p.viaje)abrirCircuito=p.viaje;else pendienteFoco=p.id;
+ if(p.viaje)abrirCircuito=p.viaje;else return verEnTablero(p.id,p.fechaEntrega);
  goTab('reparto')
 });
 let conteoGuardado='',vistazo='';
@@ -764,7 +764,7 @@ function carriles(foco='') {
  zona.querySelectorAll('[data-turno-lista]').forEach(z=>{z.scrollTop=scroll.get(z.dataset.turnoLista)||0});
  if(foco||activo)buscarTarjeta(foco||activo,false)
 }
-function accesoCircuito(){return ''}
+
 function rutasActivas(){
  const rutas=lista.viajes.filter(w=>active(w)&&(!w.prueba||esCircuito(w)));
  return rutas.map(w=>'<button type="button" class="rt-ruta" data-a2="ver" data-k="'+esc(w.id)+'">'+ico(w.finalizado_en?'clipboard':'truck',20)+'<span><b>'+label(w)+'</b> · '+esc(w.finalizado_en?'Para rendir':w.estado==='Regreso'?(w.retorno_en?'Volviendo':'Paradas resueltas'):w.estado)+(w.avisos?' · '+w.avisos+' por revisar':'')+'</span><strong>'+w.terminadas+'/'+w.total+' · '+accionRuta(w)+' →</strong></button>').join('');
@@ -806,7 +806,7 @@ function cabeceraLista(){
  const dia=fecha?new Date(fecha+'T12:00:00').toLocaleDateString('es-AR',{day:'numeric',month:'long'}):'';
  return '<div class="rt-tools">'+(esOficina()?rtBoton('calendario',(fecha===lista.hoy?'Hoy, ':'')+dia,'calendar-days','','rt-dia'):'<div class="rt-tt"><h2>Mis rutas</h2></div>')+
  '<div class="rt-herr">'+acceso+
- (esPC()||lista.viajes.some(w=>!w.prueba&&w.estado==='Rendido')?rtBoton('historial','Historial','history','','rt-sec'):'')+'</div></div>'+accesoCircuito()
+ (esPC()||lista.viajes.some(w=>!w.prueba&&w.estado==='Rendido')?rtBoton('historial','Historial','history','','rt-sec'):'')+'</div></div>'
 }
 function rtDesplazar(el,lista){
  if(!el||!lista)return;
@@ -1475,7 +1475,7 @@ function preparar(ps){
  const cam=(esSub,extra=false)=>{
  const tag=esSub?'sustifoto':'pesada',texto=esSub?'Foto del sustituto':t.pesar?'Foto del peso':'Foto del producto';
  return fotoBtn(p,tag,extra?(esSub?'Otra del sustituto':'Otra foto'):texto,t.id,extra?'pale':'blue')+
- (h.prueba&&!extra?act(esSub?'simularSub':'simular','Simular foto','camera',p.pedido,t.id,'pale'):'')
+ (h.prueba&&!esCircuito(h)&&!extra?act(esSub?'simularSub':'simular','Simular foto','camera',p.pedido,t.id,'pale'):'')
  };
  const titulo=sin?'Confirmá el faltante':faltanOrig?(t.pesar?'Pesá y sacá la foto':'Separá y sacá la foto'):faltanSub?'Fotografiá el sustituto':freezer?'Reservá en el freezer':'Confirmá lo separado';
  const area=frio?'Cámara de frío':freezer?'Freezer':'Depósito · Secos';
@@ -2050,7 +2050,7 @@ async function accion(b){
  if(a==='editarOrdenCalle')return editarOrdenCalle();
  if(a==='guardarOrdenCalle'){
   if(!puedeOrdenCalle()||!ordenCalle)return;
-  if(ordenCalle.every((k,j)=>k===h.paradas[j].pedido))return miRuta();
+  if(ordenCalle.every((k,j)=>k===h.paradas[j].pedido))return esPC()?cerrarPanel():miRuta();
   if(!confirm('¿Confirmás que podés acceder a la mercadería en el nuevo orden? Las entregas iniciadas o completadas quedan fijas.'))return;
   const ids=[...ordenCalle];cerrarPanel();ordenCalle=null;
   await enviar({a:'ordenarCalle',ids,carga_confirmada:'si'});
@@ -2122,7 +2122,7 @@ async function accion(b){
  if(a==='retirar'){cerrarPanel();if(confirm('¿Retirar de reparto y conservar el pedido en el calendario?')){await RepartoVivo.quitarLibre(k);await listado()}return}
  
  if(a==='vista'){vista=k;pintar();return}
- if(a==='reorden')return abrirRuta(h.id);
+ 
  if(a==='etapaPC'&&esPC()){
   if(k==='recorrido'&&h.estado==='Preparando'&&lista.plan){if(!editando)return abrirRuta(h.id);return}
   if(editando){
@@ -2202,7 +2202,7 @@ async function accion(b){
  if(a==='entrega'||a==='ausente'){x.nota=a==='ausente'?ref('inc').value:ref('nota').value;x.pago=ref('pago')?.value??'Sin cobro'}
  if(a==='rendir')x.efectivo=num('efectivo');
  if(a==='revisar'){if((Object.keys(p.cargas).length||ref('bultos')?.dataset.tipo==='cargas'&&Object.keys(marcas(p,'cargas')).length)&&!confirm('¿Retiraste los bultos ya cargados de este pedido para volver a controlarlo?'))return;x.descargado='si'}
- if(a==='cancelar'&&!confirm('¿Liberar estos pedidos para volver a armar la ruta?'))return;
+ 
  if(a==='reiniciar'&&!b.dataset.seguro){b.dataset.seguro='1';b.textContent='Confirmar reinicio de la prueba';return}
  return enviar(x)
 }

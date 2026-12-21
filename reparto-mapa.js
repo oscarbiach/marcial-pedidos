@@ -1,7 +1,4 @@
-/* Mapa: clientes y pedidos, con rutas independientes por fecha y turno.
-   El orden lo decide quien arma la ruta; "Ruta óptima" solo propone un orden
-   con los pedidos del día, que se puede revisar, deshacer o guardar.
-   OSRM dibuja el recorrido en el orden elegido; si no responde, se unen las paradas con líneas rectas. */
+// Mapa muestra ubicaciones y viajes activos. La edición del recorrido vive en Reparto.
 (function () {
   'use strict';
   const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
@@ -171,7 +168,7 @@
     if(canalEntregas)sb.removeChannel(canalEntregas);canalEntregas=null;clearInterval(relojEntregas);entregas=[];
     clearTimeout(trazoTimer); trazoCtrl?.abort(); trazoCtrl = null; S.ruta = { key: '', modo: null };
     const r = $('rm-raiz'); if (r) r.hidden = true;
-    if (S.paradas.length && !iguales(S.paradas, S.guardado)) toast('Los cambios sin guardar quedaron en este equipo.');
+    if (S.opener?.isConnected) S.opener.focus({preventScroll:true});
   }
 
   // En pantallas angostas la zona entera queda muy lejos: no se aleja más de 11,5.
@@ -263,7 +260,7 @@
       }
     } catch(e){
       if (gen !== S.generacion) return;
-      S.aviso = { tipo: 'error', texto: navigator.onLine ? 'No se pudo cargar la ruta. ' + mensaje(e) : 'Sin conexión: no se pudo cargar la ruta.', reintentar: true };
+      S.aviso = { tipo: 'error', texto: navigator.onLine ? 'No se pudieron cargar las ubicaciones. ' + mensaje(e) : 'Sin conexión: no se pudieron cargar las ubicaciones.', reintentar: true };
     } finally {
       if (gen === S.generacion) { S.cargando = false; refrescar(); }
     }
