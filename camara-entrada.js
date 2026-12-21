@@ -11,12 +11,16 @@
   let control, moviendo = false;
   let repetir, reloj, gesto, ultimoPaso = -500;
   const rutaPosicion = 'api/camaras/frente/posicion';
+  // El visor del kiosco tiene sesión propia, sin el panel de puestos.
+  const permite = clave => window.PuestosMarcial?.permite(clave) !== false;
+  const puedeMover = () => permite('menu.camara') && permite('camara.mover');
   function soltar() {
     clearInterval(repetir);
     gesto = null;
     dialogo?.querySelector('.camara-video')?.classList.remove('arrastrando');
   }
   async function posicion(accion = '') {
+    if (!puedeMover()) return;
     const version = sesion;
     const panel = dialogo.querySelector('.camara-posicion');
     const texto = panel.querySelector('output');
@@ -62,7 +66,7 @@
     const grupo = dialogo.querySelector('[data-camara-controles]');
     const panel = dialogo.querySelector('.camara-posicion');
     const acceso = grupo.querySelector('[data-posicion]');
-    const permitido = () => dialogo.open && !document.hidden && grupo.getClientRects().length && !panel.dataset.ocupado;
+    const permitido = () => puedeMover() && dialogo.open && !document.hidden && grupo.getClientRects().length && !panel.dataset.ocupado;
     acceso.onclick = () => {
       panel.hidden = !panel.hidden;
       acceso.setAttribute('aria-expanded',String(!panel.hidden));
@@ -295,7 +299,7 @@
     try { localStorage.setItem(seleccion,id); } catch {}
     estado('Conectando…');
     const version = sesion;
-    if (mover) {
+    if (mover && puedeMover()) {
       peticion = new AbortController();
       const limite = setTimeout(() => peticion.abort(), 8000);
       try { await consultar('api/camaras/' + encodeURIComponent(id) + '/abrir', peticion.signal, 'POST'); }
@@ -343,6 +347,7 @@
     } finally { clearTimeout(limite); }
   }
   async function mover(direccion) {
+    if (!puedeMover()) return;
     if (performance.now()-ultimoPaso < 285 || dialogo.querySelector('.camara-posicion').dataset.ocupado) return;
     if (!dialogo.open || moviendo || document.hidden || dialogo.querySelector('[data-camara-controles]').hidden) return;
     const id = dialogo.querySelector('select').value, version = sesion;
@@ -359,6 +364,7 @@
     } finally { clearTimeout(limite); if (version === sesion) moviendo = false; }
   }
   function abrir(boton) {
+    if (!permite('menu.camara')) return;
     origen = boton;
     if (!dialogo) {
       dialogo = document.createElement('dialog');
@@ -412,9 +418,16 @@
         }
       };
       dialogo.querySelector('[data-camara-cerrar]').onclick = () => dialogo.close();
-      dialogo.querySelector('select').onchange = () => { dialogo.querySelector('[data-camara-aviso]').textContent = ''; elegir(true); };
+      dialogo.querySelector('select').onchange = () => {
+        if (!permite('camara.elegir')) return;
+        dialogo.querySelector('[data-camara-aviso]').textContent = '';
+        elegir(true);
+      };
       habilitarMovimiento();
-      dialogo.querySelector('form').onsubmit = e => { e.preventDefault(); conectar(true); };
+      dialogo.querySelector('form').onsubmit = e => {
+        e.preventDefault();
+        if (permite('camara.configurar')) conectar(true);
+      };
       dialogo.addEventListener('close', () => {
         detener(); origen?.focus();
       });
@@ -439,8 +452,21 @@
     puesto.innerHTML = '<button type="button" data-camara-abrir aria-label="Ver cámaras" title="Ver cámaras" aria-haspopup="dialog">' + icono + (puesto.hasAttribute('data-camara-compacta') ? '' : '<span>Ver cámaras</span>') + '</button>';
     puesto.querySelector('button').onclick = e => abrir(e.currentTarget);
   }
+  const permisosVisor = ['menu.camara','camara.mover','camara.configurar','camara.elegir'];
+  let anteriores = permisosVisor.map(permite);
+  window.addEventListener('marcial-permisos', () => {
+    const actuales = permisosVisor.map(permite);
+    const revocado = anteriores.some((valor,i) => valor && !actuales[i]);
+    anteriores = actuales;
+    if (!permite('menu.camara')) document.getElementById('aviso-frente')?.remove();
+    if (dialogo?.open && revocado) {
+      soltar();
+      detener();
+      dialogo.close();
+    }
+  });
   navigator.serviceWorker?.addEventListener('message', e => {
-    if (e.data?.tipo !== 'aviso-frente' || document.hidden) return;
+    if (e.data?.tipo !== 'aviso-frente' || document.hidden || !permite('menu.camara')) return;
     document.getElementById('aviso-frente')?.remove();
     const aviso = document.createElement('button');
     aviso.id = 'aviso-frente';

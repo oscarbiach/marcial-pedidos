@@ -25,8 +25,7 @@ const controles={
  'pedido.foto_retiro':'[data-rx-add]','pedido.quitar_foto':'[data-rx-delete]','pedido.peso_retiro':'[data-rx-peso]',
  'pedido.direccion_nueva':'[data-dp="nueva"]','pedido.pendientes':'[data-pac="cargar"]','pedido.descartar':'[data-pac="descartar"]',
  'pedido.calendario':'.cal-vistas','pedido.habilitar_retiro':'label:has(#n_retiro)',
- 'pedido.hoja':'[onclick*="repElegir"],[onclick*="repCopiarYGuardar"]',
- 'reparto.enviar':'[data-envio-pedido][data-accion="enviar"]','reparto.retirar':'[data-rv="quitar"]',
+ 'reparto.enviar':'[data-envio-pedido]','reparto.retirar':'[data-rv="quitar"]',
  'reparto.listo':'[data-rv=mover][data-to=listo],#ap-finalizar',
  'reparto.volver':'[data-ap="etapa"][data-to="preparando"]',
  'reparto.armado':'[data-rv="abrir-armado"]',
@@ -38,14 +37,13 @@ const controles={
  'reparto.sustituir':'[data-ap=reemplazar],[data-ap=sustituye]',
  'reparto.control':'[data-a=control]','reparto.control_ver':'[data-rv=camioneta]','reparto.revision':'[data-rc=peso],[data-review=si],[data-review=no]',
  'reparto.cargar':'[data-rc=cargar],[data-a=cargar]',
- 'reparto.hojas':'[data-rv=hojas]','reparto.hoja_guardar':'[onclick*="repCopiarYGuardar"]',
- 'reparto.hoja_copiar':'[onclick*="repCopiarHoja"]','reparto.hoja_eliminar':'[onclick*="repEliminarHoja"]',
+ 'reparto.hojas':'[data-rv=hojas],[data-a2=hoja]','reparto.hoja_copiar':'[data-a2=hoja]',
  'reparto.mi_ruta':'[data-rv=mi-ruta]','reparto.llegar':'[data-rr=llegue]','reparto.entregar':'[data-rr=entregar]',
  'reparto.deshacer':'[data-rr=deshacer]','reparto.cobrar':'[data-rr=cobro]',
  'reparto.productos':'[data-a=tipo]','reparto.juntar':'[data-a=juntar]','reparto.separar':'[data-a=separar]',
  'reparto.deshacer_preparacion':'[data-ap=despreparar]',
  'mapa.ubicaciones':'.rm-sin','mapa.filtros':'.rm-turno,.rm-check:has([data-rm=hoy]),.rm-fecha',
- 'mapa.alternar':'.rm-check:has([data-rm=pendientes])','mapa.optimizar':'[data-rm=optima]',
+ 'mapa.alternar':'.rm-check:has([data-rm=pendientes])','mapa.optimizar':'[data-a2=orden]',
  'mapa.guardar':'[data-rm=guardar]','mapa.descartar':'[data-rm=descartar],[data-rm=volver]',
  'mapa.quitar':'[data-rm=quitar]','mapa.orden':'[data-rm=subir],[data-rm=bajar],.rm-asa',
  'mapa.entregas':'[data-rm=entregas]',
@@ -227,7 +225,8 @@ function aplicarControles(){
     if(cambia('menu.stock'))window.StockUI?.actualizarPermisos?.();
     document.body.classList.toggle('precios-delegados',reglas[tabKey('whatsapp')]===true);
     const cambiaRemito=cambia('pedido.remito')||cambia('pedido.desmarcar_remito')||cambia('_permisos_v4');
-    if((cambiaRemito||enviaba!==window.PuestosMarcial.envio()||anterior['reparto.enviar']!==reglas['reparto.enviar']||anterior._panel_v2!==reglas._panel_v2)&&state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'){
+    const cambiaPlan=['reparto.enviar','menu.reparto','mapa.guardar','_panel_v2'].some(cambia);
+    if((cambiaRemito||cambiaPlan||enviaba!==window.PuestosMarcial.envio())&&state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'){
       window.RepartoVivo?.navegacion();
       if(typeof renderPedidos==='function')renderPedidos();
     }
@@ -256,7 +255,10 @@ function aplicarControles(){
         await volverALogin_('Esta cuenta fue dada de baja.');
         location.reload();return false;
       }
-      if(numero===carga && state.pin && state.who===id && nuevas && !Array.isArray(nuevas) && typeof nuevas==='object' && (JSON.stringify(reglas)!==JSON.stringify(nuevas)))aplicar(nuevas);return !!(numero===carga && state.pin && state.who===id && nuevas && !Array.isArray(nuevas) && typeof nuevas==='object');
+      if(numero!==carga || !state.pin || state.who!==id)return false;
+      if(!nuevas || Array.isArray(nuevas) || typeof nuevas!=='object')return false;
+      if(JSON.stringify(reglas)!==JSON.stringify(nuevas))aplicar(nuevas);
+      return true;
     }catch{ /* Conservar las restricciones vigentes si se corta la conexión. */ }
   }
   function selector(opciones,valor,metodo){
@@ -505,7 +507,11 @@ function aplicarControles(){
       const valores=new Set(miembros.map(u=>resolver(k,u)));
       return valores.size===1?[...valores][0]:undefined;
     }
-    const claves=Object.keys(catalogo).filter(k=>persona||k!=='asistente.usar');
+    // Las hojas históricas solo se consultan o copian. Conservar las reglas
+    // originales en puestos y excepciones al guardar los demás cambios.
+    const retiradas=new Set(['pedido.hoja','reparto.hoja_guardar','reparto.hoja_eliminar']);
+    const claves=Object.keys(catalogo).filter(k=>!retiradas.has(k)&&(persona||k!=='asistente.usar'));
+    const padres=key=>datos.requisitos?.[key]||requisitos[key]||(dependencias[key]?[dependencias[key]]:[]);
     const tipo=k=>categorias.find(([_,__,pat])=>pat.split(' ').some(p=>k===p||k.split('.')[0]===p))?.[0]||'Otros';
     // Los módulos con un segundo control propio no se habilitan con el menú.
     function limite(k,u){
@@ -554,8 +560,11 @@ function aplicarControles(){
         check.onchange=()=>{
           reglasForm[k]=check.checked;aviso.textContent='';
           if(titulo==='Precios'&&check.checked){
+            const visitados=new Set();
             const activar=key=>{
-              for(const padre of datos.requisitos?.[key]||requisitos[key]||(dependencias[key]?[dependencias[key]]:[])){
+              if(visitados.has(key))return;
+              visitados.add(key);
+              for(const padre of padres(key)){
                 if(!ordenPrecios.includes(padre))continue;
                 if(valor(padre)!==true)reglasForm[padre]=true;
                 activar(padre);
@@ -571,7 +580,6 @@ function aplicarControles(){
           const propio=Object.hasOwn(reglasForm,k),v=valor(k);
           check.checked=v===true;check.indeterminate=v===undefined;
           estado.textContent=v===undefined?'Automático':v?'Permitido':'Bloqueado';
-          const padres=key=>datos.requisitos?.[key]||requisitos[key]||(dependencias[key]?[dependencias[key]]:[]);
           const pendientes=new Set(),visitados=new Set();
           function revisar(key){
             if(visitados.has(key))return;
@@ -641,8 +649,8 @@ function aplicarControles(){
       if(persona&&datos.detalle?.['admin.clientes']?.base==='panel_original'){
         const visibles=ajustesAdmin.filter(s=>valor('admin.'+s)===true);
         if(valor('admin.puestos_ver')||ficha.admin&&valor('puestos.administrar'))visibles.push('puestos');
-        resumen.querySelector('small').textContent=(visibles.length?'Tuerca visible · '+visibles.map(s=>({productos:'Productos',clientes:'Clientes',historial:'Historial',auditoria:'Auditoría',pasillo:'PASILLO',puestos:'Puestos'}[s])).join(', '):'Tuerca oculta · activá una sección en Administración')+
-          ' · Enviar a Reparto '+(valor('reparto.enviar')&&valor('menu.pedidos')!==false?'habilitado':'deshabilitado');
+        resumen.querySelector('small').textContent=(visibles.length?'Administración visible · '+visibles.map(s=>({productos:'Productos',clientes:'Clientes',historial:'Historial',auditoria:'Auditoría',pasillo:'PASILLO',puestos:'Puestos'}[s])).join(', '):'Administración oculta · activá una sección en Administración')+
+          ' · Planificar desde Pedidos en PC '+(valor('reparto.enviar')&&valor('mapa.guardar')&&valor('menu.pedidos')!==false&&valor('menu.reparto')!==false?'habilitado':'deshabilitado');
       }
       const n=cambios().length;
       contador.textContent=soloLectura?'Solo lectura':n?n+' cambio'+(n===1?'':'s'):modificado()?'Sin guardar':'Sin cambios';
