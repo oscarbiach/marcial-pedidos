@@ -939,3 +939,33 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #vj .vj-seguimiento .rt-fit svg{width:22px;height:22px}
 .cal-pedido .rv-sumar,.cal-pendiente .rv-sumar{font-size:12px;min-height:29px;padding:5px 8px;max-width:100%;white-space:normal}
 #vj .vj-seguimiento .panel-ped:only-child{grid-column:1/-1}
+
+#vj .rt-filtros,#vj .vj-pc-nav{display:flex;align-items:center;gap:4px;padding:4px;background:#e2eaf3;border-radius:13px;flex-wrap:wrap}
+#vj .rt-filtros button,#vj .rt-filtros select,#vj .vj-pc-nav button{width:auto;min-height:36px;margin:0;padding:7px 12px;font:700 14px/1.3 system-ui;color:#35526d;background:transparent;border:none;border-radius:10px;cursor:pointer}
+#vj .rt-filtros button[aria-pressed=true],#vj .rt-filtros select:has(option:not(:first-child):checked),#vj .vj-pc-nav button[aria-pressed=true]{background:white;color:#113f75;box-shadow:0 1px 4px #183f6222}
+#vj .vj-head.pc-nav{flex-wrap:wrap;gap:8px;justify-content:space-between}
+#vj .pc-nav #vj-titulo{max-height:none;flex:1 0 auto;overflow:visible}
+#vj .vj-pc-nav{width:fit-content;margin:auto}
+#vj .vj-pc-nav button[aria-current=step]:before{content:"";display:inline-block;height:8px;width:8px;border-radius:50%;margin-right:6px;background:#008663}
+#vj .pc-nav #vj-herr{flex-wrap:wrap}
+#vj .pc-nav #vj-herr button{min-height:38px;font-size:14px;padding:8px 10px;gap:5px}
+#vj .pc-nav #vj-herr svg{width:18px;height:18px}
+#vj .rt-rutas[hidden]{display:none}
+#vj .vj-sin-pin{color:#a22133;background:#ffedf0;font-weight:700}
+#vj .rt-card .rt-top{padding:0}
+#vj .rt-card .rt-items{border:none;margin:0;padding:0 0 0 2.55em;justify-content:space-between}
+#vj .rt-card .rt-items .vj-dir{font-size:.87em;width:auto;max-width:100%;margin:0}
+#vj .rt-card .rt-items summary{font-size:.82em}
+#vj .rt-card .rt-items button.rt-poner-pin{min-height:28px;padding:3px 8px}
+#vj .rt-card:has(.rt-pick[aria-pressed=true]){background:#f9f7ff}
+#vj .rt-herr{display:flex;gap:8px}
+#vj .rt-tools{flex-wrap:wrap}
+#vj .rt-conf .sumar-ruta{width:auto;background:#e8f2ff;color:#184376}
+@keyframes vj-entrada{from{opacity:0;translate:0 7px}to{opacity:1;translate:0 0}}
+@keyframes vj-toque{0%{scale:.97}60%{scale:1.012}100%{scale:1}}
+@media(prefers-reduced-motion:no-preference){
+ #vj .rt-card.rt-elegida,#vj .rt-paso:last-child,#vj .vj-pc-nav [aria-pressed=true],#vj .rt-filtros [aria-pressed=true]{animation:vj-toque .24s ease-out}
+ #vj .rt-lista,#vj .rt-items details[open] ul,#vj .vj-fechas,#vj-panel[open],#vj .rt-revisar.nueva{animation:vj-entrada .22s ease-out}
+ #vj .vj-pc-nav button,#vj .rt-tools button,#vj .rt-conf button,#vj .vj-seguimiento button{transition:background .18s,box-shadow .18s,scale .16s}
+ #vj .vj-pc-nav button:active,#vj .rt-tools button:active,#vj .rt-conf button:active,#vj .vj-seguimiento button:active{scale:.96}
+}
