@@ -33,6 +33,7 @@
   const puede = () => typeof state !== 'undefined' && (window.PuestosMarcial?.habilitado('mapa',editor()) ?? editor());
   const permisoMapa=(k,base=editor())=>window.PuestosMarcial?.valor('mapa.'+k)??base;
   const verTodos=()=>permisoMapa('ver_todos'), planifica=()=>verTodos()&&permisoMapa('ruta');
+  const puedeVerRutas=()=>puede()&&verTodos()&&permisoMapa('vivo',planifica());
   const puedePin=c=>c&&!c.extra&&permisoMapa('ubicaciones')&&permisoMapa(c.destino?'destinos':ubicado(c)?'corregir':'ubicar');
   function acceso(cambio=false){
     document.querySelectorAll('[data-tab="mapa"]').forEach(b=>b.hidden=!puede());
@@ -100,7 +101,9 @@
   async function abrir(opener) {
     if (!puede()) return;
     const r = montar();
-    r.querySelector('.rm-resumen').hidden=!planifica();r.querySelector('.rm-sin').hidden=!permisoMapa('ubicaciones');
+    r.querySelector('.rm-resumen').hidden=!puedeVerRutas();
+    r.querySelector('.rm-lista').hidden=!puedeVerRutas();
+    r.querySelector('.rm-sin').hidden=!permisoMapa('ubicaciones');
     r.querySelector('.rm-cerrar').setAttribute('aria-label',editor()?'Volver a Reparto':'Volver a Pedidos');
     if(!permisoMapa('alternar',true)){S.soloPendientes=true;r.querySelector('[data-rm="pendientes"]').checked=true;}
     S.opener = opener || null; S.abierto = true; S.fecha = S.paraHoy?hoyArg():(S.fecha || hoyArg());
@@ -127,10 +130,10 @@
   let revision=0,timerVivo,rutas=[],elegida='',trazo,pines,ultimaVista='';
   function programarVivo(){clearTimeout(timerVivo);timerVivo=setTimeout(cargarVivo,120)}
   async function cargarVivo(){
-    if(!S.abierto||!mapa||!planifica())return;
+    if(!S.abierto||!mapa||!puedeVerRutas())return;
     const n=++revision;
     const {data,error}=await sb.rpc('reparto_gestion_paradas',{x:{a:'mapaVivo'}});
-    if(n!==revision||!S.abierto)return;
+    if(n!==revision||!S.abierto||!puedeVerRutas())return;
     if(error){ultimaVista='';rutas=[];mostrarVivo();$('rm-raiz').querySelector('.rm-resumen').textContent='No se pudo actualizar la ruta';ultimaVista='';return}
     rutas=data||[];mostrarVivo()
   }
