@@ -695,11 +695,13 @@ test('Módulos · la consulta de pagos y la creación se habilitan por separado'
 
 test('Permisos efectivos · leer entregas sin editar la ruta, revocar y alternar remito',async({browser})=>{
  const s=setup(),base=s.request;
- let reglas={_permisos_v4:true,'menu.mapa':true,'mapa.ruta':false,'mapa.entregas':true,
+ let reglas={_permisos_v4:true,'menu.mapa':true,'mapa.ver_todos':true,'mapa.vivo':true,'mapa.ruta':false,'mapa.entregas':true,
    'mapa.operar_entregas':false,'pedido.remito':true,'pedido.desmarcar_remito':false};
  s.request=async q=>{
    if(q.name==='marcial_mi_puesto')return {data:{...reglas}};
-   if(q.name==='ruta_repartidor_leer')return {data:{paradas:[]}};
+   if(q.name==='reparto_gestion_paradas'&&q.args.x.a==='mapaVivo')return {data:[{
+    id:'ruta-demo',estado:'En la calle',fecha:'2026-11-20',paradas:[{cliente:'Destino de prueba',pos:1,resultado:null}]
+   }]};
    if(q.name==='marcial_mapa_cartera')return {data:[]};
    return base(q);
  };
@@ -707,12 +709,12 @@ test('Permisos efectivos · leer entregas sin editar la ruta, revocar y alternar
  await p.evaluate(async()=>{const from=sb.from;sb.from=t=>{const q=from(t);q.not=()=>q;return q};await PuestosMarcial.actualizar();goTab('mapa')});
  expect(await p.evaluate(()=>[puedeMarcarRemito(false),puedeMarcarRemito(true)])).toEqual([true,false]);
  await expect(p.locator('.rm-filtro-reparto')).toBeHidden();
- await p.locator('[data-rm=entregas]').click();
- await expect(p.locator('.rr.rr-consulta')).toBeVisible();
- await p.locator('[data-rr=cerrar]').click();
- reglas['mapa.entregas']=false;reglas['pedido.remito']=false;
+ await expect(p.locator('#rm-raiz .rm-lista')).toContainText('Destino de prueba');
+ await expect(p.locator('#rm-raiz [data-rm=guardar]')).toHaveCount(0);
+ reglas['mapa.vivo']=false;reglas['pedido.remito']=false;
  await p.evaluate(()=>PuestosMarcial.actualizar());
- await expect(p.locator('[data-rm=entregas]')).toBeHidden();
+ await expect(p.locator('#rm-raiz .rm-lista')).toBeHidden();
+ await expect(p.locator('#rm-raiz .rm-lista')).toBeEmpty();
  expect(await p.evaluate(()=>puedeMarcarRemito(false))).toBe(false);
  expect(p.errors).toEqual([]);await p.close();
 });
