@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.9.1
+// @version      2.9.2
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -204,7 +204,7 @@ function validatePlan(task,cat){
   seen.add(item.code);
  }
  for(const {source,item} of lines){
-  if(!item)pending.push({source,reason:source.missingKg?'Falta el peso real. Completalo a mano en Dubix.':source.manualOnly?'Pendiente de carga manual.':'Falta verificar el producto o la presentación.'});
+  if(!item)pending.push({source,reason:source.missingKg?'Vinculá el producto para cargarlo sin peso.':source.manualOnly?'Pendiente de carga manual.':'Falta verificar el producto o la presentación.'});
   else if(repeated.has(item.code))pending.push({source,reason:'Código repetido · '+item.code+'. Revisá ambos renglones.'});
   else planned.push({...item,source});
  }
@@ -479,9 +479,9 @@ function reviewWeights(task,photos,check,btn){
   if(line.weightInput)input.placeholder='Ingresá el peso real en kg';
   input.value=preset>0?format(preset):'';
   const read=line.weightInput===undefined&&!task.early&&!line.savedValue&&!line.measured&&urls.length===1;
-  const status=el('div',box,line.manualOnly?'Faltante o cambio · revisalo en Dubix':line.weightInput?(line.savedValue?'Peso guardado (kg) · podés corregirlo':'Falta el peso real en kg'):line.unverified?'Sin verificar · revisá si corresponde ingresar kg':read?'Revisando foto…':line.savedValue||line.measured?'Valor guardado · revisalo':input.value?'Cantidad del pedido · revisá el valor':'Completá el valor','color:#87510a;font-size:13px;margin:5px 0');
+  const status=el('div',box,line.manualOnly?'Faltante o cambio · revisalo en Dubix':line.weightInput?(line.savedValue?'Peso guardado (kg) · podés corregirlo':'Sin peso · se agrega el producto para completar los kg en Dubix'):line.unverified?'Sin verificar · revisá si corresponde ingresar kg':read?'Revisando foto…':line.savedValue||line.measured?'Valor guardado · revisalo':input.value?'Cantidad del pedido · revisá el valor':'Completá el valor','color:#87510a;font-size:13px;margin:5px 0');
   const change=el('button',box,'Cambiar producto',style+'background:#e8f1fc;color:#164269;font-size:13px;padding:7px 10px');
-  const skip=el('button',box,'Completar en Dubix',style+'background:transparent;color:#435975;font-size:13px;padding:7px');
+  const skip=el('button',box,line.weightInput?'Dejar peso vacío':'Completar en Dubix',style+'background:transparent;color:#435975;font-size:13px;padding:7px');
   const detail=el('div',box,'','margin-top:5px;color:#006957;overflow-wrap:anywhere');
   const area=el('div',box,'');area.hidden=true;
   const search=el('input',area,'',ctl+'margin:6px 0');search.placeholder='Producto, marca o código';
@@ -493,7 +493,7 @@ function reviewWeights(task,photos,check,btn){
   const mode=el('button',box,'Ingresar peso (kg)',style+'background:#e8f1fc;color:#164269;font-size:13px;padding:7px 10px');
   mode.hidden=line.weightInput!==false||!!line.manualOnly;
   mode.onclick=()=>{
-   f.kg=!f.kg;f.manual=false;f.edited=true;
+   f.kg=!f.kg;skip.textContent=f.kg?'Dejar peso vacío':'Completar en Dubix';f.manual=false;f.edited=true;
    input.value=f.kg?'':format(line.qty);
    input.placeholder=f.kg?'Peso real en kg':'Cantidad';
    mode.textContent=f.kg?'Volver a cantidad':'Ingresar peso (kg)';
@@ -516,7 +516,7 @@ function reviewWeights(task,photos,check,btn){
   options.onchange=()=>{f.chosen=catalog[options.value]||null;showChoice();f.edited=true};
   showChoice();
   input.onfocus=()=>{f.edited=true};input.oninput=()=>{f.manual=true;f.edited=true;status.textContent=f.kg?'Peso manual (kg)':'Editado a mano'};
-  skip.onclick=()=>{f.skip=!f.skip;f.edited=true;input.disabled=change.disabled=mode.disabled=f.skip;area.hidden=true;skip.textContent=f.skip?'Volver a incluir':'Completar en Dubix';status.textContent=f.skip?'Queda pendiente en Dubix':'Revisá el valor'};
+  skip.onclick=()=>{f.skip=!f.skip;f.edited=true;input.disabled=change.disabled=mode.disabled=f.skip;area.hidden=true;skip.textContent=f.skip?(f.kg?'Volver a ingresar peso':'Volver a incluir'):(f.kg?'Dejar peso vacío':'Completar en Dubix');status.textContent=f.skip?(f.kg?'Se agrega el producto sin completar los kg':'Queda pendiente en Dubix'):'Revisá el valor'};
   f.refresh=filter;return f;
  });
  const foot=el('div',dialog,'','position:sticky;bottom:0;background:white;display:flex;gap:8px;justify-content:flex-end;padding:10px 0;border-top:1px solid #dae4ed');
@@ -528,7 +528,12 @@ function reviewWeights(task,photos,check,btn){
    const lines=[];
    for(const {i,input,status,skip,chosen,save,manual,kg} of fields){
     const source=task.lines[i];
-    if(skip||kg&&!input.value.trim()){lines.push({...source,manualOnly:true,missingKg:!!kg,qty:source.qty});continue}
+    if(source.manualOnly||skip&&!kg){lines.push({...source,manualOnly:true});continue}
+    if(kg&&(skip||!input.value.trim())){
+     const line={...source,manualOnly:false,missingKg:true,weightInput:true,dubixMeasure:true,orderQty:source.qty,savedValue:undefined,requested:false,review:false};
+     if(chosen)line.override={code:chosen.code,name:chosen.name,group:chosen.group,remember:save.checked};
+     lines.push(line);continue;
+    }
     const raw=input.value.trim(),qty=Number(raw.replace(',','.'));
     if(!/^\d+(?:[.,]\d{1,3})?$/.test(raw)||!(qty>0&&qty<=10000)){
      status.textContent='Ingresá un valor positivo con hasta 3 decimales';input.focus();return;
@@ -1632,29 +1637,7 @@ async function transfer(task){
    if(!kg&&!units&&!boxes)throw Error('Medida de Dubix pendiente de revisión ['+measure+'].');
    const src=line.source||line,origin=src.unit,ordered=src.orderQty??src.qty;
    const byBox=/^cajas?$/i.test(origin);
-   let amount=line.qty;
-   if(src.manualKg&&!kg)throw Error('Ingresaste kilos y Dubix usa ['+measure+']. Revisá la cantidad a mano.');
-   if(!src.entered){
-    if(kg){
-     if(src.savedValue>0)amount=src.savedValue;
-     else if(!/^(kg|kilos?)$/i.test(origin))throw Error('Falta el peso para Dubix [kg].');
-    }else if(boxes){
-     if(!byBox)throw Error('Verificá la cantidad de cajas en Dubix.');
-     amount=ordered;
-    }else if(byBox){
-     const pack=C.norm(row.rawName).match(/(\d+)\s*(?:U(?:NIDADES)?(?:\s*X\s*CAJA)?|X\s*CAJA)\)?$/);
-     const total=pack?Number(pack[1])*ordered:src.expectedUnits;
-     if(!total||src.expectedUnits&&src.expectedUnits!==total)throw Error('Revisá las unidades por caja en Dubix.');
-     amount=total;
-    }else if(/^(kg|kilos?|horma|sin confirmar)$/i.test(origin)){
-     throw Error('Falta la cantidad de unidades en Dubix.');
-    }else amount=ordered;
-   }
-   if(!(amount>0&&amount<=10000)||(!kg&&!Number.isInteger(amount)))throw Error('Revisá el valor para ['+measure+'] en Dubix.');
-   line.amount=amount;line.unit=measure;line.qty=amount;
-   if(amount!==src.qty)line.converted='Verificá '+line.name+' · '+String(amount).replace('.',',')+' ['+measure+'] en Dubix.';
-   if(row.qty!==line.amount){
-    step('Cargando cantidad de '+line.name);
+   async function openQty(row,q){
     if(!q)throw Error(stage);
     const pos=q.getBoundingClientRect(),rowTop=pos.top,rowLeft=pos.left+(pos.width||0)/2;
     tap(q);await pause(350);
@@ -1680,6 +1663,59 @@ async function transfer(task){
      }
     }
     if(!active.isConnected||active.disabled||active.readOnly||!sameRow)throw Error('No se confirmó el editor de cantidad.');
+    return active;
+   }
+   if(src.missingKg){
+    if(!kg)throw Error('Falta peso, pero la medida es ['+measure+']. Revisá la cantidad.');
+    const initial=row.qty;
+    line.amount=null;line.qty=null;line.unit=measure;
+    line.reviewMessage=line.name+' · falta completar el peso real en Dubix.';
+    line.clearWeight=async keepOpen=>{
+     formGuard();
+     const matches=findRows().filter(r=>r.code===line.code);
+     if(matches.length!==1||matches[0].qty!==initial)throw Error('El renglón cambió.');
+     const current=matches[0];
+     const cell=[...current.el.querySelectorAll('span,div,td,p')].find(n=>visible(n)&&qtyRe.test(n.innerText||'')&&/\[\s*(kg|kgs|kilos?|kilogramos?)\s*\]/i.test(n.innerText));
+     if(!cell)throw Error('No se pudo verificar el campo de kilos.');
+     const active=await openQty(current,cell);
+     formGuard();
+     if(C.num(active.value)!==initial)throw Error('Cambió el valor del campo.');
+     type(active,'');await pause(240);formGuard();
+     if(!active.isConnected||active.value.trim())throw Error('Dubix asignó un valor automático.');
+     if(keepOpen){
+      active.focus();
+      return;
+     }
+     active.dispatchEvent(new Event('change',{bubbles:true}));active.blur();await pause(350);
+     if(codeField())await finishEdit();
+     if(findRows().some(r=>r.code===line.code&&r.qty!=null))throw Error('Dubix repuso una cantidad al salir del campo.');
+    };
+    return;
+   }
+   let amount=line.qty;
+   if(src.manualKg&&!kg)throw Error('Ingresaste kilos y Dubix usa ['+measure+']. Revisá la cantidad a mano.');
+   if(!src.entered){
+    if(kg){
+     if(src.savedValue>0)amount=src.savedValue;
+     else if(!/^(kg|kilos?)$/i.test(origin))throw Error('Falta el peso para Dubix [kg].');
+    }else if(boxes){
+     if(!byBox)throw Error('Verificá la cantidad de cajas en Dubix.');
+     amount=ordered;
+    }else if(byBox){
+     const pack=C.norm(row.rawName).match(/(\d+)\s*(?:U(?:NIDADES)?(?:\s*X\s*CAJA)?|X\s*CAJA)\)?$/);
+     const total=pack?Number(pack[1])*ordered:src.expectedUnits;
+     if(!total||src.expectedUnits&&src.expectedUnits!==total)throw Error('Revisá las unidades por caja en Dubix.');
+     amount=total;
+    }else if(/^(kg|kilos?|horma|sin confirmar)$/i.test(origin)){
+     throw Error('Falta la cantidad de unidades en Dubix.');
+    }else amount=ordered;
+   }
+   if(!(amount>0&&amount<=10000)||(!kg&&!Number.isInteger(amount)))throw Error('Revisá el valor para ['+measure+'] en Dubix.');
+   line.amount=amount;line.unit=measure;line.qty=amount;
+   if(amount!==src.qty)line.converted='Verificá '+line.name+' · '+String(amount).replace('.',',')+' ['+measure+'] en Dubix.';
+   if(row.qty!==line.amount){
+    step('Cargando cantidad de '+line.name);
+    const active=await openQty(row,q);
     type(active,String(line.amount).replace('.',active.type==='number'?'.':','));await pause(300);
     formGuard();
     if(active.isConnected){active.dispatchEvent(new Event('change',{bubbles:true}));active.blur()}
@@ -1726,7 +1762,14 @@ async function transfer(task){
   }
   const finalOrder=await waitForDetail();
   if(finalOrder.rows.length!==loaded.length||!loaded.every(l=>finalOrder.rows.some(r=>r.code===l.code&&(l.reviewMessage||l.weight||Math.abs(r.qty-l.amount)<0.00001))))throw Error('Revisá las cantidades cargadas.');
-  const warnings=checkRows.concat(loaded.filter(l=>l.converted&&!l.reviewMessage).map(l=>l.converted));
+  const blanks=loaded.filter(l=>l.clearWeight);
+  const blankWarnings=[];
+  if(blanks.length&&scan&&product()&&scanToggle()){scanToggle().click();scan=false;await pause(400)}
+  for(const [index,line] of blanks.entries()){
+   try{await line.clearWeight(index===blanks.length-1)}
+   catch(err){blankWarnings.push(line.name+' · '+err.message+' Revisá el valor automático de Dubix antes de emitir.')}
+  }
+  const warnings=blankWarnings.concat(checkRows).concat(loaded.filter(l=>l.converted&&!l.reviewMessage).map(l=>l.converted));
   for(const spec of defaults)if(!matchesField(spec))warnings.push('Revisá '+spec.title+' · se esperaba '+spec.target);
   const pending=loaded.filter(l=>l.weight||l.requested&&!l.countedPack);
   if(pending.length)warnings.unshift('Peso pendiente de revisión. Verificá los kg reales de '+pending.map(l=>l.name+(l.requested?' (cantidad pedida)':' (valor provisional de Dubix)')).join(', '));
@@ -1752,7 +1795,7 @@ async function transfer(task){
    for(const {source,reason} of pendingItems){
     const card=el(list,'div','','border-top:1px solid #dae4ed;margin-top:9px;padding:10px 0;line-height:1.4');
     el(card,'b',source.name);
-    el(card,'div',[source.dubixMeasure?'Valor para Dubix · '+source.qty:source.measure||source.qty+' '+source.unit,source.note].filter(Boolean).join(' · '));
+    el(card,'div',[source.missingKg?'Peso pendiente':source.dubixMeasure?'Valor para Dubix · '+source.qty:source.measure||source.qty+' '+source.unit,source.note].filter(Boolean).join(' · '));
     const msg=el(card,'div',reason,'color:#93470a;margin:4px 0');
     const link=el(card,'button','Vincular o cambiar',btnCss+'background:#12385d;color:white');
     const manual=el(card,'button','Cargar a mano',btnCss+'background:#e7eff8;color:#173b64');
@@ -1768,7 +1811,7 @@ async function transfer(task){
      save.disabled=!mapped;save.style.opacity=mapped?'1':'.5';
      save.textContent=exists?'Vincular sin duplicar':'Vincular y agregar';
      hint.textContent=!p?'Se recordará en este navegador.':!mapped?'No se puede verificar la cantidad o la caja. Cargalo a mano.':
-      p.code+' · '+p.name+(exists?' · Ya está en el detalle. Revisá su cantidad.':' · Cantidad prevista '+mapped.amount)+' · Se recordará en este navegador.';
+      p.code+' · '+p.name+(exists?' · Ya está en el detalle. Revisá su cantidad.':source.missingKg?' · Peso pendiente':' · Cantidad prevista '+mapped.amount)+(source.missingKg?'':' · Se recordará en este navegador.');
     }
     function filter(){
      for(const row of getOrder()?.rows||[]){
@@ -1817,12 +1860,21 @@ async function transfer(task){
        if(!confirm('¿Vincular '+source.name+' con '+p.code+' · '+existing[0].rawName+' que ya está en Dubix? No se sumarán cantidades. Revisá el total manualmente.'))return;
       }else{
        if(!product()&&scanToggle()){scanToggle().click();toggleBack=true;await pause(450)}
+       if(source.missingKg)line.source=source;
        const issue=await addOne(line);
        if(issue)throw Error(issue);
       }
       const rows=draft().rows.filter(r=>r.code===p.code);
       if(rows.length!==1)throw Error('No pude confirmar el renglón. Revisá el detalle.');
       if(p.fromDetail&&C.norm(rows[0].rawName)!==C.norm(p.name))throw Error('Cambió el producto. Volvé a verificar el código.');
+      if(line.clearWeight){
+       if(toggleBack&&product()&&scanToggle()){scanToggle().click();toggleBack=false;await pause(400)}
+       link.hidden=true;manual.hidden=true;area.hidden=true;
+       for(const b of card.querySelectorAll('button'))b.hidden=true;
+       msg.textContent=line.name+' agregado. Completá el peso en Dubix.';
+       try{await line.clearWeight(true)}catch(err){msg.textContent+=' '+err.message+' Revisá el valor automático.'}
+       left--;update();return;
+      }
       if(line.reviewMessage)throw Error(line.reviewMessage+' No se guardó el vínculo.');
       const persist=!retryOnly||source.override?.remember;
       if(persist)GM_setValue(linkKey(source),{code:p.code,name:p.name,group:p.group,fromDetail:!!p.fromDetail});
