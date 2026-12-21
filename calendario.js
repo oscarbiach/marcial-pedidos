@@ -59,7 +59,7 @@ const CalendarioPedidos=(()=>{
    pendiente?'<span class="cola-tag">'+(p.errorCola?'Sin enviar':'Enviando…')+'</span>':''
   ].join('');
   const arrastre=pendiente?'':' onmousedown="pedidoPointerDown(event,this.dataset.pid)"';
-  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-detalle" tabindex="0" role="button"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>'+pagoPedidoHtml(p,true)+'</div>';
+  return '<div class="cal-pendiente'+(reposicion?' es-repo':'')+'" data-pid="'+esc(p.id)+'"'+arrastre+' onclick="openPedidoDetail(this.dataset.pid)"><div class="cal-pendiente-detalle" tabindex="0" role="button"><div class="cal-pendiente-cab"><strong>'+esc(p.cliente)+'</strong>'+antiguedad+'</div>'+etiquetas+'<div class="cal-productos">'+items+'</div></div>'+pagoPedidoHtml(p,true)+(window.RepartoVivo?.botonPedido(p)||'')+(window.RetiroExpress?.boton(p,true)||'')+'</div>';
  }
  function pintado(pendientes){
   const raiz=$('pedidosList');if(!raiz)return;
@@ -81,7 +81,7 @@ const CalendarioPedidos=(()=>{
    const remito=card.querySelector('.remito-btn:not(.rv-enviar)');if(remito){
     remito.classList.add('cal-remito');remito.setAttribute('aria-label',remito.title);remito.innerHTML=mIco('file-text','ico-sm');card.append(remito);
    }
-   if(!p.retiro && window.RepartoVivo && RepartoVivo.etapa(p.id)!=='pendiente')card.classList.add('cal-enviado');
+   if(!p.retiro && window.RepartoVivo && window.ViajesMarcial?.estado(p.id))card.classList.add('cal-enviado');
   }
   const filtro=filtroEntregaActual(),panel=$('tab-pedidos');
   panel.classList.toggle('cal-retiros',filtro==='retiro');

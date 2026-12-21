@@ -836,7 +836,7 @@
       <div class="sc-f sc-t-${tono(c)}">
       ${E.aviso ? bannerAviso() : ''}
       <div class="sc-f-cab">${pill(c)}<span class="sc-wa-slot">${contactadoPill(c)}</span></div>
-      ${factsFicha(c, dir)}
+      ${factsFicha(c, dir)}<button type="button" class="dp-elegir" data-dp-cliente="${esc(c.nombre).replace(/"/g,'&quot;')}">Direcciones de entrega</button>
       ${minisFicha(c)}
       ${obs ? `<p class="sc-f-obs sc-muted">${ico('info', 'ico-sm')}<span>${esc(obs)}</span></p>` : ''}
       ${accionesFicha(c)}

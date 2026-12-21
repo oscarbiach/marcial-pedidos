@@ -897,3 +897,45 @@ body:has(#tab-reparto.active) #marcial-asistente{--marcial-flotante:none}
 #vj-panel .vj-ver-etapa{padding:0;box-shadow:none}
 @media(max-width:960px){#vj .vj-etapas{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:540px){#vj .vj-etapas{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#planPedidos:not([hidden]),.rv-sumar,.dp-rapida button,[data-dp-cliente]{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#eaf2fc;color:#164373;border:1px solid #c5d8ef;border-radius:10px;font:650 14px/1.3 var(--m-fuente,system-ui);padding:8px 12px;cursor:pointer;min-height:36px}
+#planPedidos:not([hidden]),.rv-sumar[aria-pressed=true],.dp-rapida button[aria-pressed=true]{background:#154da4;color:white;border-color:#154da4}
+#planPedidos:not([hidden]){white-space:nowrap;min-height:41px}
+#planPedidos[hidden],.rv-sumar[hidden]{display:none!important}
+.dp-rapida{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.dp-rapida button{font-size:13px;max-width:100%;overflow-wrap:anywhere;text-align:left}
+.dp-dialog[open]{position:fixed;inset:0;margin:auto;max-height:90dvh;overflow:auto}
+#tab-cargar:has(#n_retiro:checked) .dp-rapida,#detailModal:has(#p_retiro:checked) .dp-rapida{display:none}
+#vj .vj-dir{color:#526981;font-size:.92em;margin:.15em 0 .5em}
+#vj .vj-fechas{padding:8px 12px;background:#fff4dc;color:#804900;max-height:72px;overflow:auto;font-size:.93em}
+body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16px clamp(16px,1.7vw,54px)}
+#vj:has(.vj-seguimiento){max-width:none;width:100%;padding:0;--rt-gap:16px;--rt-f:16px;--rt-small:14px}
+#vj .vj-seguimiento{display:grid;grid-template-columns:minmax(0,55fr) minmax(0,45fr);gap:16px;height:calc(100dvh - 176px);min-height:475px}
+#vj #vj-trabajo{overflow:auto;min-width:0;scrollbar-width:thin;padding-right:3px}
+#vj .vj-seguimiento .par{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#vj .vj-seguimiento .panel-ped{min-width:0;padding:12px}
+#vj .vj-seguimiento .cliente{padding:12px;margin:8px 0}
+#vj .vj-seguimiento .cliente strong{font-size:18px}
+#vj .vj-seguimiento .mini{font-size:14px;line-height:1.4}
+#vj .vj-seguimiento .rt-lugar{min-height:0}
+#vj .vj-seguimiento .rt-plano{position:relative}
+#vj .vj-seguimiento #vj-orden:empty{display:none}
+#vj .vj-seguimiento .simple{margin:0 auto}
+#vj .vj-seguimiento .revision>button:first-child{margin-top:0}
+#vj .vj-seguimiento .panel-ped h3{font-size:17px}
+#vj #vj-panel .vj-enc-etapa{display:none}
+@media(max-width:1150px){#vj .vj-seguimiento .par{grid-template-columns:1fr}}
+@media(max-width:800px){#vj .vj-seguimiento{height:auto;grid-template-columns:1fr}#vj .vj-seguimiento .rt-lugar{grid-row:1;height:38dvh}}
+
+#vj .rt-card .rt-items{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-top:4px;margin-top:2px}
+#vj .rt-card .vj-dir{width:100%;margin:0}
+#vj .rt-card .rt-items details{margin:0}
+#vj .rt-card .rt-items details[open]{width:100%}
+#vj .rt-card .rt-items :is(.sumar-ruta,.rt-poner-pin){margin:0;min-height:32px;padding:5px 9px;font-size:13px}
+#vj .rt-card .rt-items .sumar-ruta{margin-left:auto}
+#vj .rt-card{padding:7px 12px}
+#vj .rt-enc{padding:6px 14px;min-height:40px}
+#vj .vj-seguimiento button.rt-fit{background:white;color:#173651}
+#vj .vj-seguimiento .rt-fit svg{width:22px;height:22px}
+.cal-pedido .rv-sumar,.cal-pendiente .rv-sumar{font-size:12px;min-height:29px;padding:5px 8px;max-width:100%;white-space:normal}
+#vj .vj-seguimiento .panel-ped:only-child{grid-column:1/-1}

@@ -8,10 +8,10 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-viajes-18145-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1-pt2112c';
+const CACHE = 'dm-viajes-211226b-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1-pt2112c';
 
 const SHELL = [
-  './viajes.js?v=18145', './viajes.css?v=18145',
+  './viajes.js?v=211226b', './viajes.css?v=211226b',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=3143166',
   './comprobantes.css?v=3143163',
@@ -50,7 +50,7 @@ const SHELL = [
   './seguimiento-datos.js',
   './seguimiento-contexto.js?v=155',
   './guia-seguimiento.html',
-  './seguimiento-clientes-ui.js?v=249',
+  './seguimiento-clientes-ui.js?v=211226b',
   './seguimiento-clientes.css?v=155',
   './whatsapp-inbox.js?v=250',
   './whatsapp-client-review.js',
@@ -74,11 +74,11 @@ const SHELL = [
   './stock-pantalla.css?v=185',
   './preparacion.js?v=207',
   './preparacion.css',
-  './reparto-vivo.js?v=18140',
-  './reparto-mapa.js?v=18140',
+  './reparto-vivo.js?v=211226b',
+  './reparto-mapa.js?v=211226b',
   './ubicacion-cliente.js?v=242',
   './ubicacion-cliente.css?v=242',
-  './direcciones-pedido.js?v=230',
+  './direcciones-pedido.js?v=211226b',
   './ruta-repartidor.js?v=252',
   './ruta-repartidor.css?v=252',
   './reparto-mapa.css?v=251',
@@ -114,7 +114,7 @@ const SHELL = [
   './pretoma-viva.css?v=2112b',
   './pretoma-viva.js?v=2112c',
   './calendario.css?v=209',
-  './calendario.js?v=216',
+  './calendario.js?v=211226b',
   './pantallas-compactas.css?v=209',
   './navegacion.js?v=tesoreria1',
   './marca/iconos.svg?v=170',
