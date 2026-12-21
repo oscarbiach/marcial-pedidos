@@ -8,14 +8,14 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-modulos1-calfilas-211226q-viajes-211226p-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1-pt2112p';
+const CACHE = 'dm-modulos2-calfilas-211226q-viajes-211226p-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1-pt2112p';
 
 const SHELL = [
-  './viajes.js?v=211226p', './viajes.css?v=211226m',
+  './viajes.js?v=211226q', './viajes.css?v=211226m',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=3143166',
   './comprobantes.css?v=3143163',
-  './camara-entrada.js?v=244',
+  './camara-entrada.js?v=245',
   './camara-entrada.css?v=242',
   './precios-mensaje.js?v=197',
   './precios-mensaje.css?v=197',
@@ -91,7 +91,7 @@ const SHELL = [
   './gestion.js?v=250',
   './gestion.css?v=250',
   './bonificaciones-cliente.js?v=tar271',
-  './puestos.js?v=equipo1',
+  './puestos.js?v=equipo2',
   './inicio-equipo.css?v=1','./inicio-equipo.js?v=1',
   './asistente.js?v=18145',
   './admin.js?v=tar272',

@@ -4060,6 +4060,7 @@ function repMostrarTexto(txt) {
 // Copiar de nuevo una hoja vieja: sale tal cual se guardó, no rearmada
 // con los pedidos de hoy (que pueden haber cambiado desde entonces).
 function repCopiarHoja(id) {
+  if (!window.PuestosMarcial?.accion('reparto.hojas') || !PuestosMarcial.accion('reparto.hoja_copiar')) return;
   const h = (state.hojas || []).find(x => x.id === id);
   if (!h || !h.texto) { toast('Esa hoja no tiene texto guardado'); return; }
   copiarTexto(h.texto)
@@ -6620,7 +6621,7 @@ function abrirInstalar() {
 <script src="bonificaciones-cliente.js?v=tar271"></script>
 <script src="precios-editor.js?v=265"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=equipo1"></script><script defer src="asistente.js?v=18145"></script>
+<script src="puestos.js?v=equipo2"></script><script defer src="asistente.js?v=18145"></script>
 <script src="admin.js?v=tar272"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=3143166"></script>
@@ -6633,10 +6634,10 @@ function abrirInstalar() {
 <script src="direcciones-pedido.js?v=211226b"></script>
 <script src="ruta-repartidor.js?v=252"></script>
 <link rel="stylesheet" href="viajes.css?v=211226m">
-<script src="viajes.js?v=211226p"></script>
+<script src="viajes.js?v=211226q"></script>
 <script src="reparto-vivo.js?v=211226b"></script>
 <script src="navegacion.js?v=modulos1"></script>
-<script src="camara-entrada.js?v=244"></script>
+<script src="camara-entrada.js?v=245"></script>
 <script src="inicio-equipo.js?v=1"></script>
 </body>
 </html>

@@ -694,7 +694,10 @@ function mostrarHistorial(){
  const pasadas=lista.viajes.filter(w=>!w.prueba&&w.estado==='Rendido');
  const viejas=esPC()&&allowed('reparto.hojas')?(state.hojas||[]):[];
  const cuerpo=pasadas.map(w=>B('ver',label(w)+' · Rendido',w.id,'','soft')).join('')+
- (viejas.length?'<details><summary>Hojas anteriores</summary>'+viejas.map(v=>B('hoja',cortaDia(v.fecha||'')+' · '+v.cantidad+' pedidos · Copiar',v.id,'','soft')).join('')+'</details>':'');
+ (viejas.length?'<details><summary>Hojas anteriores</summary>'+viejas.map(v=>{
+  const etiqueta=cortaDia(v.fecha||'')+' · '+v.cantidad+' pedidos';
+  return allowed('reparto.hoja_copiar')?B('hoja',etiqueta+' · Copiar',v.id,'','soft'):small(etiqueta);
+ }).join('')+'</details>':'');
  panel('Historial',cuerpo||small('Todavía no hay repartos cerrados.'))
 }
 
@@ -2066,7 +2069,7 @@ async function accion(b){
  if(a==='simular'||a==='simularSub'){if(!h.prueba)return;x.a='pesada';x.sub=a==='simularSub'}
  if(a==='separar'){x.cantidad=ref('cuenta')?num('cuenta'):p.tareas.find(t=>t.id===i).cantidad}
  if(a==='historial')return mostrarHistorial();
- if(a==='hoja'&&allowed('reparto.hojas')){cerrarPanel();return repCopiarHoja(k)}
+ if(a==='hoja'&&allowed('reparto.hojas')&&allowed('reparto.hoja_copiar')){cerrarPanel();return repCopiarHoja(k)}
  if(a==='otroDia')return diaTablero(k);
  if(a==='dias')return panel('Otras fechas',Object.entries(lista.dias||{}).filter(([dia])=>dia!==fecha).sort().map(([dia,n])=>B('otroDia',cortaDia(dia)+' · '+n+(n===1?' pedido':' pedidos'),dia,'','soft')).join(''));
  if(a==='comparar'){
@@ -2088,6 +2091,7 @@ async function accion(b){
  if(!lista.plan||!esPC())throw Error('Solo oficina');
  if(a==='quitar'&&!editando)return elegirLibre(k);
  if(a==='orden'){
+ if(!ok('mapa.optimizar'))throw Error('Sin permiso para optimizar el recorrido.');
  if(editando&&cantidadFija(h))return;
  const ps=seleccion();
  const pts=ps.filter(coord),sin=ps.filter(p=>!coord(p));if(!pts.length)throw Error('No hay ubicaciones. Ordená a mano o corregí los pines.');

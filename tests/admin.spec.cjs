@@ -782,6 +782,7 @@ for(const width of [1360,390])test('Juan Marcos consulta Reparto solo mientras t
  s.request=async q=>q.name==='marcial_mi_puesto'?{data:reglas}:base(q);
  const p=await abrir(browser,s,'Juan Marcos',{width,height:844});
  const boton=p.locator((width===390?'#bottomNav':'#pcNav')+' [data-tab="reparto"]');
+ if(width===1360)await p.locator('#pcNav .nav-mas').click();
  await expect(boton).toBeHidden();
  reglas={'menu.reparto':true};
  await p.evaluate(()=>PuestosMarcial.actualizar());
@@ -809,7 +810,7 @@ test('Tuerca por sección y envío desde Pedidos sin otorgar administración ni 
  const llave=p.locator('#adminBtn');
  await expect(llave).toBeHidden();
  await actualizar({'admin.clientes':true,'menu.clientes':false});
- await llave.click();
+ await abrirAcceso(p,'#adminBtn');
  await expect(p.locator('#adm-clientes')).toBeVisible();
  await expect(p.locator('#adm-tab-productos')).toBeHidden();
  await expect(p.locator('#adm-tab-puestos')).toBeHidden();
@@ -817,6 +818,10 @@ test('Tuerca por sección y envío desde Pedidos sin otorgar administración ni 
  await actualizar({'menu.reparto':false,'reparto.enviar':true});
  await expect(llave).toBeHidden();await expect(p.locator('#adminPanel')).toBeHidden();
  const boton=()=>p.evaluate(()=>RepartoVivo.botonPedido({id:'x',estado:'Pendiente'}));
+ expect(await boton()).toBe('');
+ await actualizar({'menu.reparto':true,'reparto.enviar':true});
+ expect(await boton()).toBe('');
+ await actualizar({'menu.reparto':true,'reparto.enviar':true,'mapa.guardar':true});
  expect(await boton()).toContain('data-envio-pedido');
  expect(await p.evaluate(()=>GestionUI.admin()||RepartoVivo.envia())).toBe(false);
  await actualizar({'menu.reparto':true,'reparto.enviar':false});
@@ -1050,7 +1055,7 @@ test('Inicio Marcial · operación diaria, navegación y permisos en PC y teléf
  await p.screenshot({path:'../inicio-pc.png'});
  await inicio.locator('[data-inicio=pedidos]').click();
  await expect(p.locator('#tab-pedidos')).toBeVisible();
- await p.locator('#inicio-btn').click();
+ await abrirAcceso(p,'#inicio-btn');
  for(const width of [1920,1024,390]){
   await p.setViewportSize({width,height:844});
   await expect(inicio.locator('[data-inicio=cargar]')).toBeVisible();
@@ -1161,7 +1166,7 @@ test('Lectura de pretomas en carga y en el perfil de reparto',async({browser})=>
    await expect(p.locator('#pt-consulta')).toBeHidden();
   }else{
    await abrirAcceso(p,'#pcNav [data-tab=cargar]');
-   await p.locator('.ptr-card').first().click();
+   await p.locator('.ptr-card').first().press('Enter');
    await expect(p.locator('.ptr-view')).toContainText('Solo lectura');
    await expect(p.locator('.ptr-view footer,.ptr-view .pv-assign')).toHaveCount(0);
    await p.keyboard.press('Escape');
@@ -1170,4 +1175,32 @@ test('Lectura de pretomas en carga y en el perfil de reparto',async({browser})=>
   expect(p.errors).toEqual([]);
   await p.close();
  }
+});
+
+test('Revocar acceso cierra el visor y bloquea la copia de hojas sin permiso',async({browser})=>{
+ const s=setup(),base=s.request;
+ let reglas={'menu.camara':true,'reparto.hojas':true,'reparto.hoja_copiar':false};
+ s.request=q=>q.name==='marcial_mi_puesto'?{data:reglas}:base(q);
+ const p=await abrir(browser,s,'Oscar');
+ await p.route('http://127.0.0.1:19426/**',route=>route.abort());
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ const visor=p.locator('#camara-configuracion');
+ await p.locator('header [data-camara-abrir]').click();
+ await expect(visor).toBeVisible();
+ reglas={...reglas,'menu.camara':false};
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(visor).toBeHidden();
+ await expect(p.locator('header [data-camara-abrir]')).toBeHidden();
+ const copiar=()=>p.evaluate(()=>{
+  state.hojas=[{id:'simulada',texto:'prueba'}];
+  let copias=0;
+  copiarTexto=async()=>{copias++};
+  repCopiarHoja('simulada');
+  return copias;
+ });
+ expect(await copiar()).toBe(0);
+ reglas={...reglas,'reparto.hoja_copiar':true};
+ await p.evaluate(()=>PuestosMarcial.actualizar());
+ expect(await copiar()).toBe(1);
+ await p.close();
 });
