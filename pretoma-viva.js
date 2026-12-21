@@ -48,7 +48,7 @@ function orbitPlan(n,b,space,top,bottom,mid,history){
 }
 function frame(t){
  tick=0
- if(!visible()||ring.hidden||busy||drag||preview)return
+ if(!visible()||ring.hidden||busy||preview)return
  if(tab.classList.contains("ptr-many"))return
  if(!tab.classList.contains('pt-wide')){for(const b of rail.children)b.style.transform='';prevTime=0;return}
  const a=ring.getBoundingClientRect(),b=form.getBoundingClientRect()
@@ -106,14 +106,14 @@ function resize(){
  const edge=Math.min(innerHeight-305,Math.max(0,$('pcNav')?.getBoundingClientRect().bottom||0,document.querySelector('body>header')?.getBoundingClientRect().bottom||0)+60)
  const many=can&&(all.length>4?!orbitPlan(all.length,box,Math.min(box.left,document.documentElement.clientWidth-box.right),edge,innerHeight-62,box.top+box.height/2,history):history&&innerHeight<all.length*108+235)
  const cols=history?1:2
- if(!drag&&many&&rail.firstElementChild?.dataset.cols!==String(cols)){
+ if(many&&rail.firstElementChild?.dataset.cols!==String(cols)){
   const parts=Array.from({length:cols},(_,i)=>{
    const div=document.createElement('div');div.dataset.cols=cols;div.className='ptr-stack'
    all.filter((_,j)=>j%cols===i).forEach(b=>{b.style.transform='';div.append(b)})
    return div
   })
   rail.replaceChildren(...parts)
- }else if(!drag&&!many&&rail.querySelector('.ptr-stack'))rail.replaceChildren(...all)
+ }else if(!many&&rail.querySelector('.ptr-stack'))rail.replaceChildren(...all)
  tab.classList.toggle('ptr-many',!!rail.querySelector('.ptr-stack'))
   const top=Math.max(0,$('pcNav')?.getBoundingClientRect().bottom||0)
  const roof=Math.max(80,top+10,document.querySelector('body>header')?.getBoundingClientRect().bottom+8||0)
@@ -143,7 +143,7 @@ function draw(){
   return '<button type="button" class="ptr-card" '+(x.ocupado?'disabled':'')+'><span class="ptr-inner"><span><em class="'+(tag==='Identificado'?'':'warn')+'">'+tag+'</em><time>'+esc(x.hora)+'</time></span><b>'+esc(x.nombre)+'</b><small>'+esc(brief)+'</small></span></button>'
  }).join('')
  svg.innerHTML='<line/><circle r="2.3"/>'.repeat(batch.length)
- ;[...rail.children].forEach((btn,i)=>grab(btn,batch[i]))
+ ;[...rail.children].forEach((btn,i)=>bindCard(btn,batch[i]))
  resize()
  ;[...rail.children].forEach((el,i)=>{if(scroll[i])el.scrollTop=scroll[i]})
 }
@@ -221,12 +221,12 @@ function delivery(x){
  $('n_notas').value=[...new Set(notes)].join(' · ')
  if(notes.length||alt||x.direccion||dir.value)setExtrasOpen('n',true)
 }
-let drag=null,trash=false
+let trash=false
 const bin=document.createElement('button')
 bin.type='button';bin.className='ptr-bin';bin.title='Papelera de pretomas';bin.setAttribute('aria-label',bin.title)
 bin.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg><span></span>'
 ring.append(bin)
-bin.onclick=()=>{if(!drag&&!busy&&!writing){trash=!trash;draw()}}
+bin.onclick=()=>{if(!busy&&!writing){trash=!trash;draw()}}
 const wipe=document.createElement('button')
 wipe.type='button';wipe.className='ptr-clear';wipe.textContent='LIMPIAR'
 wipe.title='Vaciar el formulario sin eliminar la pretoma'
@@ -309,7 +309,7 @@ function openAgenda(){
 let waveLayer=null
 wipe.onclick=()=>{
  if(writing||$('cargarSubmitBtn')?.disabled)return
- cancel();settle();epoch++
+ settle();epoch++
  waveLayer?.remove()
  resetCargarForm()
  form.querySelectorAll('.ac-list.open').forEach(el=>el.classList.remove('open'))
@@ -317,18 +317,21 @@ wipe.onclick=()=>{
 }
 let preview=null
 function inspectOrder(x,btn){
- if(preview||busy||writing||drag||!visible()||x.ocupado)return
+ if(preview||busy||writing||!visible()||x.ocupado)return
  const who=state.who,from=btn.getBoundingClientRect(),d=document.createElement('dialog')
  const date=dateOf(x.entrega,x.dia)
  const info=[x.retiro?'Retiro':'',date?date.split('-').reverse().join('/'):x.entrega,x.horario,x.direccion,x.observacion].filter(Boolean)
  const lines=x.lineas.map(l=>{
-  const r=match(x,l)
-  return '<li><strong>'+esc([r.qty||'?',l.unidad].filter(Boolean).join(' '))+'</strong><div>'+esc(r.prod||l.literal||'Revisar producto')+(r.review?'<small>'+esc(l.duda||'Revisar')+'</small>':'')+'</div></li>'
+  const r=match(x,l),unit=String(l.unidad||'').trim()
+  let name=String(r.prod||l.literal||'Producto sin identificar').trim()
+  if(unit&&name.toLowerCase().startsWith(unit.toLowerCase()+' '))name=name.slice(unit.length).trim().replace(/^de /i,'')
+  return '<li><strong>'+esc([r.qty||'?',unit].filter(Boolean).join(' '))+'</strong><div>'+esc(name.charAt(0).toUpperCase()+name.slice(1))+'</div></li>'
  }).join('')
  d.className='ptr-view';d.setAttribute('aria-labelledby','ptr-name')
- d.innerHTML='<article><header><small>'+esc([btn.querySelector('em')?.textContent,x.hora].filter(Boolean).join(' · '))+'</small><h2 id="ptr-name">'+esc(x.nombre)+'</h2><button type="button" aria-label="Cerrar" autofocus>×</button></header><section><ul>'+lines+'</ul>'+(info.length?'<p>'+info.map(esc).join(' · ')+'</p>':'')+'</section><footer><button type="button">A papelera</button><button type="button">APLICAR</button></footer></article>'
- const [close,remove,apply]=d.querySelectorAll('button'),sheet=d.firstElementChild
- let ending=false
+ const status=x.sinCliente?'<button type="button" class="pv-assign" disabled>Asignar cliente</button>':'<small>'+esc(btn.querySelector('em')?.textContent)+'</small>'
+ d.innerHTML='<article><header><div class="pv-meta">'+status+'<time>'+esc(x.hora)+'</time></div><h2 id="ptr-name">'+esc(x.nombre)+'</h2><button class="pv-close" type="button" aria-label="Cerrar" autofocus>×</button></header><section><div class="pv-link" hidden></div><ul>'+lines+'</ul>'+(info.length?'<p>'+info.map(esc).join(' · ')+'</p>':'')+'</section><footer><button type="button" class="pv-trash" title="Mover a la papelera" aria-label="Mover pretoma a la papelera"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg></button><button type="button">APLICAR</button></footer></article>'
+ const close=d.querySelector('.pv-close'),[remove,apply]=d.querySelectorAll('footer button'),sheet=d.firstElementChild
+ let ending=false,linking=false
  function finish(){
   if(preview!==finish)return
   preview=null;btn.style.visibility='';d.close();d.remove();run()
@@ -340,7 +343,7 @@ function inspectOrder(x,btn){
  btn.style.visibility='hidden'
  sheet.animate([pose,{transform:'none',opacity:1}],{duration:slow?100:490,easing:'cubic-bezier(.19,.86,.22,1)'})
  async function leave(mode){
-  if(ending)return
+  if(ending||linking)return
   ending=true;d.classList.add('leaving')
   const target=mode?{opacity:0,transform:slow?'none':'scale(.94)'}:pose
   await sheet.animate([{transform:'none',opacity:1},target],{duration:slow?80:mode?180:320,easing:'cubic-bezier(.4,0,.22,1)',fill:'forwards'}).finished.catch(()=>{})
@@ -357,60 +360,54 @@ function inspectOrder(x,btn){
  remove.onclick=()=>leave('bin')
  apply.onclick=()=>leave('apply')
  d.onclose=finish
+ const assign=d.querySelector('.pv-assign'),box=d.querySelector('.pv-link')
+ const current=()=>preview===finish&&!ending&&visible()&&state.who===who
+ if(assign&&!chosen&&window.PuestosMarcial?.permite('whatsapp.vincular')!==false){
+  api('pt_chat_para_vincular',{p_id:x.id}).then(chat=>{
+   if(!current()||!chat)return
+   assign.disabled=false
+   assign.setAttribute('aria-expanded','false')
+   assign.onclick=()=>{
+    if(!current()||linking)return
+    box.hidden=!box.hidden
+    assign.setAttribute('aria-expanded',String(!box.hidden))
+    if(box.hidden)return
+    box.parentElement.scrollTop=0
+    box.innerHTML='<label>WhatsApp · '+esc(chat.numero)+'<input type="search" placeholder="Buscar ficha de cliente" autocomplete="off" list="pv-clients"></label><datalist id="pv-clients"></datalist><button type="button" disabled>Vincular número</button><small role="status"></small>'
+    const field=box.querySelector('input'),save=box.querySelector('button'),msg=box.querySelector('small')
+    const clients=state.clientes||[]
+    box.querySelector('datalist').innerHTML=clients.map(c=>'<option value="'+esc(c.n)+'"></option>').join('')
+    const valid=()=>clients.filter(c=>c.n===field.value.trim()).length===1
+    field.oninput=()=>{save.disabled=!valid();msg.textContent=''}
+    field.focus()
+    save.onclick=async()=>{
+     if(!current()||linking||!valid())return
+     const name=field.value.trim()
+     if(!confirm('¿Vincular el WhatsApp '+chat.numero+' de '+x.nombre+' a la ficha '+name+' para esta y las próximas pretomas?'))return
+     linking=save.disabled=field.disabled=apply.disabled=remove.disabled=true
+     try{
+      await api('pt_vincular',{p_contacto:chat.id,p_cliente:name})
+      if(!current())return
+      finish();mark='';await refresh()
+      toast('WhatsApp vinculado a '+name)
+      const updated=cards.find(c=>c.id===x.id&&!c.sinCliente&&!c.papelera)
+      if(updated&&visible()&&who===state.who&&!preview&&!trash){
+       const target=[...rail.querySelectorAll('.ptr-card')][cards.filter(c=>!c.papelera).indexOf(updated)]
+       if(target)inspectOrder(updated,target)
+      }
+     }catch{msg.textContent='No se pudo vincular. Revisá la ficha, los permisos o si hay una carga en curso.'}
+     finally{linking=save.disabled=field.disabled=apply.disabled=remove.disabled=false}
+    }
+   }
+  }).catch(()=>{})
+ }
 }
-function cancel(){
- const d=drag;if(!d)return
- drag=null;d.copy?.remove();d.btn.style.visibility='';d.thread?.forEach(el=>el.classList.remove('ptr-away'))
- bin.classList.remove('target')
- if(d.btn.hasPointerCapture(d.id))d.btn.releasePointerCapture(d.id)
- run()
-}
-function inside(r,e){return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
-function grab(btn,x){
- if(!trash)btn.setAttribute('aria-haspopup','dialog')
+function bindCard(btn,x){
  btn.title=trash?'Restaurar pedido':'Ver pedido'
- btn.oncontextmenu=e=>{e.preventDefault();if(e.shiftKey&&!drag&&!busy&&!writing&&!trash&&visible()&&confirm('¿Ignorar este contacto y retirar sus pendientes?'))action(x,'ignorar').then(refresh).catch(()=>toast('No se pudo ignorar.'))}
- let suppress=false
- btn.onclick=e=>{
-  if(suppress&&e.detail){suppress=false;return}
-  if(!drag&&!busy&&!writing&&visible()){if(trash)discard(x,true);else inspectOrder(x,btn)}
- }
- btn.onpointerdown=e=>{
-  suppress=false
-  if(e.pointerType!=='mouse'||trash||e.button!==0||!e.isPrimary||busy||drag||writing||!visible()||x.ocupado)return
-  const r=btn.getBoundingClientRect()
-  drag={id:e.pointerId,btn,ox:e.clientX-r.left,oy:e.clientY-r.top,startX:e.clientX,startY:e.clientY}
-  btn.setPointerCapture(e.pointerId)
- }
- btn.onpointermove=e=>{
-  if(!drag||drag.id!==e.pointerId)return
-  if(!drag.copy){
-   if(Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<7)return
-   suppress=true
-   const copy=drag.copy=btn.cloneNode(true)
-   copy.classList.add('ptr-copy');copy.tabIndex=-1;copy.setAttribute('aria-hidden','true')
-   ring.append(copy);copy.style.transform='none';btn.style.visibility='hidden'
-   const i=[...rail.children].indexOf(btn)
-  if(i>=0){
-   drag.thread=[svg.children[2*i],svg.children[2*i+1]].filter(Boolean)
-   drag.thread.forEach(el=>el.classList.add('ptr-away'))
-  }
-  }
-  move(e)
- }
- btn.onpointerup=e=>{
-  if(!drag||drag.id!==e.pointerId)return
-  const toBin=drag.copy&&inside(bin.getBoundingClientRect(),e)
-  cancel()
-  if(toBin)discard(x,false)
- }
- btn.onpointercancel=btn.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancel()}
-}
-function move(e){
- const d=drag;if(!d||d.id!==e.pointerId)return
- d.copy.style.left=Math.max(5,Math.min(innerWidth-207,e.clientX-d.ox))+'px'
- d.copy.style.top=Math.max(5,Math.min(innerHeight-89,e.clientY-d.oy))+'px'
- bin.classList.toggle('target',inside(bin.getBoundingClientRect(),e))
+ btn.draggable=false
+ if(!trash)btn.setAttribute('aria-haspopup','dialog')
+ btn.oncontextmenu=e=>{e.preventDefault();if(e.shiftKey&&!busy&&!writing&&!trash&&visible()&&confirm('¿Ignorar este contacto y retirar sus pendientes?'))action(x,'ignorar').then(refresh).catch(()=>toast('No se pudo ignorar.'))}
+ btn.onclick=()=>{if(!busy&&!writing&&visible()){if(trash)discard(x,true);else inspectOrder(x,btn)}}
 }
 async function discard(x,restore){
  if(!visible()||busy||writing)return
@@ -426,8 +423,6 @@ async function discard(x,restore){
  }catch{toast('No se pudo mover. Revisá permisos o si está en uso.')}
  finally{busy=false;run();refresh()}
 }
-window.addEventListener('blur',cancel)
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){e.stopImmediatePropagation();cancel()}},true)
 async function absorb(){
  if(!form.animate)return
  const layer=document.createElement('div')
@@ -563,14 +558,14 @@ document.addEventListener('keydown',e=>{
 })
 function clear(){
  preview?.()
- if(state.pin!=='ok'||!agendaVisible())dialog?.close();cancel();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
+ if(state.pin!=='ok'||!agendaVisible())dialog?.close();trash=false;settle();$('n_cliente').placeholder=original;epoch++;owner=null;cards=[];mark='';chosen=null;draw()
 }
 async function refresh(){
  if(preview&&!visible())preview()
  if(dialog&&!dialog.isCurrent())dialog.close()
  if(state.pin!=='ok'||owner&&owner!==state.who){clear();return}
- if(!visible()){cancel();if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
- if(loading||writing||busy||drag)return
+ if(!visible()){if(state.pin!=='ok'||window.PuestosMarcial?.permite('pedido.crear')===false)clear();return}
+ if(loading||writing||busy)return
  if(!preview&&cards.some(x=>x.vence<=Date.now()&&x.id!==chosen?.id)){cards=cards.filter(x=>x.vence>Date.now()||x.id===chosen?.id);mark='';draw()}
  const now=epoch,user=state.who
  loading=true
@@ -580,12 +575,12 @@ async function refresh(){
    await action(chosen,'renovar',{p_token:chosen.token}).catch(()=>{})
   }
   const data=await api('pt_bandeja')
-  if(now!==epoch||user!==state.who||busy||drag||!visible())return
+  if(now!==epoch||user!==state.who||busy||!visible())return
   owner=user
   const k=JSON.stringify(data)
   if(k!==mark&&!preview){cards=Array.isArray(data)?data.filter(x=>x.lineas?.some(l=>l.producto)):[];if(chosen&&!cards.some(x=>x.id===chosen.id))cards.unshift(chosen);mark=k;draw()}
   else run()
- }catch{if(now===epoch&&!busy&&!drag)run()}
+ }catch{if(now===epoch&&!busy)run()}
  finally{loading=false}
 }
 window.PretomaViva={
