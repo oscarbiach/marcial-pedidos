@@ -497,6 +497,18 @@ test('detalle conserva peso en edición; novedades y navegación de Mateo',async
  expect(s.errors).toEqual([]);await s.close();
 });
 
+// Pruebas de los diálogos, independientes de la navegación del tablero de viajes.
+async function abrirPreparacion(page,id='p1'){
+ await page.evaluate(async id=>{
+  const {data}=await sb.from('pedidos').select('*,pedido_items(*)').eq('id',id);
+  ArmadoPedido.abrir(mapPedido_(data[0]));
+ },id);
+ await expect(page.locator('#ap-raiz')).toBeVisible();
+}
+async function abrirResumen(page,id='p1'){
+ await page.evaluate(id=>RepartoControl.remito(id),id);
+ await expect(page.locator('#rc-title')).toBeVisible();
+}
 async function abrirProducto(page,id=1){await page.locator(`[data-ap="abrir"][data-i="${id}"]`).click();await expect(page.locator(`#ap-item-${id} .ap-editor`)).toBeVisible();}
 function enCola(s,etapa='preparando') {
  s.db.prep_cola=[{pedido_id:'p1',etapa,version:1,actualizado_por:'Oscar'}];
@@ -580,10 +592,8 @@ test('Permisos efectivos · foto independiente del armado y del remito en Repart
    sb.rpc=(nombre,args)=>nombre==='marcial_mi_puesto'?Promise.resolve({data:{...perfilPrueba}}):rpc(nombre,args);
    await PuestosMarcial.actualizar();goTab('reparto');
  });
- const tarjeta=p.locator('.rv-card[data-id=p1]');
- await expect(tarjeta.locator('[data-rv=marcar-remito]')).toBeVisible();
- await expect(tarjeta.locator('[data-rv=mover]')).toHaveCount(0);
- await tarjeta.locator('[data-rv=fotos]').click();
+ expect(await p.evaluate(()=>puedeMarcarRemito(false))).toBe(true);
+ await abrirPreparacion(p);
  await p.locator('[data-ap=abrir]').first().click();
  await expect(p.locator('#ap-finalizar')).toBeHidden();
  await expect(p.locator('[data-ap=peso],[data-ap=guardar]')).toHaveCount(0);
@@ -594,7 +604,18 @@ test('Permisos efectivos · foto independiente del armado y del remito en Repart
  await expect(p.locator('[data-ap=quitar-foto]')).toBeHidden();
  await p.locator('[data-ap=cerrar]').click();
  await p.evaluate(async()=>{perfilPrueba['pedido.remito']=false;await PuestosMarcial.actualizar()});
- await expect(tarjeta.locator('[data-rv=marcar-remito]')).toBeHidden();
+ expect(await p.evaluate(()=>puedeMarcarRemito(false))).toBe(false);
+ await abrirPreparacion(p);
+ await p.locator('[data-ap=abrir]').first().click();
+ await expect(p.locator('[data-ap=ver-foto]')).toBeVisible();
+ await p.evaluate(async()=>{perfilPrueba['reparto.ver_foto']=false;await PuestosMarcial.actualizar()});
+ await expect(p.locator('#ap-raiz')).toBeHidden();
+ await p.evaluate(()=>{window.pedidosDeFotos=0;sb.storage.from=()=>({createSignedUrls:async()=>{window.pedidosDeFotos++;return {data:[]}}})});
+ await abrirPreparacion(p);
+ await p.locator('[data-ap=abrir]').first().click();
+ await expect(p.locator('[data-ap=foto]')).toBeVisible();
+ await expect(p.locator('#ap-raiz img')).toHaveCount(0);
+ expect(await p.evaluate(()=>window.pedidosDeFotos)).toBe(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 async function subirFotoPrueba(page){
@@ -630,15 +651,15 @@ test('Mateo abre con productos plegados; guardar pliega y marcar listo cierra',a
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('toque en móvil abre el armado, sin desbordamiento y con faltante total inline',async({browser})=>{
+test('Armado móvil sin desbordamiento y con faltante total en el producto',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.prep_productos=[{nombre:'Mozzarella',frio:true,se_pesa:true}];
  const page=await s.open('Mateo',{width:390,height:844},{hasTouch:true});
- await page.locator('.rv-card h3').tap();await expect(page.locator('.ap-editor')).toHaveCount(0);await abrirProducto(page);
+ await abrirPreparacion(page);await expect(page.locator('.ap-editor')).toHaveCount(0);await abrirProducto(page);
  await expect(page.locator('#ap-item-1 .ap-editor')).toBeVisible();
  expect(s.moves).toHaveLength(0);
  await page.screenshot({path:'test-results/armado-mobile.png',animations:'disabled'});
  await page.locator('[data-ap="falta"]').tap();
- await page.locator('[data-ap="faltante"]').fill('3');
+ await ingresarNumero(page.locator('[data-ap="faltante"]'),'3');
  await page.locator('[data-ap="guardar"]').tap();
  await expect(page.locator('.ap-inline-error')).toContainText('entre 0 y 2');
  expect(s.writes).toHaveLength(0);
@@ -685,8 +706,8 @@ test('peso y foto opcionales; errores de foto conservan datos y cambiar peso ret
 
 test('guardado fallido retiene cambios y los faltantes parciales se pueden corregir',async({browser})=>{
  const s=await setup(browser);enCola(s,'preparando');const page=await s.open('Mateo');
- await page.locator('.rv-card h3').click();await abrirProducto(page);await page.locator('[data-ap="falta"]').click();
- await page.locator('[data-ap="faltante"]').fill('1');s.failItem(true);
+ await abrirPreparacion(page);await abrirProducto(page);await page.locator('[data-ap="falta"]').click();
+ await ingresarNumero(page.locator('[data-ap="faltante"]'),'1');s.failItem(true);
  await page.locator('[data-ap="guardar"]').click();
  await expect(page.locator('.ap-inline-error')).toContainText('No se guardó');
  await expect(page.locator('[data-ap="faltante"]')).toHaveValue('1');
@@ -736,15 +757,15 @@ test('arrastrar desde el nombre y los productos no selecciona texto ni abre el a
 
 test('producto fuera de catálogo define medida opcional y foto sin exigir peso',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.pedidos[0].pedido_items[0].producto='Pan nuevo';
- const page=await s.open('Mateo');await page.locator('.rv-card h3').click();await abrirProducto(page);
- await expect(page.locator('[data-ap="peso"]')).toHaveAttribute('inputmode','decimal');
+ const page=await s.open('Mateo');await abrirPreparacion(page);await abrirProducto(page);
+ await expect(page.locator('[data-ap="peso"]')).toHaveAttribute('data-vj-pad','');
  await page.locator('[data-ap="medida_real"]').selectOption('caja');
  await subirFotoPrueba(page);
  await expect(page.locator('.ap-photo-preview')).toBeVisible();
  expect(s.db.prep_items[0].peso).toBe(null);expect(s.db.prep_items[0].medida_real).toBe('caja');
  await page.locator('[data-ap="guardar"]').click();await expect(page.locator('.ap-item-status')).toHaveText('Preparado');
  await page.locator('#ap-finalizar').click();await expect(page.locator('#ap-raiz')).toBeHidden();
- await page.locator('[data-rv="camioneta"]').click();await page.locator('[data-rc="expandir"]').click();
+ await page.evaluate(()=>RepartoControl.camioneta(['p1']));await page.locator('[data-rc="expandir"]').click();
  await expect(page.locator('#rc-content table')).toContainText('2 cajas');
  await expect(page.locator('.rc-photo img')).toHaveCount(1);
  expect(s.errors).toEqual([]);await s.close();
@@ -851,19 +872,19 @@ test('Mateo cambia entre Reparto y Pedidos con un único botón redondo',async({
 
 test('ventanas centradas: el fondo cierra, soltar fuera desde adentro no cierra',async({browser})=>{
  const s=await setup(browser);enCola(s);const page=await s.open('Oscar');
- await page.locator('.rv-preparando .rv-card h3').click();await expect(page.locator('.ap-item-head')).toBeVisible();
+ await abrirPreparacion(page);await expect(page.locator('.ap-item-head')).toBeVisible();
  const panel=await page.locator('.ap-panel').boundingBox();
  expect(Math.abs(panel.x+panel.width/2-720)).toBeLessThan(2);expect(Math.abs(panel.y+panel.height/2-500)).toBeLessThan(2);
  await expect(page.locator('.ap-editor')).toHaveCount(0);
  await page.mouse.move(panel.x+20,panel.y+25);await page.mouse.down();await page.mouse.move(8,500);await page.mouse.up();
  await expect(page.locator('#ap-raiz')).toBeVisible();
  await page.mouse.click(8,500);await expect(page.locator('#ap-raiz')).toBeHidden();
- await page.locator('.rv-preparando .rv-card h3').click();await abrirProducto(page);
- await page.locator('[data-ap="peso"]').fill('2,5');
+ await abrirPreparacion(page);await abrirProducto(page);
+ await ingresarNumero(page.locator('[data-ap="peso"]'),'2,5');
  page.once('dialog',d=>d.dismiss());await page.mouse.click(8,500);await expect(page.locator('[data-ap="peso"]')).toHaveValue('2,5');
  page.once('dialog',d=>d.accept());await page.mouse.click(8,500);await expect(page.locator('#ap-raiz')).toBeHidden();
  s.db.prep_cola[0].etapa='listo';s.db.prep_cola[0].version++;s.db.prep_items=[{item_id:1,separado:true}];await s.emit('prep_cola');
- await page.locator('.rv-listo .rv-card h3').click();await expect(page.locator('.rc-order')).toBeVisible();
+ await abrirResumen(page);await expect(page.locator('.rc-order')).toBeVisible();
  const rc=await page.locator('.rc-panel').boundingBox();
  expect(Math.abs(rc.x+rc.width/2-720)).toBeLessThan(2);
  await expect.poll(async()=>{const r=await page.locator('.rc-panel').boundingBox();return Math.abs(r.y+r.height/2-500);}).toBeLessThan(2);
@@ -878,7 +899,7 @@ test('eliminar fotos conserva pesos y borradores; un fallo conserva la imagen',a
  s.db.prep_items=[{item_id:1,separado:true,falta:true,enviado:1,peso:1.15,foto:'original.jpg',sustituto:'Otro queso',sustituto_cantidad:1,sustituto_medida:'unidad',sustituye:1,sustituto_peso:1.2,sustituto_foto:'sustituto.jpg'}];
  const page=await s.open('Oscar');await page.evaluate(p=>ArmadoPedido.abrir(mapPedido_(p)),s.db.pedidos[0]);
  await expect(page.locator('.ap-editor')).toHaveCount(0);
- await abrirProducto(page);await page.locator('[data-ap="peso"]').fill('1,3');
+ await abrirProducto(page);await ingresarNumero(page.locator('[data-ap="peso"]'),'1,3');
  s.failItem(true);await page.locator('[data-ap="quitar-foto"]').click();
  await expect(page.locator('.ap-inline-error')).toContainText('No se pudo eliminar');await expect(page.locator('[data-ap="ver-foto"]')).toBeVisible();
  expect(s.db.prep_items[0].foto).toBe('original.jpg');
@@ -923,7 +944,7 @@ test('resumen solo en listos y consulta de fotos de una entrega anterior',async(
 
 test('selector de sustituto muestra catálogo, busca y permite cancelar sin cambios',async({browser})=>{
  const s=await setup(browser);enCola(s);const page=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});
- await page.locator('.rv-card h3').click();await abrirProducto(page);await page.getByRole('button',{name:'Elegir sustituto',exact:true}).click();
+ await abrirPreparacion(page);await abrirProducto(page);await page.getByRole('button',{name:'Elegir sustituto',exact:true}).click();
  await expect(page.locator('#ap-selector [data-product]')).toHaveCount(2);await page.getByRole('textbox',{name:'Buscar producto sustituto'}).fill('Aceite');
  await expect(page.locator('#ap-selector [data-product]')).toHaveCount(1);await page.locator('[data-product="Aceite"]').click();
  await expect(page.locator('.ap-sub-name')).toContainText('Aceite');await expect(page.locator('[data-ap="sustituto_medida"]')).toHaveValue('caja');
@@ -933,8 +954,8 @@ test('selector de sustituto muestra catálogo, busca y permite cancelar sin camb
 
 test('Mateo guarda peso automático o dudoso sin confirmaciones y puede guardar sin peso',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.prep_productos=[{nombre:'Mozzarella',se_pesa:true}];
- const page=await s.open('Mateo');await page.locator('.rv-card h3').click();await abrirProducto(page);
- await expect(page.locator('[data-ap="peso"]')).toHaveAttribute('inputmode','decimal');
+ const page=await s.open('Mateo');await abrirPreparacion(page);await abrirProducto(page);
+ await expect(page.locator('[data-ap="peso"]')).toHaveAttribute('data-vj-pad','');
  await page.evaluate(()=>{window.LECTOR_PESOS_ACTIVO=true;Balanza.leer=async()=>({peso:19,recorte:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII='});});
  await subirFotoPrueba(page);await expect.poll(()=>s.db.prep_items[0]?.peso).toBe(19);expect(s.db.prep_items[0].peso_revision).toBe('automatico');
  await expect(page.getByRole('dialog',{name:'Confirmar peso leído'})).toHaveCount(0);
@@ -948,7 +969,7 @@ test('Mateo guarda peso automático o dudoso sin confirmaciones y puede guardar 
 
 test('desmarcar preparado y deshacer faltante dejan el producto editable',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.prep_items=[{item_id:1,separado:true,falta:true,enviado:0}];
- const page=await s.open('Mateo');await page.locator('.rv-card h3').click();await abrirProducto(page);
+ const page=await s.open('Mateo');await abrirPreparacion(page);await abrirProducto(page);
  await page.locator('[data-ap="despreparar"]').click();await expect.poll(()=>s.db.prep_items[0].separado).toBe(false);
  await page.locator('[data-ap="falta"]').click();await page.locator('[data-ap="guardar"]').click();
  await expect.poll(()=>s.db.prep_items[0].falta).toBe(false);expect(s.db.prep_items[0].enviado).toBe(null);
@@ -967,7 +988,7 @@ test('LED rojo usa dos decimales, incluyendo más de cien kilos; rechaza texto a
 
 test('releer una foto guardada conserva la foto y deja la duda para oficina',async({browser})=>{
  const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,foto:'sardo.jpg',peso:null}];
- const page=await s.open('Mateo');await page.evaluate(()=>window.LECTOR_PESOS_ACTIVO=true);await page.locator('.rv-card h3').click();await abrirProducto(page);
+ const page=await s.open('Mateo');await page.evaluate(()=>window.LECTOR_PESOS_ACTIVO=true);await abrirPreparacion(page);await abrirProducto(page);
  await page.evaluate(()=>{Balanza.leer=async()=>({peso:8.85,dudoso:true});});
  await page.getByRole('button',{name:'Leer peso de la foto',exact:true}).click();
  await expect(page.getByRole('dialog',{name:'Confirmar peso leído'})).toHaveCount(0);
@@ -978,12 +999,12 @@ test('releer una foto guardada conserva la foto y deja la duda para oficina',asy
 
 test('oficina revisa dudas con tick o corrige en una ventana del mismo tamaño; Mateo no ve botones',async({browser})=>{
  const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,foto:'foto.jpg',peso:5.45,peso_revision:'dudoso'}];
- const p=await s.open('Oscar');await p.locator('.rv-listo .rv-card h3').click();await p.locator('[data-rc="expandir"]').click();
+ const p=await s.open('Oscar');await abrirResumen(p);await p.locator('[data-rc="expandir"]').click();
  await p.setViewportSize({width:900,height:1000});await p.emulateMedia({reducedMotion:'reduce'});await p.getByRole('button',{name:'Revisar peso: ¿5,45 kg?'}).click();const box=await p.locator('.rc-weight-panel').boundingBox();
  await p.getByRole('button',{name:'Ampliar foto del peso'}).click();await expect(p.locator('.rc-review-photo')).toBeVisible();await p.keyboard.press('Escape');await expect(p.locator('.rc-review-photo')).toHaveCount(0);await expect(p.locator('.rc-weight-dialog')).toBeVisible();
  await p.getByRole('button',{name:'Corregir peso',exact:true}).click();expect(await p.locator('.rc-weight-panel').boundingBox()).toEqual(box);
  await p.screenshot({path:'test-results/peso-revision.png',animations:'disabled'});
- await expect(p.locator('#rc-peso-real')).toHaveAttribute('inputmode','decimal');await p.locator('#rc-peso-real').fill('5,08');s.failItem(true);
+ await expect(p.locator('#rc-peso-real')).toHaveAttribute('data-vj-pad','');await ingresarNumero(p.locator('#rc-peso-real'),'5,08');s.failItem(true);
  await p.getByRole('button',{name:'Guardar peso corregido'}).click();await expect(p.locator('.rc-weight-error')).toContainText('Sin conexión');expect(s.db.prep_items[0].peso).toBe(5.45);
  s.failItem(false);await p.getByRole('button',{name:'Guardar peso corregido'}).click();await expect(p.locator('.rc-weight-dialog')).toHaveCount(0);
  await expect(p.locator('.rc-weight-ok')).toHaveText('5,08 kg');expect(s.db.prep_items[0].peso_revision).toBe('confirmado');expect(s.db.prep_items[0].foto).toBe('foto.jpg');
@@ -995,7 +1016,7 @@ test('oficina revisa dudas con tick o corrige en una ventana del mismo tamaño; 
 
 test('foto grande queda sobre el encabezado y cierra solo su visor',async({browser})=>{
  const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,foto:'foto.jpg'}];
- const page=await s.open('Oscar');await page.locator('.rv-listo .rv-card h3').click();await page.locator('[data-rc="expandir"]').click();await page.locator('.rc-photo').click();
+ const page=await s.open('Oscar');await abrirResumen(page);await page.locator('[data-rc="expandir"]').click();await page.locator('.rc-photo').click();
  await page.evaluate(()=>{const c=document.createElement('canvas');c.width=1050;c.height=1400;c.getContext('2d').fillRect(0,0,1050,1400);document.querySelector('.rc-viewer img').src=c.toDataURL();});
  await page.locator('.rc-viewer img').evaluate(img=>img.decode());
  const box=await page.locator('.rc-viewer img').boundingBox();expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(1000);expect(box.x+box.width).toBeLessThanOrEqual(1440);
@@ -1119,8 +1140,8 @@ test('editar desde Por preparar usa el formulario existente y no está disponibl
 
 test('faltante expresa lo que falta, no lo enviado, y conserva decimales',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.pedidos[0].pedido_items[0].cantidad=10;
- const page=await s.open('Mateo');await page.locator('.rv-card h3').click();await abrirProducto(page);
- await page.locator('[data-ap="falta"]').click();await page.getByRole('textbox',{name:'Cantidad faltante de Mozzarella'}).fill('3,5');
+ const page=await s.open('Mateo');await abrirPreparacion(page);await abrirProducto(page);
+ await page.locator('[data-ap="falta"]').click();await ingresarNumero(page.getByRole('textbox',{name:'Cantidad faltante de Mozzarella'}),'3,5');
  await page.locator('[data-ap="guardar"]').click();await expect.poll(()=>s.db.prep_items[0]?.enviado).toBe(6.5);
  await abrirProducto(page);await expect(page.locator('[data-ap="faltante"]')).toHaveValue('3,5');
  expect(s.errors).toEqual([]);await s.close();
@@ -1142,7 +1163,7 @@ test('edición de reparto muestra solo productos y volver a Pedidos restaura los
 test('foto de sustituto se guarda sin ejecutar el lector y el faltante no muestra acciones repetidas',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.prep_items=[{item_id:1,falta:true,enviado:0,sustituto:'Aceite',sustituto_cantidad:1,sustituto_medida:'caja',sustituye:2}];
  const p=await s.open('Mateo');await p.evaluate(()=>{Balanza.leer=()=>{window.lectorInvocado=true;return new Promise(()=>{});};});
- await p.locator('.rv-card h3').click();await abrirProducto(p);
+ await abrirPreparacion(p);await abrirProducto(p);
  await expect(p.getByRole('button',{name:'Sin faltante',exact:true})).toHaveCount(0);await expect(p.locator('.ap-shortage-form')).not.toContainText('Pedido:');
 
  const picker=p.waitForEvent('filechooser');await p.locator('[data-ap="foto-sub"]').click();await (await picker).setFiles({name:'foto.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=','base64')});
@@ -1154,7 +1175,7 @@ test('foto de sustituto se guarda sin ejecutar el lector y el faltante no muestr
 
 test('procesamiento de foto detenido libera Guardando y permite reintentar',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.prep_productos=[{nombre:'Mozzarella',se_pesa:true}];const p=await s.open('Mateo');
- await p.locator('.rv-card h3').click();await abrirProducto(p);
+ await abrirPreparacion(p);await abrirProducto(p);
  await p.evaluate(()=>{Preparacion.fotoConTexto=()=>{window.fotoProcesando=true;return new Promise(()=>{});};});
  await subirFotoPrueba(p);await expect.poll(()=>p.evaluate(()=>!!window.fotoProcesando)).toBe(true);await p.clock.fastForward(46000);
  await expect(p.locator('.ap-inline-error')).toContainText('demoró demasiado');await expect(p.locator('[data-ap="guardar"]')).toBeEnabled();expect(s.uploads).toHaveLength(0);
@@ -1191,7 +1212,7 @@ test('selector de entrega filtra Pedidos y respeta el acceso de cada perfil',asy
 });
 
 test('iPad muestra directamente foto en productos y sustitutos con botón alineado',async({browser})=>{
- const s=await setup(browser);enCola(s);const p=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});await p.locator('.rv-card h3').click();await abrirProducto(p);
+ const s=await setup(browser);enCola(s);const p=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});await abrirPreparacion(p);await abrirProducto(p);
  await expect(p.locator('[data-ap="foto"]')).toBeVisible();await expect(p.locator('.ap-photo')).not.toContainText('opcional');await expect(p.locator('[data-ap="medir"]')).toHaveCount(0);
  const photo=await p.locator('[data-ap="foto"]').boundingBox(),sub=await p.locator('[data-ap="reemplazar"]').boundingBox();expect(Math.abs(photo.y-sub.y)).toBeLessThan(2);expect(Math.abs(photo.height-sub.height)).toBeLessThan(2);
  await p.screenshot({path:'test-results/foto-ipad-v107.png',animations:'disabled'});
@@ -1199,11 +1220,11 @@ test('iPad muestra directamente foto en productos y sustitutos con botón alinea
 });
 
 
-test('Mateo guarda peso manual y luego agrega foto sin perderlo; Listos abre con un toque',async({browser})=>{
- const s=await setup(browser);enCola(s);const p=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});await p.locator('.rv-card h3').click();await abrirProducto(p);
- await p.locator('[data-ap="peso"]').fill('3,25');await p.locator('[data-ap="guardar"]').click();await expect.poll(()=>s.db.prep_items[0]?.peso).toBe(3.25);
+test('Mateo agrega una foto sin perder el peso manual y oficina abre el resumen',async({browser})=>{
+ const s=await setup(browser);enCola(s);const p=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});await abrirPreparacion(p);await abrirProducto(p);
+ await ingresarNumero(p.locator('[data-ap="peso"]'),'3,25');await p.locator('[data-ap="guardar"]').click();await expect.poll(()=>s.db.prep_items[0]?.peso).toBe(3.25);
  await abrirProducto(p);await subirFotoPrueba(p);await expect(p.locator('.ap-photo-preview')).toBeVisible();expect(s.db.prep_items[0].peso).toBe(3.25);expect(s.db.prep_items[0].peso_revision).toBe('confirmado');
- await p.locator('[data-ap="guardar"]').click();await p.locator('#ap-finalizar').click();const office=await s.open('Oscar');await expect(office.locator('[data-rv="remito"]')).toHaveCount(0);await office.locator('.rv-listo .rv-card h3').click();await expect(office.locator('#rc-title')).toHaveText('Resumen para remito');expect(s.errors).toEqual([]);await s.close();
+ await p.locator('[data-ap="guardar"]').click();await p.locator('#ap-finalizar').click();const office=await s.open('Oscar');await expect(office.locator('[data-rv="remito"]')).toHaveCount(0);await abrirResumen(office);await expect(office.locator('#rc-title')).toHaveText('Resumen para remito');expect(s.errors).toEqual([]);await s.close();
 });
 
 
@@ -1214,7 +1235,7 @@ test('Enviar a preparar se recupera de una respuesta que nunca llega sin F5',asy
 });
 
 test('guardar producto libera la pantalla si la escritura queda sin respuesta y conserva el borrador',async({browser})=>{
- const s=await setup(browser);enCola(s);const p=await s.open('Mateo');await p.locator('.rv-card h3').click();await abrirProducto(p);await p.locator('[data-ap="peso"]').fill('2,75');
+ const s=await setup(browser);enCola(s);const p=await s.open('Mateo');await abrirPreparacion(p);await abrirProducto(p);await ingresarNumero(p.locator('[data-ap="peso"]'),'2,75');
  await p.evaluate(()=>{const from=sb.from;sb.from=t=>{const q=from(t),upsert=q.upsert;q.upsert=v=>{if(t==='prep_items'&&!window.guardadoColgado){window.guardadoColgado=true;return new Promise(()=>{});}return upsert(v);};return q;};});
  await p.locator('[data-ap="guardar"]').click();await expect(p.locator('[data-ap="guardar"]')).toBeDisabled();await p.clock.fastForward(21000);
  await expect(p.locator('[data-ap="guardar"]')).toBeEnabled();await expect(p.locator('[data-ap="peso"]')).toHaveValue('2,75');await p.locator('[data-ap="guardar"]').click();await expect.poll(()=>s.db.prep_items[0]?.peso).toBe(2.75);expect(s.errors).toEqual([]);await s.close();
@@ -1248,7 +1269,7 @@ test('carga sin respuesta libera la ventana y permite reintentar sin duplicar re
 
 
 test('volver a la ventana libera un gesto interrumpido y muestra actualizaciones del armado',async({browser})=>{
- const s=await setup(browser);enCola(s);const p=await s.open('Mateo');await p.locator('.rv-card h3').click();await expect(p.locator('.ap-item-status')).toHaveText('Por preparar');
+ const s=await setup(browser);enCola(s);const p=await s.open('Mateo');await abrirPreparacion(p);await expect(p.locator('.ap-item-status')).toHaveText('Por preparar');
  await p.locator('.ap-item-head').dispatchEvent('pointerdown',{pointerId:8,pointerType:'touch',isPrimary:true});s.db.prep_items=[{item_id:1,separado:true}];await s.emit('prep_items');await p.waitForTimeout(250);
  await p.evaluate(()=>window.dispatchEvent(new Event('blur')));await expect(p.locator('.ap-item-status')).toHaveText('Preparado');expect(s.errors).toEqual([]);await s.close();
 });
@@ -1261,14 +1282,14 @@ test('límite de red aborta la solicitud disponible y no la reenvía',async({bro
 test('varias fotos por caja persisten, llegan a oficina y se quitan individualmente',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.prep_items=[{item_id:1,foto:'anterior.jpg',peso:3.25,separado:false}];
  const p=await s.open('Mateo',{width:834,height:1112}),office=await s.open('Oscar');
- await p.locator('.rv-card[data-id="p1"] h3').click();await abrirProducto(p);
+ await abrirPreparacion(p);await abrirProducto(p);
  await subirFotoPrueba(p);await expect(p.locator('[data-ap="ver-foto"]')).toHaveCount(2);
  await subirFotoPrueba(p);await expect(p.locator('[data-ap="ver-foto"]')).toHaveCount(3);
  expect(s.db.prep_items[0].foto).toBe('anterior.jpg');expect(s.db.prep_items[0].fotos_extra).toHaveLength(2);expect(s.db.prep_items[0].peso).toBe(3.25);
  expect(await p.evaluate(()=>document.querySelector('.ap-editor').scrollWidth<=document.querySelector('.ap-editor').clientWidth)).toBe(true);
  await p.screenshot({path:'test-results/varias-fotos-ipad.png',animations:'disabled'});
  await p.locator('[data-ap="ver-foto"]').nth(2).click();await expect(p.locator('.ap-viewer')).toBeVisible();await p.locator('.ap-viewer [aria-label="Cerrar foto"]').click();
- await p.locator('[data-ap="guardar"]').click();await p.locator('#ap-cerrar').click();await p.locator('.rv-card[data-id="p1"] h3').click();await abrirProducto(p);await expect(p.locator('[data-ap="ver-foto"]')).toHaveCount(3);
+ await p.locator('[data-ap="guardar"]').click();await p.locator('#ap-cerrar').click();await abrirPreparacion(p);await abrirProducto(p);await expect(p.locator('[data-ap="ver-foto"]')).toHaveCount(3);
  await office.evaluate(()=>RepartoControl.remito('p1'));await office.locator('[data-rc="expandir"]').click();await expect(office.locator('.rc-photo')).toHaveCount(3);
  await office.locator('.rc-photo').nth(2).click();await office.locator('.rc-viewer [aria-label="Cerrar foto"]').click();await expect(office.locator('.rc-panel')).toBeVisible();
  await p.locator('[data-ap="quitar-foto"]').first().click();await expect(p.locator('[data-ap="ver-foto"]')).toHaveCount(2);expect(s.db.prep_items[0].foto).not.toBe('anterior.jpg');
@@ -1277,7 +1298,7 @@ test('varias fotos por caja persisten, llegan a oficina y se quitan individualme
 
 test('varias fotos del sustituto conservan originales y una falla permite reintentar',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.prep_items=[{item_id:1,foto:'original.jpg',falta:true,enviado:1,sustituto:'Pan',sustituto_cantidad:1,sustituye:1,sustituto_medida:'caja',sustituto_foto:'sub.jpg'}];
- const p=await s.open('Mateo');await p.locator('.rv-card[data-id="p1"] h3').click();await abrirProducto(p);
+ const p=await s.open('Mateo');await abrirPreparacion(p);await abrirProducto(p);
  const upload=async()=>{const picker=p.waitForEvent('filechooser');await p.locator('[data-ap="foto-sub"]').click();await (await picker).setFiles(fotoPrueba);};
  s.failPhoto(true);await upload();await expect(p.locator('.ap-inline-error')).toContainText('No se pudo guardar');await expect(p.locator('[data-ap="foto-sub"]')).toBeEnabled();expect(s.db.prep_items[0].sustituto_foto).toBe('sub.jpg');
  s.failPhoto(false);await upload();await expect(p.locator('[data-ap="ver-foto-sub"]')).toHaveCount(2);expect(s.db.prep_items[0].foto).toBe('original.jpg');
@@ -1288,7 +1309,7 @@ test('preparación a revisar conserva fotos y peso con señal roja y explica sol
  const s=await setup(browser);enCola(s,'listo');
  s.db.prep_items=[{item_id:1,separado:true,peso:3.25,foto:'a.jpg',fotos_extra:['b.jpg'],revisar_edicion:true}];
  s.db.prep_retirados=[{pedido_id:'p1',item_id:229,producto:'Producto retirado',preparacion:{peso:1.2,foto:'retirada.jpg'}}];
- const p=await s.open('Oscar');await p.locator('.rv-listo .rv-card h3').click();await p.locator('[data-rc="expandir"]').click();
+ const p=await s.open('Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});await abrirResumen(p);await p.locator('[data-rc="expandir"]').click();
  await expect(p.locator('.rc-edit-warning')).toHaveCount(1);
  await expect(p.locator('.rc-edit-warning')).toContainText('3,25 kg');
  await expect(p.locator('.rf-edit-warning')).toHaveCount(0);
@@ -1313,7 +1334,7 @@ test('preparación a revisar conserva fotos y peso con señal roja y explica sol
 
 test('visor PC navega solo las fotos del producto y vuelve al remito al cerrar',async({browser})=>{
  const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,falta:true,enviado:1,foto:'a.jpg',fotos_extra:['b.jpg','c.jpg'],sustituto:'Pan',sustituto_cantidad:1,sustituye:1,sustituto_medida:'caja',sustituto_foto:'s1.jpg',sustituto_fotos_extra:['s2.jpg']}];
- const p=await s.open('Oscar');await p.locator('.rv-listo .rv-card h3').click();await p.locator('[data-rc="expandir"]').click();
+ const p=await s.open('Oscar');await abrirResumen(p);await p.locator('[data-rc="expandir"]').click();
  await p.locator('[data-path="b.jpg"]').click();const v=p.locator('.rc-viewer');await expect(v.locator('.rf-count')).toHaveText('2/3');
  await v.getByRole('button',{name:'Foto siguiente'}).click();await expect(v.locator('.rf-count')).toHaveText('3/3');await p.keyboard.press('ArrowRight');await expect(v.locator('.rf-count')).toHaveText('1/3');
  await p.keyboard.press('ArrowLeft');await expect(v.locator('.rf-count')).toHaveText('3/3');await v.getByRole('button',{name:'Foto anterior'}).click();await expect(v.locator('.rf-count')).toHaveText('2/3');
@@ -1324,7 +1345,7 @@ test('visor PC navega solo las fotos del producto y vuelve al remito al cerrar',
 
 test('visor iPad desliza fotos sin cerrar, ignora gesto vertical y conserva preparación',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.prep_items=[{item_id:1,foto:'a.jpg',fotos_extra:['b.jpg','c.jpg']}];
- const p=await s.open('Mateo',{width:834,height:1112},{hasTouch:true});await p.locator('.rv-card h3').click();await abrirProducto(p);await p.locator('[data-path="a.jpg"][data-ap="ver-foto"]').click();const v=p.locator('.ap-viewer');
+ const p=await s.open('Mateo',{width:834,height:1112},{hasTouch:true});await abrirPreparacion(p);await abrirProducto(p);await p.locator('[data-path="a.jpg"][data-ap="ver-foto"]').click();const v=p.locator('.ap-viewer');
  await touch(p,[{x:650,y:450},{x:500,y:455},{x:300,y:460}]);await expect(v.locator('.rf-count')).toHaveText('2/3');
  await touch(p,[{x:300,y:450},{x:450,y:455},{x:650,y:460}]);await expect(v.locator('.rf-count')).toHaveText('1/3');
  await touch(p,[{x:400,y:350},{x:405,y:450},{x:410,y:550}]);await expect(v.locator('.rf-count')).toHaveText('1/3');await expect(v).toBeVisible();
@@ -1334,7 +1355,7 @@ test('visor iPad desliza fotos sin cerrar, ignora gesto vertical y conserva prep
 
 test('visor de una sola foto oculta navegación y respeta movimiento reducido',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.prep_items=[{item_id:1,foto:'a.jpg'}];const p=await s.open('Mateo');await p.emulateMedia({reducedMotion:'reduce'});
- await p.locator('.rv-card h3').click();await abrirProducto(p);await p.locator('[data-ap="ver-foto"]').click();const v=p.locator('.ap-viewer');await expect(v.locator('.rf-next')).toBeHidden();await expect(v.locator('.rf-prev')).toBeHidden();await expect(v.locator('.rf-count')).toBeHidden();await p.keyboard.press('ArrowRight');await expect(v).toBeVisible();await p.keyboard.press('Escape');
+ await abrirPreparacion(p);await abrirProducto(p);await p.locator('[data-ap="ver-foto"]').click();const v=p.locator('.ap-viewer');await expect(v.locator('.rf-next')).toBeHidden();await expect(v.locator('.rf-prev')).toBeHidden();await expect(v.locator('.rf-count')).toBeHidden();await p.keyboard.press('ArrowRight');await expect(v).toBeVisible();await p.keyboard.press('Escape');
  s.db.prep_items[0].fotos_extra=['b.jpg'];await s.emit('prep_items');await expect(p.locator('[data-ap="ver-foto"]')).toHaveCount(2);await p.locator('[data-ap="ver-foto"]').first().click();await p.keyboard.press('ArrowRight');await expect(v.locator('.rf-count')).toHaveText('2/2');expect(await v.locator('img').evaluate(i=>i.getAnimations().length)).toBe(0);expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -3175,3 +3196,12 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
  await expect(rr.locator('a[target=_blank].rr-navegar')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
+
+async function ingresarNumero(campo,valor){
+ const teclado=campo.page().locator('#vj-numpad[open]');
+ if(!await teclado.isVisible())await campo.click();
+ await teclado.locator('[data-np="clear"]').click();
+ for(const digito of valor)await teclado.locator(`[data-np="${digito}"]`).click();
+ await teclado.locator('[data-np="accept"]').click();
+ await expect(campo).toHaveValue(valor);
+}
