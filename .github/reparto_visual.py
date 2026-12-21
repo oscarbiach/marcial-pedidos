@@ -313,3 +313,26 @@ if failed: raise SystemExit('Revisar '+str(failed))
 
 
 
+
+# Comprobar los recursos públicos de Pages por separado. Sin sesiones ni consultas a pedidos.
+import urllib.request,time,concurrent.futures
+def comprobar(path):
+  actual=(root/path).read_bytes()
+  url='https://oscarbiach.github.io/marcial-pedidos/'+(path if path!='index.html' else '')
+  if path not in ('sw.js','index.html'):url+='?v=211226h'
+  for attempt in range(5):
+    try:
+      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Marcial-Pedidos-Release-Check'})
+      with urllib.request.urlopen(req,timeout=12) as response:
+        if response.status==200 and response.read()==actual:
+          print('PAGES_OK',path,flush=True)
+          return True
+    except Exception as e:
+      print('PAGES_RETRY',path,type(e).__name__,flush=True)
+    if attempt<4:time.sleep(6)
+  print('PAGES_DISTINTO',path,flush=True)
+  return False
+if 'dm-viajes-211226h-' in (root/'sw.js').read_text():
+  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    if not all(list(pool.map(comprobar,["index.html","sw.js","calendario.css","calendario.js"]))):
+      raise SystemExit('Revisar versión de Pages')
