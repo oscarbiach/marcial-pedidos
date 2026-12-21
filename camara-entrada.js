@@ -178,12 +178,13 @@
     e.classList.toggle('en-vivo', vivo);
     dialogo.querySelector('[data-camara-vacio]').hidden = vivo;
   }
-  async function consultar(ruta, signal, method = 'GET') {
+  async function consultar(ruta, signal, method = 'GET', body) {
     const r = await fetch(new URL(ruta, servidor), {
-      signal, method, mode:'cors', credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer',
+      signal, method, body, mode:'cors', credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer',
       headers: autorizacion ? {Authorization:autorizacion} : {}
     });
     if (r.status === 401) { const e = Error('Ingresá la clave de conexión en Configurar.'); e.auth = true; throw e; }
+    if (r.status === 403 && body) throw Error('Código de vinculación incorrecto.');
     if (!r.ok) throw Error('Cámara sin señal. Reintentando…');
     return r;
   }
@@ -224,12 +225,72 @@
       if (version === sesion && dialogo.open && !document.hidden) timer = setTimeout(() => fotograma(id, version), demora);
     }
   }
+  async function prepararAvisos(id) {
+    const boton = dialogo.querySelector('[data-push]');
+    boton.hidden = id !== 'frente';
+    if (boton.hidden) return;
+    const destino = servidor;
+    const ruta = 'api/camaras/frente/avisos';
+    async function api(accion, sub, pin) {
+      if (servidor !== destino) throw Error('Volvé a conectar la cámara.');
+      return (await consultar(ruta, AbortSignal.timeout(15000), accion ? 'POST' : 'GET',
+        accion ? JSON.stringify({accion, sub, pin}) : undefined)).json();
+    }
+    boton.textContent = 'Activar avisos';
+    boton.disabled = false;
+    boton.onclick = () => alert('En iPhone abrí Marcial desde la pantalla de inicio con iOS 16.4 o superior. En PC usá Chrome o Edge.');
+    if (!('Notification' in window) || !navigator.serviceWorker || !('PushManager' in window)) return;
+    boton.disabled = true;
+    try {
+      const {clave} = await api();
+      const key = Uint8Array.from(atob(clave.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+      const reg = await Promise.race([navigator.serviceWorker.ready,
+        new Promise((_,reject) => setTimeout(() => reject(Error('Actualizá la app.')), 12000))]);
+      const pm = reg.pushManager;
+      let sub = await pm.getSubscription();
+      let activo = sub && (await api('estado', sub)).activo;
+      function mostrar() {
+        boton.textContent = activo ? 'Avisos activos ✓' : 'Activar avisos';
+        boton.disabled = false;
+      }
+      mostrar();
+      boton.onclick = async () => {
+        boton.disabled = true;
+        try {
+          if (activo) {
+            if (!confirm('¿Desactivar avisos de FRENTE en este dispositivo?')) return;
+            await api('baja', sub);
+            activo = false;
+            await sub.unsubscribe();
+            sub = null;
+            return;
+          }
+          if (await Notification.requestPermission() !== 'granted') {
+            alert('Permití las notificaciones de Marcial en los ajustes de este dispositivo.');
+            return;
+          }
+          sub = await pm.getSubscription() || await pm.subscribe({userVisibleOnly:true, applicationServerKey:key});
+          const pin = prompt('Ingresá el código de 12 dígitos de vincular.txt de la PC de cámaras.');
+          if (!pin) return;
+          const resultado = await api('alta', sub, pin.trim());
+          activo = resultado.ok;
+          if (!activo) alert('No se pudo confirmar el envío de prueba. Volvé a intentar.');
+        } catch (e) { alert('No se pudo cambiar el aviso. ' + e.message); }
+        finally { mostrar(); }
+      };
+    } catch (e) {
+      boton.disabled = false;
+      boton.textContent = 'Reintentar avisos';
+      boton.onclick = () => prepararAvisos(id);
+    }
+  }
   async function elegir(mover = false) {
     detener();
     const id = dialogo.querySelector('select').value;
     if (!id) return;
     dialogo.querySelector('[data-camara-controles]').hidden = dialogo.querySelector('select').selectedOptions[0]?.dataset.movimiento !== 'true';
     dialogo.querySelector('[data-posicion]').hidden = id !== 'frente';
+    prepararAvisos(id);
     dialogo.querySelector('.camara-video').classList.toggle('movible', !dialogo.querySelector('[data-camara-controles]').hidden);
     try { localStorage.setItem(seleccion,id); } catch {}
     estado('Conectando…');
@@ -305,6 +366,7 @@
       dialogo.setAttribute('aria-labelledby','camara-titulo');
       dialogo.innerHTML = `<div class="camara-cab"><h2 id="camara-titulo">Cámaras</h2><button type="button" data-camara-cerrar aria-label="Cerrar cámaras">×</button></div>
         <div class="camara-barra"><select aria-label="Elegir cámara" hidden></select>
+          <button type="button" data-push hidden>Activar avisos</button>
           <div class="camara-controles" data-camara-controles role="group" aria-label="Mover cámara" hidden>
             <button type="button" data-posicion aria-expanded="false" hidden>Posición y plazo</button>
             <span>Arrastrá la imagen o mantené pulsado</span><div class="camara-pad"></div>
@@ -377,4 +439,17 @@
     puesto.innerHTML = '<button type="button" data-camara-abrir aria-label="Ver cámaras" title="Ver cámaras" aria-haspopup="dialog">' + icono + (puesto.hasAttribute('data-camara-compacta') ? '' : '<span>Ver cámaras</span>') + '</button>';
     puesto.querySelector('button').onclick = e => abrir(e.currentTarget);
   }
+  navigator.serviceWorker?.addEventListener('message', e => {
+    if (e.data?.tipo !== 'aviso-frente' || document.hidden) return;
+    document.getElementById('aviso-frente')?.remove();
+    const aviso = document.createElement('button');
+    aviso.id = 'aviso-frente';
+    aviso.type = 'button';
+    aviso.setAttribute('role','status');
+    aviso.style.cssText = 'position:fixed;z-index:2147483647;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;background:#102842;color:white;border:1px solid #96dc78;border-radius:14px;padding:14px 18px;font:600 15px system-ui;box-shadow:0 4px 20px #0003;cursor:pointer';
+    aviso.textContent = 'FRENTE · ' + e.data.texto + '   ×';
+    aviso.onclick = () => aviso.remove();
+    (document.querySelector('dialog[open]') || document.body).append(aviso);
+    setTimeout(() => aviso.remove(), 12000);
+  });
 })();

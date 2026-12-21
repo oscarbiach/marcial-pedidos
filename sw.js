@@ -8,14 +8,14 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-viajes-18145-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth';
+const CACHE = 'dm-viajes-18145-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1';
 
 const SHELL = [
   './viajes.js?v=18145', './viajes.css?v=18145',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=3143166',
   './comprobantes.css?v=3143163',
-  './camara-entrada.js?v=243',
+  './camara-entrada.js?v=244',
   './camara-entrada.css?v=242',
   './precios-mensaje.js?v=197',
   './precios-mensaje.css?v=197',
@@ -120,6 +120,29 @@ const SHELL = [
   './marca/iconos.svg?v=170',
   './pedidos-fijos.js?v=170'
 ];
+
+self.addEventListener('push', e => {
+  e.waitUntil((async () => {
+    const dato = e.data.json();
+    const texto = dato.prueba ? 'Avisos activados en este equipo.' :
+      'Persona con prenda de alta visibilidad · ' + dato.hora;
+    await self.registration.showNotification('Marcial · FRENTE', {
+      body:texto, icon:'./icons/icon-192.png', tag:'frente-' + dato.id, data:{frente:true}
+    });
+    const ventanas = await self.clients.matchAll({type:'window'});
+    for (const ventana of ventanas) ventana.postMessage({tipo:'aviso-frente', texto});
+  })());
+});
+
+self.addEventListener('notificationclick', e => {
+  if (!e.notification.data?.frente) return;
+  e.notification.close();
+  e.waitUntil((async () => {
+    const ventanas = await self.clients.matchAll({type:'window'});
+    const app = ventanas.find(v => v.url.startsWith(self.registration.scope));
+    return app ? app.focus() : self.clients.openWindow(self.registration.scope);
+  })());
+});
 
 self.addEventListener('install', e => {
   e.waitUntil(
