@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-inicio1-calfilas-211226q-viajes-211226p-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1-pt2112n';
+const CACHE = 'dm-modulos1-calfilas-211226q-viajes-211226p-joaco-tesoreria1-pagos1-pagos2-tar271-pt1812a-ptb-ptc-ptd-pte-nav344-ptf-ptg-pth-avisos1-pt2112n';
 
 const SHELL = [
   './viajes.js?v=211226p', './viajes.css?v=211226m',
@@ -94,7 +94,7 @@ const SHELL = [
   './puestos.js?v=equipo1',
   './inicio-equipo.css?v=1','./inicio-equipo.js?v=1',
   './asistente.js?v=18145',
-  './admin.js?v=tar271',
+  './admin.js?v=tar272',
   './precios-editor.js?v=265',
   './precios-editor.css?v=tar268',
   './auditoria.js?v=239',
@@ -116,8 +116,8 @@ const SHELL = [
   './pretoma-viva.js?v=2112n',
   './calendario.css?v=211226q',
   './calendario.js?v=211226q',
-  './pantallas-compactas.css?v=209',
-  './navegacion.js?v=tesoreria1',
+  './pantallas-compactas.css?v=210',
+  './navegacion.js?v=modulos1',
   './marca/iconos.svg?v=170',
   './pedidos-fijos.js?v=170'
 ];

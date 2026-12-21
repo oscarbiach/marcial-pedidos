@@ -105,7 +105,22 @@
 @media(prefers-reduced-motion:reduce){#pcNav::before,#pcNav>button,#pcNav>.nav-mas::after,#pcNav .nav-secciones,#bottomNav .nav-secciones{transition:none;animation:none}}
 
 #pcNav>button.on:hover,#pcNav:has(.nav-secciones .on)>.nav-mas:hover{background:transparent;color:white}
-#pcNav .nav-secciones{transform-origin:top right}
+#pcNav .nav-secciones{
+  transform-origin:top right;
+  max-height:calc(100dvh - 104px);
+  overscroll-behavior:contain;
+  background:var(--m-superficie);
+}
+#appShell #pcNav .nav-secciones{width:min(410px,calc(100vw - 24px))}
+#pcNav .nav-secciones :is(#inicio-btn,#adminBtn){
+  width:auto;justify-content:flex-start;border:0;border-radius:9px;
+  font:700 13px var(--m-fuente);padding:8px;gap:7px;
+}
+#pcNav .nav-secciones #inicio-btn{grid-column:1/-1;background:var(--m-superficie-3)}
+#pcNav #inicio-btn span{display:inline}
+#appShell #pcNav>.nav-mas{max-width:none;font-size:14px;padding-inline:14px}
+#appShell #pcNav>.nav-mas .ico{display:block}
+#appShell #pcNav>.nav-mas[aria-expanded=true]{background:var(--m-marino-800);color:#fff}
 #bottomNav .nav-secciones{transform-origin:bottom right}
 @media(max-width:930px){#pcNav>.nav-mas{max-width:none}}
 @media(forced-colors:active){#pcNav>button.on,#pcNav:has(.nav-secciones .on)>.nav-mas{outline:2px solid Highlight}}

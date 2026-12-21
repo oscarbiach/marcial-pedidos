@@ -1,3 +1,4 @@
+const {abrirAcceso}=require('./navegacion.cjs');
 const {test,expect}=require('@playwright/test');
 const mockClient = `window.supabase={createClient:()=>({
  auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({}),signOut:async()=>({})},
@@ -492,7 +493,7 @@ test('el personal configura el PIN de PASILLO y marca un retiro de hoy listo des
  const s=await setup(browser);
  try{
   const p=await s.open('Oscar');
-  await p.locator('#adminBtn').click();
+  await abrirAcceso(p,'#adminBtn');
   await p.getByRole('tab',{name:'PASILLO'}).click();
   await p.getByLabel('PIN de PASILLO').fill('354729');
   await p.getByRole('button',{name:'Guardar PIN'}).click();
@@ -1618,7 +1619,7 @@ test('monitor de comprometido: clientes, fechas, retiros, actualización y panta
 test('Auditoría: administradores, filtros, detalle seguro y paginación',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar');
  await p.evaluate(()=>{const original=sb.rpc;window.auCalls=[];sb.rpc=async(n,a)=>{if(n!=='admin_auditoria_leer')return original(n,a);auCalls.push(a);return {data:{usuarios:['Mateo','Oscar'],filas:Array.from({length:a.p_usuario?1:a.p_cursor?2:51},(_,i)=>({id:a.p_cursor?100+i:i,en:'2026-11-16T15:00:00Z',usuario:'Mateo',tabla:'prep_items',titulo:'Hifry <img src=x onerror=alert(1)>',accion:'Modificó',antes:{peso:5},despues:{peso:6},origen:'app'}))}};};});
- await p.locator('#adminBtn').click();await p.locator('#adm-tab-auditoria').click();
+ await abrirAcceso(p,'#adminBtn');await p.locator('#adm-tab-auditoria').click();
  await expect(p.locator('.au-evento')).toHaveCount(50);await expect(p.locator('#au-lista img')).toHaveCount(0);
  await p.locator('.au-evento summary').first().click();await expect(p.locator('.au-datos').first()).toContainText('peso');
  await expect(p.locator('.au-antes').first()).toHaveText('Antes5');await expect(p.locator('.au-despues').first()).toHaveText('Después6');
@@ -1639,7 +1640,7 @@ test('Precios funciona sin conversaciones: buscar, rubros, copiar y actualizar',
   navigator.clipboard.writeText=async t=>{window.__copiado=t;};
  });
  await expect(p.locator('#pcNav [data-tab="whatsapp"]')).toBeHidden();
- await p.locator('#pcNav [data-tab="tarifas"]').click();await expect(p.locator('#appTitle')).toHaveText('Precios');
+ await abrirAcceso(p,'#pcNav [data-tab="tarifas"]');await expect(p.locator('#appTitle')).toHaveText('Precios');
  await p.locator('#tar-consultar').click();
  await expect(p.locator('#tar-consulta')).toBeVisible();
  await expect(p.locator('#pr-q')).toBeFocused();
@@ -1714,7 +1715,7 @@ test('Juan Marcos consulta stock comprometido sin obtener administración',async
  const s=await setup(browser),p=await s.open('Juan Marcos');
  await p.evaluate(async()=>{await StockUI.aplicarAcceso();state.pedidos=[{id:'pan',cliente:'Hifry',estado:'Pendiente',fechaEntrega:'2026-11-16',items:[{prod:'Pan clásico',qty:2}]}];});
  await expect(p.locator('#pcNav [data-tab="stock"]')).toBeVisible();
- await p.locator('#pcNav [data-tab="stock"]').click();
+ await abrirAcceso(p,'#pcNav [data-tab="stock"]');
  await expect(p.locator('#tab-stock #stock-pantalla')).toBeVisible();
  await expect(p.locator('#sc-detalle')).toContainText('Hifry');
  expect(await p.evaluate(()=>StockUI._E.ok)).toBe(false);

@@ -1,6 +1,5 @@
 /* Los dos menús usan los botones originales, con sus permisos y destinos. */
 (()=>{
-  const compacto=matchMedia('(max-width:1439.98px)');
   const celular=matchMedia('(max-width:767.98px)');
   let abierto=null;
   const actualizadores=[];
@@ -45,7 +44,8 @@
     const nav=document.getElementById(id),movil=id==='bottomNav';
     const panel=document.createElement('div');
     panel.id=id+'-secciones';panel.className='nav-secciones';
-    const secundarios=[...nav.querySelectorAll('[data-tab]')].filter(b=>!['cargar','pedidos','reparto','clientes'].includes(b.dataset.tab));
+    const principales=['cargar','pedidos','reparto','clientes'];
+    const secundarios=[...nav.querySelectorAll('[data-tab]')].filter(b=>!movil||!principales.includes(b.dataset.tab));
     const iconos={pagos:'wallet',notas:'notebook-pen'};
     for(const b of secundarios){
       const nombre=iconos[b.dataset.tab];
@@ -59,6 +59,7 @@
       panel.append(b);
     }
     const grupos=[
+      ['Pedidos',principales],
       ['Precios',['whatsapp','tarifas']],
       ['Operación',['mapa','stock','llegadas','bitacora']],
       ['Administración',['comprobantes','pagos','notas']]
@@ -74,6 +75,30 @@
     boton.setAttribute('aria-expanded','false');boton.setAttribute('aria-controls',panel.id);
     boton.innerHTML='<span>'+mIco('layout-dashboard','ico-sm')+'</span>Más';
     nav.append(boton,panel);
+    if(!movil){
+      const inicio=document.getElementById('inicio-btn');
+      const admin=document.getElementById('adminBtn');
+      const etiqueta=document.createElement('span');
+      etiqueta.textContent='Administración';
+      const administrar=grupos.at(-1);
+      administrar.items.push(admin);
+      secundarios.push(inicio,admin);
+      function ubicarAccesos(){
+        if(celular.matches){
+          etiqueta.remove();
+          document.getElementById('appTitle').before(inicio);
+          document.getElementById('whoBtn').before(admin);
+        }else{
+          panel.prepend(inicio);
+          admin.append(etiqueta);
+          panel.append(admin);
+        }
+        actualizar();
+      }
+      celular.addEventListener('change',ubicarAccesos);
+      queueMicrotask(ubicarAccesos);
+      admin.addEventListener('click',()=>cerrar(true));
+    }
     const icono=boton.firstElementChild, base=icono.innerHTML;
     const visible=b=>!b.hidden && b.dataset.puestoVisible!=='no' && getComputedStyle(b).display!=='none';
     function actualizar(){
@@ -86,9 +111,10 @@
       if(boton.hidden && abierto===boton)cerrar();
       const activo=disponibles.find(b=>b.classList.contains('on'));
       const nombre=activo?.textContent.trim();
-      boton.setAttribute('aria-label',nombre?'Más secciones · '+nombre:'Más secciones');
-      boton.lastChild.textContent=activo&&!movil?({tarifas:'Tarifas',whatsapp:'Precios'}[activo.dataset.tab]||nombre):'Más';
-      const svg=activo?.querySelector('svg');
+      const titulo=movil?'Más secciones':'Módulos';
+      boton.setAttribute('aria-label',nombre?titulo+' · '+nombre:titulo);
+      boton.lastChild.textContent=movil?'Más':titulo;
+      const svg=movil&&activo?.querySelector('svg');
       if(svg)icono.replaceChildren(svg.cloneNode(true));
       else icono.innerHTML=base;
       if(!movil){
@@ -98,7 +124,8 @@
       }
     }
     const cambios=new MutationObserver(actualizar);
-    for(const b of nav.querySelectorAll('[data-tab]'))cambios.observe(b,{attributes:true,attributeFilter:['class','hidden','style','data-puesto-visible']});
+    for(const b of secundarios)cambios.observe(b,{attributes:true,attributeFilter:['class','hidden','style','data-puesto-visible','data-acceso']});
+    cambios.observe(document.body,{attributes:true,attributeFilter:['class']});
     if(window.ResizeObserver)new ResizeObserver(actualizar).observe(nav);
     window.addEventListener('resize',actualizar);
     document.fonts?.ready.then(actualizar);
@@ -111,7 +138,6 @@
   }
   document.addEventListener('pointerdown',e=>{if(abierto&&!abierto.parentElement.contains(e.target))cerrar();});
   document.addEventListener('keydown',e=>{if(abierto&&e.key==='Escape'){e.preventDefault();cerrar(true);}});
-  compacto.addEventListener('change',()=>cerrar());
   celular.addEventListener('change',()=>cerrar());
   window.TesoreriaMarcial={actualizar:actualizarTesoreria};
   window.addEventListener('marcial-permisos',actualizarTesoreria);
