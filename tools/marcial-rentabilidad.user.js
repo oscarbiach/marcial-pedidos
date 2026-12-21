@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Marcial – Rentabilidad Dubix
 // @namespace    https://github.com/oscarbiach
-// @version      2.5.0
+// @version      2.5.1
 // @description  Marcial Ventas · Rentabilidad, acuerdos por cliente, sugerencias y controles de venta en Dubix.
 // @match        https://app.dubix.com.ar/*
 // @match        https://oscarbiach.github.io/marcial-pedidos/*
@@ -1097,35 +1097,119 @@ async function transfer(task){
   const planned=plan.planned;
   step('Buscando el cliente '+task.client);
   const aliases=[...new Set([...(settings.terms||[]),...(settings.clientLinks||[])].filter(d=>d.client===C.norm(task.client)&&d.alias).map(d=>d.alias))];
-  if(aliases.length>1)throw Error('Cliente con varias equivalencias');
-  const alias=aliases[0];
-  const lookup=alias||task.client;type(input,lookup);await pause(800);
-  const option=await until(()=>{
-   const filter=e=>!e.closest('header,nav,button')&&!/NUEVO CLIENTE/i.test(e.innerText);
-   const candidates=[...document.querySelectorAll('div,span,p,li,td,[role=option]')].filter(e=>{
-    if(e.textContent.length>220||!visible(e)||!filter(e))return false;
-    const t=C.norm(e.innerText);
-    const name=t.split(/\s*(?:CUIT|CUIL|DNI)\s*/)[0].trim();return /(?:CUIT|CUIL|DNI)\s*[\d-]/.test(t)&&(name===C.norm(lookup)||name.endsWith(' '+C.norm(lookup)));
-   });
-   const unique=candidates.filter(n=>!candidates.some(m=>n!==m&&n.contains(m)));
-   if(unique.length)return unique.length===1&&unique[0];
-   const exact=exactText(lookup).filter(n=>{
-    if(!filter(n))return false;
-    for(let p=n,i=0;i<4&&p;i++,p=p.parentElement){
-     if(/NUEVO CLIENTE/i.test(p.innerText)&&C.norm(p.innerText).startsWith('+ NUEVO CLIENTE'))return false;
-     if(/CUIT|CUIL|DNI/.test(p.innerText)||p.matches('[role=option],.dx-list-item'))return true;
+  // El pedido sigue en memoria en esta pestaña. Solo se reanuda antes del primer renglón.
+  const alias=aliases.length===1?aliases[0]:null;
+  const lookup=alias||task.client;
+  const originalUrl=location.href;
+  const sameDraft=()=>{
+   guard();
+   const o=getOrder();
+   if(stop||!box.isConnected||location.href!==originalUrl||!input.isConnected||editor()!==input||
+      !/Nueva Factura/i.test(document.body.innerText)||!o||o.rows.length||o.total!==0||o.issues.length)
+    throw Error('Cambió el comprobante. No se agregaron productos.');
+  };
+  const menuOpen=()=>input.getAttribute('aria-expanded')==='true'||!!input.closest('[aria-expanded=true]')||
+   /\+\s*Nuevo cliente/i.test(document.body.innerText);
+  const validName=value=>!!clean(value)&&!/^CONSUMIDOR FINAL\b/.test(clean(value));
+  async function automaticClient(){
+   if(aliases.length>1)return false;
+   type(input,lookup);await pause(800);
+   const search=()=>{
+    const filter=e=>!e.closest('header,nav,button')&&!/NUEVO CLIENTE/i.test(e.innerText);
+    const candidates=[...document.querySelectorAll('div,span,p,li,td,[role=option]')].filter(e=>{
+     if(e.textContent.length>220||!visible(e)||!filter(e))return false;
+     const t=C.norm(e.innerText);
+     const name=t.split(/\s*(?:CUIT|CUIL|DNI)\s*/)[0].trim();return /(?:CUIT|CUIL|DNI)\s*[\d-]/.test(t)&&(name===C.norm(lookup)||name.endsWith(' '+C.norm(lookup)));
+    });
+    const unique=candidates.filter(n=>!candidates.some(m=>n!==m&&n.contains(m)));
+    if(unique.length)return unique.length===1&&unique[0];
+    const exact=exactText(lookup).filter(n=>{
+     if(!filter(n))return false;
+     for(let p=n,i=0;i<4&&p;i++,p=p.parentElement){
+      if(/NUEVO CLIENTE/i.test(p.innerText)&&C.norm(p.innerText).startsWith('+ NUEVO CLIENTE'))return false;
+      if(/CUIT|CUIL|DNI/.test(p.innerText)||p.matches('[role=option],.dx-list-item'))return true;
+     }
+     return false;
+    });
+    return exact.length===1&&exact[0];
+   };
+   let option;
+   for(let n=0;n<27;n++){
+    if(C.norm(input.value)!==C.norm(lookup))return false;
+    option=search();if(option)break;
+    await pause(150);
+   }
+   sameDraft();
+   if(!option||!option.isConnected)return false;
+   const item=option.closest('[role=option],.dx-list-item')||option;
+   const identity=C.norm(item.innerText);
+   tap(item);await pause(650);
+   const name=clean(input.value);
+   return !menuOpen()&&validName(input.value)&&
+    (alias?name===alias:name===C.norm(task.client)||identity===name||identity.startsWith(name+' '));
+  }
+  async function chooseCustomer(){
+   sameDraft();
+   warn('Precarga en pausa. Elegí el cliente correcto en Dubix y revisá su nombre antes de reanudar.');
+   const panel=document.createElement('div');
+   panel.style.cssText='padding:0 0 10px;border-bottom:1px solid #dae4ed';
+   const info=document.createElement('div'),resume=document.createElement('button');
+   info.style.cssText='overflow-wrap:anywhere;margin:6px 0 10px;line-height:1.4';
+   resume.type='button';resume.textContent='Reanudar';
+   resume.style.cssText='float:none;width:100%;padding:9px;border:none;border-radius:9px;background:#12385d;color:white;font-weight:600';
+   panel.append(info,resume);root.querySelector('p').after(panel);
+   const section=root.querySelector('section');section.style.maxHeight='min(420px,80vh)';section.scrollTop=0;
+   let accepted='',picked='',shown='';
+   const remember=e=>{
+    if(!e.isTrusted)return;
+    if(e.type==='input'){if(e.target===input)picked='';return}
+    const option=e.target.closest?.('[role=option],.dx-list-item,.ng-option,.ant-select-item-option');
+    if(option&&!option.closest('nav,header')&&!/nuevo cliente/i.test(option.innerText))
+     picked=C.norm(option.innerText).split(/\s*[\[(]?(?:CUIT|CUIL|DNI|CDI|DOC)\b/)[0].trim();
+   };
+   const candidate=()=>{
+    const value=C.norm(input.value);
+    const identified=/\[(?:CUIT|CUIL|DNI|CDI|DOC)\b[^\]]*\d[^\]]*\]$/.test(value);
+    return validName(value)&&!menuOpen()&&
+     (identified||picked===clean(value))?value:'';
+   };
+   document.addEventListener('input',remember,true);
+   document.addEventListener('pointerdown',remember,true);
+   document.addEventListener('click',remember,true);
+   resume.onclick=e=>{
+    if(!e.isTrusted||resume.disabled||!shown||candidate()!==shown)return;
+    accepted=shown;resume.disabled=true;
+   };
+   try{
+    while(true){
+     sameDraft();
+     shown=candidate();
+     info.textContent=shown?'Cliente elegido en Dubix · '+input.value.trim():'Seleccioná un cliente de la lista de Dubix. Escribir el nombre solo no alcanza.';
+     resume.disabled=!shown;resume.style.opacity=shown?'1':'.48';
+     await pause(250);
+     if(!accepted)continue;
+     await pause(500);sameDraft();
+     if(candidate()!==accepted){accepted='';continue}
+     if(Date.now()-settings.syncedAt>=900000){
+      await sync(true);sameDraft();
+      if(settings.syncError||Date.now()-settings.syncedAt>=900000||!Array.isArray(settings.terms))throw Error('Actualizá la planilla antes de continuar.');
+      const refreshed=validatePlan(task,settings.catalog);
+      if(refreshed.error||JSON.stringify(refreshed.planned)!==JSON.stringify(planned))throw Error('Cambió el catálogo. Volvé a abrir el pedido.');
+      if(candidate()!==accepted){accepted='';continue}
+     }
+     return;
     }
-    return false;
-   });
-   return exact.length===1&&exact[0];
-  },4000);
-  let trail=option;
-  for(let i=0;i<5&&trail.parentElement&&trail.parentElement.innerText.length<250&&!/Nuevo cliente/i.test(trail.parentElement.innerText);i++)trail=trail.parentElement;
-  const identity=C.norm(trail.innerText);
-  tap(option.closest('[role=option],.dx-list-item')||option);await pause(650);
-  if(document.body.innerText.includes('+ Nuevo cliente'))throw Error('No se confirmó el cliente');const selected=clean(editor()?.value);
-  if(!selected||selected==='CONSUMIDOR FINAL'||!(selected===C.norm(task.client)||selected===alias||identity===selected||identity.startsWith(selected+' ')))throw Error('Verificá el cliente seleccionado. No se cargaron productos.');
-  if(alias&&selected!==alias)throw Error('El cliente no coincide con la equivalencia de la planilla');
+   }finally{
+    document.removeEventListener('input',remember,true);
+    document.removeEventListener('pointerdown',remember,true);
+    document.removeEventListener('click',remember,true);
+    panel.remove();section.style.maxHeight='';root.querySelector('p').style.cssText='';
+   }
+  }
+  if(!await automaticClient())await chooseCustomer();
+  sameDraft();
+  const confirmedCustomer=C.norm(input.value);
+  const sameCustomer=()=>C.norm(editor()?.value)===confirmedCustomer;
   // Solo durante la precarga de una venta nueva, después de que Dubix aplica los datos del cliente.
   const defaults=[
    {label:/^PUNTO (?:DE )?VENTA$/,title:'Punto de venta',target:'manual (00099)',match:/^MANUAL\s*\(\s*00099\s*\)$/},
@@ -1158,7 +1242,7 @@ async function transfer(task){
   };
   const ensureClient=()=>{
    guard();
-   if(stop||clean(editor()?.value)!==selected||getOrder()?.rows.length!==0)throw Error('Cambió el cliente o el comprobante.');
+   if(stop||!sameCustomer()||getOrder()?.rows.length!==0)throw Error('Cambió el cliente o el comprobante.');
   };
   const options=()=>[...document.querySelectorAll('[role=option],.dx-list-item,.dropdown-item,.ng-option,.ant-select-item-option,[role=listbox] li,.dx-list-item-content')].filter(visible);
   async function preset(spec){
@@ -1204,7 +1288,7 @@ async function transfer(task){
   for(const [i,line] of planned.entries()){
    step('Buscando '+line.name);
    const field=await until(product,3500);
-   if(clean(editor()?.value)!==selected||getOrder()?.rows.length!==i)throw Error('Cambió el comprobante. Revisá los renglones.');
+   if(!sameCustomer()||getOrder()?.rows.length!==i)throw Error('Cambió el comprobante. Revisá los renglones.');
    type(field,line.query);await pause(700);
    const found=await until(()=>{
     const matches=exactText(line.code.replace(/^@/,'')).filter(e=>{
@@ -1220,7 +1304,7 @@ async function transfer(task){
     const entries=[...document.querySelectorAll('li,div,span,[role=option]')].filter(e=>e.textContent.length<200&&visible(e)&&e.innerText.includes("$")&&C.norm(e.innerText).includes(C.norm(line.query))&&C.norm(e.innerText).split(' ').includes(line.code)&&!/Nuevo producto/i.test(e.innerText));
     const opts=entries.filter(e=>!entries.some(m=>m!==e&&e.contains(m)));return opts.length===1&&opts[0];
    },4000);
-   if(!found.isConnected||clean(editor()?.value)!==selected||getOrder()?.rows.length!==i)throw Error('Cambió el pedido antes de agregar el producto.');
+   if(!found.isConnected||!sameCustomer()||getOrder()?.rows.length!==i)throw Error('Cambió el pedido antes de agregar el producto.');
    tap(found.closest('[role=option],.dx-list-item')||found);
    step('Verificando '+line.code);
    const row=await until(()=>findRows().find(r=>r.code===line.code),5000);
@@ -1252,7 +1336,7 @@ async function transfer(task){
    await until(()=>getOrder()?.rows.some(r=>r.code===line.code&&Math.abs(r.qty-line.amount)<0.00001),4000);
   }
   const finalOrder=await until(()=>{const o=getOrder();return o&&!o.issues.length&&o.rows.length===planned.length&&o},4500);
-  if(clean(editor()?.value)!==selected||!planned.every(l=>finalOrder.rows.some(r=>r.code===l.code&&(l.weight||Math.abs(r.qty-l.amount)<0.00001))))throw Error('No coinciden el cliente o los renglones finales.');
+  if(!sameCustomer()||!planned.every(l=>finalOrder.rows.some(r=>r.code===l.code&&(l.weight||Math.abs(r.qty-l.amount)<0.00001))))throw Error('No coinciden el cliente o los renglones finales.');
   const warnings=[];
   for(const spec of defaults)if(!matchesField(spec))warnings.push('Revisá '+spec.title+' · se esperaba '+spec.target);
   const pending=planned.filter(l=>l.weight||l.requested&&!l.countedPack);
