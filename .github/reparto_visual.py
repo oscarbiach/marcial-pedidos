@@ -166,7 +166,7 @@ async function runQA(){
   doble(headers()[0]);paint();test(headers().filter(h=>h.nextElementSibling.offsetHeight).length===3,'conservar al refrescar');doble(headers()[0]);
   test(by('.cal-pedido .cal-prod').getBoundingClientRect().width>50,'ancho de producto');
   if(innerWidth>=1100){
-   data.splice(0,data.length);
+   state.today="2026-12-14";data.splice(0,data.length);
    for(let j=0;j<4;j++)for(let i=0;i<4;i++)data.push({turno:j===2&&i>=2?'tarde':'manana',retiro:j===3&&i>0,id:j*10+i,cliente:'Negocio '+(j+1)+' · '+(i+1),fechaEntrega:'2026-12-'+(14+j)});
    const pedidoOriginal=window.pedidoCardHtml;
    window.pedidoCardHtml=p=>pedidoOriginal(p).replace('class="order-card"','style="padding-bottom:'+(6+(p.id*13)%49)+'px" class="order-card"');
