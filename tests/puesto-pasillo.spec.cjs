@@ -40,6 +40,7 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
         return consulta;
       },
       rpc: async name => ({ data: name === 'puesto_pasillo_kiosco' ? '${clave}'
+        : name === 'marcial_viajes' ? {viajes:[], libres:[], plan:false}
         : name === 'seg_yo' ? { nombre: 'PASILLO', ve_todo: true, gestor: false } : [] }),
       channel() {
         const canal = { on: () => canal, subscribe: fn => { fn?.('SUBSCRIBED'); return canal; } };
@@ -90,10 +91,10 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
   const botonKiosco = page.getByRole('button', { name: 'Modo kiosco', exact: true });
   await expect(botonKiosco).toBeVisible();
   await expect(page.locator('#whoBtn')).toHaveText('PASILLO');
-  await expect(page.locator('#pcNav > button:visible')).toHaveText(['Cargar', 'Pedidos', 'Reparto', 'Más']);
+  await expect(page.locator('#pcNav > button:visible')).toHaveText(['Módulos']);
   const mas = page.locator('#pcNav .nav-mas');
   await mas.click();
-  await expect(page.locator('#pcNav-secciones button:visible')).toHaveText(['Clientes', 'Precios', 'Stock', 'Llegadas', 'Notas']);
+  await expect(page.locator('#pcNav-secciones button:visible')).toHaveText(['Inicio','Cargar','Pedidos','Reparto','Clientes','Consultar precios','Stock','Llegadas','Notas']);
   await mas.click();
   await expect(page.locator('#adminBtn')).toBeHidden();
   expect(consultas).toEqual([]);
@@ -104,7 +105,8 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
     await boton.click();
     await expect(page.locator('#tab-' + tab)).toBeVisible();
   }
-  await expect(page.locator('.rv-board')).toBeVisible();
+  await expect(page.locator('#vj-titulo')).toBeVisible();
+  await expect(page.locator('#tab-reparto')).not.toContainText('Cannot read');
   await botonKiosco.click();
   await expect(page).toHaveURL(/puesto-pasillo\.html\?vista=stock$/);
   const opciones = page.locator('.ps-menu [data-vista]');
