@@ -280,43 +280,104 @@ function demos(){
   });
  return entrada.promesa;
 }
-// Monitor local por tablero. Nunca repite una operación ni registra datos del pedido.
+// El estado pertenece a un solo tablero. No se almacena ni se transmite a otros equipos.
+const emergencia=()=>!!d?.consultar?.reducido && activeTab==='reparto';
 function monitorDeReparto(aviso){
  const lentas=new Set();
- let ultimoFallo=-Infinity,alerta=false;
+ let anterior=-Infinity,ultimaIncidencia=-Infinity,primeraRapida=null,demoras=0;
+ let causa='',control=null,hasta=0,red='',version=0;
+ const mensajes={
+  base:'La base de datos agotó el tiempo de espera.',
+  servidor:'El servidor está respondiendo con errores.',
+  local:'Conexión del equipo inestable. Revisá el Wi-Fi o los datos.',
+  sinRed:'Equipo sin conexión. Revisá el Wi-Fi o los datos.',
+  probable:'La conexión responde. Posible demora del servicio de Reparto.',
+  pendiente:'Comprobando la conexión del equipo.',
+  recuperando:'Verificando la recuperación.',
+  incierto:'Demora de conexión. No se pudo aislar el origen.'
+ };
  function mostrar(){
-  const ocultar=!alerta&&!lentas.size;
-  if(aviso.hidden===ocultar)return;
-  aviso.hidden=ocultar;
-  aviso.textContent=aviso.hidden?'':'Reparto con demoras. Verificá los cambios antes de repetirlos.';
+  const visible=consultar.reducido||lentas.size>0;
+  const texto=visible?(consultar.reducido?'Modo de emergencia. ':'Reparto con demoras. ')+
+    mensajes[causa||'pendiente']+' Verificá antes de repetir un cambio.':'';
+  if(aviso.textContent!==texto)aviso.textContent=texto;
+  aviso.hidden=!visible;
  }
- return async (nombre,args)=>{
+ // HEAD a un archivo estático de la app, fuera de Supabase y del caché del service worker.
+ // Una red lenta es un indicio local, no una medición de la señal del Wi-Fi.
+ async function comprobarRed(){
+  if(!navigator.onLine)return 'sinRed';
+  if(control)return control;
+  if(Date.now()<hasta)return red;
+  const inicio=Date.now(),ctrl=new AbortController();
+  const limite=setTimeout(()=>ctrl.abort(),2400);
+  control=(async()=>{
+   try{
+    const r=await fetch('manifest.webmanifest?red='+inicio,{method:'HEAD',cache:'no-store',signal:ctrl.signal});
+    return !r.ok?'incierto':Date.now()-inicio>1500?'local':'probable';
+   }catch{return !navigator.onLine?'sinRed':ctrl.signal.aborted?'local':'incierto'}
+  })();
+  try{red=await control;hasta=Date.now()+15000;return red}
+  finally{clearTimeout(limite);control=null}
+ }
+ function incidencia(origen,grave){
+  const ahora=Date.now(),id=++version;
+  primeraRapida=null;
+  if(grave||ahora-anterior<60000)consultar.reducido=true;
+  anterior=ultimaIncidencia=ahora;
+  causa=origen||'pendiente';
+  mostrar();
+  if(causa==='pendiente')comprobarRed().then(tipo=>{
+   if(id===version&&aviso.isConnected){causa=tipo;mostrar()}
+  });
+ }
+ function recuperar(inicio){
+  if(lentas.size||inicio<ultimaIncidencia)return;
+  if(consultar.reducido){
+   if(primeraRapida===null){version++;causa='recuperando';primeraRapida=Date.now();return}
+   if(inicio<=primeraRapida)return; // Dos respuestas paralelas no prueban recuperación.
+  }
+  version++;consultar.reducido=false;causa='';anterior=-Infinity;primeraRapida=null;
+ }
+ async function consultar(nombre,args){
   const inicio=Date.now();
+  let critica;
   const alarma=setTimeout(()=>{
-   if(!aviso.isConnected)return;
+   if(!aviso.isConnected||document.hidden)return;
    lentas.add(alarma);
-   mostrar();
+   incidencia(navigator.onLine?'':'sinRed',!navigator.onLine);
+   critica=setTimeout(()=>{
+    if(aviso.isConnected&&!document.hidden){consultar.reducido=true;mostrar()}
+   },3000);
   },5000);
   let respuesta;
   try{
    respuesta=await sb.rpc(nombre,args);
    return respuesta;
   }finally{
-   clearTimeout(alarma);
-   lentas.delete(alarma);
+   clearTimeout(alarma);clearTimeout(critica);
+   const lenta=lentas.delete(alarma);
    const error=respuesta?.error;
-   const timeout=/timeout|timed out/i.test(error?.message||'')||['57014','PGRST003'].includes(error?.code);
-   if(timeout||!respuesta||respuesta.status>=500||respuesta.status===0||/networkerror|failed to fetch|load failed/i.test(error?.message||'')){
-    const ahora=Date.now();
-    alerta=alerta||timeout||ahora-ultimoFallo<60000;
-    ultimoFallo=ahora;
-   }else if(!error&&Date.now()-inicio<2000&&inicio>=ultimoFallo){
-    alerta=false;
-    ultimoFallo=-Infinity;
+   const base=error?.code==='PGRST003'||/statement timeout|connection pool timeout/i.test(error?.message||'');
+   const redFallida=!respuesta||respuesta.status===0||/networkerror|failed to fetch|load failed|timed? ?out/i.test(error?.message||'');
+   if(base)incidencia('base',true);
+   else if(respuesta?.status>=500)incidencia('servidor',lenta||respuesta.status===503);
+   else if(redFallida&&!lenta)incidencia(navigator.onLine?'':'sinRed',!navigator.onLine||/timed? ?out/i.test(error?.message||''));
+   else if(respuesta&&!error&&!redFallida&&!lenta){
+    if(Date.now()-inicio<2000){
+     demoras=0;
+     recuperar(inicio);
+    }else{
+     primeraRapida=null;
+     if(++demoras>=3)incidencia('',true);
+    }
    }
    mostrar();
   }
- };
+ }
+ consultar.sinRed=()=>incidencia('sinRed',true);
+ consultar.enLinea=()=>{hasta=0;if(causa==='sinRed'){causa='pendiente';mostrar()}};
+ return consultar;
 }
 async function rpc(x){
  const board=x.a==='lista'&&esPC();
@@ -327,9 +388,11 @@ async function rpc(x){
  if(e!==epoch||!d?.isConnected||state.who!==user)throw Error('Sesión cambiada');
  if(error)throw Error(error.message);
  if(board&&data.plan){
-  const tarea=demos(), entrada=cacheDemo;
+  // Conservar las muestras ya visibles sin volver a solicitarlas durante la emergencia.
+  if(emergencia()&&(cacheDemo?.who!==user||!cacheDemo.datos))return data;
+  const tarea=emergencia()?null:demos(), entrada=cacheDemo;
   if(entrada.datos)return {...data,libres:data.libres.concat(entrada.datos.filter(p=>!p.viaje&&demoLibre(p)))};
-  tarea.then(()=>{if(e===epoch&&entrada===cacheDemo&&entrada.datos?.some(demoLibre))invalidar()});
+  tarea?.then(()=>{if(e===epoch&&entrada===cacheDemo&&entrada.datos?.some(demoLibre))invalidar()});
  }
  return data
 }
@@ -2231,6 +2294,7 @@ function montar(panel){
  user=state.who;d=document.createElement('div');d.id='vj';
  d.innerHTML='<div class="vj-head">'+B('lista','← Reparto','','','soft')+'<strong id="vj-titulo">Reparto</strong>'+'<div id="vj-herr"></div>'+'</div><div id="vj-demora" role="alert" hidden></div><div id="vj-aviso" role="status" hidden></div><div id="vj-main"></div>';
  d.consultar=monitorDeReparto(ref('demora'));
+ if(!navigator.onLine)d.consultar.sinRed();
  d.addEventListener('pointerdown',arrastrar);
  d.addEventListener('pointerdown',iniciarOrden);
  d.addEventListener('touchstart',iniciarOrden,{passive:true});
@@ -2273,7 +2337,7 @@ function invalidar(){
  if(activeTab==='pedidos'){if(!temporizador)temporizador=setTimeout(()=>{temporizador=null;actualizarEstados();mostrarCircuito()},100);return}
  if(!d||activeTab!=='reparto'||d.hidden||user!==state.who)return;
  pendiente=true;
- if(!temporizador&&!consultando)temporizador=setTimeout(sincronizar,Math.max(180,proximo-Date.now()))
+ if(!temporizador&&!consultando)temporizador=setTimeout(sincronizar,Math.max(emergencia()?900:180,proximo-Date.now()))
 }
 function actualizarPermisos(){
  if(!d?.isConnected||user!==state.who||!cel()||modo!=='viaje'||h?.estado!=='En la calle')return;
@@ -2303,7 +2367,7 @@ async function sincronizar(){
  try{
  if(prev){
  const [now,bandeja]=await Promise.all([rpc({a:'detalle',v:prev.id}),
-  esOficina()&&prev.estado==='Preparando'?rpc({a:'lista',fecha:prev.fecha}):null]);
+  esOficina()&&prev.estado==='Preparando'&&(!emergencia()||editando)?rpc({a:'lista',fecha:prev.fecha}):null]);
  if(busy||arrastre||abierto())pendiente=true;
  else if(prev===h&&(modo==='viaje'||editando)){
   if(bandeja)lista=bandeja;
@@ -2321,7 +2385,8 @@ async function sincronizar(){
  }catch{if(sesion===epoch&&d&&!busy&&h===prev&&!abierto()){demorarLectura();pendiente=true;status('Reconectando…')}}
  finally{consultando=false;if(pendiente)invalidar()}
 }
-window.addEventListener('online',()=>{proximo=0;fallos=0;clearTimeout(temporizador);temporizador=null;invalidar()});
+window.addEventListener('offline',()=>{if(activeTab==='reparto')d?.consultar?.sinRed()});
+window.addEventListener('online',()=>{d?.consultar?.enLinea();proximo=0;fallos=0;clearTimeout(temporizador);temporizador=null;invalidar()});
 window.addEventListener('pageshow',invalidar);
 document.addEventListener('visibilitychange',invalidar);
 // Los eventos de Realtime siguen siendo inmediatos. El sondeo solo cubre eventos perdidos.
@@ -2334,7 +2399,7 @@ async function actualizarEstados(){
  if(!state.pin||!state.who||!['reparto','pedidos'].includes(activeTab)||document.hidden)return;
  const who=state.who;
  if(cuenta!==who){cuenta=who;estados={}}
- if(activeTab==='reparto'&&!esPC())return;
+ if(activeTab==='reparto'&&(!esPC()||emergencia()))return;
  if(consultaEstados?.who===who){consultaEstados.repetir=true;return}
  const lectura=consultaEstados={who};
  try{const {data,error}=await sb.rpc('marcial_viajes',{x:{a:'estados'}});
@@ -2347,7 +2412,7 @@ async function actualizarEstados(){
  }
 }
 setInterval(()=>{if(activeTab==='pedidos')actualizarEstados()},20000);
-window.ViajesMarcial={actualizarPermisos,ejemplos,mostrarCircuito,desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
+window.ViajesMarcial={emergencia,actualizarPermisos,ejemplos,mostrarCircuito,desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
 document.addEventListener('visibilitychange',()=>{if(d&&state.who!==user)close()});
 setInterval(()=>{if(d&&(!state.pin||state.who!==user))close()},1200)
 })();
