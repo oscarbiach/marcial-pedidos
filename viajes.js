@@ -280,11 +280,50 @@ function demos(){
   });
  return entrada.promesa;
 }
+// Monitor local por tablero. Nunca repite una operación ni registra datos del pedido.
+function monitorDeReparto(aviso){
+ const lentas=new Set();
+ let ultimoFallo=-Infinity,alerta=false;
+ function mostrar(){
+  const ocultar=!alerta&&!lentas.size;
+  if(aviso.hidden===ocultar)return;
+  aviso.hidden=ocultar;
+  aviso.textContent=aviso.hidden?'':'Reparto con demoras. Verificá los cambios antes de repetirlos.';
+ }
+ return async (nombre,args)=>{
+  const inicio=Date.now();
+  const alarma=setTimeout(()=>{
+   if(!aviso.isConnected)return;
+   lentas.add(alarma);
+   mostrar();
+  },5000);
+  let respuesta;
+  try{
+   respuesta=await sb.rpc(nombre,args);
+   return respuesta;
+  }finally{
+   clearTimeout(alarma);
+   lentas.delete(alarma);
+   const error=respuesta?.error;
+   const timeout=/timeout|timed out/i.test(error?.message||'')||['57014','PGRST003'].includes(error?.code);
+   if(timeout||!respuesta||respuesta.status>=500||respuesta.status===0||/networkerror|failed to fetch|load failed/i.test(error?.message||'')){
+    const ahora=Date.now();
+    alerta=alerta||timeout||ahora-ultimoFallo<60000;
+    ultimoFallo=ahora;
+   }else if(!error&&Date.now()-inicio<2000&&inicio>=ultimoFallo){
+    alerta=false;
+    ultimoFallo=-Infinity;
+   }
+   mostrar();
+  }
+ };
+}
 async function rpc(x){
  const board=x.a==='lista'&&esPC();
  if(board)x={...x,bandeja:'todos'};
  const e=epoch;
- const {data,error}=await sb.rpc(especiales.includes(x.a)?'reparto_gestion_paradas':x.a==='moverDiaTurno'?'reparto_mover_dia_turno':'marcial_viajes',{x});
+ if(!d?.isConnected||state.who!==user)throw Error('Sesión cambiada');
+ const {data,error}=await d.consultar(especiales.includes(x.a)?'reparto_gestion_paradas':x.a==='moverDiaTurno'?'reparto_mover_dia_turno':'marcial_viajes',{x});
  if(e!==epoch||!d?.isConnected||state.who!==user)throw Error('Sesión cambiada');
  if(error)throw Error(error.message);
  if(board&&data.plan){
@@ -2190,7 +2229,8 @@ function montar(panel){
  if(d&&d.isConnected&&state.who===user)return;
  if(d)close();
  user=state.who;d=document.createElement('div');d.id='vj';
- d.innerHTML='<div class="vj-head">'+B('lista','← Reparto','','','soft')+'<strong id="vj-titulo">Reparto</strong>'+'<div id="vj-herr"></div>'+'</div><div id="vj-aviso" role="status" hidden></div><div id="vj-main"></div>';
+ d.innerHTML='<div class="vj-head">'+B('lista','← Reparto','','','soft')+'<strong id="vj-titulo">Reparto</strong>'+'<div id="vj-herr"></div>'+'</div><div id="vj-demora" role="alert" hidden></div><div id="vj-aviso" role="status" hidden></div><div id="vj-main"></div>';
+ d.consultar=monitorDeReparto(ref('demora'));
  d.addEventListener('pointerdown',arrastrar);
  d.addEventListener('pointerdown',iniciarOrden);
  d.addEventListener('touchstart',iniciarOrden,{passive:true});
