@@ -6,20 +6,20 @@
  const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const S={open:false,epoch:0,revision:0,ids:[],rows:[],fotos:new Map(),busy:false,loading:false,again:false,error:'',actionError:'',expanded:new Set(),timer:null,interacting:false,repaint:false};
  const qty=n=>Number(n).toLocaleString('es-AR',{maximumFractionDigits:3});
- const unit=m=>({unidad:'un.',kg:'kg',caja:'cajas',tira:'tiras'}[m]||'sin medida');
+ const unit=m=>({unidad:'un.',kg:'kg',caja:'cajas',tira:'tiras'}[m]||'');
  const oficina=()=>['Oscar','Thiago','Joaquin','PASILLO'].includes(state.who)&&matchMedia('(hover:hover) and (pointer:fine)').matches;
  function pesoVista(r,x,sub,fallback){
   const peso=sub?x.sustituto_peso:x.peso,revision=sub?x.sustituto_peso_revision:x.peso_revision,foto=sub?x.sustituto_foto:x.foto;
   const duda=revision==='dudoso'||!!window.LECTOR_PESOS_ACTIVO&&!!foto&&!(Number(peso)>0),texto=duda?'¿'+(Number(peso)>0?qty(peso)+' kg':'Sin peso')+'?':fallback;
   const clase=revision==='confirmado'?'rc-weight-ok':duda?'rc-weight-doubt':'',cantidad=duda&&!(Number(peso)>0)?`<strong>${esc(fallback)}</strong>`:'';
-  if(oficina()&&r.pedido.estado==='Pendiente'&&(duda||revision==='confirmado'))return `${cantidad}<button class="rc-weight ${clase}" data-rc="peso" data-id="${esc(r.pedido.id)}" data-item="${x.item_id}" data-sub="${sub?'1':'0'}" aria-label="Revisar peso: ${esc(texto)}">${esc(texto)}</button>`;
+  if(oficina()&&r.pedido.estado==='Pendiente'&&x.item_id&&(duda||revision==='confirmado'||foto))return `${cantidad}<button class="rc-weight ${clase}" data-rc="peso" data-id="${esc(r.pedido.id)}" data-item="${x.item_id}" data-sub="${sub?'1':'0'}" aria-label="Revisar peso: ${esc(texto)}">${esc(texto)}</button>`;
   return `${cantidad}<strong class="${clase}">${esc(texto)}</strong>`;
  }
  const faltante=(it,x)=>x.falta?Math.max(0,Number(it.qty)-Number(x.enviado||0)-Number(x.sustituye||0)):0;
  function abrir(ids,modo){
   if(S.busy)return;
   if(window.ArmadoPedido&&!ArmadoPedido.cerrar())return;
-  S.epoch++;S.open=true;S.ids=[...new Set(ids)];S.rows=[];S.modo=modo;S.error='';S.actionError='';S.expanded=new Set();S.focus=document.activeElement;
+  S.epoch++;S.open=true;S.ids=[...new Set(ids)];S.rows=[];S.modo=modo;S.error='';S.actionError='';S.expanded=new Set(S.ids);S.focus=document.activeElement;
   let r=$('rc-raiz');
   if(!r){r=document.createElement('section');r.id='rc-raiz';r.className='rc';r.setAttribute('role','dialog');r.setAttribute('aria-modal','true');r.setAttribute('aria-labelledby','rc-title');r.addEventListener('click',clic);r.addEventListener('pointerdown',e=>{S.interacting=true;S.backdropDown=e.target===r;});document.body.appendChild(r);}
   S.interacting=false;S.repaint=false;
@@ -51,7 +51,7 @@
    if(archivo.error)throw archivo.error;
    for(const r of rows)r.retirados=(archivo.data||[]).filter(x=>x.pedido_id===r.pedido.id);
    if(epoch!==S.epoch||revision!==S.revision){S.again=true;return;}
-   S.rows=rows;S.error='';consultarRuta(rows);
+   S.rows=rows;S.error='';if(S.modo==='camioneta')consultarRuta(rows);
    const paths=[...new Set(rows.flatMap(r=>[...(r.items||[]).flatMap(x=>[...fotosDe(x),...fotosDe(x,true)]),...r.retirados.flatMap(RepartoFotos.rutasRetiradas)]).filter(Boolean))];
    const missing=paths.filter(p=>!S.fotos.has(p)||S.fotos.get(p).hasta<Date.now());
    if(missing.length){
@@ -105,14 +105,14 @@
  function tarjeta(r){
   const p=mapPedido_(r.pedido),control=r.control||{},loaded=!!control.cargado&&p.estado==='Despachado',available=p.estado==='Pendiente'&&r.cola?.etapa==='listo';
   const short=p.items.filter(it=>faltante(it,(r.items||[]).find(x=>x.item_id===it.id)||{})>0).length;
-  const expanded=S.expanded.has(p.id),off=S.busy||!!S.error||!available;
+  const expanded=S.ids.length===1||S.expanded.has(p.id),off=S.busy||!!S.error||!available;
   const remitoOff=S.busy||!!S.error||p.estado!=='Pendiente';
-  return `<article class="rc-order ${loaded?'rc-loaded':''}" data-pedido="${esc(p.id)}"><div class="rc-order-top"><div><h3>${esc(p.cliente)}${activeTab==='reparto'?'':window.AdminUI?.enlaceFicha(p.cliente)||''}</h3>${p.direccion?`<p>${esc(p.direccion)}</p>`:''}</div><span class="rc-status">${loaded?'✓ Cargado y despachado':p.estado==='Despachado'?'Despachado':!available?'En preparación':short?'Con faltantes':'Completo'}</span></div>
-   ${r.ruta?`<span class="rc-orden ${r.ruta==='Fuera de la ruta'?'rc-fuera':''}">${esc(r.ruta)}</span>`:''}
+  return `<article class="rc-order ${loaded?'rc-loaded':''}" data-pedido="${esc(p.id)}"><div class="rc-order-top"><div><h3>${esc(p.cliente)}${activeTab==='reparto'?'':window.AdminUI?.enlaceFicha(p.cliente)||''}</h3>${p.direccion?`<p>${esc(p.direccion)}</p>`:''}</div><span class="rc-status">${p.remitoHecho?'✓ Remito hecho':loaded?'✓ Cargado y despachado':p.estado==='Despachado'?'Despachado':!available?'En preparación':short?'Con faltantes':'Completo'}</span></div>
+   ${S.modo==='camioneta'&&r.ruta?`<span class="rc-orden ${r.ruta==='Fuera de la ruta'?'rc-fuera':''}">${esc(r.ruta)}</span>`:''}
    ${p.notas?`<p class="rc-notes ${esReposicion(p)?'nota-reposicion':''}">${esc(p.notas)}</p>`:''}
-   <button class="rc-expand" data-rc="expandir" data-id="${esc(p.id)}" aria-expanded="${expanded}">${expanded?'Ocultar productos':'Ver productos'} ${expanded?'−':'+'}</button>
+   <button class="rc-expand" ${S.ids.length===1?'hidden':''} data-rc="expandir" data-id="${esc(p.id)}" aria-expanded="${expanded}">${expanded?'Ocultar productos':'Ver productos'} ${expanded?'−':'+'}</button>
    ${expanded?tabla(r)+RepartoFotos.retirados(r.retirados,S.fotos,esc):''}
-   ${!available&&p.estado==='Pendiente'?'<p class="rc-notes">Cantidades pedidas. Si cambia la preparación, habrá que revisar el remito.</p>':''}
+   ${!available&&p.estado==='Pendiente'?'<p class="rc-notes">Si cambia el armado, revisá el remito.</p>':''}
    ${p.estado==='Despachado'?control.reposicion_id?'<p class="rc-missing">Pedido violeta de reposición creado.</p>':'':`<div class="rc-actions">
     ${(window.PuestosMarcial?.valor('_permisos_v4')?puedeMarcarRemito(p.remitoHecho):state.who!=='Mateo')?`<button data-rc="remito" data-id="${esc(p.id)}" aria-pressed="${!!p.remitoHecho}" ${remitoOff?'disabled':''}>${p.remitoHecho?'✓ Remito hecho':'Marcar remito hecho'}</button>`:''}
 
@@ -138,11 +138,11 @@
   const r=$('rc-raiz'),scroll=$('rc-content')?.scrollTop||0,active=document.activeElement;
   const focus=r.contains(active)?{a:active.dataset.rc,id:active.dataset.id}:null;
   const {tarde}=horarioReparto();
-  const visibles=activeTab==='reparto'?S.rows.filter(r=>repTurnoVisible(r.pedido,tarde)):S.rows;
+  const visibles=activeTab==='reparto'&&S.modo!=='remito'?S.rows.filter(r=>repTurnoVisible(r.pedido,tarde)):S.rows;
   const loaded=visibles.filter(r=>r.control?.cargado&&r.pedido.estado==='Despachado').length;
   const html=`<div class="rc-panel"><header><div><h2 id="rc-title">${S.modo==='camioneta'?'Camioneta · Control y carga':'Resumen para remito'}</h2>${S.modo==='camioneta'?`<p>${loaded} de ${visibles.length} pedidos cargados</p>`:''}</div><button data-rc="cerrar" aria-label="Volver a Reparto">✕</button></header>
    <div id="rc-content" class="rc-content">${accesoRuta(visibles)}${S.error?`<p class="rc-error" role="alert">${esc(S.error)} <button data-rc="actualizar">Reintentar</button></p>`:''}${S.actionError?`<p class="rc-error" role="alert">${esc(S.actionError)}</p>`:''}
-   ${(state.who==='Mateo'?visibles.map(tarjeta).join(''):Turnos.grupos(visibles.map(r=>({...r,turno:r.pedido.turno})),tarjeta))||`<p>${S.loading?'Cargando pedidos…':'No hay pedidos disponibles.'}</p>`}</div></div>`;
+   ${(S.modo!=='camioneta'||state.who==='Mateo'?visibles.map(tarjeta).join(''):Turnos.grupos(visibles.map(r=>({...r,turno:r.pedido.turno})),tarjeta))||`<p>${S.loading?'Cargando pedidos…':'No hay pedidos disponibles.'}</p>`}</div></div>`;
   if(r._html===html)return;r._html=html;r.innerHTML=html;$('rc-content').scrollTop=scroll;
   if(focus?.a)[...r.querySelectorAll('[data-rc]')].find(el=>el.dataset.rc===focus.a&&el.dataset.id===focus.id)?.focus({preventScroll:true});
  }
