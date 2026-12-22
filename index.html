@@ -5761,6 +5761,19 @@ async function submitEditPedido() {
 
   const editId = document.getElementById('p_editId').value;
   if (!editId) { closeModal('pedidoModal'); return; }
+  const editor=edicionSoloProductos;
+  if(editor?.guardarEnPreparacion&&editor.id===editId){
+    if(editor.guardando)return;
+    const boton=document.querySelector('#pedidoModal .edit-acciones button');
+    editor.guardando=true;if(boton)boton.disabled=true;
+    try{
+      await editor.guardarEnPreparacion(items);
+      if(editor===edicionSoloProductos)closeModal('pedidoModal');
+      toast('Pedido actualizado');reload();
+    }catch(err){alert(err.message||'No se pudo guardar el pedido.')}
+    finally{editor.guardando=false;if(boton)boton.disabled=false}
+    return;
+  }
   const destino=edicionSoloProductos?undefined:await window.DireccionesPedido?.preparar('p',cliente,direccion,retiro,state.pedidos.find(p=>p.id===editId));
   if(destino?.cancelado)return;
   direccion=document.getElementById('p_direccion').value.trim();
@@ -6514,12 +6527,12 @@ function abrirInstalar() {
 <script src="armado-pedido.js?v=acceso2112"></script>
 <script src="reparto-control.js?v=sectores2212"></script>
 <script src="reparto-mapa.js?v=canal2212"></script>
-<script src="ubicacion-cliente.js?v=sectores2212"></script>
-<script src="direcciones-pedido.js?v=211226b"></script>
+<script src="ubicacion-cliente.js?v=edicion2212"></script>
+<script src="direcciones-pedido.js?v=edicion2212"></script>
 <script src="ruta-repartidor.js?v=252"></script>
 <link rel="stylesheet" href="viajes.css?v=cola2212">
 <script src="reparto-cola.js?v=cola2212"></script>
-<script src="viajes.js?v=cola2212"></script>
+<script src="viajes.js?v=edicion2212"></script>
 <script src="reparto-vivo.js?v=canal2212"></script>
 <script src="navegacion.js?v=modulos1"></script>
 <script src="camara-entrada.js?v=245"></script>

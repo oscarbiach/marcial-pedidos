@@ -9,7 +9,17 @@
  }
  function nueva(prefix,cliente,direccion){
   const d=document.createElement('dialog');d.className='uc-dialog dp-dialog';d.setAttribute('aria-label','Otra dirección de entrega');
-  d.innerHTML=`<form><div class="uc-cab"><h2>Otra dirección</h2><button type="button" data-dp="cerrar" aria-label="Cerrar direcciones">×</button></div><div class="dp-nueva"><label>Dirección<input name="direccion" aria-label="Dirección de entrega" value="${esc(direccion)}" required maxlength="300" autocomplete="street-address"></label><label>Guardar como<input name="alias" aria-label="Nombre para guardar la dirección" placeholder="Ej.: Depósito (opcional)" maxlength="80"></label><button type="submit">Usar esta dirección</button></div></form>`;
+  d.innerHTML=`<form><div class="uc-cab"><h2>Otra dirección</h2><button type="button" data-dp="cerrar" aria-label="Cerrar direcciones">×</button></div><div class="dp-nueva"><label>Dirección<input name="direccion" aria-label="Dirección de entrega" placeholder="Calle o enlace de Google Maps" value="${esc(direccion)}" required maxlength="300" autocomplete="street-address"></label><label>Guardar como<input name="alias" aria-label="Nombre para guardar la dirección" placeholder="Ej.: Depósito (opcional)" maxlength="80"></label><button type="submit">Usar esta dirección</button></div></form>`;
+  const campo=d.querySelector('[name="direccion"]');
+  let pin=null;
+  campo.addEventListener('input',()=>{pin=null});
+  campo.addEventListener('paste',async e=>{
+    const enlace=e.clipboardData?.getData('text').trim();
+    if(!/^https?:\/\//i.test(enlace))return;
+    e.preventDefault();
+    const punto=await window.UbicacionCliente.elegir({nombre:cliente,enlace});
+    if(punto&&d.isConnected){campo.value=punto.direccion;pin={latitud:punto.latitud,longitud:punto.longitud}}
+  });
   if(!prefix){const alias=d.querySelector('[name="alias"]');alias.required=true;alias.placeholder='Ej.: Sucursal centro';d.querySelector('[type="submit"]').textContent='Guardar dirección'}
   document.body.append(d);d.showModal();const cerrar=()=>{d.close();d.remove();};
   d.addEventListener('cancel',e=>{e.preventDefault();cerrar();});d.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
@@ -18,11 +28,11 @@
    const alias=d.querySelector('[name="alias"]').value.trim();
    if(!prefix){
     const btn=d.querySelector('[type="submit"]');if(btn.disabled)return;btn.disabled=true;
-    try{const {error}=await sb.rpc('marcial_agregar_domicilio',{p_cliente:cliente,p_alias:alias,p_direccion:direccion});if(error)throw error;
+    try{const {error}=await sb.rpc(pin?'marcial_agregar_domicilio_pin':'marcial_agregar_domicilio',{p_cliente:cliente,p_alias:alias,p_direccion:direccion,...(pin?{p_latitud:pin.latitud,p_longitud:pin.longitud}:{})});if(error)throw error;
     cerrar();abrir('',cliente);window.ViajesMarcial?.invalidar()}
     catch(err){btn.disabled=false;let m=d.querySelector('p')||d.appendChild(document.createElement('p'));m.textContent=err.message||'No se pudo guardar'}return
    }
-   aplicar(prefix,cliente,direccion,{id:crypto.randomUUID(),direccion,alias:d.querySelector('[name="alias"]').value.trim()||undefined});cerrar();});
+   aplicar(prefix,cliente,direccion,{id:crypto.randomUUID(),direccion,...pin,alias:d.querySelector('[name="alias"]').value.trim()||undefined});cerrar();});
   d.querySelector('[name="direccion"]').focus();
  }
  async function abrir(prefix,nom){
@@ -94,6 +104,14 @@
  document.addEventListener('click',e=>{const btn=e.target.closest('[data-dp-cliente]');if(btn)abrir('',btn.dataset.dpCliente)});
  for(const pre of ['n','p']){
   const c=$(pre+'_cliente');if(!c)continue;
+  $(pre+'_direccion')?.addEventListener('paste',async e=>{
+   const enlace=e.clipboardData?.getData('text').trim(),cliente=c.value.trim();
+   if(!/^https?:\/\//i.test(enlace))return;
+   e.preventDefault();
+   if(!cliente)return toast('Primero elegí un cliente.');
+   const punto=await window.UbicacionCliente.elegir({nombre:cliente,enlace});
+   if(punto&&c.value.trim()===cliente)aplicar(pre,cliente,punto.direccion,{id:crypto.randomUUID(),...punto});
+  });
   c.addEventListener('input',()=>{const input=$(pre+'_direccion');if(input?.dataset.destino||input?.dataset.auto){input.value='';input.dataset.auto=''}reset(pre)});
   c.addEventListener('change',()=>{if(state.clientes?.some(x=>norm(x.n)===norm(c.value)))sugerir(pre)});
  }

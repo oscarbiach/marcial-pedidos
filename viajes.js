@@ -766,7 +766,7 @@ async function destinoPin(p){
   return data
  };
  const pedido=await uno(sb.from('pedidos').select('cliente_id,direccion_id,cliente,direccion,estado,retiro').eq('id',p.pedido).is('eliminado_en',null));
- if(pedido.estado!=='Pendiente'||pedido.retiro||pedido.direccion!==p.direccion||pedido.cliente!==p.cliente)throw Error('El pedido cambió. Revisá la dirección.');
+ if(pedido.estado!=='Pendiente'||pedido.retiro||clavePin(pedido.direccion)!==clavePin(p.direccion)||pedido.cliente!==p.cliente)throw Error('El pedido cambió. Revisá la dirección.');
  const alternativo=!!pedido.direccion_id;
  if(!allowed(alternativo?'mapa.destinos':'mapa.ubicar'))throw Error('Falta permiso para ubicar este destino.');
  let destino;
@@ -777,7 +777,7 @@ async function destinoPin(p){
   const clientes=sb.from('clientes').select('id,direccion,latitud,longitud,ubicacion_pendiente').is('eliminado_en',null);
   destino=await uno(pedido.cliente_id?clientes.eq('id',pedido.cliente_id):clientes.eq('nombre_key',clavePin(pedido.cliente)))
  }
- if(!clavePin(destino.direccion)||clavePin(destino.direccion)!==clavePin(pedido.direccion))throw Error('La dirección del pedido no coincide con la ficha. Revisala antes de ubicar.');
+ if(clavePin(destino.direccion)!==clavePin(pedido.direccion))throw Error('La dirección del pedido no coincide con la ficha. Revisala antes de ubicar.');
  const ubicado=!destino.ubicacion_pendiente&&destino.latitud!=null&&destino.longitud!=null;
  return {id:destino.id,cliente:alternativo?destino.cliente_id:destino.id,alternativo,direccion:destino.direccion,ubicado}
 }
@@ -796,13 +796,15 @@ async function ponerPin(k){
  if(!vigente())return;
  if(actual.ubicado||actual.id!==destino.id||actual.cliente!==destino.cliente||actual.alternativo!==destino.alternativo||actual.direccion!==destino.direccion)throw Error('El destino cambió. Revisá el pin.');
  const geo=[punto.latitud,punto.longitud].map(n=>Math.round(n*1e6)/1e6);
- const {error}=await sb.rpc(destino.alternativo?'cliente_destino_ubicar':'cliente_reubicar',{
+ const vacio=!destino.alternativo&&!clavePin(destino.direccion);
+ const {error}=await sb.rpc(vacio?'reparto_ubicar_sin_direccion':destino.alternativo?'cliente_destino_ubicar':'cliente_reubicar',{
   p_id:destino.id,p_latitud:geo[0],p_longitud:geo[1],
-  ...(destino.alternativo?{p_anterior:destino.direccion}:{p_direccion:destino.direccion})
+  ...(vacio?{p_pedido:k,p_direccion:punto.direccion}:destino.alternativo?{p_anterior:destino.direccion}:{p_direccion:destino.direccion})
  });
  if(error)throw error;
  if(!vigente())return;
  // Repintar en el lugar sin reiniciar la selección ni el orden en borrador.
+ if(vacio)p.direccion=punto.direccion;
  p.geo=geo;if(enFicha()){mapaActivo();borrarPin();invalidar();return}
  function borrarPin(){d.querySelectorAll('[data-a2="ponerPin"]').forEach(b=>{if(b.dataset.k===k)b.remove()})}
  if(!editando)carriles();
@@ -1457,10 +1459,12 @@ const revisarFotos=(p,t)=>allowed('reparto.ver_foto')&&fotosDe(t).length?act('ga
 async function galeria(k='',i=''){
  if(!allowed('reparto.ver_foto'))return;
  const registros=h.paradas.filter(p=>!k||p.pedido===k).flatMap(p=>p.tareas.filter(t=>!i||i===t.id).flatMap(t=>[
- ...(t.imagenes||[]).map(path=>({path,cliente:p.cliente,prod:t.producto})),
- ...(t.subfotos||[]).map(path=>({path,cliente:p.cliente,prod:t.sustituto+' · Sustituto'}))
+ ...(t.imagenes||[]).map(path=>({path,p,i:t.id,cliente:p.cliente,prod:t.producto})),
+ ...(t.subfotos||[]).map(path=>({path,p,i:t.id,cliente:p.cliente,sub:true,prod:t.sustituto+' · Sustituto'}))
  ]));
- const dlg=panel('Fotos del armado',registros.map(({path,cliente,prod},j)=>'<figure><figcaption><b>'+esc(cliente)+'</b><br>'+esc(prod)+'</figcaption><div id="vj-img'+j+'">'+small(path==='simulada'?'Foto simulada · Sin imagen real':'Cargando foto…')+'</div></figure>').join('')||small('Todavía no hay fotos.'));
+ const dlg=panel('Fotos del armado',registros.map(({path,cliente,prod,p,i,sub},j)=>'<figure><figcaption><b>'+esc(cliente)+'</b><br>'+esc(prod)+'</figcaption><div id="vj-img'+j+'">'+small(path==='simulada'?'Foto simulada · Sin imagen real':'Cargando foto…')+'</div>'+
+ (equipo()==='pc'&&!h.prueba&&h.estado==='Preparando'&&allowed('reparto.quitar_foto')&&!p.remito&&!p.lineas&&!Object.keys(p.cargas||{}).length&&!Object.keys(p.controles||{}).length?
+ '<button type="button" class="accion pale" style="color:#b42318" data-a2="quitarFoto" data-path="'+esc(path)+'" data-k="'+esc(p.pedido)+'" data-i="'+esc(i)+'" data-sub="'+(sub?'1':'0')+'">Eliminar foto</button>':'')+'</figure>').join('')||small('Todavía no hay fotos.'));
  const locales=new Map((cola?.pendientes()||[]).filter(r=>r.x.archivo).map(r=>[r.x.archivo,r.id]));
  for(const [j,f] of registros.entries()){
   if(!locales.has(f.path))continue;
@@ -2250,7 +2254,7 @@ async function guardarLocal(x,blob){
 
 async function enviar(x){
  if(local(x))return guardarLocal(x);
- if(pendientesLocales&&['salir','finalizar','rendir','documentar','ordenar','incorporar','cancelar','reiniciar','revisar','reabrirProducto','corregirPaso','ajustar'].includes(x.a))throw Error('Sincronizá los cambios pendientes antes de continuar.');
+ if(pendientesLocales&&['editarProductos','quitarFoto','salir','finalizar','rendir','documentar','ordenar','incorporar','cancelar','reiniciar','revisar','reabrirProducto','corregirPaso','ajustar'].includes(x.a))throw Error('Sincronizá los cambios pendientes antes de continuar.');
  if(!navigator.onLine&&!x.archivo)return prepararSinRed(x);
  if(['crear','ordenar','incorporar'].includes(x.a)){
  if(!seleccion().some(t=>!t.extra))throw Error('Elegí al menos un pedido.');
@@ -2278,7 +2282,7 @@ async function enviar(x){
  if(x.a==='reabrirProducto'){viendoPreparado=null;enCorreccion=[x.k,x.i]}
  if(x.a==='separar')enCorreccion=null;
  if(x.a==='entrega'||x.a==='ausente')cobroPrevio=null;
- await detalle(r.v,['pesoManual','consigna','documentar','pesada','comprobante','foto','verificar','recibir','resolver','ajustar'].includes(x.a),r.detalle);
+ await detalle(r.v,['editarProductos','quitarFoto','pesoManual','consigna','documentar','pesada','comprobante','foto','verificar','recibir','resolver','ajustar'].includes(x.a),r.detalle);
  if(['crear','incorporar','corregirPaso','deshacerSalida','salir','entrega','ausente','finalizar','rendir','reabrir'].includes(x.a))actualizarEstados()
 }
 
@@ -2362,7 +2366,24 @@ async function accion(b){
   const fila=state.pedidos.find(t=>t.id===k);
   if(!fila||fila.enCola||fila.errorCola)throw Error('Actualizá el pedido antes de editarlo');
   if(p.remito||Object.keys(p.cargas||{}).length||Object.keys(p.controles||{}).length)throw Error('Volvé a preparación antes de editar productos');
-  openPedidoEdit(k,fila);return
+  const viaje=h.id, sesion=epoch;
+  const {data,error}=await sb.from('pedidos').select(PED_COLS_).eq('id',k).is('eliminado_en',null).single();
+  if(error)throw error;
+  const lineas=data.pedido_items.sort((a,b)=>a.orden-b.orden||a.id-b.id);
+  const antes=lineas.map(it=>[String(it.id),it.producto,Number(it.cantidad),it.fetear,it.sin_cuero,it.medida,it.en_unidades]);
+  const vigente=()=>sesion===epoch&&h?.id===viaje&&h.estado==='Preparando'&&state.who===user&&activeTab==='reparto';
+  if(!vigente())return;
+  openPedidoEdit(k,{...mapPedido_(data),guardarEnPreparacion:async items=>{
+   if(!vigente()||busy||!navigator.onLine)throw Error('Revisá la conexión y volvé a abrir el pedido.');
+   const cambios=items.map((it,orden)=>{
+    const original=lineas.find(o=>o.id===it.id),medida=medidaGuardar(it);
+    const igual=original?.producto===it.prod&&original.medida===medida;
+    return {id:it.id||null,producto:it.prod,cantidad:Number(it.qty),fetear:!!it.fetear,sin_cuero:!!it.sinCuero,en_unidades:igual?original.en_unidades:!!it.unidades,medida,orden}
+   });
+   busy=true;
+   try{await enviar({a:'editarProductos',k,antes,items:cambios})}
+   finally{busy=false;invalidar()}
+  }});return
  }
  if(a==='consultaControl'&&esPC())return consultaControl(i);
  if(a==='verPaso')return navegarPaso(k);
@@ -2421,6 +2442,10 @@ async function accion(b){
   return miRuta()
  }
 
+ if(a==='quitarFoto'&&equipo()==='pc'){
+ if(!p||!confirm('¿Quitar esta foto del pedido? El peso se conserva.'))return;
+ return enviar({a,k,i,archivo:b.dataset.path,sub:b.dataset.sub==='1'})
+ }
  if(a==='galeria')return galeria(k,i);
  if(a==='pagina')return ajustarPantalla(Number(i));
  if(a==='faltante'||a==='sustituto')return ajuste(p,p.tareas.find(t=>t.id===i),a==='sustituto');
