@@ -1128,3 +1128,10 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #vj .vj-dejar{min-height:50px;margin-top:10px;width:100%;color:#164d87}
 #vj.vj-ipad #vj-panel{width:min(92vw,680px);max-height:90dvh;margin:auto}
 @media(max-width:700px){#vj .vj-ipad-inicio>div:first-child{grid-template-columns:1fr}}
+
+#vj.vj-ipad .rt-board:not(.rt-edicion) #vj-orden{max-height:61%}
+#vj.vj-ipad .rt-pasos{min-height:72px;overscroll-behavior:contain}
+#vj.vj-ipad .rt-conf{gap:7px;padding:9px}
+#vj.vj-ipad .rt-conf button{min-height:44px}
+#vj.vj-ipad .rt-conf .vj-hint{margin:2px;font-size:13px}
+#vj .rt-lugar #vj-orden>.rt-sec{align-self:center;margin:10px auto 0}

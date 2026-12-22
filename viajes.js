@@ -1061,7 +1061,7 @@ function darOrden() {
  const avisoFecha=cambios.length?'<div class="vj-fechas">Entrega el '+cortaDia(fecha)+' · '+cambios.map(p=>esc(p.cliente)+' ('+(p.fecha?cortaDia(p.fecha):'sin fecha')+')').join(', ')+'</div>':'';
  const titulo=adicional?'Sumar en parada '+(ids.indexOf(adicional.pedido)+1):editando?'Guardar orden':'Confirmar ruta';
  const arriba='<div class="rt-conf"><strong>Orden de entrega</strong>'+(organizar&&ped.length>1?'<small class="vj-hint">Arrastrá el número o tocá origen y destino</small>':'')+(!ped.some(p=>p.prueba)&&esOficina()&&!adicional?rtBoton('agregarExtra','Agregar parada','plus','','rt-sec'):'')+(esOficina()&&!fijas&&ped.length>1&&ok('mapa.optimizar')?rtBoton('orden','Ordenar por tiempo','clock','','rt-sec'):'')+(!editando&&ped.length===1&&!ped[0].extra&&rutasAbiertas().length?B('elegirRuta','Sumar a ruta',ped[0].pedido,'','soft sumar-ruta'):'')+(esOficina()?rtBoton('crear',titulo+(editando?'':' · '+ped.length),'check','','rt-ok'):'')+'</div>';
- r.innerHTML=!ped.length?'<div class="rt-tip">'+rtIcon('map-pin')+(base().length?'Elegí pedidos para ver el recorrido.':'Sin pedidos para esta fecha.')+'</div>':
+ r.innerHTML=!ped.length?(esOficina()?rtBoton('agregarExtra','Agregar parada','plus','','rt-sec'):'')+'<div class="rt-tip">'+rtIcon('map-pin')+(base().length?'Elegí pedidos para ver el recorrido.':'Sin pedidos para esta fecha.')+'</div>':
  arriba+alerta+avisoFecha+(fijas?small(fijas===1?'Carga iniciada · La última parada queda fija.':'Carga iniciada · Las últimas '+fijas+' paradas quedan fijas.'):'')+(origen?small(origen):'')+(!editando?'<div class="rt-pasos">'+pasos+'</div>':'');
  const scroll=r.querySelector('.rt-pasos');if(scroll)scroll.scrollTop=top;
  if(editando)ref('revision').innerHTML=ped.map((p,j)=>{
@@ -2104,9 +2104,9 @@ async function accion(b){
  ids=ids.filter(y=>y!==k);extras=extras.filter(y=>y.pedido!==k);posicion='';darOrden();dibujarPlano(true);return
  }
  if(a==='cumplirExtra'&&cel())return enviar({a,k});
- if(a==='organizar'||a==='finOrden'){organizar=a==='organizar';return listado()}
+ if(a==='organizar'||a==='finOrden'){const previo=organizar;organizar=a==='organizar';try{return await listado()}catch(err){organizar=previo;throw err}}
  if(a==='organizarActual'){organizar=true;try{return await abrirRuta(h.id)}catch(e){organizar=false;throw e}}
- if(a==='volverIPad'){if(ids.some((id,j)=>id!==h.paradas[j]?.pedido)&&!confirm('¿Salir sin guardar el orden?'))return;organizar=false;return detalle(h.id)}
+ if(a==='volverIPad'){if((ids.length!==h.paradas.length||ids.some((id,j)=>id!==h.paradas[j]?.pedido))&&!confirm('¿Salir sin guardar el orden?'))return;organizar=false;return detalle(h.id)}
  if(a==='pesoPC'){
  const t=p.tareas.find(t=>t.id===i);
  panel('Peso real · kg','<p>'+esc(t.producto)+'</p><input id="vj-kg" inputmode="decimal" aria-label="Peso real en kg" value="'+esc(String(t.peso||''))+'">'+B('aceptarKg','Guardar peso',k,i));
@@ -2257,7 +2257,7 @@ async function accion(b){
  
  if(!modo)throw Error('Elegí Cobrar o No cobrar.');return enviar({a:'consigna',k,modo})
  }
- if(a==='ver'){organizar=false;consultaPaso='';vista='';ficha='';return detalle(k)}
+ if(a==='ver'){if(organizar&&lista.viajes.find(w=>w.id===k)?.estado==='Preparando'){cerrarPanel();return abrirRuta(k)}organizar=false;consultaPaso='';vista='';ficha='';return detalle(k)}
  if(a==='mapa'){const dia=fecha;close();window.RepartoMapa.planificar(dia);return}
  if(a==='retirar'){cerrarPanel();if(confirm('¿Retirar de reparto y conservar el pedido en el calendario?')){await RepartoVivo.quitarLibre(k);await listado()}return}
  
@@ -2266,7 +2266,7 @@ async function accion(b){
  if(a==='etapaPC'&&esPC()){
   if(k==='recorrido'&&h.estado==='Preparando'&&lista.plan){if(!editando)return abrirRuta(h.id);return}
   if(editando){
-   if((adicional||ids.some((id,j)=>id!==h.paradas[j]?.pedido))&&!confirm('¿Salir sin guardar los cambios de la ruta?'))return;
+   if((adicional||ids.length!==h.paradas.length||ids.some((id,j)=>id!==h.paradas[j]?.pedido))&&!confirm('¿Salir sin guardar los cambios de la ruta?'))return;
    salirEditor();modo='viaje'
   }
   if(ref('efectivo')){conteoGuardado=ref('efectivo').value;vistazo=h.id}

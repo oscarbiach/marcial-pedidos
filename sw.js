@@ -75,7 +75,7 @@ const SHELL = [
   './preparacion.js?v=207',
   './preparacion.css',
   './reparto-vivo.js?v=prioridad2212',
-  './reparto-mapa.js?v=mapa2112b',
+  './reparto-mapa.js?v=tablet2212',
   './ubicacion-cliente.js?v=sectores2212',
   './ubicacion-cliente.css?v=242',
   './direcciones-pedido.js?v=211226b',
