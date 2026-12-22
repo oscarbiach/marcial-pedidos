@@ -147,11 +147,11 @@
     const root=$('rm-raiz'),res=root.querySelector('.rm-resumen');
     res.innerHTML=rutas.length>1?'<select data-rm="rutaViva" aria-label="Ruta visible" style="width:100%;padding:8px">'+rutas.map((r,j)=>'<option value="'+esc(r.id)+'" '+(w===r?'selected':'')+'>'+esc(r.estado)+' · '+esc(r.fecha.split('-').reverse().slice(0,2).join('/'))+' · '+esc(r.paradas?.[0]?.cliente)+'</option>').join('')+'</select>':w?'<b>'+esc(w.estado)+' · '+ps.filter(p=>p.resultado).length+'/'+ps.length+'</b>':'Sin rutas en curso';
     const lista=root.querySelector('.rm-lista');
-    lista.innerHTML=ps.map((p,i)=>'<li><button type="button" data-rm="enfocarPin" data-id="'+i+'" style="width:100%;text-align:left;padding:10px" '+(!p.geo?'disabled':'')+'>'+esc(p.resultado==='Entregado'?'✓':p.pos)+' · '+esc(p.cliente)+(p.resultado?' · '+esc(p.resultado):'')+'</button></li>').join('');
+    lista.innerHTML=ps.map((p,i)=>'<li><button type="button" data-rm="enfocarPin" data-id="'+i+'" style="width:100%;text-align:left;padding:10px" '+(!p.geo?'disabled':'')+'>'+esc(['Entregado','Realizada'].includes(p.resultado)?'✓':p.pos)+' · '+esc(p.cliente)+(p.resultado?' · '+esc(p.resultado):'')+'</button></li>').join('');
     pines??=L.layerGroup().addTo(mapa);pines.clearLayers();
     trazo??=recorrido(mapa);
     const pts=ps.filter(p=>Array.isArray(p.geo)&&p.geo.length===2&&p.geo.every(Number.isFinite)),dep=[DEPOSITO.latitud,DEPOSITO.longitud];
-    const ok=p=>p.resultado==='Entregado';
+    const ok=p=>['Entregado','Realizada'].includes(p.resultado);
     const coords=[dep,...pts.map(p=>p.geo),dep];
     trazo(coords,pts.map(ok));
     for(const p of pts){
@@ -647,7 +647,7 @@
       if(limites!==encuadre||ajuste){limites=encuadre;ajustar()}
       for(const grupo of grupos.values()){
         const numeros=grupo.map(p=>seleccion.indexOf(p.pedido)+1).filter(Boolean).sort((a,b)=>a-b);
-        const n=numeros[0]||0, listo=grupo.every(p=>p.resultado==='Entregado'),pin=listo?pinEstado('entregado',0):pinEstado('pendiente',n);
+        const n=numeros[0]||0, listo=grupo.every(p=>['Entregado','Realizada'].includes(p.resultado)),pin=listo?pinEstado('entregado',0):pinEstado('pendiente',n);
         const title=grupo.map(p=>p.cliente).join(' · ');
         const mk=L.marker(grupo[0].geo,{title,keyboard:true,riseOnHover:true,icon:pin.icon,zIndexOffset:n?900:300}).addTo(marcas);
         anclas.push({pin:mk,ll:grupo[0].geo});
@@ -666,7 +666,7 @@
         mk.on('click',elegir);mk.on('keypress',ev=>{if(ev.originalEvent.key==='Enter')elegir()});
       }
       previos=new Map(pedidos.map(p=>[p.pedido,seleccion.indexOf(p.pedido)+'/'+p.resultado]));despejar();
-      const ids=seleccion.filter(k=>coordenadas.has(k)),listos=new Set(pedidos.filter(p=>p.resultado==='Entregado').map(p=>p.pedido));
+      const ids=seleccion.filter(k=>coordenadas.has(k)),listos=new Set(pedidos.filter(p=>['Entregado','Realizada'].includes(p.resultado)).map(p=>p.pedido));
       dibujar(ids.length?[deposito,...ids.map(k=>coordenadas.get(k)),deposito]:[],ids.map(k=>listos.has(k)));
     }
     return {actualizar:dibujarPedidos,ajustar,remove(){cerrado=true;obs.disconnect();m.remove()}};
