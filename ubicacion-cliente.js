@@ -8,7 +8,7 @@
   let activo = false;
   function separar(direccion) {
     const partes = String(direccion || '').split(',').map(x=>x.trim()).filter(Boolean);
-    const ultima = partes.at(-1) || '';
+    if(partes.length>2&&normal(partes.at(-1))==='santa fe'&&/sauce viejo|santo tom[eé]|recreo|franck|esperanza/i.test(partes.at(-2)))partes.pop();const ultima=(partes.at(-1)||'').replace(/^[a-z]?\d{4}[a-z]{0,3}\s+/i,'');
     const ciudades = ['Santa Fe','Santo Tomé','Colastiné','San José del Rincón','Sauce Viejo','Recreo','Esperanza','Franck','Arroyo Leyes'];
     const localidad = ciudades.find(x=>normal(x)===normal(ultima) || (normal(x)==='santo tome' && /santo ?tome|santoto/.test(normal(ultima))));
     return { direccion: localidad ? partes.slice(0,-1).join(', ') : String(direccion || ''), localidad: localidad || 'Santa Fe' };
@@ -73,17 +73,23 @@
     coordenadas.addEventListener('input',invalidar);
     d.addEventListener('cancel',e=>{e.preventDefault();cerrar(null);});
     d.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
-    d.addEventListener('click',e=>{
+    d.addEventListener('click',async e=>{
       const accion=e.target.closest('[data-uc]')?.dataset.uc;
       if(accion==='cancelar')cerrar(null);
       if(accion==='coordenadas'){
         const valor=d.querySelector('.uc-alternativa input').value.trim();
         let texto=valor;
-        try{texto=decodeURIComponent(valor)}catch{}
+ if(/^https:\/\/(maps\.app\.goo\.gl\/|goo\.gl\/maps\/)/i.test(valor)){
+ const gen=++busqueda;
+ mensaje.textContent='Buscando punto…';
+ try{const r=await sb.functions.invoke('reparto-enlace-maps',{body:{url:valor}});if(terminado||gen!==busqueda)return;texto=r.data?.url||valor}catch{if(terminado||gen!==busqueda)return}
+ }
+        try{texto=decodeURIComponent(texto)}catch{}
         const par=texto.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/i)
+          ||texto.match(/\/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),/i)
           ||texto.match(/(?:^|[?&](?:q|query|ll|destination)=|\/place\/)(-?\d+(?:\.\d+)?)\s*[,;]\s*\+?(-?\d+(?:\.\d+)?)(?:$|[&/?#])/i);
         if(!par||Math.abs(+par[1])>90||Math.abs(+par[2])>180){
-          mensaje.textContent='Copiá las coordenadas con clic derecho en Google Maps, por ejemplo -31.642243, -60.696985. Los enlaces cortos no indican el punto.';return;
+          mensaje.textContent='Copiá las coordenadas con clic derecho en Google Maps, por ejemplo -31.642243, -60.696985. No pudimos leer ese enlace.';return;
         }
         busqueda++;ctrl?.abort();resultados.replaceChildren();colocar(+par[1],+par[2],true);
         if(!extra&&!dir.value.trim())mensaje.textContent='Completá la dirección y volvé a marcar el punto para confirmar.';
