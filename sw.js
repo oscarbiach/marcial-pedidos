@@ -8,10 +8,10 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-marcial-pedidos-221226-v8';
+const CACHE = 'dm-marcial-pedidos-221226-v9';
 
 const SHELL = [
-  './viajes.js?v=estable2212', './viajes.css?v=tablet2212',
+  './viajes.js?v=cargalocal2212', './viajes.css?v=tablet2212',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=3143166',
   './comprobantes.css?v=3143163',
