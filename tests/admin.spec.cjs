@@ -1438,7 +1438,14 @@ for(const caso of ['ráfaga','sin red','conflicto'])test('Carga iPad · '+caso,a
   const filas=p.locator('#vj-bultos[data-tipo=cargas] .bulto');
   await expect(filas).toHaveCount(3);
   if(caso!=='ráfaga')await p.context().setOffline(true);
-  await filas.evaluateAll(els=>els.forEach(el=>el.click()));
+  const inicioMarca=performance.now();
+  const marcadas=await filas.evaluateAll(els=>{
+   const caja=els[0].parentElement;
+   els.forEach(el=>el.click());
+   return caja.querySelectorAll('.hecho[aria-pressed=true]').length
+  });
+  console.log('Tres marcas visibles en el DOM ('+caso+'), ms',Math.round(performance.now()-inicioMarca));
+  expect(marcadas).toBe(3);
   await expect(p.locator('#vj-bultos .hecho')).toHaveCount(3);
   if(caso!=='ráfaga'){
    await expect(p.locator('#vj-aviso')).toContainText('pendientes');
@@ -1454,6 +1461,68 @@ for(const caso of ['ráfaga','sin red','conflicto'])test('Carga iPad · '+caso,a
    await expect.poll(()=>envios.length).toBe(1);
    await expect(p.locator('#vj')).not.toHaveAttribute('aria-busy','true');
    expect(envios.map(x=>[x.a,x.marcas])).toEqual([['cargaParcial',{a:true,b:true,c:true}]]);
+  }
+  expect(p.errors).toEqual([]);
+ }finally{await p.close()}
+});
+
+for(const caso of ['llegada','conflicto','cobro','foto'])test('Borrador local · '+caso,async({browser})=>{
+ const s=setup({reparto:true}),base=s.request,envios=[];
+ const viaje={id:'v1',version:3,estado:'En la calle',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
+ const parada={pos:1,pedido:'p1',cliente:'Prueba',direccion:'Calle',llegada:['cobro','foto'].includes(caso)?'2026-11-20T12:00:00Z':null,
+  instruccion:'Cobrar',items:[{id:1,cantidad:1,producto:'Queso'}],bajas:{1:{n:1}},cargas:{}};
+ const detalle=()=>({...viaje,paradas:[parada]});
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.ruta':true,'reparto.llegar':true,
+   'reparto.entregar':true,'reparto.cobrar':true,'reparto.foto':true}};
+  if(q.upload){envios.push('foto');return {data:{path:q.upload}}}
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(x.a==='detalle')return {data:detalle()};
+   if(x.a==='estados')return {data:{}};
+   envios.push(x.a);
+   return {data:{v:viaje.id,detalle:detalle()}};
+  }
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Oscar',{width:390,height:844},{userAgent:'Mozilla/5.0 (iPhone)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+  await expect(p.locator('#vj-main')).toContainText('Prueba');
+  await p.context().setOffline(true);
+  if(caso==='cobro'){
+   await p.locator('#vj [data-a2=pago]').filter({hasText:'Efectivo'}).first().click({timeout:3000});
+   for(const key of ['3','5','0','accept'])await p.locator('[data-np="'+key+'"]').click({timeout:3000});
+   await p.locator('#vj [data-a2=entrega]').click();
+  }else if(caso==='foto'){
+   await p.evaluate(()=>{
+    window.subidas=0;
+    sb.auth.getSession=async()=>({data:{session:{user:{id:'test'}}}});
+    sb.storage.from=()=>({upload:async()=>{window.subidas++;return {error:null}}});
+   });
+   const png=await p.locator('#vj-titulo').screenshot();
+   await p.locator('#vj input[data-f=foto]').setInputFiles({name:'foto.png',mimeType:'image/png',buffer:png},{timeout:3000});
+  }else await p.locator('#vj [data-a2=llegue]').click();
+  const dlg=p.locator('#vj-local');
+  await expect(dlg).toBeVisible();
+  expect(envios).toEqual([]);
+  if(caso==='conflicto')viaje.version++;
+  await p.context().setOffline(false);
+  await p.waitForTimeout(450);
+  expect(envios).toEqual([]);
+  if(caso==='foto')expect(await p.evaluate(()=>window.subidas)).toBe(0);
+  if(caso==='cobro')await expect(dlg).toContainText('350');
+  p.on('dialog',dialog=>dialog.accept());
+  await dlg.getByText('Revisar y enviar').click();
+  if(caso==='conflicto'){
+   await expect(dlg).toContainText('Cambió la ruta');
+   expect(envios).toEqual([]);
+  }else{
+   await expect(dlg).toHaveCount(0);
+   await expect.poll(()=>envios.length).toBe(1);
+   expect(envios).toEqual([caso==='cobro'?'entrega':caso==='foto'?'foto':'llegue']);
+   if(caso==='foto')expect(await p.evaluate(()=>window.subidas)).toBe(1);
   }
   expect(p.errors).toEqual([]);
  }finally{await p.close()}
