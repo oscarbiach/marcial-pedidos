@@ -1135,3 +1135,20 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #vj.vj-ipad .rt-conf button{min-height:44px}
 #vj.vj-ipad .rt-conf .vj-hint{margin:2px;font-size:13px}
 #vj .rt-lugar #vj-orden>.rt-sec{align-self:center;margin:10px auto 0}
+
+/* Respuesta al toque antes de que llegue la confirmación de red. */
+#vj button[data-a2],#vj .take{touch-action:manipulation}
+#vj button[data-a2]:active,#vj .take:active{filter:brightness(.84)}
+#vj[aria-busy=true]::after,#vj[aria-busy=true] #vj-panel::after{
+ content:"";position:fixed;inset:0 0 auto;height:4px;background:#09ad85;
+ pointer-events:none;z-index:99999
+}
+#vj #vj-local{margin:auto;width:min(90vw,420px);max-height:85dvh;overflow:auto;padding:20px;
+ border:0;border-radius:16px;background:white;color:#172d37;overflow-wrap:anywhere}
+#vj #vj-local::backdrop{background:rgba(15,32,44,.56)}
+#vj #vj-local h2{font-size:20px;margin:0}
+#vj #vj-local button{display:block;width:100%;min-height:46px;margin-top:10px;border:0;
+ border-radius:10px;background:#066852;color:white;font-weight:700}
+#vj #vj-local button+button{background:#eef1f4;color:#253840}
+#vj #vj-local button:disabled{opacity:.5}
+#vj #vj-local [role=status]{font-weight:650}
