@@ -1101,3 +1101,30 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #vj .revision .vj-remito-estado{display:flex;justify-content:center;margin-block:6px}
 #vj #vj-kg{display:block;font-size:24px;text-align:center;padding:14px;margin:10px auto;width:96%;border:1px solid #bbcede;border-radius:12px}
 @media(max-width:950px){#vj .revision .vj-pesos{max-width:9rem}}
+
+#vj .vj-ipad-inicio{max-width:840px;margin:3vh auto;padding:0 16px;display:grid;gap:22px}
+#vj .vj-ipad-inicio>div:first-child{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#vj .vj-ipad-inicio .accion{min-height:108px;font-size:1.2rem;border-radius:18px;flex-direction:column}
+#vj .vj-ipad-inicio .rt-ruta{min-height:74px;border-radius:14px;padding:16px;font-size:1.04rem}
+#vj.vj-ipad [data-orden]>b{touch-action:none;pointer-events:auto;min-width:44px;height:44px;box-shadow:0 0 0 4px #d9eaff}
+#vj.vj-ipad [data-orden]{min-height:68px;gap:14px;padding:10px 12px;cursor:pointer}
+#vj .vj-origen{background:#deedff!important;outline:2px solid #2164c4;outline-offset:-2px}
+#vj .vj-hint{flex:1 0 100%;order:5;color:#476889}
+#vj .vj-previos label{border:none;padding-bottom:5px}
+#vj .vj-anticipar{border-bottom:1px solid #dde6ef;margin-bottom:4px}
+#vj .vj-anticipar summary{padding:10px 12px 14px 46px;cursor:pointer;color:#215daa;font-weight:650;min-height:44px}
+#vj .vj-anticipar ul{padding:0 14px 6px;margin:0}
+#vj .vj-anticipar li{display:grid;grid-template-columns:7em 1fr;gap:10px;padding:8px 0}
+#vj .vj-anticipar .rt-corte{color:#a6401c;font-weight:bold}
+#vj .vj-anticipar p{background:#fff4d7;border-radius:10px;padding:10px}
+#vj .vj-ipasos nav{display:flex;gap:6px;padding:6px 0 16px}
+#vj .vj-ipasos nav button{border-radius:12px;flex:1;min-height:68px;padding:8px;background:#eff5fb;color:#163952;font-size:1rem}
+#vj .vj-ipasos nav button[aria-pressed=true]{background:#155dc0;color:white}
+#vj .vj-ipasos nav small{color:inherit;display:block}
+#vj .vj-ipasos summary{min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#vj .vj-ipasos summary:after{content:'⌄';color:#285d96}
+#vj .vj-ipasos details[open] summary:after{content:'⌃'}
+#vj .vj-ipasos summary strong{flex:1}
+#vj .vj-dejar{min-height:50px;margin-top:10px;width:100%;color:#164d87}
+#vj.vj-ipad #vj-panel{width:min(92vw,680px);max-height:90dvh;margin:auto}
+@media(max-width:700px){#vj .vj-ipad-inicio>div:first-child{grid-template-columns:1fr}}

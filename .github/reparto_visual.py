@@ -282,16 +282,25 @@ async function runQA(){
  test(!!by('.vj-pesos')?.innerText.includes('3,245'),'kilos sin foto en la ficha');test(!!by('.vj-remito-estado'),'remito visible');test(true,'fin');return
  }else if(screenQA==='ipad-editor'){
  await click(action('ver'));await click(action('organizarActual'));test(!!by('.rt-revisar[data-orden]'),'orden de ruta existente');
+ const rows=()=>[...document.querySelectorAll('#vj-revision [data-orden]')];
+ const src=rows()[0].firstElementChild;const xy=el=>{const b=el.getBoundingClientRect();return {clientX:b.left+b.width/2,clientY:b.top+b.height/2}};
+ const send=(type,t)=>{let e=new Event(type,{bubbles:true,cancelable:true});Object.assign(e,{touches:[t],changedTouches:[t]});src.dispatchEvent(e)};
+ const to=xy(rows()[1]);send('touchstart',xy(src));send('touchmove',to);send('touchend',to);
+ test(rows()[0].dataset.orden==='B','arrastre inmediato desde número');
+ await delay(360);rows()[0].click();rows()[1].click();test(rows()[0].dataset.orden==='A','orden con dos toques');
+ window.UbicacionCliente={elegir:async()=>({nombre:'Buscar cajas',direccion:'Avenida',latitud:-31.65,longitud:-60.7})};
+ await click(action('agregarExtra'));test(rows().length===3&&rows()[2].innerText.includes('Buscar cajas'),'parada sin cliente');
+ await click('#vj-revision '+action('quitar'));test(rows().length===2,'quitar parada');
  await click(action('volverIPad'));test(!!by('.reunir'),'retoma preparación')
  }else if(screenQA==='ipad-libre'){
- await click(action('previos'));await click('.vj-previos input');await click(action('lote'));test(!!by('.reunir'),'preparación sin ruta');
+ await click(action('previos'));await click('.vj-anticipar summary');test(!!by('.vj-anticipar li'),'detalle antes de elegir');await click('.vj-previos input');await click(action('lote'));test(!!by('.reunir'),'preparación sin ruta');
  }else if(screenQA==='ipad-plan'){
  await click(action('organizar'));await click('.rt-pick');test(!!by(action('crear')),'orden en tablet');
  }else if(screenQA==='ipad-pasos'){
   await click(action('pasos'));await click(action('verPaso')+'[data-k="carga"]');
-  test(by('dialog .cargado').dataset.ped==='B','orden inverso en iPad');
+  test(!by('dialog [data-k=calle]')&&!by('dialog [data-k=rendicion]'),'pasos de tablet');test(by('dialog .cargado').dataset.ped==='B','orden inverso en iPad');
   test(by('dialog [aria-pressed="true"]').dataset.k==='carga','pestaña actual');
-  await click('dialog summary');test(calls.length===0,'consulta sin escritura');
+  await click('dialog summary');test(calls.length===0,'consulta sin escritura');await click('dialog '+action('cerrar'));await click(action('posponer'));test(by('.reunir .destino').innerText===B.cliente,'continuar con otro cliente');
  }else if(ipad){
   const tarjeta=by('.reunir');test(tarjeta&&by('.reunir .destino').innerText===A.cliente,'cliente en el resumen');
   test(document.querySelectorAll('.reunir .actual').length===2&&document.querySelectorAll('.reunir .renglon').length===4,'4 productos, 2 de frío');
@@ -421,25 +430,3 @@ if failed: raise SystemExit('Revisar '+str(failed))
 
 
 
-# Comprobar los recursos públicos de Pages por separado. Sin sesiones ni consultas a pedidos.
-import urllib.request,time,concurrent.futures
-def comprobar(path):
-  actual=(root/path).read_bytes()
-  url='https://oscarbiach.github.io/marcial-pedidos/'+(path if path!='index.html' else '')
-  if path not in ('sw.js','index.html'):url+='?v=sectores2212'
-  for attempt in range(5):
-    try:
-      req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','User-Agent':'Marcial-Pedidos-Release-Check'})
-      with urllib.request.urlopen(req,timeout=12) as response:
-        if response.status==200 and response.read()==actual:
-          print('PAGES_OK',path,flush=True)
-          return True
-    except Exception as e:
-      print('PAGES_RETRY',path,type(e).__name__,flush=True)
-    if attempt<4:time.sleep(6)
-  print('PAGES_DISTINTO',path,flush=True)
-  return False
-if 'sectores2212' in (root/'sw.js').read_text():
-  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-    if not all(list(pool.map(comprobar,["index.html","sw.js","viajes.js","viajes.css","ubicacion-cliente.js","reparto-control.js"]))):
-      raise SystemExit('Revisar versión de Pages')
