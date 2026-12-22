@@ -1434,7 +1434,7 @@ for(const caso of ['ráfaga','sin red','conflicto'])test('Carga iPad · '+caso,a
  };
  const p=await abrir(browser,s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
  try{
-  await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+  await p.evaluate(async()=>{sb.auth.getSession=async()=>({data:{session:{user:{id:'operador'}}}});await PuestosMarcial.actualizar();goTab('reparto')});
   const filas=p.locator('#vj-bultos[data-tipo=cargas] .bulto');
   await expect(filas).toHaveCount(3);
   if(caso!=='ráfaga')await p.context().setOffline(true);
@@ -1454,7 +1454,7 @@ for(const caso of ['ráfaga','sin red','conflicto'])test('Carga iPad · '+caso,a
    await p.context().setOffline(false);
   }
   if(caso==='conflicto'){
-   await expect(p.locator('#vj-aviso')).toContainText('Revisá las marcas');
+   await expect(p.locator('#vj-cola')).toContainText('Revisar');
    await expect(p.locator('#vj-bultos .hecho')).toHaveCount(1);
    expect(envios).toHaveLength(0);
   }else{
@@ -1525,6 +1525,256 @@ for(const caso of ['llegada','conflicto','cobro','foto'])test('Borrador local ·
    if(caso==='foto')expect(await p.evaluate(()=>window.subidas)).toBe(1);
   }
   expect(p.errors).toEqual([]);
+ }finally{await p.close()}
+});
+
+test('Diario de preparación · sin red, control y carga, reapertura, confirmación perdida y salida',async({browser})=>{
+ const s=setup({reparto:true}),base=s.request,envios=[],recibidos=new Map();
+ const viaje={id:'v1',version:1,estado:'Preparando',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
+ const items=['a','b'].map(id=>({id,cantidad:1,producto:'Producto '+id,medida:'un'}));
+ const parada={pos:1,pedido:'p1',cliente:'Prueba',direccion:'Calle',etapa:'listo',vigente:true,
+  remito:true,items,tareas:items.map(t=>({...t,hecho:true})),controles:{},cargas:{},bajas:{}};
+ let fallo=true;
+ const detalle=()=>({...viaje,paradas:[parada]});
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'reparto.control':true,'reparto.cargar':true}};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(x.a==='detalle')return {data:detalle()};
+   if(x.a==='estados')return {data:{}};
+   envios.push(x);
+   if(recibidos.has(x.op)){
+    if(JSON.stringify(x)!==recibidos.get(x.op))throw Error('Se alteró el reintento');
+    return {data:{v:viaje.id}};
+   }
+   if(x.version!==viaje.version)return {error:{code:'P0001',message:'El viaje cambió'}};
+   if(x.a==='controlPedido'){parada.controles={a:true,b:true};parada.lineas=items}
+   else if(x.a==='cargaParcial')parada.cargas={_parcial:x.marcas};
+   else if(x.a==='cargaPedido')parada.cargas={a:true,b:true};
+   else throw Error('Operación inesperada '+x.a);
+   recibidos.set(x.op,JSON.stringify(x));viaje.version++;
+   if(fallo){fallo=false;return {error:{message:'Failed to fetch'},status:0}}
+   return {data:{v:viaje.id}};
+  }
+  return base(q)
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
+ const abrirRuta=async(uid='operador')=>{
+  await p.evaluate(async uid=>{
+   state.who='Oscar';state.pin='ok';ultimoRefresh=Date.now();document.getElementById('whoModal').classList.remove('open');
+   sb.auth.getSession=async()=>({data:{session:{user:{id:uid}}}});
+   mostrarApp();await PuestosMarcial.actualizar();goTab('reparto')
+  },uid);
+  await expect(p.locator('#vj-cola')).toBeVisible()
+ };
+ try{
+  await abrirRuta();
+  const filas=p.locator('#vj-bultos .bulto'),paso=p.locator('#vj-paso button');
+  await expect(filas).toHaveCount(2);
+  await p.context().setOffline(true);
+  for(const tipo of ['controles','cargas']){
+   await expect(p.locator('#vj-bultos')).toHaveAttribute('data-tipo',tipo);
+   for(const fila of await filas.all())await fila.click();
+   await paso.click();
+  }
+  await expect(p.locator('#vj-cola')).toContainText('3 pendientes');
+  await expect(p.locator('#vj-main')).toContainText('Pedidos cargados');
+  await p.locator('[data-a2=salir]').click();
+  await expect(p.locator('#vj-aviso')).toContainText('Sincronizá');
+  expect(envios).toEqual([]);
+  await p.context().setOffline(false);
+  await expect.poll(()=>envios.length).toBe(1);
+  await p.reload();
+  await expect(p.locator('#whoModal')).toHaveClass(/open/);
+  await abrirRuta('otra-cuenta');
+  await expect(p.locator('#vj-cola')).toContainText('Sin pendientes');
+  expect(envios).toHaveLength(1);
+  await p.reload();
+  await expect(p.locator('#whoModal')).toHaveClass(/open/);
+  await abrirRuta();
+  await expect(p.locator('#vj-cola')).toContainText('Sin pendientes');
+  await expect(p.locator('#vj-main')).toContainText('Pedidos cargados');
+  expect(envios.map(x=>x.a)).toEqual(['controlPedido','controlPedido','cargaParcial','cargaPedido']);
+  expect(envios[1]).toEqual(envios[0]);expect(recibidos.size).toBe(3);
+  expect(parada.cargas).toEqual({a:true,b:true});expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Diario de preparación · conserva foto y peso, tolera dos pestañas y cambios de otra parada',async({browser})=>{
+ const p=await abrir(browser,setup(),'Oscar');
+ try{
+  await p.context().setOffline(true);
+  await p.evaluate(async()=>{
+   const cuenta='operador-1';
+   const tarea={id:'a',producto:'A',cantidad:3,hecho:false,imagenes:[],peso:null};
+   const v={id:'v',version:4,estado:'Preparando',paradas:[{pedido:'p',cliente:'Prueba',tareas:[tarea]},{pedido:'otro',cliente:'Otro',tareas:[]}]};
+   window.servidor=structuredClone(v);window.guardadas=[];window.fotos=0;
+   const opciones={cuenta,activo:()=>true,cambio:()=>{},refrescar:()=>{},
+    async subir(archivo,blob){
+     if(archivo!=='foto.jpg'||await blob.text()!=='imagen')throw Error('Foto dañada');
+     window.fotos++
+    },
+    async consultar(x){
+     const h=window.servidor;
+     if(x.a==='detalle')return structuredClone(h);
+     if(x.version!==h.version)throw Error('Versión incorrecta');
+     window.guardadas.push(x.a);
+     const t=h.paradas[0].tareas[0];
+     if(x.a==='pesada')t.imagenes.push(x.archivo);
+     if(x.a==='pesoManual')t.peso=x.peso;
+     if(x.a==='separar')t.hecho=true;
+     h.version++;return {v:h.id}
+    }};
+   const q=await ColaPreparacion.iniciar(opciones);
+   await q.agregar(v,{a:'pesada',k:'p',i:'a',archivo:'foto.jpg'},new Blob(['imagen']));
+   await q.agregar(q.vista(v),{a:'pesoManual',k:'p',i:'a',peso:4,anterior:null});
+   await q.agregar(q.vista(v),{a:'separar',k:'p',i:'a',cantidad:3});
+   q.cerrar();
+   window.servidor.version++;window.servidor.paradas[1].cliente='Editado en oficina';
+   window.q1=await ColaPreparacion.iniciar(opciones);
+   window.q2=await ColaPreparacion.iniciar(opciones)
+  });
+  expect(await p.evaluate(()=>{
+   const v=q1.vista(servidor);
+   return [v.paradas[0].tareas[0].hecho,v.paradas[0].tareas[0].peso,v.paradas[1].cliente,q1.pendientes().length]
+  })).toEqual([true,4,'Editado en oficina',3]);
+  await p.context().setOffline(false);
+  await p.evaluate(()=>{q1.reanudar();q2.reanudar()});
+  await expect.poll(()=>p.evaluate(()=>q1.pendientes().length+q2.pendientes().length)).toBe(0);
+  expect(await p.evaluate(()=>[guardadas,fotos,servidor.version])).toEqual([['pesada','pesoManual','separar'],1,8]);
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Diario de preparación · mismo peso compatible, peso diferente bloqueado y caja excluida',async({browser})=>{
+ const p=await abrir(browser,setup(),'Oscar');
+ try{
+  await p.context().setOffline(true);
+  const excluidas=await p.evaluate(async()=>{
+   const h={id:'v1',version:1,estado:'Preparando',paradas:['a','b'].map(pedido=>({pedido,tareas:[{id:'1',peso:null}]}))};
+   window.escrituras=[];
+   window.colaTest=await ColaPreparacion.iniciar({cuenta:'prueba',activo:()=>true,cambio:()=>{},refrescar:()=>{},
+    async consultar(x){
+     if(x.a==='detalle')return structuredClone(h);
+     escrituras.push(x);return {v:h.id}
+    }});
+   for(const k of ['a','b'])await colaTest.agregar(h,{a:'pesoManual',k,i:'1',peso:5,anterior:null});
+   h.paradas[0].tareas[0].peso=5;h.paradas[1].tareas[0].peso=8;h.version++;
+   return ['entrega','rendir','finalizar','salir','ausente','documentar','ordenar'].filter(a=>ColaPreparacion.tipos.has(a))
+  });
+  expect(excluidas).toEqual([]);
+  await p.context().setOffline(false);
+  await p.evaluate(()=>colaTest.reanudar());
+  await expect.poll(()=>p.evaluate(()=>colaTest.pendientes().filter(q=>q.conflicto).length)).toBe(1);
+  expect(await p.evaluate(()=>[escrituras.length,colaTest.pendientes().map(q=>q.x.k)])).toEqual([0,['b']])
+ }finally{await p.close()}
+});
+
+test('Diario de preparación · armado de dos productos, foto sin red, aviso en vivo y sincronización',async({browser})=>{
+ const s=setup({reparto:true}),base=s.request,envios=[];
+ const viaje={id:'vv',version:1,estado:'Preparando',nombre:'Ruta local',fecha:'2026-11-20',total:1,terminadas:0};
+ const items=['a','b'].map(id=>({id,cantidad:1,producto:'Producto '+id,medida:'un'}));
+ const parada={pedido:'pp',pos:1,cliente:'Local original',direccion:'Calle',vigente:true,etapa:'preparando',
+  remito:false,items,tareas:items.map(t=>({...t,zona:'Secos',hecho:false,imagenes:[]})),controles:{},cargas:{},bajas:{}};
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'reparto.separar':true,'reparto.foto':true,'reparto.listo':true,'reparto.ver_foto':true}};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(x.a==='detalle')return {data:{...viaje,separados:[],paradas:[parada]}};
+   if(x.a==='estados')return {data:{}};
+   envios.push(x.a);
+   const tarea=parada.tareas.find(t=>t.id===x.i);
+   if(x.a==='pesada')tarea.imagenes.push(x.archivo);
+   if(x.a==='separar')tarea.hecho=true;
+   if(parada.tareas.every(t=>t.hecho))parada.etapa='listo';
+   viaje.version++;return {data:{v:x.v}}
+  }
+  return base(q)
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{
+   sb.auth.getSession=async()=>({data:{session:{user:{id:'operador'}}}});
+   window.subidas=[];sb.storage.from=()=>({upload:async(path,blob)=>{subidas.push([path,blob.size]);return {error:null}}});
+   RepartoVivo.detener();
+   const original=sb.channel;
+   sb.channel=n=>n.startsWith('reparto-vivo-')?{on(tipo,f,cb){
+    if(f.table==='reparto_pulso')window.pulso=cb;
+    if(tipo==='system')window.sistema=cb;
+    return this
+   },subscribe(cb){cb('SUBSCRIBED');return this}}:original(n);
+   await PuestosMarcial.actualizar();goTab('reparto');RepartoVivo.montar();
+   sistema({extension:'postgres_changes',status:'ok'})
+  });
+  const main=p.locator('#vj-main');
+  await expect(main).toContainText('Local original');
+  parada.cliente='Cambio en oficina';viaje.version++;
+  await p.evaluate(()=>pulso({eventType:'UPDATE'}));
+  await expect(main).toContainText('Cambio en oficina',{timeout:3400});
+  const png=await p.locator('#vj-titulo').screenshot();
+  await p.context().setOffline(true);
+  for(const t of items){
+   const iniciar=main.locator('[data-a2=iniciarPedido]');
+   if(await iniciar.isVisible())await iniciar.click();
+   const foto=main.locator('input[data-f=pesada]').first();
+   await foto.setInputFiles({name:'foto.png',mimeType:'image/png',buffer:png},{timeout:3500});
+   await main.locator('[data-a2=separar]').click({timeout:3500});
+   await expect(p.locator('#vj')).not.toHaveAttribute('aria-busy','true')
+  }
+  await expect(main).toContainText('Esperando remitos');
+  await expect(p.locator('#vj-cola')).toContainText('4 pendientes');
+  await p.locator('#vj-herr [data-a2=galeria]').click({timeout:3000});
+  await expect(p.locator('#vj-panel img')).toHaveCount(2);
+  await p.locator('#vj-panel [data-a2=cerrar]').click();
+  expect(envios).toEqual([]);
+  await p.context().setOffline(false);
+  await expect(p.locator('#vj-cola')).toContainText('Sin pendientes');
+  expect(envios).toEqual(['pesada','separar','pesada','separar']);
+  const fotos=await p.evaluate(()=>subidas);
+  expect(fotos).toHaveLength(2);
+  expect(fotos.map(t=>t[0])).toEqual(parada.tareas.map(t=>t.imagenes[0]));
+  expect(fotos.every(t=>t[1]>0)).toBe(true);
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Diario de preparación · almacenamiento lleno, permiso denegado y cambios de oficina sin ruta',async({browser})=>{
+ const p=await abrir(browser,setup(),'Oscar');
+ try{
+  await p.context().setOffline(true);
+  const inicial=await p.evaluate(async()=>{
+   const h={id:'sin-ruta',estado:'Preparando',version:0,paradas:['a','b','c'].map(pedido=>({pedido,sello:'abc',tareas:[{id:'1',peso:null}]}))};
+   window.enviadas=[];
+   window.localTest=await ColaPreparacion.iniciar({cuenta:'operador',activo:()=>true,cambio:()=>{},refrescar:()=>{},
+    async consultar(x){
+     if(x.a==='detalle'){
+      if(x.v!==null||x.previo!=='si'||x.ids.length!==1)throw Error('Consulta inválida');
+      return structuredClone(h)
+     }
+     enviadas.push(x);
+     if(x.k==='a')throw Object.assign(Error('Sin permiso'),{code:'42501'});
+     return {v:'sin-ruta'}
+    }});
+   const peso=k=>({a:'pesoManual',k,i:'1',peso:4,anterior:null});
+   await localTest.agregar(h,peso('a'));
+   const put=IDBObjectStore.prototype.put;
+   let mensaje;
+   try{
+    IDBObjectStore.prototype.put=function(){throw new DOMException('Sin espacio','QuotaExceededError')};
+    await localTest.agregar(h,peso('b'))
+   }catch(e){mensaje=e.message}finally{IDBObjectStore.prototype.put=put}
+   const conservadas=localTest.pendientes().map(r=>r.x.k);
+   await localTest.agregar(h,peso('c'));
+   return [mensaje,conservadas]
+  });
+  expect(inicial[0]).toContain('No se guardó');expect(inicial[1]).toEqual(['a']);
+  await p.context().setOffline(false);
+  await p.evaluate(()=>localTest.reanudar());
+  await expect.poll(()=>p.evaluate(()=>localTest.pendientes().map(r=>r.conflicto))).toEqual(['Sin permiso']);
+  expect(await p.evaluate(()=>enviadas.map(r=>[r.v,r.previo,r.sello,r.k]))).toEqual([[null,'si','abc','a'],[null,'si','abc','c']]);
+  expect(p.errors).toEqual([])
  }finally{await p.close()}
 });
 

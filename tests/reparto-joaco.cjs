@@ -65,7 +65,14 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{randomUUID}=re
  // The control payload must be the complete current list, including dry goods.
  await db.exec("update pedidos set remito_hecho=true;insert into pedido_items(id,pedido_id,producto,cantidad) values(7,'B','Pan clásico',1),(8,'C','Pan clásico',1),(9,'D','Pan clásico',1);insert into prep_items(item_id,separado) values(7,true),(8,true),(9,true)");
  await fail(act('controlPedido',{k:'A',items:(await ficha()).items.filter(x=>x.id!=='4')}),/Cambió el pedido/);
- await act('controlPedido',{k:'A',items:(await ficha()).items});check(Object.keys((await ficha()).controles).sort(),['1','2','3','4','5','6']);
+ // Replay the exact durable request after losing its first response.
+ const control={k:'A',items:(await ficha()).items,op:randomUUID(),detalle:'no'},antesControl=await version();
+ await act('controlPedido',control,antesControl);
+ await act('controlPedido',control,antesControl);
+ check(await version(),antesControl+1);
+ check(await one("select count(*)::int from reparto_v2.evento where id=$1",[control.op]),1);
+ await fail(act('controlPedido',{...control,items:[]},antesControl),/viaje cambió/i);
+ check(Object.keys((await ficha()).controles).sort(),['1','2','3','4','5','6']);
  await db.exec("update reparto_v2.viaje set estado='En la calle',salida=now();update reparto_v2.parada set resultado='Entregado' where pedido='A';update reparto_v2.parada set llegada=now() where pedido='B'");
  const ids=()=>one("select array_agg(pedido order by pos) from reparto_v2.parada");
  await fail(act('ordenarCalle',{ids:['A','B','D','C']}),/Confirmá/);

@@ -1152,3 +1152,6 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #vj #vj-local button+button{background:#eef1f4;color:#253840}
 #vj #vj-local button:disabled{opacity:.5}
 #vj #vj-local [role=status]{font-weight:650}
+
+#vj #vj-cola:not([hidden]){display:block;margin:2px auto;padding:4px 12px;min-height:26px;border:0;border-radius:12px;background:#e4f5ed;color:#10593d;font-size:13px;font-weight:650;cursor:pointer}
+#vj #vj-cola.espera-local:not([hidden]){background:#fff2cc;color:#784301}
