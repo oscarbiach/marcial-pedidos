@@ -1412,6 +1412,45 @@ for(const dispositivo of ['PC','iPad'])test('Sincronización de viajes · '+disp
  }finally{await p.close();}
 });
 
+test('Reparto libera una lectura colgada y espera la confirmación de la escritura',async({browser})=>{
+ const s=setup(),base=s.request;
+ s.request=q=>q.name==='marcial_mi_puesto'?{data:{'menu.reparto':true}}:
+  q.name==='marcial_viajes'?{data:{hoy:'2026-11-20',viajes:[],libres:[],plan:true,oficina:true}}:
+  q.name==='reparto_gestion_paradas'?{data:[]}:base(q);
+ const p=await abrir(browser,s,'Oscar');
+ try{
+  await p.evaluate(async()=>{
+   await PuestosMarcial.actualizar();
+   const rpc=sb.rpc;
+   window.abortadas=window.escrituras=window.lecturas=0;
+   sb.rpc=(n,args)=>{
+    if(n==='marcial_viajes'){
+     if(args.x.a==='lista'&&++window.lecturas===1)return {abortSignal(signal){
+      signal.onabort=()=>window.abortadas++;
+      return new Promise(()=>{});
+     }};
+     if(args.x.a==='entrega'){
+      window.escrituras++;
+      return new Promise(resolve=>window.confirmar=resolve);
+     }
+    }
+    return rpc(n,args);
+   };
+   goTab('reparto');
+  });
+  await expect(p.locator('#vj')).toHaveAttribute('aria-busy','true');
+  await p.evaluate(()=>{window.escritura=document.querySelector('#vj').consultar('marcial_viajes',{x:{a:'entrega'}})});
+  await p.clock.runFor(10100);
+  await expect(p.locator('#vj')).not.toHaveAttribute('aria-busy','true');
+  await expect(p.locator('#vj-turnos')).toBeVisible();
+  expect(await p.evaluate(async()=>{
+   window.confirmar({data:'ok'});
+   return [window.abortadas,window.escrituras,(await window.escritura).data];
+  })).toEqual([1,1,'ok']);
+  expect(p.errors).toEqual([]);
+ }finally{await p.close()}
+});
+
 test('Reparto distingue red lenta y servicio lento sin repetir escrituras',async({browser})=>{
  const s=setup(),base=s.request;
  s.request=q=>q.name==='marcial_mi_puesto'?{data:{'menu.reparto':true}}:
