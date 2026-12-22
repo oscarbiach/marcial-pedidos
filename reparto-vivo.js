@@ -168,7 +168,9 @@
     const leer=campos=>pedir(sb.from('pedidos').select(campos).eq('estado','Pendiente').is('eliminado_en',null).or('retiro.eq.false,retiro.is.null').order('id').range(desde,desde+499));
     if(!S.lecturaSimple){
       const r=await leer(camposCola);
-      if(!r.error||generation!==S.generation||!navigator.onLine||r.error.code==='REPARTO_TIMEOUT')return r;
+      // Solo dividir la consulta cuando falta la relación en el esquema.
+      // Ante saturación, dividirla genera más lecturas y deja el modo lento activo.
+      if(generation!==S.generation || !navigator.onLine || !['PGRST200','PGRST201'].includes(r.error?.code))return r;
     }
     const r=await leer('id');if(r.error||generation!==S.generation)return r;
     const ids=r.data.map(t=>t.id),filas=new Map();
