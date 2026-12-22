@@ -1,5 +1,4 @@
-/* Buscar una dirección y confirmar su punto antes de guardar. Georef Argentina.
-   Solo consulta al tocar Buscar; nunca mientras se escribe. */
+/* Dirección manual, enlace de Maps o coordenadas confirmadas por el usuario. */
 (function () {
   'use strict';
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -20,9 +19,9 @@
     const inicio = separar(opciones.direccion), previo = document.activeElement;
     const d = document.createElement('dialog'); d.className='uc-dialog';
     d.setAttribute('aria-label','Confirmar dirección y ubicación');
-    d.innerHTML=`<div class="uc-cab"><div><h2>${esc(opciones.nombre || 'Ubicación del cliente')}</h2><p>${extra?'Solo para este recorrido. Podés agregarla sin pin y ubicarla después.':'Buscá la dirección y revisá el pin antes de confirmar.'}</p></div><button type="button" data-uc="cancelar" aria-label="Cerrar ubicación">×</button></div>
+    d.innerHTML=`<div class="uc-cab"><div><h2>${esc(opciones.nombre || 'Ubicación del cliente')}</h2><p>${extra?'Solo para este recorrido. Podés agregarla sin pin y ubicarla después.':'Pegá un enlace de Google Maps o buscá por dirección.'}</p></div><button type="button" data-uc="cancelar" aria-label="Cerrar ubicación">×</button></div>
       ${extra?`<label class="uc-tarea">¿Qué hay que hacer?<input maxlength="160" required placeholder="Ej. Buscar cajas en el depósito" value="${esc(opciones.tarea)}"></label>`:''}
-      <form class="uc-busqueda"><label>Dirección<input name="direccion" maxlength="240" autocomplete="street-address" value="${esc(inicio.direccion)}" required placeholder="Calle y número"></label>
+      <form class="uc-busqueda"><label>Dirección<input name="direccion" maxlength="240" autocomplete="street-address" value="${esc(inicio.direccion)}" placeholder="Calle y número o enlace de Maps"></label>
       <label>Localidad<input name="localidad" maxlength="70" list="uc-localidades" value="${esc(inicio.localidad)}" required autocomplete="address-level2"></label>
       <datalist id="uc-localidades">${['Santa Fe','Santo Tomé','San José del Rincón','Sauce Viejo','Recreo','Esperanza','Franck','Arroyo Leyes'].map(c=>`<option value="${c}">`).join('')}</datalist>
       <button type="submit" class="uc-buscar">Buscar en el mapa</button>
@@ -56,21 +55,50 @@
     const invalidar=()=>{busqueda++;ctrl?.abort();punto=null;confirmar.disabled=true;validarExtra();resultados.replaceChildren();if(pin){mapa.removeLayer(pin);pin=null;}mensaje.textContent='Buscá la nueva dirección o marcá el lugar en el mapa.';};
     dir.addEventListener('input',invalidar);ciudad.addEventListener('input',invalidar);
     function colocar(lat,lng,centrar=false){
-      if(!Number.isFinite(lat)||!Number.isFinite(lng)||!mapa)return;
+      if(!Number.isFinite(lat)||!Number.isFinite(lng)||terminado)return;
       punto={latitud:lat,longitud:lng};
+      if(!mapa)return;
       if(pin)pin.setLatLng([lat,lng]);
       else {
         pin=L.marker([lat,lng],{draggable:true,icon:L.divIcon({className:'uc-pin',html:'<span>●</span>',iconSize:[32,32],iconAnchor:[16,16]})}).addTo(mapa);
         pin.on('dragend',()=>{busqueda++;ctrl?.abort();const p=pin.getLatLng();colocar(p.lat,p.lng);});
       }
       if(centrar)mapa.setView([lat,lng],17);
-      confirmar.disabled=!(dir.value.trim()&&ciudad.value.trim());
+      confirmar.disabled=false;
       validarExtra();
       mensaje.textContent='¿El pin está en el lugar correcto? Ajustalo si hace falta y confirmá.';
     }
     const coordenadas=d.querySelector('.uc-alternativa input');
     coordenadas.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();d.querySelector('[data-uc="coordenadas"]').click()}});
-    coordenadas.addEventListener('input',invalidar);
+    const usarEnlace=valor=>{
+      coordenadas.value=valor;invalidar();
+      d.querySelector('[data-uc="coordenadas"]').click();
+    };
+    coordenadas.addEventListener('input',()=>{
+      invalidar();
+      if(/^https?:\/\//i.test(coordenadas.value.trim()))usarEnlace(coordenadas.value.trim());
+    });
+    dir.addEventListener('paste',e=>{
+      const valor=e.clipboardData?.getData('text').trim();
+      if(/^https?:\/\//i.test(valor)){e.preventDefault();dir.value='';usarEnlace(valor)}
+    });
+    async function completarDireccion(lat,lng){
+      const gen=busqueda, actual=ctrl=new AbortController();
+      const limite=setTimeout(()=>actual.abort(),4000);
+      mensaje.textContent='Buscando la dirección del pin…';
+      try{
+        const r=await fetch('https://photon.komoot.io/reverse?lat='+lat+'&lon='+lng+'&limit=1&radius=0.1',{signal:actual.signal,referrerPolicy:'no-referrer'});
+        const p=(await r.json()).features?.[0]?.properties;
+        if(terminado||gen!==busqueda)return;
+        if(p?.street){
+          dir.value=[p.street,p.housenumber].filter(Boolean).join(' ');
+          ciudad.value=p.city||p.town||p.village||'';
+          mensaje.textContent='Dirección aproximada. Revisá el pin antes de confirmar.';
+          return;
+        }
+      }catch{}finally{clearTimeout(limite)}
+      if(!terminado&&gen===busqueda)mensaje.textContent='Podés confirmar el pin sin escribir una dirección.';
+    }
     d.addEventListener('cancel',e=>{e.preventDefault();cerrar(null);});
     d.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
     d.addEventListener('click',async e=>{
@@ -84,28 +112,42 @@
  mensaje.textContent='Buscando punto…';
  try{const r=await sb.functions.invoke('reparto-enlace-maps',{body:{url:valor}});if(terminado||gen!==busqueda)return;texto=r.data?.url||valor}catch{if(terminado||gen!==busqueda)return}
  }
+        let nombre='';
+        try{
+          const url=new URL(texto);
+          const parte=url.pathname.match(/\/(?:place|search)\/([^/]+)/)?.[1];
+          nombre=(url.searchParams.get('destination')||url.searchParams.get('q')||url.searchParams.get('query')||decodeURIComponent((parte||'').replace(/\+/g,' '))).trim();
+          if(/^[-+\d.]+\s*[,;]|°|^place_id:|^loc:/i.test(nombre))nombre='';
+        }catch{}
         try{texto=decodeURIComponent(texto)}catch{}
+        const xy=texto.match(/!2d(-?\d+(?:\.\d+)?)!3d(-?\d+(?:\.\d+)?)/i);
         const par=texto.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/i)
-          ||texto.match(/\/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),/i)
-          ||texto.match(/(?:^|[?&](?:q|query|ll|destination)=|\/place\/)(-?\d+(?:\.\d+)?)\s*[,;]\s*\+?(-?\d+(?:\.\d+)?)(?:$|[&/?#])/i);
+          ||(xy&&[null,xy[2],xy[1]])
+          ||texto.match(/(?:^|[?&](?:q|query|ll|destination)=|\/place\/)(?:loc:)?(-?\d+(?:\.\d+)?)\s*[,;]\s*\+?(-?\d+(?:\.\d+)?)(?:$|[&/?#])/i)
+          ||(!nombre&&texto.match(/\/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,|$)/i));
+        if(nombre&&(!dir.value.trim()||!par)){
+          const info=separar(nombre);dir.value=info.direccion;
+          ciudad.value=nombre.includes(',')&&info.direccion===nombre?'':info.localidad;
+          if(!par){invalidar();if(!ciudad.value)ciudad.value='Santa Fe';form.requestSubmit();return}
+        }
         if(!par||Math.abs(+par[1])>90||Math.abs(+par[2])>180){
           mensaje.textContent='Copiá las coordenadas con clic derecho en Google Maps, por ejemplo -31.642243, -60.696985. No pudimos leer ese enlace.';return;
         }
         busqueda++;ctrl?.abort();resultados.replaceChildren();colocar(+par[1],+par[2],true);
-        if(!extra&&!dir.value.trim())mensaje.textContent='Completá la dirección y volvé a marcar el punto para confirmar.';
+        if(!dir.value.trim())completarDireccion(+par[1],+par[2]);
       }
       if(accion==='confirmar'&&extra){
         if(!tarea.value.trim())return;
         cerrar({nombre:tarea.value.trim(),direccion:dir.value.trim()?textoCompleto():'',latitud:punto?.latitud??null,longitud:punto?.longitud??null});return;
       }
-      if(accion==='confirmar'&&punto&&dir.value.trim()&&ciudad.value.trim()){
+      if(accion==='confirmar'&&punto){
         const guardar=form.elements.guardarDestino?.checked,alias=form.elements.alias?.value.trim();
         if(guardar&&!alias){mensaje.textContent='Dale un nombre a esta dirección, por ejemplo Local o Depósito.';form.elements.alias.focus();return;}
-        cerrar({direccion:textoCompleto(),...punto,...(guardar?{alias}:{})});
+        cerrar({direccion:dir.value.trim()?textoCompleto():[punto.latitud,punto.longitud].join(', '),...punto,...(guardar?{alias}:{})});
       }
     });
     form.addEventListener('submit',async e=>{
-      e.preventDefault();if(!form.reportValidity()||!mapa)return;
+      e.preventDefault();if(!dir.value.trim()||!form.reportValidity()||!mapa)return;
       if(Date.now()-ultimaConsulta<1100)return;
       const clave=normal(textoCompleto()), gen=++busqueda;ctrl?.abort();ctrl=new AbortController();const actual=ctrl;
       ultimaConsulta=Date.now();punto=null;confirmar.disabled=true;if(pin){mapa.removeLayer(pin);pin=null;}
@@ -136,7 +178,9 @@
       mapa=L.map(d.querySelector('.uc-mapa'),{zoomControl:true}).setView([-31.64,-60.70],12);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · Búsqueda: <a href="https://datosgobar.github.io/georef-ar-api/" target="_blank" rel="noopener">Georef Argentina</a>'}).addTo(mapa);
       mapa.on('click',e=>{busqueda++;ctrl?.abort();colocar(e.latlng.lat,e.latlng.lng);});
-      if(Number.isFinite(opciones.latitud)&&Number.isFinite(opciones.longitud))colocar(opciones.latitud,opciones.longitud,true);
+      if(punto)colocar(punto.latitud,punto.longitud,true);
+      else if(opciones.enlace)usarEnlace(opciones.enlace);
+      else if(!busqueda&&Number.isFinite(opciones.latitud)&&Number.isFinite(opciones.longitud))colocar(opciones.latitud,opciones.longitud,true);
       else mensaje.textContent='Escribí la dirección y la localidad para buscar.';
       requestAnimationFrame(()=>{if(!terminado)mapa.invalidateSize();});
     }catch(e){mensaje.textContent=extra?'Mapa no disponible. Podés agregar la parada sin pin.':'No se pudo abrir el mapa. Cerrá y volvé a intentar.';}
