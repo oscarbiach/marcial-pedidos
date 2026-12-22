@@ -290,11 +290,19 @@ let cacheDemo;
 function demos(){
  const who=state.who;
  if(cacheDemo?.who===who && Date.now()<cacheDemo.hasta)return cacheDemo.promesa;
- const entrada=cacheDemo={who,hasta:Infinity};
+ const entrada=cacheDemo={who,hasta:Infinity,datos:cacheDemo?.who===who?cacheDemo.datos:undefined};
  entrada.promesa=Promise.resolve(consultarAcotado('reparto_gestion_paradas',{x:{a:'clientesDemo'}}))
   .catch(error=>({error})).then(res=>{
    entrada.hasta=Date.now()+(res.error?10000:30000);
-   if(!res.error&&Array.isArray(res.data))entrada.datos=res.data;
+   if(!res.error&&Array.isArray(res.data)){
+    const visibles=filas=>(filas||[]).filter(p=>!p.viaje&&demoLibre(p));
+    const cambio=JSON.stringify(visibles(entrada.datos))!==JSON.stringify(visibles(res.data));
+    entrada.datos=res.data;
+    if(cambio&&entrada===cacheDemo&&who===state.who&&modo==='lista')invalidar()
+   }else if(res.error&&entrada.datos){
+    delete entrada.datos;
+    if(entrada===cacheDemo&&who===state.who&&modo==='lista')invalidar()
+   }
    return res;
   });
  return entrada.promesa;
@@ -415,9 +423,9 @@ async function rpc(x){
  if(board&&data.plan){
   // Conservar las muestras ya visibles sin volver a solicitarlas durante la emergencia.
   if(emergencia()&&(cacheDemo?.who!==user||!cacheDemo.datos))return data;
-  const tarea=emergencia()?null:demos(), entrada=cacheDemo;
+  if(!emergencia())demos();
+  const entrada=cacheDemo;
   if(entrada.datos)return {...data,libres:data.libres.concat(entrada.datos.filter(p=>!p.viaje&&demoLibre(p)))};
-  tarea?.then(()=>{if(e===epoch&&entrada===cacheDemo&&entrada.datos?.some(demoLibre))invalidar()});
  }
  return data
 }
@@ -447,7 +455,7 @@ const sector=['Frío','Freezer','Secos'];
 let viendoPreparado=null,enCorreccion=null;
 const base=()=>lista.libres.filter(p=>(!p.prueba||demoLibre(p))&&(!h||!!p.prueba===!!h.prueba));
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
-function close(){extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;ultimaAuto=0;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
+function close(){extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;ultimaAuto=0;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=cargaLocal=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
 let abrirCircuito='', consultaCircuito=0;
@@ -561,7 +569,7 @@ async function listado(auto=false,background=false){
  const data=await rpc({a:'lista',fecha:dia});
  if(background&&(busy||arrastre||abierto()||modo!=='lista'||lista!==antes||JSON.stringify(data)===JSON.stringify(lista)))return;
  listaAnterior=antes;lista=data;fecha=dia||lista.hoy;
- modo='lista';vista='';if(editando)salirEditor();h=null;ficha='';última='';consultaPaso='';docPaso=cambioPaso=null;
+ cargaLocal=null;modo='lista';vista='';if(editando)salirEditor();h=null;ficha='';última='';consultaPaso='';docPaso=cambioPaso=null;
  prueba=false;
  const prev=ids.length;
  if(!background){extras=[];posicion=''}
@@ -1595,7 +1603,7 @@ function preparar(ps){
 
 
 // Las marcas se confirman juntas. La versión y los productos se validan en el servidor.
-let borrador=null,cargaEnCurso=null;
+let borrador=null,cargaEnCurso=null,cargaLocal=null;
 function marcas(p,tipo){
  const clave=['vj',user,h.id,p.pedido,tipo].join('/');
  const firma=JSON.stringify([p.items,p[tipo],tipo==='bajas'?p.llegada:p.firma,...(h.correcciones?.[p.pedido]?[h.correcciones[p.pedido]]:[])]);
@@ -1656,11 +1664,28 @@ function tocarCarga(b){
  const p=h.paradas.find(q=>q.pedido===k);
  if(!p||a2!=='marcar'||!esTablet())return;
  marcar(p,i);
+ return guardarMarcas(p)
+}
+function dejarLocal(p){
+ cargaLocal={base:h,k:p.pedido,m:{...marcas(p,'cargas')}};
+ status('Marcas pendientes en esta pestaña. Mantené la ruta abierta hasta sincronizar.')
+}
+function guardarMarcas(p){
+ const k=p.pedido;
+ if(!navigator.onLine){dejarLocal(p);return}
+ cargaLocal=null;
  const actual=cargaEnCurso={p,m:marcas(p,'cargas'),cambios:1,siguiente:false};
  return run(async()=>{
   let base=h;
   try{
+   // Las marcas se ven al instante. Agrupar toques rápidos antes del primer envío.
+   await new Promise(resolve=>setTimeout(resolve,300));
    while(cargaEnCurso===actual){
+    if(!navigator.onLine){
+     if(base!==h)throw Error('Se interrumpió la conexión. Revisá las últimas marcas al volver.');
+     dejarLocal(p);
+     throw Error('Marcas pendientes en esta pestaña. Mantené la ruta abierta hasta sincronizar.')
+    }
     const loteId=actual.cambios;
     const marcasActuales=Object.fromEntries(p.items.filter(t=>actual.m[t.id]).map(t=>[t.id,true]));
     const res=await guardarOperacion({a:'cargaParcial',k,items:p.items,marcas:marcasActuales},base);
@@ -2014,6 +2039,7 @@ let cobroPrevio=null;
 async function detalle(v,keep=false,dato=null,externo=false){
  const next=dato||await rpc({a:'detalle',v});
  if(!next||next.libre&&!next.paradas.length||next.estado==='Cancelado')return listado();
+ if(cargaLocal&&cargaLocal.base.id!==v)cargaLocal=null;
  const anterior=h?.id===v?h:null,prev=anterior?.paradas.find(p=>!p.resultado)?.pedido;
  const nota=ref('nota')?.value,pago=ref('pago')?.value,efectivo=ref('efectivo')?.value,monto=ref('monto')?.value,instr=ref('instruccion')?.value;
  const orden=w=>w?.paradas.find(p=>p.pedido===ficha);
@@ -2195,6 +2221,10 @@ async function accion(b){
  }
  if(a==='marcar')return marcar(p,i);
  if(a==='continuar'){
+ if(i==='cargas'&&(cargaLocal||!navigator.onLine)){
+  invalidar();
+  throw Error('Esperá la sincronización de las marcas antes de confirmar la carga.')
+ }
  const tipo=i==='controles'?'controlPedido':i==='cargas'?'cargaPedido':'bajaPedido';
  if((tipo==='bajaPedido'?!cel():!esTablet())||ref('bultos').dataset.tipo!==i)throw Error('Revisá la etapa');
  const m=marcas(p,i);
@@ -2493,9 +2523,24 @@ async function sincronizar(){
  if(busy||arrastre||abierto())pendiente=true;
  else if(prev===h&&(modo==='viaje'||editando)){
   if(bandeja)lista=bandeja;
+  const revisarLocal=!!cargaLocal;
+  if(cargaLocal){
+   const {base,k,m}=cargaLocal;
+   const p=now?.paradas?.find(t=>t.pedido===k);
+   const visible=ref('bultos')?.dataset.tipo==='cargas'&&ref('bultos').querySelector('[data-k]')?.dataset.k===k;
+   cargaLocal=null;
+   if(visible&&esTablet()&&ok('reparto.cargar')&&p&&mismaParada(base,now,k)&&
+     JSON.stringify(marcas(p,'cargas'))===JSON.stringify(m)){
+    h=now;
+    await guardarMarcas(p);
+    return
+   }
+   limpiarMarcas()
+  }
   if(!now||now.estado==='Cancelado')await listado();
   else if(editando&&now.estado==='Preparando')actualizarEditor(now);
-  else if(JSON.stringify(now)!==JSON.stringify(prev))await detalle(prev.id,true,now,true);
+  else if(revisarLocal||JSON.stringify(now)!==JSON.stringify(prev))await detalle(prev.id,true,now,true);
+  if(revisarLocal&&sesion===epoch)status('La ruta o los permisos cambiaron. Revisá las marcas de carga. No se enviaron los cambios locales.');
   const libre=ref('libres');
   if(libre&&libre._html!==sinAsignar()){libre._html=sinAsignar();libre.innerHTML=libre._html}
   if(prev.estado!==now?.estado)actualizarEstados()

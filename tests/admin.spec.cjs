@@ -1412,6 +1412,53 @@ for(const dispositivo of ['PC','iPad'])test('Sincronización de viajes · '+disp
  }finally{await p.close();}
 });
 
+for(const caso of ['ráfaga','sin red','conflicto'])test('Carga iPad · '+caso,async({browser})=>{
+ const s=setup({reparto:true}),base=s.request,envios=[];
+ const viaje={id:'v1',version:1,estado:'Preparando',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
+ const items=['a','b','c'].map(id=>({id,cantidad:1,producto:'Producto '+id,medida:'un'}));
+ const parada={pos:1,pedido:'p1',cliente:'Prueba',direccion:'Calle',etapa:'listo',vigente:true,
+  remito:true,items,tareas:items.map(t=>({...t,hecho:true})),controles:{a:true,b:true,c:true},cargas:{},bajas:{}};
+ const detalle=()=>({...viaje,paradas:[parada]});
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'reparto.cargar':true}};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(x.a==='detalle')return {data:detalle()};
+   if(x.a==='estados')return {data:{}};
+   envios.push(x);
+   if(x.a==='cargaParcial'){parada.cargas={_parcial:x.marcas};viaje.version++}
+   return {data:{v:viaje.id,detalle:detalle()}};
+  }
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+  const filas=p.locator('#vj-bultos[data-tipo=cargas] .bulto');
+  await expect(filas).toHaveCount(3);
+  if(caso!=='ráfaga')await p.context().setOffline(true);
+  await filas.evaluateAll(els=>els.forEach(el=>el.click()));
+  await expect(p.locator('#vj-bultos .hecho')).toHaveCount(3);
+  if(caso!=='ráfaga'){
+   await expect(p.locator('#vj-aviso')).toContainText('pendientes');
+   expect(envios).toHaveLength(0);
+   if(caso==='conflicto'){viaje.version++;parada.cargas={_parcial:{b:true}}}
+   await p.context().setOffline(false);
+  }
+  if(caso==='conflicto'){
+   await expect(p.locator('#vj-aviso')).toContainText('Revisá las marcas');
+   await expect(p.locator('#vj-bultos .hecho')).toHaveCount(1);
+   expect(envios).toHaveLength(0);
+  }else{
+   await expect.poll(()=>envios.length).toBe(1);
+   await expect(p.locator('#vj')).not.toHaveAttribute('aria-busy','true');
+   expect(envios.map(x=>[x.a,x.marcas])).toEqual([['cargaParcial',{a:true,b:true,c:true}]]);
+  }
+  expect(p.errors).toEqual([]);
+ }finally{await p.close()}
+});
+
 test('Reparto libera una lectura colgada y espera la confirmación de la escritura',async({browser})=>{
  const s=setup(),base=s.request;
  s.request=q=>q.name==='marcial_mi_puesto'?{data:{'menu.reparto':true}}:
