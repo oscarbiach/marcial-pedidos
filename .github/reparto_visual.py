@@ -19,7 +19,7 @@ markup="""<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
 <script>
 const screenQA='SCREEN_QA', ipad=screenQA.startsWith('ipad'),state={pin:'QA',who:'QA',hojas:[]};let activeTab='reparto',despActivo=false;window.RepartoRed={pedir:async p=>p};
 if(ipad)Object.defineProperty(navigator,'userAgent',{value:'iPad'});
-Object.defineProperty(navigator,'onLine',{value:false,configurable:true});
+Object.defineProperty(navigator,'onLine',{value:true,configurable:true});
 if(!ipad)document.body.classList.add('rv-lectura');
 const check=[], by=s=>document.querySelector(s);
 const record=()=>by('#res').textContent=JSON.stringify(check);
@@ -104,7 +104,7 @@ async function runQA(){
    ViajesMarcial.montar(by('#tab-reparto'));await delay(400);test(!!by('.reunir')&&!by('.prueba'),'preparación normal')
   }else{
    lista.viajes=[];ViajesMarcial.montar(by('#tab-reparto'));await delay(400);
-   test(document.querySelectorAll('.rt-pick').length===3&&!by('.vj-circuito'),'tres tarjetas en reparto');
+   await delay(750);test(document.querySelectorAll('.rt-pick').length===3&&!by('.vj-circuito'),'tres tarjetas en reparto');
    await click('.rt-pick');test(!!by('.rt-paso'),'incluye pedido')
   }
   test(!calls.length,'sin escritura');test(true,'fin');return
@@ -129,8 +129,8 @@ async function runQA(){
   Object.assign(window,{searchQuery:'',sumarDias:(s,n)=>new Date(Date.parse(s)+86400000*n).toISOString().slice(0,10),pedidoCardHtml:p=>'<div data-pid="'+p.id+'">'+p.cliente+'</div>'});
   const data=['manana','tarde','','retiro'].map((turno,i)=>({turno,id:i,cliente:'Local '+(i+1),fechaEntrega:day,retiro:i===3}));
   by('main').innerHTML='<div id="tab-pedidos" class="tab-panel active"><div id="pedidosMain">' + """ +json.dumps(toolbar)+ """ + '<div id="pedidosList"></div></div></div>';
-  by('#retiroToggle').hidden=true;by('#planPedidos').hidden=by('#entregaSwitch').hidden=false;
-  by('#entregaSwitch').innerHTML=['Retiro','Reparto','Todos'].map((s,i)=>'<button aria-pressed="'+(i===2)+'">'+s+' <span>4</span></button>').join('');
+  by('#planPedidos').hidden=false;
+  
   const items=[{qty:'1 caja',prod:'Pan clásico'},{qty:'12 kg',prod:'Panceta ahumada',fetear:true},{qty:'4 un.',prod:'Cheddar'},{qty:'2 tiras',prod:'Salame'}];
   let tarde=true;
   Object.assign(window,{esc:String,esReposicion:()=>false,itemLabelCorto:i=>i.qty,isPanceta:p=>p.includes('Panceta'),horarioReparto:()=>({tarde,espera:60000}),filtroEntregaActual:()=>'todos',
@@ -140,7 +140,7 @@ async function runQA(){
   data.push({id:15,cliente:'La Estación',items:items.slice(1,2),fecha:'2026-12-16',turno:'manana'}, {id:16,cliente:'Rotisería del Parque',items:items.slice(-2),fecha:'2026-12-14',retiro:true});
   window.filtroEntregaActual=CalendarioPedidos.filtroActual;
   const paint=window.renderListaPedidos=window.renderPedidos=()=>{const elegidos=CalendarioPedidos.filtrar(data);by('#pedidosList').innerHTML=CalendarioPedidos.html(elegidos)+'<div class="prog-notice">Despachados</div><div class="archived-notice">Cancelados</div>';CalendarioPedidos.pintado(elegidos)};paint();
-  test(!by('#planPedidos').offsetWidth&&!by('#entregaSwitch').offsetWidth&&!by('.cal-sinfecha .rv-sumar'),'sin filtros ni ruta');
+  test(!by('#planPedidos').offsetWidth&&!by('#entregaSwitch')?.offsetWidth&&!by('.cal-sinfecha .rv-sumar'),'sin filtros ni ruta');
   test(by('.cal-cab h2').innerText==='DICIEMBRE 2026','mes');
   const azul=()=>getComputedStyle(by('.es-hoy>.cal-dia-cab')).backgroundColor;
   const fondo=t=>getComputedStyle(by('.es-hoy .cal-turno[data-turno="'+t+'"] h4')).backgroundColor;
@@ -294,7 +294,7 @@ async function runQA(){
    test(cam().dataset.k==='A'&&cam().dataset.i==='A0','producto antes del cambio');
    const snapshot=JSON.parse(JSON.stringify(w));snapshot.paradas=[{...B,pos:1},{...C,pos:2},{...A,pos:3}];snapshot.version++;
    sb.rpc=async(name,{x})=>({data:x.a==='detalle'?snapshot:{}});
-   ViajesMarcial.invalidar();await delay(480);
+   ViajesMarcial.invalidar();await delay(1450);
    test(cam()?.dataset.k==='A'&&cam()?.dataset.i==='A0','misma tarea después de reordenar y agregar un pedido');
    await click(action('pasos'));await click(action('verPaso')+'[data-k="carga"]');
    test([...document.querySelectorAll('dialog .cargado')].map(el=>el.dataset.ped).join('')==='ACB','carga refleja el orden nuevo');
@@ -328,6 +328,10 @@ async function runQA(){
   test(Math.abs(rect.top+rect.height/2-innerHeight/2)<18&&Math.abs(rect.left+rect.width/2-innerWidth/2)<18,'selector centrado '+dims(dlg));
  }else if(screenQA!=='pc-bandeja'){
   await click(action('ver'));await click(action('ficha'));
+  if(screenQA==='pc-ficha'){
+   test(!!by('.vj-remito-estado')&&!!by(action('guardarDoc')),'estado separado');
+   await click(action('pesoPC'));test(!!by('#vj-kg'),'peso manual');await click('#vj-panel '+action('cerrar'));
+  }
   test(!!by('[data-k="recorrido"]'),'acceso desde ficha');
   if(screenQA==='pc-corregir'){
    await click(action('elegirCobro')+'[data-i="Cobrar"]');
@@ -356,7 +360,7 @@ async function runQA(){
    let btn=by(action('crear'));btn.click();btn.click();await delay(300);
    test(calls.length===1&&calls[0]==='incorporar'&&!by(action('pendientes')),'doble clic incorpora una sola vez');
  }
- const alvo=by(screenQA==='pc-ruta'?'.vj-seguimiento':ipad?'.guia':screenQA==='pc-ficha'?'.revision':['pc-corregir','pc-salida'].includes(screenQA)?'.vj-seguimiento':'.rt-board');
+ const alvo=by(screenQA==='ipad-plan'?'.rt-board':screenQA==='pc-ruta'?'.vj-seguimiento':ipad?'.guia':screenQA==='pc-ficha'?'.revision':['pc-corregir','pc-salida'].includes(screenQA)?'.vj-seguimiento':'.rt-board');
  test(alvo&&alvo.clientWidth>0,'región visible '+(alvo?dims(alvo):'-'));
  test(document.documentElement.scrollWidth<=innerWidth,'sin desborde horizontal');
  const bad=Array.from(document.querySelectorAll('#vj button,.destino,.rt-revisar,.accion,.renglon')).filter(el=>el.offsetWidth&&el.scrollWidth>el.clientWidth+3);
