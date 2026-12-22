@@ -220,10 +220,10 @@ function aplicarControles(){
     });
     const cambia=k=>anterior[k]!==reglas[k];
     const moduloCambia=m=>cambia('menu.'+m)||Object.keys({...anterior,...reglas}).some(k=>k.startsWith(m+'.')&&cambia(k));
-    if(moduloCambia('notas'))window.GestionUI?.actualizarPermisos?.();
+    if(moduloCambia('notas')||cambia('puestos.administrar'))window.GestionUI?.actualizarPermisos?.();
     if(moduloCambia('pagos'))window.ProveedoresPagos?.actualizarPermisos?.();
     if(cambia('menu.bitacora'))window.Bitacora?.iniciar();
-    if(cambia('menu.stock'))window.StockUI?.actualizarPermisos?.();
+    if(cambia('menu.stock')||cambia('puestos.administrar'))window.StockUI?.actualizarPermisos?.();
     document.body.classList.toggle('precios-delegados',reglas[tabKey('whatsapp')]===true);
     const cambiaRemito=cambia('pedido.remito')||cambia('pedido.desmarcar_remito')||cambia('_permisos_v4');
     const cambiaPlan=['reparto.enviar','menu.reparto','mapa.guardar','_panel_v2'].some(cambia);

@@ -11,7 +11,7 @@
 // El acceso lo decide la base (stock_es_admin); acá solo se esconde la pestaña.
 (function () {
   'use strict';
-  const USUARIOS = ['Oscar', 'Joaquin'];
+  const USUARIOS = ['Oscar', 'Joaquin', 'Thiago'];
   const E = {
     ok: null,               // null = no se sabe todavía
     vista: 'recuento',      // recuento | stock | movimientos
@@ -54,7 +54,7 @@
   // ── Acceso ─────────────────────────────────────────────────────────
   async function aplicarAcceso() {
     const s = st(), who = s && s.who;
-    if (!who || !USUARIOS.includes(who) || typeof sb === 'undefined') { pintarAcceso(false); return false; }
+    if (!who || (!USUARIOS.includes(who) && window.PuestosMarcial?.accion?.('puestos.administrar') !== true) || typeof sb === 'undefined') { pintarAcceso(false); return false; }
     try {
       const { data, error } = await sb.rpc('stock_es_admin');
       pintarAcceso(!error && data === true);
@@ -1131,7 +1131,7 @@
 
   let tBuscar = null;
   window.StockUI = {
-    aplicarAcceso, actualizarPermisos:()=>pintarAcceso(E.ok), abrir, cargar: () => cargar(), render,
+    aplicarAcceso, actualizarPermisos:()=>{ if(!E.ok && window.PuestosMarcial?.accion?.('puestos.administrar')===true) aplicarAcceso(); else pintarAcceso(E.ok); }, abrir, cargar: () => cargar(), render,
     ver(v) { E.vista = v; render(); window.scrollTo(0, 0); },
     buscar(q) { E.q = q; clearTimeout(tBuscar); tBuscar = setTimeout(() => { render(); const i = raiz().querySelector('.st-buscar'); if (i) { i.focus(); i.setSelectionRange(q.length, q.length); } }, 200); },
     setMarca(m) { E.marca = m; render(); },

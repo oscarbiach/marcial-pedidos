@@ -242,5 +242,42 @@ const {readFileSync}=require('node:fs');
    }
  }
  console.log('OK',Object.keys(datos.catalogo).length,'reglas, cartera, excepciones y confirmación');
+ // Alta por trigger en INSERT y en UPDATE de raw_app_meta_data (flujo GoTrue),
+ // idempotencia y exclusión de cuentas huérfanas en marcial_panel_puestos().
+ await db.exec(`
+  alter table auth.users add column email text, add column raw_app_meta_data jsonb default '{}'::jsonb, add column banned_until timestamptz, add column deleted_at timestamptz;
+  create or replace function public.gestion_key(t text) returns text language sql immutable as $$
+   select lower(regexp_replace(trim(translate(coalesce(t,''),'ÁÉÍÓÚÜáéíóúü','AEIOUUaeiouu')),'\\s+',' ','g'));
+  $$;
+ `);
+ await db.exec(equipo.slice(equipo.indexOf('create table marcial_roles.cuentas'),equipo.indexOf('create function public.equipo_directorio')));
+ await db.exec(equipo.slice(equipo.indexOf('create function marcial_roles.alta_equipo'),equipo.indexOf('create function public.equipo_ingreso')));
+ await db.exec(migracion('20261222211332_alta_equipo_metadata'));
+ await db.exec(migracion('20261222212406_alta_equipo_idempotente'));
+ await login('Oscar');
+ const verAlta=await one('select version from marcial_roles.control where id');
+ const puestoAlta=await one("select id from marcial_roles.puesto order by nombre limit 1");
+ const actorAlta=await one("select id from auth.users where nombre='Oscar'");
+ await db.exec(`update marcial_roles.asignacion set excepciones=excepciones||'{"puestos.administrar":true,"puestos.alta_usuario":true}'::jsonb where usuario='${actorAlta}'`);
+ const uidMeta='99999999-0000-0000-0000-000000000001';
+ await db.exec(`
+  insert into auth.users(id,nombre,email,raw_app_meta_data) values('${uidMeta}','TempMeta','meta@test.invalid','{"provider":"email"}'::jsonb);
+  update auth.users set raw_app_meta_data=raw_app_meta_data||'${JSON.stringify({equipo:{nombre:'OficinaTest',autor:actorAlta,puesto:puestoAlta,version:verAlta}})}'::jsonb where id='${uidMeta}';
+ `);
+ assert.equal(await one(`select count(*)::int from marcial_roles.cuentas where usuario='${uidMeta}' and nombre='OficinaTest' and nueva and baja is null`),1);
+ assert.equal(await one(`select count(*)::int from marcial_roles.asignacion where usuario='${uidMeta}' and puesto='${puestoAlta}'`),1);
+ assert.equal(await one(`select count(*)::int from marcial_roles.historial where destino='${uidMeta}' and tipo='alta_usuario' and version=${verAlta+1}`),1);
+ assert.equal(await one('select version from marcial_roles.control where id'),verAlta+1);
+ await db.exec(`
+  update auth.users set raw_app_meta_data=raw_app_meta_data-'equipo' where id='${uidMeta}';
+  update auth.users set raw_app_meta_data=raw_app_meta_data||'${JSON.stringify({equipo:{nombre:'OficinaTest',autor:actorAlta,puesto:puestoAlta,version:verAlta+1}})}'::jsonb where id='${uidMeta}';
+ `);
+ assert.equal(await one('select version from marcial_roles.control where id'),verAlta+1);
+ const uidHuerfana='99999999-0000-0000-0000-000000000002';
+ await db.exec(`insert into auth.users(id,nombre,email) values('${uidHuerfana}','Huerfana','huerfana@test.invalid')`);
+ const panelAlta=await one('select marcial_panel_puestos()');
+ assert.equal(panelAlta.usuarios.some(u=>u.id===uidMeta),true);
+ assert.equal(panelAlta.usuarios.some(u=>u.id===uidHuerfana),false);
+ console.log('OK alta_equipo metadata, idempotencia y filtro de huérfanas');
  }finally{await db.close()}
 })().catch(e=>{console.error(e.message,e.position,e.detail);process.exitCode=1});

@@ -4,7 +4,7 @@
  const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const key=v=>String(v||'').trim().toLowerCase().replace(/[áéíóúü]/g,c=>({'á':'a','é':'e','í':'i','ó':'o','ú':'u','ü':'u'}[c])).replace(/\s+/g,' ');
  const S={who:null,epoch:0,cat:null,notes:[],aliases:{},mode:'catalogo',noteMode:'pendiente',q:'',nq:'',busy:false,catLoading:false,nLoading:false,catError:'',nError:'',channel:null};
- const admin=()=>['Oscar','Joaquin'].includes(state.who),oficina=()=>window.PuestosMarcial?.visibleTab('notas')??['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who);
+ const admin=()=>window.PuestosMarcial?.accion?.('puestos.administrar')===true||['Oscar','Joaquin'].includes(state.who),oficina=()=>window.PuestosMarcial?.visibleTab('notas')??['Oscar','Joaquin','Thiago','PASILLO'].includes(state.who);
  const notaPermite=k=>oficina()&&window.PuestosMarcial?.permite('notas.'+k)!==false;
  async function rpc(name,args={}){const r=await RepartoRed.pedir(sb.rpc(name,args));if(r.error)throw r.error;return r.data;}
  const error=e=>e.message||'No se pudo guardar. Reintentá.';
@@ -152,6 +152,7 @@
  setInterval(()=>{if(!document.hidden&&state.pin){aliases();if(oficina())loadNotes();if(window.AdminUI?.abierto('productos'))loadCat();}},45000);
  window.addEventListener('online',()=>{if(oficina())loadNotes();});
  window.GestionUI={iniciar,actualizarPermisos(){
+   document.body.classList.toggle('gestion-admin',admin());
    if(S.accesoNotas!==oficina())iniciar();
    if(!notaPermite('avisos'))closeBell();
    $('gestion-modal')?.querySelector('textarea[name="texto"]')?.closest('#gestion-modal')?.remove();

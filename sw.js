@@ -8,7 +8,7 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-marcial-pedidos-221226-v12';
+const CACHE = 'dm-marcial-pedidos-221226-v13';
 
 const SHELL = [
   './reparto-cola.js?v=cola2212', './viajes.js?v=edicion2212', './viajes.css?v=cola2212',
@@ -61,7 +61,7 @@ const SHELL = [
   './whatsapp-fotos.js',
   './whatsapp-oportunidades.js',
   './whatsapp-precios.js?v=196',
-  './stock.js?v=limpieza2112',
+  './stock.js?v=admin2212',
   './stock.css',
   './bitacora-asistencia.js?v=190',
   './bitacora.js?v=250',
@@ -88,10 +88,10 @@ const SHELL = [
   './turnos.css?v=157',
   './reparto-vivo.css?v=242',
   './reparto-red.js?v=117',
-  './gestion.js?v=250',
+  './gestion.js?v=admin2212',
   './gestion.css?v=250',
   './bonificaciones-cliente.js?v=tar271',
-  './puestos.js?v=equipo4',
+  './puestos.js?v=admin2212',
   './inicio-equipo.css?v=1','./inicio-equipo.js?v=1',
   './asistente.js?v=18145',
   './admin.js?v=tar272',
