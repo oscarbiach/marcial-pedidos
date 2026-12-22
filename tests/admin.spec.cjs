@@ -1278,8 +1278,11 @@ test('Rutas actuales · bandeja por turno y selección sin modificar pedidos',as
  const libres=['manana','tarde',null].map((turno,i)=>({pedido:'prueba'+i,cliente:'Local '+i,fecha:hoy,turno,
   direccion:'Dirección de prueba',tareas:[{cantidad:2,medida:'kg',producto:'Queso'}]}));
  const cambios=[];
+ let saturado=false,estados=0;
  s.request=q=>{
   if(q.name==='marcial_viajes'){
+   if(q.args.x.a==='estados')estados++;
+   if(saturado&&q.args.x.a==='lista')return {error:{code:'PGRST003',message:'Sin conexión disponible en el servidor'}};
    if(!['lista','estados'].includes(q.args.x.a))cambios.push(q.args.x.a);
    return {data:{hoy,plan:true,oficina:true,viajes:[],libres,puede_turno:false}};
   }
@@ -1298,6 +1301,20 @@ test('Rutas actuales · bandeja por turno y selección sin modificar pedidos',as
  await expect(primero).toContainText('Queso');
  await primero.locator('.rt-pick').click();
  await expect(primero.locator('.rt-pick')).toHaveAttribute('aria-pressed','true');
+ saturado=true;
+ await p.evaluate(()=>ViajesMarcial.invalidar());
+ await expect(p.locator('#vj-demora')).toContainText('Modo de emergencia');
+ const anteriores=estados;
+ await p.evaluate(()=>ViajesMarcial.actualizarEstados());
+ expect(estados).toBe(anteriores);
+ await expect(primero.locator('.rt-pick')).toHaveAttribute('aria-pressed','true');
+ saturado=false;
+ await expect(p.locator('#vj-demora')).toContainText('Verificando la recuperación');
+ await p.evaluate(()=>ViajesMarcial.invalidar());
+ await expect(p.locator('#vj-demora')).toBeHidden();
+ await expect(primero.locator('.rt-pick')).toHaveAttribute('aria-pressed','true');
+ await p.evaluate(()=>ViajesMarcial.actualizarEstados());
+ expect(estados).toBeGreaterThan(anteriores);
  await primero.locator('.rt-pick').click();
  await expect(primero.locator('.rt-pick')).toHaveAttribute('aria-pressed','false');
  expect(cambios).toEqual([]);
@@ -1358,12 +1375,17 @@ for(const dispositivo of ['PC','iPad'])test('Sincronización de viajes · '+disp
   fallar=true;
   await p.evaluate(()=>{for(let i=0;i<50;i++)ViajesMarcial.invalidar()});
   await expect(p.locator('#vj-aviso')).toContainText('Reconectando');
-  await expect(p.locator('#vj-demora')).toBeVisible();
+  const alerta=p.locator('#vj-demora');
+  await expect(alerta).toContainText('Modo de emergencia. La base de datos');
   expect(lecturas-inicio).toBe(1);
   fallar=false;
   await expect(p.locator('#vj-aviso')).toBeHidden();
-  await expect(p.locator('#vj-demora')).toBeHidden();
+  await expect(alerta).toContainText('Verificando la recuperación');
   expect(lecturas-inicio).toBe(2);
+  await p.evaluate(()=>ViajesMarcial.invalidar());
+  await expect(alerta).toBeHidden();
+  expect(lecturas-inicio).toBe(3);
+  await p.route('**/manifest.webmanifest?red=*',r=>r.fulfill({status:200,body:''}));
   await p.evaluate(()=>{
    const rpc=sb.rpc;
    sb.rpc=(n,args)=>args?.x?.a==='lista'?new Promise(resolve=>{
@@ -1374,9 +1396,56 @@ for(const dispositivo of ['PC','iPad'])test('Sincronización de viajes · '+disp
   await p.waitForFunction(()=>!!window.completarLista);
   await expect(p.locator('#vj-demora')).toBeHidden();
   await p.clock.fastForward(5100);
-  await expect(p.locator('#vj-demora')).toBeVisible();
+  await expect(alerta).toContainText('Posible demora del servicio');
   await p.evaluate(()=>window.completarLista());
   await expect(p.locator('#vj-demora')).toBeHidden();
+  await p.evaluate(()=>{delete window.completarLista;ViajesMarcial.invalidar()});
+  await p.waitForFunction(()=>!!window.completarLista);
+  await p.clock.runFor(8100);
+  await expect(alerta).toContainText('Modo de emergencia');
+  await p.evaluate(()=>window.completarLista());
+  await p.context().setOffline(true);
+  await expect(alerta).toContainText('Equipo sin conexión');
+  await expect(alerta).not.toContainText('base de datos');
+  await p.context().setOffline(false);
+  await p.waitForTimeout(50);
+  expect(p.errors).toEqual([]);
+ }finally{await p.close();}
+});
+
+test('Reparto distingue red lenta y servicio lento sin repetir escrituras',async({browser})=>{
+ const s=setup(),base=s.request;
+ s.request=q=>q.name==='marcial_mi_puesto'?{data:{'menu.reparto':true}}:
+  q.name==='marcial_viajes'?{data:{hoy:'2026-11-20',viajes:[],libres:[],plan:true,oficina:true}}:
+  q.name==='reparto_gestion_paradas'?{data:[]}:base(q);
+ const p=await abrir(browser,s,'Oscar');
+ try{
+  await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+  await expect(p.locator('#vj-turnos')).toBeVisible();
+  await p.waitForTimeout(600);
+  await p.evaluate(()=>{
+   const fetchReal=window.fetch,rpc=sb.rpc;
+   window.controles=0;
+   window.fetch=(url,op)=>{
+    if(!String(url).includes('manifest.webmanifest?red='))return fetchReal(url,op);
+    window.controles++;
+    return new Promise(resolve=>setTimeout(()=>resolve({ok:true}),1800));
+   };
+   window.operaciones=0;
+   sb.rpc=(nombre,args)=>{
+    if(nombre!=='operacion_simulada')return rpc(nombre,args);
+    window.operaciones++;
+    return Promise.resolve({status:0,error:{message:'Failed to fetch'}});
+   };
+  });
+  await p.evaluate(async()=>{
+   const vj=document.querySelector('#vj');
+   await vj.consultar('operacion_simulada',{});
+   await vj.consultar('operacion_simulada',{});
+  });
+  await p.clock.fastForward(1900);
+  await expect(p.locator('#vj-demora')).toContainText('Conexión del equipo inestable');
+  expect(await p.evaluate(()=>[window.operaciones,window.controles])).toEqual([2,1]);
   expect(p.errors).toEqual([]);
  }finally{await p.close();}
 });

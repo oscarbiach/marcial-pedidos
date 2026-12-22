@@ -66,7 +66,7 @@
     marcados.clear();titular='';S.generation++;
     const canal = S.canal;
     S.canal = null; S.live = false; S.loading = false; S.again = false;
-    S.tabAnterior = ''; S.intentos = 0; S.lecturaSimple = false; S.ultimaLectura = 0; S.dirty = false;
+    S.tabAnterior = ''; S.intentos = 0; S.lecturaSimple = false; S.ultimoIntento = 0; S.dirty = false;
     cancelAnimationFrame(S.encolado); S.encolado = null;
     clearInterval(S.timer); clearTimeout(S.debounce);
     clearTimeout(S.reintento); S.reintento = S.debounce = null;
@@ -83,7 +83,7 @@
   function programar() {
     if (!state.pin || document.hidden || S.debounce) return;
     if (S.loading || S.busy.size) { S.again = true; return; }
-    S.debounce = setTimeout(() => { S.debounce = null; cargar(); }, 45);
+    S.debounce = setTimeout(() => { S.debounce = null; cargar(); }, window.ViajesMarcial?.emergencia?.()?900:45);
   }
   const tabViva = () => activeTab === 'reparto' || (activeTab === 'pedidos' && (envia() || puedeEnviar()));
   function reanudar() {
@@ -157,7 +157,8 @@
     S.timer = setInterval(() => {
       if (!state.pin || document.hidden || !tabViva()) return;
       if (!S.live && !S.reintento) reconectar();
-      if (!S.loading && !S.busy.size && Date.now() - (S.ultimaLectura || 0) >= (S.live ? 15000 : 3500)) cargar();
+      const intervalo=window.ViajesMarcial?.emergencia?.() ? (S.live?45000:12000) : (S.live?15000:3500);
+      if (navigator.onLine && !S.loading && !S.busy.size && Date.now() - (S.ultimoIntento || 0) >= intervalo) cargar();
     }, 4000);
     cargar();
   }
@@ -186,6 +187,7 @@
     if (!state.pin || document.hidden) return;
     if (S.loading || S.busy.size) { S.again = true; return; }
     clearTimeout(S.debounce); S.debounce = null;
+    S.ultimoIntento = Date.now();
     S.loading = true; S.again = false;
     const generation = S.generation, revision = S.revision;
     try {
@@ -204,7 +206,7 @@
         if (!data || data.length < 500) break;
       }
       S.filas = filas;
-      S.ready = true; S.error = ''; S.ultimaLectura = Date.now();
+      S.ready = true; S.error = ''; S.ultimoIntento = Date.now();
     } catch (e) {
       if (generation !== S.generation) return;
       if (revision === S.revision) S.error = 'No se pudo sincronizar. Revisá la conexión y reintentá.';
