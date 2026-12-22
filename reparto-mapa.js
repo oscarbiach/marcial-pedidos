@@ -124,7 +124,7 @@
     if(!S.abierto)return;
     if(canalEntregas)sb.removeChannel(canalEntregas);
     canalEntregas=sb.channel('mapa-vivo-'+Date.now()).on('postgres_changes',{event:'*',schema:'public',table:'reparto_pulso'},programarVivo);
-    for(const table of ['pedidos','clientes','cliente_direcciones'])canalEntregas.on('postgres_changes',{event:'*',schema:'public',table},actualizarDatos);
+    canalEntregas.on('postgres_changes',{event:'*',schema:'public',table:'pedidos'},actualizarDatos);
     canalEntregas.subscribe();
     clearInterval(relojEntregas);relojEntregas=setInterval(()=>{if(!document.hidden){cargarVivo();actualizarDatos()}},15000);
   }
