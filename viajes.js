@@ -267,12 +267,31 @@ const num=id=>{const s=ref(id).value.trim().replace(',','.');if(!/^\d+(\.\d{1,3}
 const especiales=['liberarRuta','sacarPedido','fechaLibre','sumarDemo'];
 const demoLibre=p=>p.prueba&&p.pedido.endsWith('/circuito-211226');
 // Las muestras no deben bloquear los pedidos reales ni consultarse en cada pulso.
+// Sólo lecturas conocidas. Cortar una escritura podría ocultar una confirmación.
+async function consultarAcotado(nombre,args){
+ const a=args?.x?.a;
+ const lectura=(nombre==='marcial_viajes'&&['lista','detalle','estados'].includes(a))||
+  (nombre==='reparto_gestion_paradas'&&a==='clientesDemo');
+ const peticion=sb.rpc(nombre,args);
+ if(!lectura)return peticion;
+ const ctrl=new AbortController();
+ let reloj;
+ try{
+  const limite=new Promise(resolve=>{
+   reloj=setTimeout(()=>{
+    resolve({status:0,error:{code:'LECTURA_AGOTADA',message:'Timeout de lectura'}});
+    ctrl.abort();
+   },10000);
+  });
+  return await Promise.race([peticion.abortSignal?.(ctrl.signal)??peticion,limite]);
+ }finally{clearTimeout(reloj)}
+}
 let cacheDemo;
 function demos(){
  const who=state.who;
  if(cacheDemo?.who===who && Date.now()<cacheDemo.hasta)return cacheDemo.promesa;
  const entrada=cacheDemo={who,hasta:Infinity};
- entrada.promesa=Promise.resolve(sb.rpc('reparto_gestion_paradas',{x:{a:'clientesDemo'}}))
+ entrada.promesa=Promise.resolve(consultarAcotado('reparto_gestion_paradas',{x:{a:'clientesDemo'}}))
   .catch(error=>({error})).then(res=>{
    entrada.hasta=Date.now()+(res.error?10000:30000);
    if(!res.error&&Array.isArray(res.data))entrada.datos=res.data;
@@ -352,7 +371,7 @@ function monitorDeReparto(aviso){
   },5000);
   let respuesta;
   try{
-   respuesta=await sb.rpc(nombre,args);
+   respuesta=await consultarAcotado(nombre,args);
    return respuesta;
   }finally{
    clearTimeout(alarma);clearTimeout(critica);
@@ -428,7 +447,7 @@ const sector=['Frío','Freezer','Secos'];
 let viendoPreparado=null,enCorreccion=null;
 const base=()=>lista.libres.filter(p=>(!p.prueba||demoLibre(p))&&(!h||!!p.prueba===!!h.prueba));
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
-function close(){extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
+function close(){extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;ultimaAuto=0;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
 let abrirCircuito='', consultaCircuito=0;
@@ -2431,7 +2450,7 @@ function pedido(k){run(async()=>{
 })}
 function abrir(){if(activeTab!=='reparto')goTab('reparto');else RepartoVivo.volver()}
 
-let temporizador=null,pendiente=false,ultimo=0,fallos=0,proximo=0;
+let ultimaAuto=0,temporizador=null,pendiente=false,ultimo=0,fallos=0,proximo=0;
 function demorarLectura(){
  proximo=Date.now()+Math.min(12000,1000*2**Math.min(fallos++,4))+Math.random()*500;
 }
@@ -2440,7 +2459,7 @@ function invalidar(){
  if(activeTab==='pedidos'){if(!temporizador)temporizador=setTimeout(()=>{temporizador=null;actualizarEstados();mostrarCircuito()},100);return}
  if(!d||activeTab!=='reparto'||d.hidden||user!==state.who)return;
  pendiente=true;
- if(!temporizador&&!consultando)temporizador=setTimeout(sincronizar,Math.max(emergencia()?900:180,proximo-Date.now()))
+ if(!temporizador&&!consultando)temporizador=setTimeout(sincronizar,Math.max(emergencia()?900:180,proximo-Date.now(),ultimaAuto+(emergencia()?3000:1000)-Date.now()))
 }
 function actualizarPermisos(){
  if(!d?.isConnected||user!==state.who||!cel()||modo!=='viaje'||h?.estado!=='En la calle')return;
@@ -2465,7 +2484,7 @@ async function sincronizar(){
  if(!d||document.hidden||!navigator.onLine||!state.pin||activeTab!=='reparto'||d.hidden||user!==state.who)return;
  if(proximo>Date.now()){invalidar();return}
  if(consultando||busy||arrastre||abierto()){temporizador=setTimeout(sincronizar,360);return}
- pendiente=false;consultando=true;
+ pendiente=false;consultando=true;ultimaAuto=Date.now();
  const prev=h,sesion=epoch;
  try{
  if(prev){
@@ -2505,7 +2524,7 @@ async function actualizarEstados(){
  if(activeTab==='reparto'&&(!esPC()||emergencia()))return;
  if(consultaEstados?.who===who){consultaEstados.repetir=true;return}
  const lectura=consultaEstados={who};
- try{const {data,error}=await sb.rpc('marcial_viajes',{x:{a:'estados'}});
+ try{const {data,error}=await consultarAcotado('marcial_viajes',{x:{a:'estados'}});
  if(!error&&state.who===who&&JSON.stringify(data)!==JSON.stringify(estados)){estados=data||{};window.RepartoVivo?.repintar?.()}
  }catch{}finally{
   if(consultaEstados===lectura){
