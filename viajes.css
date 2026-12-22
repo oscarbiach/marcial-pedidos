@@ -1090,3 +1090,14 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #sectores-reparto select,#sectores-reparto input{font:inherit;padding:9px;border:1px solid #ccd9e6;border-radius:8px}
 #sectores-reparto input{width:100%;margin-top:10px}
 #sectores-reparto label[data-manual=true] select{color:#145fcc;background:#eff6ff}
+
+#vj .revision .vj-pesos{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;max-width:18rem}
+#vj .revision .vj-pesos b{flex:1 0 100%;text-align:right;font-size:.88em}
+#vj .revision .vj-pesos .accion{min-height:36px;padding:.42em .58em;font-size:.87em}
+#vj .rt-abiertos ul{display:flex;flex-direction:column}
+#vj .rt-items .rt-abiertos ul li{width:100%}
+#vj .rt-herr{flex-wrap:wrap}
+#vj .vj-previos span small{display:block}
+#vj .revision .vj-remito-estado{display:flex;justify-content:center;margin-block:6px}
+#vj #vj-kg{display:block;font-size:24px;text-align:center;padding:14px;margin:10px auto;width:96%;border:1px solid #bbcede;border-radius:12px}
+@media(max-width:950px){#vj .revision .vj-pesos{max-width:9rem}}

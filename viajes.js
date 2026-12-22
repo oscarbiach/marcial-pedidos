@@ -569,7 +569,7 @@ function sinAsignar(){
  return n?act('pendientes','Sumar pedido · '+n,'box','','','pale'):''
 }
 function botonesRuta(){
- if(h?.libre)return '';
+ if(h?.libre)return h.paradas.some(p=>p.viaje)?B('lista','Ver rutas','','','soft'):'';
  if(equipo()==='ipad'&&editando)return B('volverIPad','Preparación','','','soft');
  if(esTablet()&&h?.estado==='Preparando')return (lista.plan?act('organizarActual','Ordenar ruta','map','','','pale'):'')+act('pasos','Pasos','clipboard','','','pale');
  if(!esPC()||!h||!(lista.plan||lista.oficina))return '';
@@ -1894,11 +1894,11 @@ function botonSalida(){
 function oficina(ps){
  const p=ps.find(p=>p.pedido===ficha);
  if(p){
- const fotos=p.tareas.map(t=>'<div class="renglon '+(t.falta?'falla':t.hecho?'ok':'enproceso')+'">'+ico(t.falta?'problem':t.hecho?'check':'time',22)+'<div>'+paraRemito(t)+'</div>'+'<div class="vj-pesos">'+(t.peso?'<b>'+esc(String(t.peso).replace('.',','))+' kg</b>':'')+(lista.oficina&&allowed('reparto.revision')&&allowed('reparto.peso')&&!h.prueba&&h.estado==='Preparando'&&!p.remito&&!p.lineas&&remitido(t)>0?act('pesoPC',t.peso?'Editar peso':'Cargar kg','box',p.pedido,t.id,'pale'):'')+(!t.hecho&&!p.lineas&&!h.prueba&&h.estado==='Preparando'&&allowed('reparto.foto')?fotoBtn(p,'pesada','Adjuntar foto',t.id,'pale'):'')+revisarFotos(p,t)+'</div>'+'</div>').join('');
+ const fotos=p.tareas.map(t=>'<div class="renglon '+(t.falta?'falla':t.hecho?'ok':'enproceso')+'">'+ico(t.falta?'problem':t.hecho?'check':'time',22)+'<div>'+paraRemito(t)+'</div>'+'<div class="vj-pesos">'+(t.peso?'<b>Peso real · '+esc(String(t.peso).replace('.',','))+' kg</b>':'')+(lista.oficina&&allowed('reparto.revision')&&allowed('reparto.peso')&&!h.prueba&&h.estado==='Preparando'&&!p.remito&&!p.lineas&&remitido(t)>0?act('pesoPC',t.peso?'Editar peso':'Cargar kg','box',p.pedido,t.id,'pale'):'')+(!t.hecho&&!p.lineas&&!h.prueba&&h.estado==='Preparando'&&allowed('reparto.foto')?fotoBtn(p,'pesada','Adjuntar foto',t.id,'pale'):'')+revisarFotos(p,t)+'</div>'+'</div>').join('');
  const r=armadoCompleto(p)&&!p.remito&&h.estado==='Preparando';
  const forma=p.pagado?'No cobrar':p.instruccion==='Cobrar'?'Cobrar':p.instruccion?'No cobrar':'';
  const pago='<input type="hidden" id="vj-instruccion" value="'+forma+'"><div class="vj-row modos">'+(p.pagado?'':act('elegirCobro','Cobrar','money',p.pedido,'Cobrar','pale'))+act('elegirCobro','No cobrar','check',p.pedido,'No cobrar','pale')+'</div>';
- return '<div class="simple revision">'+B('ficha','← Clientes','','','soft')+card(title(p),alertas(p)+(h.estado==='Preparando'?botonPinRuta(p)+(esOficina()&&!h.prueba&&ok('pedido.editar')&&!p.remito&&!Object.keys(p.cargas||{}).length&&!Object.keys(p.controles||{}).length?B('productosRuta','Editar productos',p.pedido,'','soft'):''):'')+resumenSectores(p)+fotos+(!h.prueba?B('detalleRemito','Pesos y fotos',p.pedido,'','soft'):'')+(p.remito?'<div class="vj-remito-estado hecho">✓ Remito hecho</div>':'<div class="vj-remito-estado espera">Remito pendiente</div>')+(lista.oficina&&r?B('documentar','Marcar remito hecho',p.pedido):'')+(puedeDesmarcar(p)?B('desmarcarRemito','Desmarcar remito',p.pedido,'','soft vj-deshacer-remito'):'')+(lista.oficina&&!p.resultado&&['Preparando','En la calle'].includes(h.estado)?'<section class="vj-instruccion"><b>Cobro</b>'+pago+B('guardarDoc','Guardar indicación',p.pedido,'','soft')+'</section>':consigna(p))+botonRevisar(p))+'</div>'
+ return '<div class="simple revision">'+B('ficha','← Clientes','','','soft')+card(title(p),alertas(p)+(p.remito?'<div class="vj-remito-estado hecho">✓ Remito hecho</div>':'<div class="vj-remito-estado espera">Remito pendiente</div>')+(h.estado==='Preparando'?botonPinRuta(p)+(esOficina()&&!h.prueba&&ok('pedido.editar')&&!p.remito&&!Object.keys(p.cargas||{}).length&&!Object.keys(p.controles||{}).length?B('productosRuta','Editar productos',p.pedido,'','soft'):''):'')+resumenSectores(p)+fotos+(!h.prueba?B('detalleRemito','Pesos y fotos',p.pedido,'','soft'):'')+(lista.oficina&&r?B('documentar','Marcar remito hecho',p.pedido):'')+(puedeDesmarcar(p)?B('desmarcarRemito','Desmarcar remito',p.pedido,'','soft vj-deshacer-remito'):'')+(lista.oficina&&!p.resultado&&['Preparando','En la calle'].includes(h.estado)?'<section class="vj-instruccion"><b>Cobro</b>'+pago+B('guardarDoc','Guardar indicación',p.pedido,'','soft')+'</section>':consigna(p))+botonRevisar(p))+'</div>'
  }
  const ver=p=>{
  const n=p.tareas.filter(t=>t.hecho).length;
@@ -1976,7 +1976,7 @@ async function detalle(v,keep=false,dato=null,externo=false){
  const doc=editando?salirEditor():null;
  if(equipo(next)==='ipad')organizar=false;
  h=next;prueba=h.prueba;modo='viaje';if(ficha&&!h.paradas.some(p=>p.pedido===ficha))ficha='';
- if(esOficina()&&h.estado==='Preparando'&&h.fecha!==fecha){
+ if(esOficina()&&!h.libre&&h.estado==='Preparando'&&h.fecha!==fecha){
   fecha=h.fecha;fechaElegida=true;
   lista={...lista,libres:[]};invalidar()
  }
@@ -2037,13 +2037,13 @@ async function enviar(x){
  if(x.a==='reabrirProducto'){viendoPreparado=null;enCorreccion=[x.k,x.i]}
  if(x.a==='separar')enCorreccion=null;
  if(x.a==='entrega'||x.a==='ausente')cobroPrevio=null;
- await detalle(r.v,['pesada','comprobante','foto','verificar','recibir','resolver','ajustar'].includes(x.a),r.detalle);
+ await detalle(r.v,['pesoManual','consigna','documentar','pesada','comprobante','foto','verificar','recibir','resolver','ajustar'].includes(x.a),r.detalle);
  if(['crear','incorporar','corregirPaso','deshacerSalida','salir','entrega','ausente','finalizar','rendir','reabrir'].includes(x.a))actualizarEstados()
 }
 
 async function accion(b){
  const {a2:a,k,i}=b.dataset, p=h?.paradas.find(t=>t.pedido===k);let x={a,k,i}; 
- if(a==='previos')return seleccionarPrevios();
+ if(a==='previos'){lista=await rpc({a:'lista',fecha});return seleccionarPrevios()}
  if(a==='lote'){
  const elegidos=[...d.querySelectorAll('.vj-previos input:checked')].map(el=>el.value);
  if(!elegidos.length||elegidos.length>100)throw Error('Elegí entre 1 y 100 pedidos.');
@@ -2051,7 +2051,7 @@ async function accion(b){
  }
  if(a==='organizar'||a==='finOrden'){organizar=a==='organizar';return listado()}
  if(a==='organizarActual'){organizar=true;try{return await abrirRuta(h.id)}catch(e){organizar=false;throw e}}
- if(a==='volverIPad'){organizar=false;return detalle(h.id)}
+ if(a==='volverIPad'){if(ids.some((id,j)=>id!==h.paradas[j]?.pedido)&&!confirm('¿Salir sin guardar el orden?'))return;organizar=false;return detalle(h.id)}
  if(a==='pesoPC'){
  const t=p.tareas.find(t=>t.id===i);
  panel('Peso real · kg','<p>'+esc(t.producto)+'</p><input id="vj-kg" inputmode="decimal" aria-label="Peso real en kg" value="'+esc(String(t.peso||''))+'">'+B('aceptarKg','Guardar peso',k,i));
@@ -2404,7 +2404,7 @@ async function sincronizar(){
  try{
  if(prev){
  const [now,bandeja]=await Promise.all([rpc({a:'detalle',v:prev.id}),
-  esOficina()&&prev.estado==='Preparando'&&(!emergencia()||editando)?rpc({a:'lista',fecha:prev.fecha}):null]);
+  esOficina()&&!prev.libre&&prev.estado==='Preparando'&&(!emergencia()||editando)?rpc({a:'lista',fecha:prev.fecha}):null]);
  if(busy||arrastre||abierto())pendiente=true;
  else if(prev===h&&(modo==='viaje'||editando)){
   if(bandeja)lista=bandeja;
