@@ -1358,10 +1358,25 @@ for(const dispositivo of ['PC','iPad'])test('Sincronización de viajes · '+disp
   fallar=true;
   await p.evaluate(()=>{for(let i=0;i<50;i++)ViajesMarcial.invalidar()});
   await expect(p.locator('#vj-aviso')).toContainText('Reconectando');
+  await expect(p.locator('#vj-demora')).toBeVisible();
   expect(lecturas-inicio).toBe(1);
   fallar=false;
   await expect(p.locator('#vj-aviso')).toBeHidden();
+  await expect(p.locator('#vj-demora')).toBeHidden();
   expect(lecturas-inicio).toBe(2);
+  await p.evaluate(()=>{
+   const rpc=sb.rpc;
+   sb.rpc=(n,args)=>args?.x?.a==='lista'?new Promise(resolve=>{
+    window.completarLista=()=>resolve(rpc(n,args));
+   }):rpc(n,args);
+   ViajesMarcial.invalidar();
+  });
+  await p.waitForFunction(()=>!!window.completarLista);
+  await expect(p.locator('#vj-demora')).toBeHidden();
+  await p.clock.fastForward(5100);
+  await expect(p.locator('#vj-demora')).toBeVisible();
+  await p.evaluate(()=>window.completarLista());
+  await expect(p.locator('#vj-demora')).toBeHidden();
   expect(p.errors).toEqual([]);
  }finally{await p.close();}
 });

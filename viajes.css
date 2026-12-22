@@ -1054,3 +1054,9 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #pedidosMain .cal-muestra:hover{border-color:#2467bc}
 #rm-raiz .rm-lista [data-rm=enfocarPin]{background:transparent;border:0;border-bottom:1px solid #e1e8ef;border-radius:0}
 #rm-raiz .rm-lista [data-rm=enfocarPin]:hover{background:#edf5ff}
+
+#vj #vj-demora:not([hidden]){
+ position:sticky;top:0;z-index:12;flex:none;pointer-events:none;
+ background:#fff3cc;color:#633d08;border-bottom:2px solid #cc870d;
+ padding:8px 12px;font:600 14px/1.35 system-ui;text-align:center;
+}
