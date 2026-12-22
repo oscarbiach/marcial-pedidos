@@ -1297,8 +1297,7 @@ test('Rutas actuales · bandeja por turno y selección sin modificar pedidos',as
   await expect(board.getByRole('region',{name:'Turno '+turno})).toContainText('Local '+i);
  }
  const primero=board.locator('[data-libre="prueba0"]');
- await primero.locator('summary').click();
- await expect(primero).toContainText('Queso');
+ await expect(primero.getByText('Queso',{exact:true})).toBeVisible();
  await primero.locator('.rt-pick').click();
  await expect(primero.locator('.rt-pick')).toHaveAttribute('aria-pressed','true');
  saturado=true;
@@ -1446,6 +1445,37 @@ test('Reparto distingue red lenta y servicio lento sin repetir escrituras',async
   await p.clock.fastForward(1900);
   await expect(p.locator('#vj-demora')).toContainText('Conexión del equipo inestable');
   expect(await p.evaluate(()=>[window.operaciones,window.controles])).toEqual([2,1]);
+  expect(p.errors).toEqual([]);
+ }finally{await p.close();}
+});
+
+test('Canal de Reparto exige confirmación de PostgreSQL y recupera la conexión',async({browser})=>{
+ const s=setup({reparto:true});
+ const p=await abrir(browser,s,'Oscar');
+ try{
+  const tablas=await p.evaluate(()=>{
+   RepartoVivo.detener();
+   const canal=sb.channel;
+   window.tablas=[];
+   sb.channel=nombre=>{
+    if(!nombre.startsWith('reparto-vivo-'))return canal(nombre);
+    return {on(tipo,filtro,cb){
+      if(tipo==='system')window.respuestaCanal=cb;
+      if(tipo==='postgres_changes')tablas.push(filtro.table);
+      return this;
+     },subscribe(cb){cb('SUBSCRIBED');return this}};
+   };
+   goTab('reparto');RepartoVivo.montar();
+   return tablas;
+  });
+  expect(tablas.sort()).toEqual(['pedido_items','pedidos','prep_cola','prep_items','prep_pedidos','prep_productos','reparto_pulso']);
+  expect(await p.evaluate(()=>RepartoVivo.enVivo())).toBe(false);
+  for(const status of ['ok','error','ok']){
+   expect(await p.evaluate(status=>{
+    respuestaCanal({extension:'postgres_changes',status});
+    return RepartoVivo.enVivo();
+   },status)).toBe(status==='ok');
+  }
   expect(p.errors).toEqual([]);
  }finally{await p.close();}
 });

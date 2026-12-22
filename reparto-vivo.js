@@ -115,13 +115,14 @@
     conectar();
   }
   function conectar() {
+    S.conectandoDesde = Date.now();
     const canal = S.canal = sb.channel('reparto-vivo-' + Date.now());
     const vigente = () => canal === S.canal && !!state.pin;
     // El esquema privado sólo emite una señal sin información del pedido.
     canal.on('postgres_changes', {event: '*', schema: 'public', table: 'reparto_pulso'}, () => {
       if (vigente() && !document.hidden && tabViva()) window.ViajesMarcial?.invalidar?.();
     });
-    for (const table of ['prep_cola','pedidos','pedido_items','prep_items','prep_pedidos','prep_productos','cliente_direcciones','clientes']) {
+    for (const table of ['prep_cola','pedidos','pedido_items','prep_items','prep_pedidos','prep_productos']) {
       canal.on('postgres_changes', {event: '*', schema: 'public', table}, cambio => {
         if (!vigente() || document.hidden) return;
         if (tabViva()) {
@@ -136,16 +137,24 @@
         if (table === 'prep_items') window.RetiroExpress?.refrescar();
       });
     }
-    canal.subscribe(status => {
+    // SUBSCRIBED confirma el canal, no la suscripción de PostgreSQL.
+    // Una tabla fuera de la publicación invalida todo el grupo.
+    function estadoDatos(ok) {
       if (!vigente()) return;
-      S.live = status === 'SUBSCRIBED';
-      if (S.live) {
+      S.live = ok;
+      if (ok) {
         clearTimeout(S.reintento); S.reintento = null; S.intentos = 0;
-        reanudar(); // Cubre la ventana entre la primera lectura y la suscripción.
+        reanudar();
       } else if (!S.reintento) {
-        S.reintento = setTimeout(reconectar, Math.min(15000, 1500 * 2 ** (S.intentos++)));
+        const espera = Math.min(30000, 2000 * 2 ** Math.min(S.intentos++, 4));
+        S.reintento = setTimeout(reconectar, espera + Math.random() * 1000);
       }
-      
+    }
+    canal.on('system', {}, mensaje => {
+      if (mensaje.extension === 'postgres_changes') estadoDatos(mensaje.status === 'ok');
+    });
+    canal.subscribe(status => {
+      if (status !== 'SUBSCRIBED') estadoDatos(false);
     });
   }
   function iniciar() {
@@ -156,7 +165,7 @@
     // Respaldo ante eventos perdidos. Una sola consulta por ciclo y ninguna en segundo plano.
     S.timer = setInterval(() => {
       if (!state.pin || document.hidden || !tabViva()) return;
-      if (!S.live && !S.reintento) reconectar();
+      if (!S.live && !S.reintento && Date.now()-S.conectandoDesde>15000) reconectar();
       const intervalo=window.ViajesMarcial?.emergencia?.() ? (S.live?45000:12000) : (S.live?15000:3500);
       if (navigator.onLine && !S.loading && !S.busy.size && Date.now() - (S.ultimoIntento || 0) >= intervalo) cargar();
     }, 4000);
