@@ -289,5 +289,5 @@
   window.addEventListener('online', reanudar);
   window.addEventListener('pageshow',reanudar);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)reanudar()});
-  window.RepartoVivo={barraPlan,planificar,quitarLibre:id=>mover(id,'pendiente',true),etapa,envia,botonPedido,accionPedido,montar,acceso,navegacion,volver,refrescar:programar,repintar,activo:()=>true,detener};
+  window.RepartoVivo={enVivo:()=>S.live,barraPlan,planificar,quitarLibre:id=>mover(id,'pendiente',true),etapa,envia,botonPedido,accionPedido,montar,acceso,navegacion,volver,refrescar:programar,repintar,activo:()=>true,detener};
 })();
