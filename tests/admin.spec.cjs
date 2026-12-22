@@ -1330,3 +1330,38 @@ test('Armado cierra al revocar edición, conserva solo fotos y bloquea la reaper
   expect(p.errors).toEqual([]);
  }finally{await p.close();}
 });
+
+for(const dispositivo of ['PC','iPad'])test('Sincronización de viajes · '+dispositivo,async({browser})=>{
+ const s=setup(),base=s.request,pc=dispositivo==='PC';
+ let lecturas=0,fallar=false;
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'mapa.guardar':pc}};
+  if(q.name==='marcial_viajes'){
+   if(q.args.x.a==='estados')return {data:{}};
+   if(q.args.x.a!=='lista')throw Error('Operación no esperada');
+   lecturas++;
+   if(fallar)return {error:{message:'statement timeout'}};
+   return {data:{hoy:'2026-11-20',viajes:[],libres:[],plan:pc,oficina:pc}};
+  }
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Oscar',{width:pc?1360:1024,height:768},pc?{}:{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{
+   const rpc=sb.rpc;
+   sb.rpc=(n,args)=>args?.x?.a==='clientesDemo'?new Promise(()=>{}):rpc(n,args);
+   await PuestosMarcial.actualizar();goTab('reparto');
+  });
+  await expect(p.locator(pc?'#vj-turnos':'#vj .rt-personal')).toBeVisible();
+  await p.waitForTimeout(700);
+  const inicio=lecturas;
+  fallar=true;
+  await p.evaluate(()=>{for(let i=0;i<50;i++)ViajesMarcial.invalidar()});
+  await expect(p.locator('#vj-aviso')).toContainText('Reconectando');
+  expect(lecturas-inicio).toBe(1);
+  fallar=false;
+  await expect(p.locator('#vj-aviso')).toBeHidden();
+  expect(lecturas-inicio).toBe(2);
+  expect(p.errors).toEqual([]);
+ }finally{await p.close();}
+});

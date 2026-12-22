@@ -266,15 +266,32 @@ const desc=t=>'<b>'+esc(medida(t.cantidad,t.medida))+'</b> · '+esc(t.producto)+
 const num=id=>{const s=ref(id).value.trim().replace(',','.');if(!/^\d+(\.\d{1,3})?$/.test(s))throw Error('Ingresá una cantidad válida.');return Number(s)};
 const especiales=['liberarRuta','sacarPedido','fechaLibre','sumarDemo'];
 const demoLibre=p=>p.prueba&&p.pedido.endsWith('/circuito-211226');
-const demos=async()=>sb.rpc('reparto_gestion_paradas',{x:{a:'clientesDemo'}});
+// Las muestras no deben bloquear los pedidos reales ni consultarse en cada pulso.
+let cacheDemo;
+function demos(){
+ const who=state.who;
+ if(cacheDemo?.who===who && Date.now()<cacheDemo.hasta)return cacheDemo.promesa;
+ const entrada=cacheDemo={who,hasta:Infinity};
+ entrada.promesa=Promise.resolve(sb.rpc('reparto_gestion_paradas',{x:{a:'clientesDemo'}}))
+  .catch(error=>({error})).then(res=>{
+   entrada.hasta=Date.now()+(res.error?10000:30000);
+   if(!res.error&&Array.isArray(res.data))entrada.datos=res.data;
+   return res;
+  });
+ return entrada.promesa;
+}
 async function rpc(x){
  const board=x.a==='lista'&&esPC();
  if(board)x={...x,bandeja:'todos'};
  const e=epoch;
- const [{data,error},extras]=await Promise.all([sb.rpc(especiales.includes(x.a)?'reparto_gestion_paradas':x.a==='moverDiaTurno'?'reparto_mover_dia_turno':'marcial_viajes',{x}),board?demos().catch(()=>null):null]);
+ const {data,error}=await sb.rpc(especiales.includes(x.a)?'reparto_gestion_paradas':x.a==='moverDiaTurno'?'reparto_mover_dia_turno':'marcial_viajes',{x});
  if(e!==epoch||!d?.isConnected||state.who!==user)throw Error('Sesión cambiada');
  if(error)throw Error(error.message);
- if(board&&data.plan&&Array.isArray(extras?.data))return {...data,libres:data.libres.concat(extras.data.filter(p=>!p.viaje&&demoLibre(p)))};
+ if(board&&data.plan){
+  const tarea=demos(), entrada=cacheDemo;
+  if(entrada.datos)return {...data,libres:data.libres.concat(entrada.datos.filter(p=>!p.viaje&&demoLibre(p)))};
+  tarea.then(()=>{if(e===epoch&&entrada===cacheDemo&&entrada.datos?.some(demoLibre))invalidar()});
+ }
  return data
 }
 let vista='',editando=false,mapa=null,origen='';
@@ -303,7 +320,7 @@ const sector=['Frío','Freezer','Secos'];
 let viendoPreparado=null,enCorreccion=null;
 const base=()=>lista.libres.filter(p=>(!p.prueba||demoLibre(p))&&(!h||!!p.prueba===!!h.prueba));
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
-function close(){conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
+function close(){cacheDemo=null;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
 let abrirCircuito='', consultaCircuito=0;
@@ -2165,8 +2182,8 @@ async function run(fn,espera='Guardando…'){
  if(busy||!d)return;
  const e=epoch;busy=true;d.setAttribute('aria-busy','true');status('');
  const demora=setTimeout(()=>{if(e===epoch&&busy)status(espera)},650);
- try{await fn();if(d&&epoch===e)status('')}
- catch(err){if(d&&epoch===e){const msg=mensajeError(err,espera!=='Guardando…');if(/viaje cambió/i.test(msg)&&h){try{await detalle(h.id,true,null,true)}catch{}status('La ruta cambió. Revisá y volvé a confirmar.')}else status(msg);invalidar()}}
+ try{await fn();if(d&&epoch===e){ultimo=Date.now();fallos=0;proximo=0;status('')}}
+ catch(err){if(d&&epoch===e){const msg=mensajeError(err,espera!=='Guardando…');if(msg==='Reconectando…')demorarLectura();if(/viaje cambió/i.test(msg)&&h){try{await detalle(h.id,true,null,true)}catch{}status('La ruta cambió. Revisá y volvé a confirmar.')}else status(msg);invalidar()}}
  finally{clearTimeout(demora);if(e===epoch){busy=false;d?.removeAttribute('aria-busy')}}
 }
 function montar(panel){
@@ -2207,13 +2224,16 @@ function pedido(k){run(async()=>{
 })}
 function abrir(){if(activeTab!=='reparto')goTab('reparto');else RepartoVivo.volver()}
 
-let temporizador=null,pendiente=false,ultimo=0;
+let temporizador=null,pendiente=false,ultimo=0,fallos=0,proximo=0;
+function demorarLectura(){
+ proximo=Date.now()+Math.min(12000,1000*2**Math.min(fallos++,4))+Math.random()*500;
+}
 function invalidar(){
  if(document.hidden||!state.pin)return;
  if(activeTab==='pedidos'){if(!temporizador)temporizador=setTimeout(()=>{temporizador=null;actualizarEstados();mostrarCircuito()},100);return}
  if(!d||activeTab!=='reparto'||d.hidden||user!==state.who)return;
  pendiente=true;
- if(!temporizador&&!consultando)temporizador=setTimeout(sincronizar,70)
+ if(!temporizador&&!consultando)temporizador=setTimeout(sincronizar,Math.max(180,proximo-Date.now()))
 }
 function actualizarPermisos(){
  if(!d?.isConnected||user!==state.who||!cel()||modo!=='viaje'||h?.estado!=='En la calle')return;
@@ -2236,9 +2256,10 @@ function actualizarEditor(now){
 async function sincronizar(){
  temporizador=null;
  if(!d||document.hidden||!state.pin||activeTab!=='reparto'||d.hidden||user!==state.who)return;
+ if(proximo>Date.now()){invalidar();return}
  if(consultando||busy||arrastre||abierto()){temporizador=setTimeout(sincronizar,360);return}
  pendiente=false;consultando=true;
- const prev=h;
+ const prev=h,sesion=epoch;
  try{
  if(prev){
  const [now,bandeja]=await Promise.all([rpc({a:'detalle',v:prev.id}),
@@ -2254,25 +2275,37 @@ async function sincronizar(){
   if(prev.estado!==now?.estado)actualizarEstados()
  }
  }else if(modo==='lista'){const antes=lista;await listado(!antes,true);if(lista!==antes)actualizarEstados()}
- ultimo=Date.now();
+ if(sesion!==epoch)return;
+ ultimo=Date.now();fallos=0;proximo=0;
  if(d&&ref('aviso').textContent==='Reconectando…')status('')
- }catch{if(d&&!busy&&h===prev&&!abierto())status('Reconectando…')}
+ }catch{if(sesion===epoch&&d&&!busy&&h===prev&&!abierto()){demorarLectura();pendiente=true;status('Reconectando…')}}
  finally{consultando=false;if(pendiente)invalidar()}
 }
 window.addEventListener('online',invalidar);
 window.addEventListener('pageshow',invalidar);
 document.addEventListener('visibilitychange',invalidar);
-setInterval(()=>{if(activeTab==='reparto'&&Date.now()-ultimo>4800)invalidar()},1500);
-let estados={},cuenta='';
+// Los eventos de Realtime siguen siendo inmediatos. El sondeo solo cubre eventos perdidos.
+setInterval(()=>{
+ if(activeTab!=='reparto'||consultando||busy||temporizador)return;
+ if(Date.now()-ultimo>(window.RepartoVivo?.enVivo?.()?18000:5500))invalidar();
+},1500);
+let estados={},cuenta='',consultaEstados;
 async function actualizarEstados(){
  if(!state.pin||!state.who||!['reparto','pedidos'].includes(activeTab)||document.hidden)return;
  const who=state.who;
  if(cuenta!==who){cuenta=who;estados={}}
+ if(consultaEstados?.who===who){consultaEstados.repetir=true;return}
+ const lectura=consultaEstados={who};
  try{const {data,error}=await sb.rpc('marcial_viajes',{x:{a:'estados'}});
  if(!error&&state.who===who&&JSON.stringify(data)!==JSON.stringify(estados)){estados=data||{};window.RepartoVivo?.repintar?.()}
- }catch{}
+ }catch{}finally{
+  if(consultaEstados===lectura){
+   consultaEstados=null;
+   if(lectura.repetir&&state.who===who)actualizarEstados();
+  }
+ }
 }
-setInterval(actualizarEstados,20000);
+setInterval(()=>{if(activeTab==='pedidos')actualizarEstados()},20000);
 window.ViajesMarcial={actualizarPermisos,ejemplos,mostrarCircuito,desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
 document.addEventListener('visibilitychange',()=>{if(d&&state.who!==user)close()});
 setInterval(()=>{if(d&&(!state.pin||state.who!==user))close()},1200)
