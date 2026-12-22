@@ -455,7 +455,7 @@ const sector=['Frío','Freezer','Secos'];
 let viendoPreparado=null,enCorreccion=null;
 const base=()=>lista.libres.filter(p=>(!p.prueba||demoLibre(p))&&(!h||!!p.prueba===!!h.prueba));
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
-function close(){extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;ultimaAuto=0;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=cargaLocal=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
+function close(){cola?.cerrar();cola=abriendo=null;pendientesLocales=0;extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;ultimaAuto=0;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=cargaLocal=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
 let abrirCircuito='', consultaCircuito=0;
@@ -1461,13 +1461,23 @@ async function galeria(k='',i=''){
  ...(t.subfotos||[]).map(path=>({path,cliente:p.cliente,prod:t.sustituto+' · Sustituto'}))
  ]));
  const dlg=panel('Fotos del armado',registros.map(({path,cliente,prod},j)=>'<figure><figcaption><b>'+esc(cliente)+'</b><br>'+esc(prod)+'</figcaption><div id="vj-img'+j+'">'+small(path==='simulada'?'Foto simulada · Sin imagen real':'Cargando foto…')+'</div></figure>').join('')||small('Todavía no hay fotos.'));
- const archivos=[...new Set(registros.map(f=>f.path).filter(f=>f&&f!=='simulada'))];
+ const locales=new Map((cola?.pendientes()||[]).filter(r=>r.x.archivo).map(r=>[r.x.archivo,r.id]));
+ for(const [j,f] of registros.entries()){
+  if(!locales.has(f.path))continue;
+  const blob=await cola.foto(locales.get(f.path));
+  if(!dlg.isConnected)return;
+  const tile=ref('img'+j);
+  if(!blob){tile.textContent='Volvé a abrir la galería para actualizar.';continue}
+  const img=new Image(),url=URL.createObjectURL(blob);img.alt=f.prod;
+  img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url;tile.replaceChildren(img)
+ }
+ const archivos=[...new Set(registros.map(f=>f.path).filter(f=>f&&f!=='simulada'&&!locales.has(f)))];
  if(!archivos.length)return;
  const {data,error}=await sb.storage.from(h.prueba?'marcial-viajes':'preparacion').createSignedUrls(archivos,600);
  if(!dlg.isConnected)return;
  const urls=new Map((data||[]).filter(x=>x.signedUrl).map(x=>[x.path,x.signedUrl]));
  registros.forEach(({path,prod},j)=>{
- if(path==='simulada')return;
+ if(path==='simulada'||locales.has(path))return;
  const tile=ref('img'+j),url=urls.get(path);
  if(!url||error){tile.textContent='Foto no disponible. Revisá la conexión o el permiso.';return}
  const img=new Image();img.alt=prod;img.loading='lazy';img.onerror=()=>{tile.textContent='No se pudo cargar la foto. Volvé a abrir la galería.'};img.src=url;tile.replaceChildren(img)
@@ -1605,16 +1615,17 @@ function preparar(ps){
 // Las marcas se confirman juntas. La versión y los productos se validan en el servidor.
 let borrador=null,cargaEnCurso=null,cargaLocal=null;
 function marcas(p,tipo){
- const clave=['vj',user,h.id,p.pedido,tipo].join('/');
+ const persistir=tipo==='controles'&&!h.prueba&&!!cola;
+ const clave=['vj',persistir?cola.cuenta:user,h.id,p.pedido,tipo].join('/');
  const firma=JSON.stringify([p.items,p[tipo],tipo==='bajas'?p.llegada:p.firma,...(h.correcciones?.[p.pedido]?[h.correcciones[p.pedido]]:[])]);
  if(borrador?.clave===clave&&borrador.firma===firma)return borrador.m;
  let m=tipo==='cargas'?{...p.cargas,...p.cargas._parcial}:{...p[tipo]};
  if(tipo==='cargas')delete m._parcial;
- try{const tmp=JSON.parse(sessionStorage.getItem(clave));if(tmp?.firma===firma)m=tmp.m}catch{}
- borrador={clave,firma,m};return m
+ try{const tmp=JSON.parse((persistir?localStorage:sessionStorage).getItem(clave));if(tmp?.firma===firma)m=tmp.m}catch{}
+ borrador={clave,firma,m,persistir};return m
 }
 function limpiarMarcas(){
- if(borrador)try{sessionStorage.removeItem(borrador.clave)}catch{}
+ if(borrador)try{(borrador.persistir?localStorage:sessionStorage).removeItem(borrador.clave)}catch{}
  borrador=null
 }
 function avance(p,tipo,m=marcas(p,tipo)){
@@ -1639,7 +1650,8 @@ function marcar(p,i,parcial){
  if(parcial!=null)m[i]={n:parcial};
  else if(m[i])delete m[i];
  else m[i]=tipo==='bajas'?{n:t.cantidad}:true;
- try{sessionStorage.setItem(borrador.clave,JSON.stringify(borrador))}catch{}
+ try{(borrador.persistir?localStorage:sessionStorage).setItem(borrador.clave,JSON.stringify(borrador))}
+ catch{if(borrador.persistir)status('No se pudo guardar el control parcial. Mantené abierta la pantalla.')}
  const fila=[...ref('bultos').children].find(el=>el.dataset.i===i);
  fila.outerHTML=checkFila(p,t,tipo,m).replace('class="bulto ','class="bulto reciente ');
  ref('paso').hidden=!p.items.every(it=>m[it.id]);
@@ -1651,6 +1663,23 @@ function marcar(p,i,parcial){
 // Se pueden marcar otros bultos o tocar Siguiente mientras se guarda el primero.
 function tocarCarga(b){
  const {k,i,a2}=b.dataset;
+ if(!h.prueba){
+  const p=h.paradas.find(q=>q.pedido===k);
+  if(!p||!esTablet()||a2!=='marcar')return;
+  if(!puedePreparar('cargaParcial'))return status('Sin permiso para cargar.');
+  marcar(p,i);
+  const m=marcas(p,'cargas'),base=h,e=epoch;
+  const x={a:'cargaParcial',k,items:p.items,marcas:Object.fromEntries(p.items.filter(t=>m[t.id]).map(t=>[t.id,true]))};
+  const tarea=(async()=>{
+   const q=await diario();
+   const local=await q.agregar(base,x);
+   if(e===epoch&&base===h&&cargaEnCurso===tarea){
+    h=local;borrador=null;
+    if(!navigator.onLine)status('Marcas pendientes de sincronización.')
+   }
+  })().catch(err=>{if(e===epoch)status(err.message)}).finally(()=>{if(cargaEnCurso===tarea)cargaEnCurso=null});
+  cargaEnCurso=tarea;return
+ }
  const lote=cargaEnCurso;
  if(lote){
   if(lote.p.pedido!==k||lote.siguiente)return;
@@ -2037,7 +2066,8 @@ function pintar(keep=false){
 const abierto=()=>document.querySelector('dialog[open],#ap-raiz:not([hidden]),#rc-raiz:not([hidden])');
 let cobroPrevio=null;
 async function detalle(v,keep=false,dato=null,externo=false){
- const next=dato||await rpc({a:'detalle',v});
+ const remoto=dato||await rpc({a:'detalle',v});
+ const next=cola&&!dato?cola.vista(remoto):remoto;
  if(!next||next.libre&&!next.paradas.length||next.estado==='Cancelado')return listado();
  if(cargaLocal&&cargaLocal.base.id!==v)cargaLocal=null;
  const anterior=h?.id===v?h:null,prev=anterior?.paradas.find(p=>!p.resultado)?.pedido;
@@ -2136,7 +2166,91 @@ function prepararSinRed(x,archivoLocal){
  };
  d.append(dlg);dlg.showModal()
 }
+let cola,abriendo,pendientesLocales=0;
+function dibujarCola(filas,error,guardando){
+ const boton=ref('cola'),conflictos=filas.filter(q=>q.conflicto).length;
+ pendientesLocales=filas.length+guardando;
+ if(!pendientesLocales&&ref('aviso').textContent==='Marcas pendientes de sincronización.')status('');
+ boton.hidden=false;
+ boton.classList.toggle('espera-local',!!(filas.length||error||guardando));
+ boton.textContent=guardando?'Guardando en el equipo…':conflictos?filas.length+' pendientes · Revisar '+conflictos:
+  error?error+(filas.length?' · '+filas.length+' pendientes':''):
+  filas.length?filas.length+' pendientes'+(navigator.onLine?' · Sincronizando':' · Sin conexión'):
+  navigator.onLine?'Sin pendientes':'Sin conexión';
+}
+async function iniciarCola(){
+ const sesion=epoch,quien=user;
+ const activo=()=>sesion===epoch&&d?.isConnected&&state.who===quien&&!!state.pin;
+ const uid=(await sb.auth.getSession()).data.session?.user?.id;
+ if(!uid||!activo())throw Error('Revisá tu sesión para guardar en este equipo.');
+ async function verificar(){
+  if(!activo()||(await sb.auth.getSession()).data.session?.user?.id!==uid||!activo())throw Error('Sesión cambiada')
+ }
+ const nueva=await ColaPreparacion.iniciar({
+  cuenta:JSON.stringify([uid,quien]),activo,cambio:dibujarCola,refrescar:invalidar,
+  async consultar(x){
+   await verificar();
+   const {data,error}=await d.consultar('marcial_viajes',{x});
+   if(error)throw Object.assign(Error(error.message),{code:error.code});
+   return data
+  },
+  async subir(archivo,blob){
+   await verificar();
+   if(!puedePreparar('pesada'))throw Object.assign(Error('Sin permiso para subir la foto.'),{code:'42501'});
+   const {error}=await sb.storage.from('preparacion').upload(archivo,blob,{contentType:'image/jpeg',upsert:false});
+   if(error&&!/^(Duplicate|ResourceAlreadyExists)$/.test(error.error||error.code||'')&&!/already exists/i.test(error.message)){
+    if(Number(error.statusCode)===403)throw Object.assign(Error('Revisá el permiso para subir fotos.'),{code:'42501'});
+    throw error
+   }
+  }
+ });
+ if(!activo()){nueva.cerrar();throw Error('Sesión cambiada')}
+ cola=nueva;return cola
+}
+function puedePreparar(a){
+ const permiso={pesoManual:'peso',separar:'separar',pesada:'foto',controlPedido:'control',cargaPedido:'cargar',cargaParcial:'cargar'}[a];
+ return !!permiso&&ok('reparto.'+permiso)
+}
+function iniciarDiario(){
+ const inicio=epoch;
+ if(!abriendo)abriendo=iniciarCola().catch(()=>{
+  if(d&&inicio===epoch){abriendo=null;dibujarCola([],'Almacenamiento local no disponible',0)}
+  return null
+ });
+ return abriendo
+}
+async function diario(){
+ const q=cola||await iniciarDiario();
+ if(!q||q!==cola)throw Error('No se pudo guardar en el equipo. Revisá la sesión y el almacenamiento.');
+ return q
+}
+function verPendientes(){
+ const filas=cola?.pendientes()||[];
+ const dlg=panel('Sincronización',filas.map(r=>{
+  const x=r.x;
+  return '<section><strong>'+esc(pasosLocales[x.a]||'Marcas de carga')+' · '+esc(r.base.cliente)+'</strong>'+
+   line(esc([r.base.producto,x.peso!=null?x.peso+' kg':'',x.cantidad,x.marcas?Object.keys(x.marcas).join(', '):''].filter(Boolean).join(' · ')))+
+   small(r.conflicto||'Pendiente de confirmación')+
+   (x.archivo&&allowed('reparto.ver_foto')?B('verPendiente','Ver foto pendiente',r.id):'')+
+   (r.conflicto?B('descartarPendiente','Descartar tras revisar',r.id,'','roja'):'')+'</section>'
+ }).join('')+(!filas.length?small('No hay operaciones en espera en esta cuenta.'):'')+B('sincronizarAhora','Volver a sincronizar'));
+ return dlg
+}
+function local(x){return h&&!h.prueba&&h.estado==='Preparando'&&ColaPreparacion.tipos.has(x.a)}
+async function guardarLocal(x,blob){
+ if(!puedePreparar(x.a))throw Error('Tu puesto no permite este paso.');
+ const base=h,sesion=epoch,q=await diario();
+ if(base!==h||sesion!==epoch)throw Error('Revisá el pedido actualizado.');
+ const local=await q.agregar(base,x,blob);
+ if(sesion!==epoch)return;
+ if(['controlPedido','cargaPedido'].includes(x.a)){limpiarMarcas();revisando=''}
+ if(x.a==='separar')enCorreccion=null;
+ await detalle(base.id,['pesoManual','pesada'].includes(x.a),local)
+}
+
 async function enviar(x){
+ if(local(x))return guardarLocal(x);
+ if(pendientesLocales&&['salir','finalizar','rendir','documentar','ordenar','incorporar','cancelar','reiniciar','revisar','reabrirProducto','corregirPaso','ajustar'].includes(x.a))throw Error('Sincronizá los cambios pendientes antes de continuar.');
  if(!navigator.onLine&&!x.archivo)return prepararSinRed(x);
  if(['crear','ordenar','incorporar'].includes(x.a)){
  if(!seleccion().some(t=>!t.extra))throw Error('Elegí al menos un pedido.');
@@ -2170,6 +2284,17 @@ async function enviar(x){
 
 async function accion(b){
  const {a2:a,k,i}=b.dataset, p=h?.paradas.find(t=>t.pedido===k);let x={a,k,i}; 
+ if(a==='cola')return verPendientes();
+ if(a==='sincronizarAhora'){cerrarPanel();(await diario()).reanudar();invalidar();return}
+ if(a==='descartarPendiente'){
+  if(confirm('¿Ya revisaste el pedido? Se descartará solo este cambio local.')){await cola.quitar(k);verPendientes()}
+  return
+ }
+ if(a==='verPendiente'&&allowed('reparto.ver_foto')){
+  const dlg=b.closest('dialog'),blob=await cola.foto(k);if(!blob||!dlg.isConnected)return;
+  const img=new Image(),url=URL.createObjectURL(blob);img.src=url;img.style.maxWidth='100%';
+  img.onload=img.onerror=()=>URL.revokeObjectURL(url);b.replaceWith(img);return
+ }
  if(a==='posponer'||a==='retomar'){
  const candidatos=soloPedidos(h.paradas).filter(q=>!q.incidencia&&q.etapa!=='listo'&&q.tareas.some(t=>!t.hecho));
  const otros=candidatos.filter(q=>q.pedido!==k);
@@ -2270,7 +2395,8 @@ async function accion(b){
  }
  if(a==='marcar')return marcar(p,i);
  if(a==='continuar'){
- if(i==='cargas'&&(cargaLocal||!navigator.onLine)){
+ if(i==='cargas'&&!h.prueba&&cargaEnCurso)await cargaEnCurso;
+ if(i==='cargas'&&h.prueba&&(cargaLocal||!navigator.onLine)){
   invalidar();
   throw Error('Esperá la sincronización de las marcas antes de confirmar la carga.')
  }
@@ -2447,7 +2573,7 @@ async function accion(b){
 }
 async function subir(el){
  const file=el.files?.[0];if(!file)return;
- if(!navigator.onLine){
+ if(!navigator.onLine&&(!['pesada','sustifoto'].includes(el.dataset.f)||h.prueba)){
   const {f,k,i}=el.dataset;
   return prepararSinRed({a:f,k,i},{files:[file],dataset:{f,k,i}})
  }
@@ -2460,6 +2586,10 @@ async function subir(el){
  const uid=(await sb.auth.getSession()).data.session?.user?.id;
  if(!uid||e!==epoch||user!==state.who)throw Error('Actualizá tu sesión');
  const sub=el.dataset.f==='sustifoto',balanza=(el.dataset.f==='pesada'||sub)&&!h.prueba;const archivo=balanza?'pedido-'+el.dataset.k+'/'+el.dataset.i+'-'+crypto.randomUUID()+'.jpg':uid+'/'+v+'/'+crypto.randomUUID()+'.jpg';
+ if(balanza){
+  if(antes!==h)throw Error('La ruta cambió. Revisá la foto.');
+  return guardarLocal({a:'pesada',k:el.dataset.k,i:el.dataset.i,archivo,sub},blob)
+ }
  const {error}=await sb.storage.from(balanza?'preparacion':'marcial-viajes').upload(archivo,blob,{contentType:'image/jpeg',upsert:false});
  if(error)throw error;
  if(e!==epoch||!mismaParada(antes,h,el.dataset.k))throw Error('Actualizá la ruta antes de repetir la foto');
@@ -2487,6 +2617,8 @@ function montar(panel){
  if(d)close();
  user=state.who;d=document.createElement('div');d.id='vj';
  d.innerHTML='<div class="vj-head">'+B('lista','← Reparto','','','soft')+'<strong id="vj-titulo">Reparto</strong>'+'<div id="vj-herr"></div>'+'</div><div id="vj-demora" role="alert" hidden></div><div id="vj-aviso" role="status" hidden></div><div id="vj-main"></div>';
+ const indicador=document.createElement('button');indicador.id='vj-cola';indicador.type='button';indicador.dataset.a2='cola';indicador.hidden=true;
+ d.insertBefore(indicador,ref('demora'));
  d.consultar=monitorDeReparto(ref('demora'));
  if(!navigator.onLine)d.consultar.sinRed();
  d.addEventListener('pointerdown',arrastrar);
@@ -2511,7 +2643,7 @@ function montar(panel){
  if(fila&&!e.target.closest('summary,button:not(.rt-pick),a,input')&&!busy){elegirLibre(fila.dataset.libre);return}
  let b=e.target.closest('[data-a2]');if(!b)return;
  if((!busy||cargaEnCurso)&&ref('bultos')?.dataset.tipo==='cargas'&&
-    (b.dataset.a2==='marcar'||cargaEnCurso&&b.dataset.a2==='continuar')){tocarCarga(b);return}
+    (b.dataset.a2==='marcar'||h?.prueba&&cargaEnCurso&&b.dataset.a2==='continuar')){tocarCarga(b);return}
  if(busy)return;
  if(['marcar','elegirCobro','recibo','volverBaja','parcial','pago','miRuta','verPreparado','pagina','verLinea','galeria','faltante','sustituto','problema','devolucion','cerrar','corregir','cantidad','nota','editarOrdenCalle'].includes(b.dataset.a2)){status('');accion(b).catch(err=>status(err.message));return}
  run(()=>accion(b),avisoLectura(b.dataset.a2))};
@@ -2521,7 +2653,7 @@ function montar(panel){
  
  if(el.dataset.f)run(async()=>{try{await subir(el)}finally{el.value=''}});
  if(el.id==='vj-fecha'){if(el.value)run(()=>diaTablero(el.value),avisoLectura("otroDia"));else el.value=fecha}};
- panel.prepend(d);window.TecladoReparto.montar(d);run(()=>listado(true),'Cargando pedidos…')
+ panel.prepend(d);window.TecladoReparto.montar(d);const inicio=epoch;run(async()=>{await iniciarDiario();if(d&&inicio===epoch)await listado(true)},'Cargando pedidos…')
 }
 function pedido(k){run(async()=>{
  if(!lista)await listado();
@@ -2566,14 +2698,15 @@ async function sincronizar(){
  temporizador=null;
  if(!d||document.hidden||!navigator.onLine||!state.pin||activeTab!=='reparto'||d.hidden||user!==state.who)return;
  if(proximo>Date.now()){invalidar();return}
- if(consultando||busy||arrastre||abierto()){temporizador=setTimeout(sincronizar,360);return}
+ if(consultando||busy||cargaEnCurso||arrastre||abierto()){temporizador=setTimeout(sincronizar,360);return}
  pendiente=false;consultando=true;ultimaAuto=Date.now();
  const prev=h,sesion=epoch;
  try{
  if(prev){
- const [now,bandeja]=await Promise.all([rpc({a:'detalle',v:prev.id}),
+ const [remoto,bandeja]=await Promise.all([rpc({a:'detalle',v:prev.id}),
   esOficina()&&!prev.libre&&prev.estado==='Preparando'&&(!emergencia()||editando)?rpc({a:'lista',fecha:prev.fecha}):null]);
- if(busy||arrastre||abierto())pendiente=true;
+ const now=cola?cola.vista(remoto):remoto;
+ if(busy||cargaEnCurso||arrastre||abierto())pendiente=true;
  else if(prev===h&&(modo==='viaje'||editando)){
   if(bandeja)lista=bandeja;
   const revisarLocal=!!cargaLocal;
@@ -2605,9 +2738,9 @@ async function sincronizar(){
  }catch{if(sesion===epoch&&d&&!busy&&h===prev&&!abierto()){demorarLectura();pendiente=true;status('Reconectando…')}}
  finally{consultando=false;if(pendiente)invalidar()}
 }
-window.addEventListener('offline',()=>{if(activeTab==='reparto')d?.consultar?.sinRed()});
-window.addEventListener('online',()=>{d?.consultar?.enLinea();proximo=0;fallos=0;clearTimeout(temporizador);temporizador=null;invalidar()});
-window.addEventListener('pageshow',invalidar);
+window.addEventListener('offline',()=>{cola?.reanudar();if(activeTab==='reparto')d?.consultar?.sinRed()});
+window.addEventListener('online',()=>{cola?.reanudar();d?.consultar?.enLinea();proximo=0;fallos=0;clearTimeout(temporizador);temporizador=null;invalidar()});
+window.addEventListener('pageshow',()=>{cola?.reanudar();invalidar()});
 document.addEventListener('visibilitychange',invalidar);
 // Los eventos de Realtime siguen siendo inmediatos. El sondeo solo cubre eventos perdidos.
 setInterval(()=>{
