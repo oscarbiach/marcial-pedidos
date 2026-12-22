@@ -2255,7 +2255,7 @@ function actualizarEditor(now){
 }
 async function sincronizar(){
  temporizador=null;
- if(!d||document.hidden||!state.pin||activeTab!=='reparto'||d.hidden||user!==state.who)return;
+ if(!d||document.hidden||!navigator.onLine||!state.pin||activeTab!=='reparto'||d.hidden||user!==state.who)return;
  if(proximo>Date.now()){invalidar();return}
  if(consultando||busy||arrastre||abierto()){temporizador=setTimeout(sincronizar,360);return}
  pendiente=false;consultando=true;
@@ -2281,7 +2281,7 @@ async function sincronizar(){
  }catch{if(sesion===epoch&&d&&!busy&&h===prev&&!abierto()){demorarLectura();pendiente=true;status('Reconectando…')}}
  finally{consultando=false;if(pendiente)invalidar()}
 }
-window.addEventListener('online',invalidar);
+window.addEventListener('online',()=>{proximo=0;fallos=0;clearTimeout(temporizador);temporizador=null;invalidar()});
 window.addEventListener('pageshow',invalidar);
 document.addEventListener('visibilitychange',invalidar);
 // Los eventos de Realtime siguen siendo inmediatos. El sondeo solo cubre eventos perdidos.
@@ -2294,6 +2294,7 @@ async function actualizarEstados(){
  if(!state.pin||!state.who||!['reparto','pedidos'].includes(activeTab)||document.hidden)return;
  const who=state.who;
  if(cuenta!==who){cuenta=who;estados={}}
+ if(activeTab==='reparto'&&!esPC())return;
  if(consultaEstados?.who===who){consultaEstados.repetir=true;return}
  const lectura=consultaEstados={who};
  try{const {data,error}=await sb.rpc('marcial_viajes',{x:{a:'estados'}});
