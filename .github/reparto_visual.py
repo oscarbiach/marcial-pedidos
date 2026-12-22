@@ -402,11 +402,11 @@ for scene,width,height in [('pc-previo',1366,768),('ipad-editor',1024,768),('ipa
  page=root/'prueba_local.html'
  page.write_text(markup.replace('SCREEN_QA',scene))
  with tempfile.TemporaryDirectory() as profile:
-  result=subprocess.run(['google-chrome','--headless','--disable-gpu','--disable-background-networking','--no-first-run','--disable-dev-shm-usage','--user-data-dir='+profile,'--virtual-time-budget=4500','--window-size='+str(width)+','+str(height),'--screenshot='+str(out/(scene+'.png')),'--dump-dom','http://127.0.0.1:'+str(server.server_port)+'/'+page.name],capture_output=True,text=True,timeout=25)
+  result=subprocess.run(['google-chrome','--headless','--disable-gpu','--disable-background-networking','--no-first-run','--disable-dev-shm-usage','--user-data-dir='+profile,'--virtual-time-budget=4500','--window-size='+str(width)+','+str(height),'--screenshot='+str(out/(scene+'.png')),'--dump-dom','http://127.0.0.1:'+str(server.server_port)+'/'+page.name],capture_output=True,text=True,timeout=50)
  m=re.search(r'<div [^>]*id="res"[^>]*>(.*?)</div>',result.stdout,re.S)
  checks=json.loads(html.unescape(m.group(1))) if m and m.group(1) else []
  print('VISUAL',scene,json.dumps(checks),flush=True)
- if scene in ('ipad-plan','ipad-libre','mapa-vivo','pc-quitar','pc-semana','circuito-pedidos','circuito-reparto','ipad-circuito','turnos-portatil','turnos-ancho','turnos-pc','turnos-movil','otros-pc','otros-chico','pc-bandeja','pc-ficha','pc-corregir','pc-ruta','pc-armar') and (out/(scene+'.png')).exists():
+ if scene in ('ipad-editor','pc-previo','ipad-plan','ipad-libre','mapa-vivo','pc-quitar','pc-semana','circuito-pedidos','circuito-reparto','ipad-circuito','turnos-portatil','turnos-ancho','turnos-pc','turnos-movil','otros-pc','otros-chico','pc-bandeja','pc-ficha','pc-corregir','pc-ruta','pc-armar') and (out/(scene+'.png')).exists():
   import base64,shutil
   if shutil.which('java'):
    pic=subprocess.check_output(['java','-Djava.awt.headless=true','Mini',str(out/(scene+'.png'))])

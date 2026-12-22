@@ -384,6 +384,7 @@ async function rpc(x){
  if(x.v==='sin-ruta'){
   const p=h?.paradas.find(t=>t.pedido===x.k);
   const data=await rpc({...x,v:null,previo:'si',ids:lote,sello:p?.sello,tareasPrevias:p?.tareas,detalle:'no'});
+  if(x.a==='detalle'&&data)for(const p of data.paradas){p.controles??={};p.cargas??={};p.bajas??={}}
   return x.a==='detalle'?data:{v:'sin-ruta'}
  }
  if(board)x={...x,bandeja:'todos'};
@@ -1856,7 +1857,7 @@ function verEtapa(id){
   }).join('');
   return '<details class="cargado" data-ped="'+esc(p.pedido)+'"><summary>'+order(p)+'<span>'+esc(p.cliente)+'</span><em class="'+(listo?'ok':'enproceso')+'">'+esc(estado)+'</em></summary>'+
    (id==='armado'?resumenSectores(p):'')+detalle+
-   (puedeAbrir?B('ficha',id==='remitos'?'Remito y cobro':'Ver pedido',p.pedido,'','soft'):'')+
+   (puedeAbrir?B('ficha',id==='remitos'?'Ver remito':'Ver pedido',p.pedido,'','soft'):'')+
    (p.tareas.some(t=>fotosDe(t).length)&&allowed('reparto.ver_foto')?act('galeria','Fotos','camera',p.pedido,'','pale'):'')+
    botonRevisar(p)+'</details>'
  }).join('')+'</section>'
@@ -2058,7 +2059,7 @@ async function accion(b){
  return
  }
  if(a==='aceptarKg'){
- const peso=Number(ref('kg').value.replace(',','.'));if(!(peso>0&&peso<=999))throw Error('Revisá los kilos.');
+ const peso=Number(ref('kg').value.replace(',','.'));if(!(peso>0&&peso<=150))throw Error('Ingresá un peso mayor a 0 y de hasta 150 kg.');
  return enviar({a:'pesoManual',peso,k,i,anterior:p.tareas.find(t=>t.id===i).peso??null})
  }
  if(a==='documentar')return enviar({a,k});

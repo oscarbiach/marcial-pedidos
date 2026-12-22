@@ -51,7 +51,7 @@
    if(archivo.error)throw archivo.error;
    for(const r of rows)r.retirados=(archivo.data||[]).filter(x=>x.pedido_id===r.pedido.id);
    if(epoch!==S.epoch||revision!==S.revision){S.again=true;return;}
-   S.rows=rows;S.error='';consultarRuta(rows);
+   S.rows=rows;S.error='';if(S.modo==='camioneta')consultarRuta(rows);
    const paths=[...new Set(rows.flatMap(r=>[...(r.items||[]).flatMap(x=>[...fotosDe(x),...fotosDe(x,true)]),...r.retirados.flatMap(RepartoFotos.rutasRetiradas)]).filter(Boolean))];
    const missing=paths.filter(p=>!S.fotos.has(p)||S.fotos.get(p).hasta<Date.now());
    if(missing.length){
@@ -138,7 +138,7 @@
   const r=$('rc-raiz'),scroll=$('rc-content')?.scrollTop||0,active=document.activeElement;
   const focus=r.contains(active)?{a:active.dataset.rc,id:active.dataset.id}:null;
   const {tarde}=horarioReparto();
-  const visibles=activeTab==='reparto'?S.rows.filter(r=>repTurnoVisible(r.pedido,tarde)):S.rows;
+  const visibles=activeTab==='reparto'&&S.modo!=='remito'?S.rows.filter(r=>repTurnoVisible(r.pedido,tarde)):S.rows;
   const loaded=visibles.filter(r=>r.control?.cargado&&r.pedido.estado==='Despachado').length;
   const html=`<div class="rc-panel"><header><div><h2 id="rc-title">${S.modo==='camioneta'?'Camioneta · Control y carga':'Resumen para remito'}</h2>${S.modo==='camioneta'?`<p>${loaded} de ${visibles.length} pedidos cargados</p>`:''}</div><button data-rc="cerrar" aria-label="Volver a Reparto">✕</button></header>
    <div id="rc-content" class="rc-content">${accesoRuta(visibles)}${S.error?`<p class="rc-error" role="alert">${esc(S.error)} <button data-rc="actualizar">Reintentar</button></p>`:''}${S.actionError?`<p class="rc-error" role="alert">${esc(S.actionError)}</p>`:''}
