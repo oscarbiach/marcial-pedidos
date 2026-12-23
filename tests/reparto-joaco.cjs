@@ -86,5 +86,41 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{randomUUID}=re
  await fail(act('ordenarCalle',{ids:['A','B','C','D'],carga_confirmada:'si'}),/Sin permiso/);
  check(await ids(),['A','B','D','C']);check(await one("select resultado from reparto_v2.parada where pedido='A'"),'Entregado');check(await one("select llegada is not null from reparto_v2.parada where pedido='B'"),true);
  await fail(act('desmarcarRemito',{k:'A'}),/desmarcar el remito/);
+ // Problemas del 23/12: foto de entrega equivocada y editar sin «Crear clientes».
+ await db.exec(`alter table reparto_v2.parada add column if not exists foto text,add column if not exists comprobante text;
+ create schema if not exists storage;create table if not exists storage.objects(bucket_id text,name text);
+ alter table clientes add column if not exists nombre text;
+ create table cl(nombre text,nombre_key text generated always as (lower(trim(nombre))) stored unique,direccion text);drop table clientes;alter table cl rename to clientes;
+ create function exigir_cliente() returns trigger language plpgsql as $$begin perform marcial_exigir(case when tg_op='INSERT' then 'clientes.crear' else 'clientes.editar' end);return new;end$$;
+ create trigger t before insert or update on clientes for each row execute function exigir_cliente();
+ insert into clientes(nombre,direccion) values('Cliente','Calle 1');
+ create function editar_pedido(p jsonb,its jsonb) returns jsonb language plpgsql as $$
+begin
+ update pedidos set notas=p->>'notas' where id=p->>'id';
+ insert into clientes(nombre,direccion) values(p->>'cliente',nullif(p->>'direccion',''))
+  on conflict(nombre_key) do update set direccion=coalesce(nullif(clientes.direccion,''), excluded.direccion);
+ return jsonb_build_object('ok',true);
+end$$;
+ select set_config('test.denied','clientes.crear',false);`);
+ const editar=c=>one('select editar_pedido($1::jsonb,$2::jsonb)',[JSON.stringify({id:'B',cliente:c,direccion:'Calle 2',notas:c}),'[]']);
+ await fail(editar('Cliente'),/Sin permiso clientes.crear/);
+ const fix=fs.readFileSync('supabase/migrations/20261223200000_editar_pedido_y_quitar_foto_entrega.sql','utf8');
+ await db.exec(fix);await db.exec(fix);
+ check(await editar('Cliente'),{ok:true});check(await editar('Nuevo'),{ok:true});
+ check(await one("select count(*)::int from clientes"),1);check(await one("select direccion from clientes"),'Calle 1');
+ await db.exec("select set_config('test.denied','',false)");
+ await editar('Nuevo');check(await one("select count(*)::int from clientes"),2);
+ const foto='00000000-0000-0000-0000-000000000001/'+v+'/x.jpg';
+ await fail(act('foto',{k:'B',archivo:foto}),/No se recibió la foto/);
+ await db.query("insert into storage.objects values('marcial-viajes',$1)",[foto]);
+ const fotoB=()=>one("select foto from reparto_v2.parada where pedido='B'");
+ await act('foto',{k:'B',archivo:foto});check(await fotoB(),foto);
+ await fail(act('foto',{k:'B',archivo:'otra',quitar:'si'}),/La foto cambió/);
+ await db.exec("select set_config('test.denied','reparto.quitar_foto',false)");
+ await fail(act('foto',{k:'B',archivo:foto,quitar:'si'}),/Sin permiso/);
+ await db.exec("select set_config('test.denied','',false)");
+ const quitar={k:'B',archivo:foto,quitar:'si',op:randomUUID(),detalle:'no'},antesFoto=await version();
+ await act('foto',quitar,antesFoto);await act('foto',quitar,antesFoto);
+ check(await fotoB(),null);check(await version(),antesFoto+1);
  console.log('Reparto Joaco: '+checks+' verificaciones OK');await db.close()
 })().catch(e=>{console.error(e);process.exit(1)});
