@@ -2298,6 +2298,57 @@ async function fetchPedidoItemsPop_() {
 }
 
 // ── Las seis funciones ────────────────────────────────────────────
+// Cuántas veces se pidió cada producto en TODO el historial. Solo ordena el
+// buscador, así que no hace falta bajarlo en cada recarga: se guarda en el
+// equipo y se renueva una vez por día, en segundo plano. Antes era más de la
+// mitad del peso de cada recarga.
+const POP_KEY = 'dm_popularidad_v1';
+const POP_DURA_MS = 20 * 3600 * 1000;
+const POP_REINTENTO_MS = 30 * 60 * 1000;
+let popCopia = null, popTimer = null, popProximo = 0;
+
+function leerPopularidad_() {
+  if (popCopia) return popCopia;
+  try {
+    const c = JSON.parse(localStorage.getItem(POP_KEY) || 'null');
+    if (c && Number.isFinite(c.t) && c.conteo && typeof c.conteo === 'object') popCopia = c;
+  } catch (e) { /* sin copia: se usa el cálculo de respaldo */ }
+  return popCopia;
+}
+
+function contarPopularidad_(filas) {
+  const pop = {}, vistos = new Set();
+  filas.forEach(it => {
+    const k = (it.producto || '').toLowerCase(), clave = it.pedido_id + '|' + k;
+    if (!k || vistos.has(clave)) return;
+    vistos.add(clave);
+    pop[k] = (pop[k] || 0) + 1;
+  });
+  return pop;
+}
+
+function programarPopularidad_() {
+  const copia = leerPopularidad_(), edad = copia ? Date.now() - copia.t : Infinity;
+  if (popTimer || edad >= 0 && edad < POP_DURA_MS || Date.now() < popProximo) return;
+  // Con azar: si varios equipos abren a la misma hora, no la piden juntos.
+  popTimer = setTimeout(async () => {
+    try {
+      if (!state.pin || document.hidden || !navigator.onLine) return;
+      popProximo = Date.now() + POP_REINTENTO_MS;
+      const r = await fetchPedidoItemsPop_();
+      if (r.error || !r.data) return;
+      popCopia = { t: Date.now(), conteo: contarPopularidad_(r.data) };
+      try { localStorage.setItem(POP_KEY, JSON.stringify(popCopia)); } catch (e) { /* queda en memoria */ }
+      (state.products || []).forEach(p => { p.pop = popCopia.conteo[p.n.toLowerCase()] || 0; });
+    } catch (e) { /* se reintenta más tarde */ }
+    finally { popTimer = null; }
+  }, 5000 + Math.random() * 40000);
+}
+
+// Tope de espera de una recarga. Sin esto, una respuesta que no llegaba
+// dejaba la lista trabada hasta 45 segundos.
+const CARGA_LIMITE_MS = 20000;
+
 async function sbGetAppData() {
   await sincronizarReloj();
   // La carga de siempre trae TODOS los Pendientes (siguen siendo tarea
@@ -2311,7 +2362,7 @@ async function sbGetAppData() {
   // (recién se llena con el resultado de esta misma función).
   const hoy = hoyArg();
   const corte = restarDias(hoy, 6);
-  const [prod, cli, ped, hoj, itemsPop] = await Promise.all([
+  const [prod, cli, ped, hoj] = await RepartoRed.pedir(Promise.all([
     // Vienen TODOS, prendidos y apagados. Un producto apagado no se puede
     // cargar más (se filtra en el buscador de carga), pero los pedidos
     // viejos que lo tienen necesitan su ficha para seguir mostrando
@@ -2330,18 +2381,8 @@ async function sbGetAppData() {
     sb.from('hojas_reparto')
       .select('id,fecha,quien,cantidad_pedidos,clientes,texto')
       .is('eliminada_en', null)
-      .order('creado_en', { ascending: false }).limit(20),
-    // Solo para la popularidad del selector de productos (ver más abajo):
-    // TODO el historial, sin el recorte de 7 días de arriba — si no, un
-    // producto que un cliente pide siempre pero no en la última semana
-    // perdía su lugar en el picker. Va aparte y liviano (2 columnas, sin
-    // el resto del pedido) para no volver a traer todo el historial
-    // completo solo por esto. Paginada (ver fetchPedidoItemsPop_): la API
-    // de Supabase corta en 1000 filas por página aunque no se pida un
-    // .limit(), y un local con más de mil renglones de pedidos cargados
-    // perdería en silencio la popularidad de los más viejos.
-    fetchPedidoItemsPop_()
-  ]);
+      .order('creado_en', { ascending: false }).limit(20)
+  ]), CARGA_LIMITE_MS);
   if (prod.error) throw sbError_(prod.error);
   if (cli.error)  throw sbError_(cli.error);
   if (ped.error)  throw sbError_(ped.error);
@@ -2374,33 +2415,11 @@ async function sbGetAppData() {
     }
   });
 
-  // Popularidad para ordenar el picker: en cuántos pedidos aparece cada
-  // producto, sobre TODO el historial (itemsPop, ver arriba: no depende
-  // del recorte de 7 días de Pedidos). Si por lo que sea esa consulta
-  // liviana falló, no se rompe la carga: se resigna a contar solo lo que
-  // ya se trajo (pedidos + papelera), como quedaba antes de esta tarea.
-  const pop = {};
-  if (itemsPop && !itemsPop.error && itemsPop.data) {
-    const vistosPorPedido = {};
-    itemsPop.data.forEach(it => {
-      const k = (it.producto || '').toLowerCase();
-      if (!k) return;
-      const vistos = vistosPorPedido[it.pedido_id] || (vistosPorPedido[it.pedido_id] = {});
-      if (vistos[k]) return;
-      vistos[k] = true;
-      pop[k] = (pop[k] || 0) + 1;
-    });
-  } else {
-    pedidos.concat(papelera).forEach(p => {
-      const vistos = {};
-      p.items.forEach(it => {
-        const k = (it.prod || '').toLowerCase();
-        if (!k || vistos[k]) return;
-        vistos[k] = true;
-        pop[k] = (pop[k] || 0) + 1;
-      });
-    });
-  }
+  // Popularidad para ordenar el buscador: la copia del día (ver
+  // programarPopularidad_). Mientras no exista, se cuenta lo recién traído.
+  const pop = leerPopularidad_()?.conteo || contarPopularidad_(
+    pedidos.concat(papelera).flatMap(p => p.items.map(it => ({ pedido_id: p.id, producto: it.prod }))));
+  programarPopularidad_();
   products.forEach(pr => { pr.pop = pop[pr.n.toLowerCase()] || 0; });
 
   return { products, clientes, clientesBaja, pedidos, papelera, hojas, today: hoy };
@@ -2408,15 +2427,18 @@ async function sbGetAppData() {
 
 // Columnas de pedidos que usa la app. fecha_pedido = fecha real corregida desde Administración (puede faltar en la base).
 const PED_COLS_ = 'id,fecha,quien,cliente,fecha_entrega,turno,direccion,direccion_id,notas,estado,fecha_despacho,retiro,pago_confirmado,remito_hecho,eliminado_en,eliminado_por,pedido_items(id,producto,cantidad,fetear,sin_cuero,en_unidades,medida,orden,cantidad_entregada,motivo_faltante,detalle_faltante)';
+// Solo se repite con menos columnas si la base dice que falta una columna.
+// Ante lentitud o cortes, repetir duplicaría la carga justo cuando sobra.
+const faltaColumna_ = e => !!e && (['42703', 'PGRST204'].includes(e.code) || /column .* does not exist/i.test(e.message || ''));
 async function selPedidos_(armar) {
   const r = await armar(PED_COLS_.replace('fecha,quien', 'fecha,fecha_pedido,quien'));
-  return r.error ? armar(PED_COLS_) : r;
+  return faltaColumna_(r.error) ? armar(PED_COLS_) : r;
 }
 // Clientes con su baja (eliminado_en); si la columna todavía no existe, la lectura de siempre.
 async function leerClientes_() {
   let r = await sb.from('clientes').select('nombre,direccion,eliminado_en,observaciones');
-  if (r.error) r = await sb.from('clientes').select('nombre,direccion,eliminado_en');
-  return r.error ? sb.from('clientes').select('nombre,direccion') : r;
+  if (faltaColumna_(r.error)) r = await sb.from('clientes').select('nombre,direccion,eliminado_en');
+  return faltaColumna_(r.error) ? sb.from('clientes').select('nombre,direccion') : r;
 }
 
 // El resto del historial de Despachados/Cancelados que la carga de
@@ -2846,8 +2868,7 @@ function iniciarRealtimePedidos() {
   if (pedidosChannel) return;
   pedidosChannel = sb.channel('pedidos-cambios')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos' }, () => {
-      clearTimeout(realtimeDebounce);
-      realtimeDebounce = setTimeout(refrescarPorRealtime, 160);
+      programarRealtime();
     })
     .subscribe();
 }
@@ -2860,7 +2881,22 @@ function iniciarRealtimePedidos() {
 // lo consume.
 let pendienteRealtimeRefresh = false;
 
+// Un cambio les llega a todos los equipos en el mismo instante. Con un poco
+// de azar no recargan todos juntos, y con una separación mínima una seguidilla
+// de cambios termina en una sola recarga.
+const REALTIME_MIN_MS = 5000;
+let realtimeAgendado = false;
+
+function programarRealtime() {
+  if (realtimeAgendado) return;
+  realtimeAgendado = true;
+  const espera = Math.max(300 + Math.random() * 1500, ultimoRefresh + REALTIME_MIN_MS - Date.now(), proximoAutomatico - Date.now());
+  clearTimeout(realtimeDebounce);
+  realtimeDebounce = setTimeout(refrescarPorRealtime, Math.min(espera, ESPERA_FALLO_MAX_MS));
+}
+
 function refrescarPorRealtime() {
+  realtimeAgendado = false;
   if (!state.pin) return;
   if (activeTab === 'reparto') { pendienteRealtimeRefresh=true;return; }
   if (despActivo) return;
@@ -3064,7 +3100,7 @@ function loadData(silencioso) {
       reencuadrarHistorialTrasRefresco();
       if (window.SegUI) SegUI.alRefrescar();
       ultimoRefresh = Date.now();
-      fallosSeguidos = 0;
+      fallosSeguidos = 0; proximoAutomatico = 0;
       refrescando = false;
       marcarRefrescando(false);
       pintarFrescura();
@@ -3081,7 +3117,7 @@ function loadData(silencioso) {
       const btn = document.getElementById('pinBtn');
       if (btn) { btn.disabled = false; btn.textContent = 'Entrar'; }
       refrescando = false;
-      fallosSeguidos++;
+      anotarFallo_();
       marcarRefrescando(false);
       pintarFrescura();
       // Refresco de fondo fallido (sin señal): la app sigue con lo que ya
@@ -3112,6 +3148,16 @@ let refrescando = false;
 let refrescoDesde = 0;
 // Fallos seguidos: uno solo no dice nada, varios seguidos sí.
 let fallosSeguidos = 0;
+// Después de un fallo, los refrescos automáticos esperan cada vez más (y con
+// azar) para no golpear a un servidor que ya está saturado. El botón
+// Actualizar no espera.
+const ESPERA_FALLO_MAX_MS = 120000;
+let proximoAutomatico = 0;
+
+function anotarFallo_() {
+  fallosSeguidos++;
+  proximoAutomatico = Date.now() + Math.min(ESPERA_FALLO_MAX_MS, 5000 * 2 ** Math.min(fallosSeguidos - 1, 5)) * (0.75 + Math.random() * 0.25);
+}
 
 function candadoTrabado() {
   return refrescando && (performance.now() - refrescoDesde) < 45000;
@@ -3153,7 +3199,7 @@ function reload(manual) {
       stateGeneracion++;
       reencuadrarHistorialTrasRefresco();
       ultimoRefresh = Date.now();
-      fallosSeguidos = 0;
+      fallosSeguidos = 0; proximoAutomatico = 0;
       marcarRefrescando(false);
       restaurarCola();
       renderPedidos();
@@ -3174,7 +3220,7 @@ function reload(manual) {
       marcarRefrescando(false);
       soltarBoton();
       refrescando = false;
-      fallosSeguidos++;
+      anotarFallo_();
       // Un refresco fallido no le cambia el día a nadie: los pedidos que se
       // ven siguen siendo los últimos que llegaron. Los automáticos no
       // interrumpen con un cartel, pero SÍ quedan anotados en la barra de
@@ -3264,6 +3310,7 @@ async function refrescarSiCorresponde(minEdadMs) {
   if (hayArrastreActivo()) return;
   const edad = Date.now() - ultimoRefresh;
   if (state.today === hoyArg() && edad >= 0 && edad < (minEdadMs || REFRESCO_MS)) return;
+  if (Date.now() < proximoAutomatico) return;
   reload();
 }
 
@@ -3281,7 +3328,7 @@ document.addEventListener('visibilitychange', () => {
   refrescarSiCorresponde(20000);
 });
 window.addEventListener('focus', () => refrescarSiCorresponde(20000));
-window.addEventListener('online', () => refrescarSiCorresponde(20000));
+window.addEventListener('online', () => { proximoAutomatico = 0; refrescarSiCorresponde(20000); });
 
 // ═══════════════════════════════════════════════════════════════
 //  TABS
@@ -6239,8 +6286,8 @@ async function leerProductos_() {
   const base = 'nombre,unidad,unidades_por_caja,se_fetea,activo';
   // Columnas nuevas por partes: si la base todavía no tiene alguna, la app abre igual sin esa opción.
   let r = await sb.from('productos').select(base + ',alterna_unidad,caja_en,medidas');
-  if (r.error) r = await sb.from('productos').select(base + ',alterna_unidad,caja_en');
-  return r.error ? sb.from('productos').select(base) : r;
+  if (faltaColumna_(r.error)) r = await sb.from('productos').select(base + ',alterna_unidad,caja_en');
+  return faltaColumna_(r.error) ? sb.from('productos').select(base) : r;
 }
 // La medida alternativa del producto ('unidad' o 'kg'), o null si no tiene.
 function medidaAlt(p) {
@@ -6530,9 +6577,9 @@ function abrirInstalar() {
 <script src="ubicacion-cliente.js?v=edicion2212"></script>
 <script src="direcciones-pedido.js?v=edicion2212"></script>
 <script src="ruta-repartidor.js?v=252"></script>
-<link rel="stylesheet" href="viajes.css?v=cola2212">
+<link rel="stylesheet" href="viajes.css?v=firme2312">
 <script src="reparto-cola.js?v=cola2212"></script>
-<script src="viajes.js?v=edicion2212"></script>
+<script src="viajes.js?v=firme2312"></script>
 <script src="reparto-vivo.js?v=canal2212"></script>
 <script src="navegacion.js?v=modulos1"></script>
 <script src="camara-entrada.js?v=245"></script>
