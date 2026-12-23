@@ -1155,3 +1155,8 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 
 #vj #vj-cola:not([hidden]){display:block;margin:2px auto;padding:4px 12px;min-height:26px;border:0;border-radius:12px;background:#e4f5ed;color:#10593d;font-size:13px;font-weight:650;cursor:pointer}
 #vj #vj-cola.espera-local:not([hidden]){background:#fff2cc;color:#784301}
+/* Cambio sin confirmar y copia local */
+#vj #vj-copia:not([hidden]),#vj #vj-incierta:not([hidden]){margin:8px 0;padding:10px 12px;border-radius:10px;background:#fff3d6;color:#4a3300;font-weight:600}
+#vj #vj-incierta:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:2px solid #b45309}
+#vj #vj-incierta span{flex:1 1 200px}
+#vj #vj-incierta button{width:auto;margin:0}

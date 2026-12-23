@@ -1884,3 +1884,122 @@ test('Canal de Reparto exige confirmación de PostgreSQL y recupera la conexión
   expect(p.errors).toEqual([]);
  }finally{await p.close();}
 });
+
+// ── Entregas y cobros con respuesta perdida, lenta o rechazada ──
+async function calle(browser,{alEnviar}){
+ const s=setup({reparto:true}),base=s.request,envios=[],aplicados=new Map(),ctl={caido:false,lecturas:0};
+ const viaje={id:'10000000-0000-4000-8000-000000000001',version:3,estado:'En la calle',nombre:'Prueba',fecha:'2026-11-20',salida:'2026-11-20T12:00:00Z',total:1,terminadas:0};
+ const parada={pos:1,pedido:'p1',cliente:'Cliente ficticio',direccion:'Calle 1',llegada:null,resultado:null,pago:null,vigente:true,remito:true,etapa:'listo',
+  items:[],tareas:[],controles:{},cargas:{},bajas:{}};
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.ruta':true,'reparto.llegar':true,'reparto.entregar':true,'reparto.cobrar':true,'reparto.foto':true}};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(['lista','detalle','estados'].includes(x.a)){
+    if(ctl.caido)return {status:0,error:{message:'Failed to fetch'}};
+    ctl.lecturas++;
+    return {data:x.a==='lista'?{hoy:viaje.fecha,viajes:[viaje],libres:[]}:x.a==='detalle'?structuredClone({...viaje,paradas:[parada]}):{}};
+   }
+   envios.push(x);
+   const aplicar=()=>{
+    if(aplicados.has(x.op)){expect(JSON.stringify(x)).toBe(aplicados.get(x.op));return {data:{v:viaje.id}}}
+    if(x.version!==viaje.version)return {error:{code:'P0001',message:'El viaje cambió. Actualizá.'},status:400};
+    if(x.a==='llegue')parada.llegada='2026-11-20T12:30:00Z';
+    aplicados.set(x.op,JSON.stringify(x));viaje.version++;
+    return {data:{v:viaje.id}}
+   };
+   return alEnviar({x,n:envios.length,aplicar,viaje,ctl})
+  }
+  return base(q)
+ };
+ const p=await abrir(browser,s,'Oscar',{width:390,height:844},{userAgent:'Mozilla/5.0 (iPhone)',hasTouch:true});
+ const entrar=async()=>{
+  await p.evaluate(async()=>{
+   state.who='Oscar';state.pin='ok';ultimoRefresh=Date.now();document.getElementById('whoModal').classList.remove('open');
+   mostrarApp();await PuestosMarcial.actualizar();goTab('reparto')
+  })
+ };
+ await entrar();await expect(p.locator('#vj [data-a2=llegue]')).toBeVisible();
+ return {p,envios,aplicados,ctl,viaje,entrar,reabrir:async()=>{await p.reload();await expect(p.locator('#whoModal')).toHaveClass(/open/);await entrar()}}
+}
+const perdida={status:0,error:{message:'Failed to fetch'}};
+
+test('Reparto · respuesta perdida: se confirma sola con el mismo identificador',async({browser})=>{
+ const c=await calle(browser,{alEnviar:({n,aplicar})=>{const r=aplicar();return n===1?perdida:r}});
+ try{
+  await c.p.locator('#vj [data-a2=llegue]').click();
+  await expect.poll(()=>c.envios.length).toBe(2);
+  expect(c.envios[1]).toEqual(c.envios[0]);expect(c.aplicados.size).toBe(1);
+  await expect(c.p.locator('#vj [data-a2=llegue]')).toHaveCount(0);
+  await expect(c.p.locator('#vj-incierta')).toBeHidden();
+  expect(await c.p.evaluate(()=>localStorage.getItem('vj-incierta:Oscar'))).toBe(null);
+  expect(c.p.errors).toEqual([])
+ }finally{await c.p.close()}
+});
+
+test('Reparto · sin respuesta: libera la pantalla, sobrevive al cierre y no duplica',async({browser})=>{
+ test.setTimeout(90000);
+ const c=await calle(browser,{alEnviar:({n,aplicar})=>{const r=aplicar();return n<=2?new Promise(()=>{}):r}});
+ try{
+  await c.p.locator('#vj [data-a2=llegue]').click();
+  const aviso=c.p.locator('#vj-incierta');
+  await expect(aviso).toContainText('Falta confirmar: Llegada · Cliente ficticio',{timeout:45000});
+  await expect(c.p.locator('#vj')).not.toHaveAttribute('aria-busy','true');
+  await c.reabrir();
+  await expect.poll(()=>c.envios.length,{timeout:15000}).toBe(3);
+  expect(c.envios[2]).toEqual(c.envios[0]);expect(c.aplicados.size).toBe(1);
+  await expect(aviso).toBeHidden();
+  expect(c.p.errors).toEqual([])
+ }finally{await c.p.close()}
+});
+
+test('Reparto · repetir a mano reutiliza el identificador y un rechazo queda a la vista',async({browser})=>{
+ test.setTimeout(90000);
+ const c=await calle(browser,{alEnviar:({n,aplicar,viaje})=>{
+  if(n<=2)return perdida;                       // no llegó al servidor
+  if(n===3){viaje.version++;return aplicar()}   // otra persona cambió la ruta
+  return aplicar()
+ }});
+ try{
+  await c.p.locator('#vj [data-a2=llegue]').click();
+  const aviso=c.p.locator('#vj-incierta');
+  await expect(aviso).toContainText('Falta confirmar',{timeout:15000});
+  await aviso.getByText('Revisar ahora').click();
+  await expect(aviso).toContainText('No se guardó: Llegada');
+  expect(new Set(c.envios.map(x=>x.op)).size).toBe(1);expect(c.aplicados.size).toBe(0);
+  await expect.poll(()=>c.p.evaluate(()=>document.querySelector('#vj-incierta').hidden)).toBe(false);
+  await c.p.waitForTimeout(1500);
+  await c.p.locator('#vj [data-a2=llegue]').click();
+  await expect(aviso).toBeHidden();
+  await expect.poll(()=>c.aplicados.size).toBe(1);
+  expect(c.p.errors).toEqual([])
+ }finally{await c.p.close()}
+});
+
+test('Reparto · al abrir sin servidor muestra la última ruta guardada y se recupera',async({browser})=>{
+ test.setTimeout(60000);
+ const c=await calle(browser,{alEnviar:({aplicar})=>aplicar()});
+ try{
+  await c.p.waitForTimeout(100);c.ctl.caido=true;
+  await c.reabrir();
+  await expect(c.p.locator('#vj-copia')).toContainText('Mostrando lo guardado');
+  await expect(c.p.locator('#vj-main')).toContainText('Cliente ficticio');
+  c.ctl.caido=false;
+  await expect(c.p.locator('#vj-copia')).toBeHidden({timeout:30000});
+  await expect(c.p.locator('#vj-main')).toContainText('Cliente ficticio');
+  expect(c.p.errors).toEqual([])
+ }finally{await c.p.close()}
+});
+
+test('Reparto · un rechazo definitivo se informa una vez y no bloquea el siguiente intento',async({browser})=>{
+ const c=await calle(browser,{alEnviar:({n,aplicar})=>n===1?{status:500,error:{code:'40001',message:'Revisá la ruta'}}:aplicar()});
+ try{
+  await c.p.locator('#vj [data-a2=llegue]').click();
+  await expect(c.p.locator('#vj-aviso')).toContainText('Revisá la ruta');
+  await c.p.waitForTimeout(2500);expect(c.envios).toHaveLength(1);
+  await expect(c.p.locator('#vj-incierta')).toBeHidden();
+  await c.p.locator('#vj [data-a2=llegue]').click();
+  await expect.poll(()=>c.aplicados.size).toBe(1);
+  expect(c.p.errors).toEqual([])
+ }finally{await c.p.close()}
+});

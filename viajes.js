@@ -267,13 +267,21 @@ const num=id=>{const s=ref(id).value.trim().replace(',','.');if(!/^\d+(\.\d{1,3}
 const especiales=['liberarRuta','sacarPedido','fechaLibre','sumarDemo'];
 const demoLibre=p=>p.prueba&&p.pedido.endsWith('/circuito-211226');
 // Las muestras no deben bloquear los pedidos reales ni consultarse en cada pulso.
-// Sólo lecturas conocidas. Cortar una escritura podría ocultar una confirmación.
+// Las lecturas se cortan. Una escritura no se cancela: se deja de esperar y queda
+// como incierta, para confirmarla después con el mismo identificador.
+const LIMITE_GUARDADO=15000;
 async function consultarAcotado(nombre,args){
  const a=args?.x?.a;
  const lectura=(nombre==='marcial_viajes'&&['lista','detalle','estados'].includes(a))||
   (nombre==='reparto_gestion_paradas'&&a==='clientesDemo');
  const peticion=sb.rpc(nombre,args);
- if(!lectura)return peticion;
+ if(!lectura){
+  let espera;
+  try{return await Promise.race([peticion,new Promise(resolve=>{
+   espera=setTimeout(()=>resolve({status:0,error:{code:'GUARDADO_AGOTADO',message:'Timeout de guardado'}}),LIMITE_GUARDADO)
+  })])}
+  finally{clearTimeout(espera)}
+ }
  const ctrl=new AbortController();
  let reloj;
  try{
@@ -416,10 +424,10 @@ async function rpc(x){
  }
  if(board)x={...x,bandeja:'todos'};
  const e=epoch;
- if(!d?.isConnected||state.who!==user)throw Error('Sesión cambiada');
- const {data,error}=await d.consultar(especiales.includes(x.a)?'reparto_gestion_paradas':x.a==='moverDiaTurno'?'reparto_mover_dia_turno':'marcial_viajes',{x});
- if(e!==epoch||!d?.isConnected||state.who!==user)throw Error('Sesión cambiada');
- if(error)throw Error(error.message);
+ if(!d?.isConnected||state.who!==user)throw Object.assign(Error('Sesión cambiada'),{sesion:true});
+ const {data,error,status}=await d.consultar(especiales.includes(x.a)?'reparto_gestion_paradas':x.a==='moverDiaTurno'?'reparto_mover_dia_turno':'marcial_viajes',{x});
+ if(e!==epoch||!d?.isConnected||state.who!==user)throw Object.assign(Error('Sesión cambiada'),{sesion:true});
+ if(error)throw Object.assign(Error(error.message),{code:error.code,incierto:respuestaIncierta(status,error)});
  if(board&&data.plan){
   // Conservar las muestras ya visibles sin volver a solicitarlas durante la emergencia.
   if(emergencia()&&(cacheDemo?.who!==user||!cacheDemo.datos))return data;
@@ -455,7 +463,7 @@ const sector=['Frío','Freezer','Secos'];
 let viendoPreparado=null,enCorreccion=null;
 const base=()=>lista.libres.filter(p=>(!p.prueba||demoLibre(p))&&(!h||!!p.prueba===!!h.prueba));
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
-function close(){cola?.cerrar();cola=abriendo=null;pendientesLocales=0;extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;ultimaAuto=0;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=cargaLocal=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
+function close(){clearTimeout(relojIncierta);relojIncierta=null;incierta=null;deCopia=false;ultimaCopia='';cola?.cerrar();cola=abriendo=null;pendientesLocales=0;extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;ultimaAuto=0;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=cargaLocal=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
 let abrirCircuito='', consultaCircuito=0;
@@ -564,11 +572,45 @@ function desdePedidos(pedidos){
  if(busy){setTimeout(cargar,80);return}fechaElegida=false;run(()=>listado(), 'Cargando pedidos…')};
  cargar()
 }
+// Última ruta vista hoy en este equipo, para poder consultarla si al abrir no hay respuesta.
+const claveCopia=()=>'vj-copia:'+user;
+let deCopia=false,ultimaCopia='';
+function guardarCopia(){
+ if(!lista||!user)return;
+ deCopia=false;dibujarCopia();
+ try{
+  const datos=JSON.stringify({lista,h:h?.prueba||h?.libre?null:h});
+  if(datos===ultimaCopia)return;
+  localStorage.setItem(claveCopia(),'{"dia":'+JSON.stringify(hoyArg())+',"t":'+Date.now()+',"datos":'+datos+'}');ultimaCopia=datos
+ }catch{}
+}
+function dibujarCopia(t){
+ const el=d&&ref('copia');if(!el)return;
+ el.hidden=!deCopia;
+ el.textContent=deCopia?'Sin respuesta del servidor. Mostrando lo guardado a las '+new Date(t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})+'.':''
+}
+function mostrarCopia(){
+ if(!d||lista||h)return false;
+ try{
+  const c=JSON.parse(localStorage.getItem(claveCopia())||'null');
+  if(!c||c.dia!==hoyArg()||!c.datos?.lista)return false;
+  lista=c.datos.lista;fecha=lista.hoy;deCopia=true;
+  if(c.datos.h){h=c.datos.h;prueba=false;modo='viaje';pintar(false)}else{modo='lista';pintarTablero(false)}
+  dibujarCopia(c.t);return true
+ }catch{lista=h=null;modo='lista';deCopia=false;return false}
+}
+async function abrirListado(){
+ const aviso=setTimeout(mostrarCopia,2500);
+ try{await listado(true)}
+ catch(err){if(!mostrarCopia()&&!deCopia)throw err;demorarLectura();setTimeout(invalidar,0)}
+ finally{clearTimeout(aviso)}
+}
 async function listado(auto=false,background=false){
  const antes=lista,dia=fechaElegida?fecha:undefined;
  const data=await rpc({a:'lista',fecha:dia});
+ if(deCopia){deCopia=false;dibujarCopia()}
  if(background&&(busy||arrastre||abierto()||modo!=='lista'||lista!==antes||JSON.stringify(data)===JSON.stringify(lista)))return;
- listaAnterior=antes;lista=data;fecha=dia||lista.hoy;
+ listaAnterior=antes;lista=data;fecha=dia||lista.hoy;setTimeout(guardarCopia,0);
  cargaLocal=null;modo='lista';vista='';if(editando)salirEditor();h=null;ficha='';última='';consultaPaso='';docPaso=cambioPaso=null;
  prueba=false;
  const prev=ids.length;
@@ -2082,7 +2124,7 @@ async function detalle(v,keep=false,dato=null,externo=false){
  if(!anterior||next.estado!==h.estado||next.finalizado_en!==h.finalizado_en){if(!anterior||!esPC())consultaPaso='';docPaso=cambioPaso=null;recibo=false;ficha='';revisando='';viendoPreparado=enCorreccion=null;cobroPrevio=null}
  const doc=editando?salirEditor():null;
  if(equipo(next)==='ipad')organizar=false;
- h=next;prueba=h.prueba;modo='viaje';if(ficha&&!h.paradas.some(p=>p.pedido===ficha))ficha='';
+ h=next;prueba=h.prueba;modo='viaje';setTimeout(guardarCopia,0);if(ficha&&!h.paradas.some(p=>p.pedido===ficha))ficha='';
  if(esOficina()&&!h.libre&&h.estado==='Preparando'&&h.fecha!==fecha){
   fecha=h.fecha;fechaElegida=true;
   lista={...lista,libres:[]};invalidar()
@@ -2106,10 +2148,113 @@ function mismaParada(a,b,k){
  const p=parada(a),q=parada(b);
  return !!p&&!!q&&a.id===b.id&&a.estado===b.estado&&a.correcciones?.[k]===b.correcciones?.[k]&&JSON.stringify({...p,pos:null,geo:null})===JSON.stringify({...q,pos:null,geo:null})
 }
+// Un guardado sin respuesta puede haberse aplicado igual. La solicitud exacta se
+// anota en el equipo ANTES de enviarla y sólo se repite tal cual: el servidor
+// reconoce el mismo identificador y no la aplica dos veces.
+// Un código propio de la base (5 caracteres) es una respuesta definitiva, salvo saturación.
+const respuestaIncierta=(status,error)=>/^[0-9A-Z]{5}$/.test(error?.code||'')?/^(57014|53|08)/.test(error.code):
+ status===0||status>=500||status===401||/^PGRST(003|30\d)$/.test(error?.code||'')||
+ /failed to fetch|networkerror|load failed|timeout|timed out/i.test(error?.message||'');
+// Sólo este rechazo asegura que el cambio no se aplicó: el servidor lo da después de buscar el identificador.
+const noAplicado=err=>/viaje cambió/i.test(err?.message||'');
+let incierta=null,confirmando=null,relojIncierta=null,intentosInciertos=0;
+const claveIncierta=()=>'vj-incierta:'+user;
+function cargarIncierta(){
+ incierta=null;intentosInciertos=0;
+ try{const r=JSON.parse(localStorage.getItem(claveIncierta())||'null');if(r?.req?.op&&r.req.a)incierta=r}catch{}
+ dibujarIncierta();programarIncierta(1500)
+}
+function anotarIncierta(r){
+ incierta=r;
+ try{if(r)localStorage.setItem(claveIncierta(),JSON.stringify(r));else localStorage.removeItem(claveIncierta())}catch{}
+ dibujarIncierta()
+}
+function dibujarIncierta(){
+ const el=d&&ref('incierta');if(!el)return;
+ const ver=incierta&&(incierta.rechazo||incierta.espera);
+ el.hidden=!ver;
+ if(!ver){el.textContent='';return}
+ el.innerHTML='<span>'+esc(incierta.rechazo?(incierta.seguro?'No se guardó: '+incierta.texto+'. Revisá la ruta y repetí el paso.':
+   'No se pudo confirmar: '+incierta.texto+'. '+incierta.rechazo+' Revisá si figura en la ruta antes de repetirlo.'):
+  'Falta confirmar: '+incierta.texto+'. La app lo revisa sola. No lo repitas.')+'</span>'+
+  B(incierta.rechazo?'inciertaVista':'inciertaRevisar',incierta.rechazo?'Entendido':'Revisar ahora','','','soft')
+}
+function programarIncierta(ms){
+ clearTimeout(relojIncierta);relojIncierta=null;
+ if(incierta&&!incierta.rechazo)relojIncierta=setTimeout(revisarIncierta,ms??Math.min(60000,5000*2**Math.min(intentosInciertos,4))+Math.random()*2000)
+}
+const rechazarIncierta=(r,err)=>anotarIncierta({...r,rechazo:err.message.replace(/[.\s]*$/,'.'),seguro:noAplicado(err)});
+// Devuelve la respuesta si el servidor la confirmó, null si la rechazó, o falla si sigue incierta.
+function confirmarIncierta(){
+ if(confirmando)return confirmando;
+ const r=incierta,clave=user;
+ return confirmando=(async()=>{
+  try{
+   const res=await rpc(r.req);
+   if(incierta===r)anotarIncierta(null);
+   intentosInciertos=0;
+   return res||{v:r.req.v}
+  }catch(err){
+   if(err.incierto||err.sesion||user!==clave||!d){intentosInciertos++;throw err}
+   if(incierta===r)rechazarIncierta(r,err);
+   return null
+  }
+ })().finally(()=>{confirmando=null})
+}
+async function revisarIncierta(){
+ relojIncierta=null;
+ if(!incierta||incierta.rechazo||!d)return;
+ if(busy||document.hidden||!navigator.onLine||activeTab!=='reparto'){programarIncierta(3000);return}
+ const texto=incierta.texto;
+ try{if(await confirmarIncierta())status('Confirmado: '+texto+'.');invalidar()}
+ catch{programarIncierta()}
+}
+const contenido=({v,version,op,detalle,...x})=>JSON.stringify(Object.keys(x).sort().filter(k=>x[k]!==undefined).map(k=>[k,x[k]]));
+async function enviarSeguro(req,base){
+ const p=base?.paradas?.find(t=>t.pedido===req.k);
+ const r={req,t:Date.now(),texto:[pasosLocales[req.a]||'Cambio de ruta',p?.cliente,req.pago].filter(Boolean).join(' · ')};
+ anotarIncierta(r);
+ for(let i=0;;i++){
+  try{
+   const res=await rpc(req);
+   if(incierta===r)anotarIncierta(null);
+   return res
+  }catch(err){
+   if(err.sesion)throw err; // Queda anotada en la cuenta que la envió.
+   if(!err.incierto){
+    if(incierta===r){if(i&&!noAplicado(err))rechazarIncierta(r,err);else anotarIncierta(null)}
+    throw err
+   }
+   if(i||!navigator.onLine){
+    if(incierta===r)anotarIncierta({...r,espera:true});
+    intentosInciertos=0;programarIncierta();
+    throw Object.assign(Error('Todavía no se confirmó. La app lo revisa sola.'),{incierto:true})
+   }
+   status('Confirmando el cambio…');
+   await new Promise(ok=>setTimeout(ok,1000+Math.random()*1000))
+  }
+ }
+}
 async function guardarOperacion(x,base=h){
+ if(incierta?.rechazo)anotarIncierta(null);
+ if(incierta){
+  const previa=incierta;
+  const mismo=previa.req.v===base?.id&&contenido(previa.req)===contenido(x);
+  let res;
+  try{res=await confirmarIncierta()}
+  catch(err){programarIncierta();if(!err.incierto)throw err;throw Object.assign(Error('Primero hay que confirmar el cambio anterior. La app lo revisa sola.'),{incierto:true})}
+  if(res&&mismo)return res;
+  if(res){
+   if(h)await detalle(h.id,true);
+   throw Error('Se confirmó: '+previa.texto+'. Revisá la ruta y repetí este paso.')
+  }
+  if(!mismo||!incierta?.seguro)throw Error('Revisá el aviso del cambio anterior.');
+  anotarIncierta(null)
+ }
  const v=base?.id,req={...x,v,version:base?.version,op:crypto.randomUUID(),detalle:'si'};
  let r;
- try{r=await rpc(req)}
+ const seguro=v!=='sin-ruta';
+ try{r=await (seguro?enviarSeguro(req,base):rpc(req))}
  catch(err){
   // Otra parada puede avanzar mientras se guarda una foto o un remito.
   // Reintentar solo si la parada propia sigue idéntica y el viaje no cambió de etapa.
@@ -2118,7 +2263,8 @@ async function guardarOperacion(x,base=h){
   const fresh=await rpc({a:'detalle',v});
   if(!fresh||fresh.estado!==base.estado)throw err;
   if(plan?planActual(fresh)!==planActual(base):!mismaParada(base,fresh,x.k))throw err;
-  r=await rpc({...req,version:fresh.version})
+  const otra={...req,version:fresh.version};
+  r=await (seguro?enviarSeguro(otra,base):rpc(otra))
  }
  return r
 }
@@ -2282,13 +2428,16 @@ async function enviar(x){
  if(x.a==='reabrirProducto'){viendoPreparado=null;enCorreccion=[x.k,x.i]}
  if(x.a==='separar')enCorreccion=null;
  if(x.a==='entrega'||x.a==='ausente')cobroPrevio=null;
- await detalle(r.v,['editarProductos','quitarFoto','pesoManual','consigna','documentar','pesada','comprobante','foto','verificar','recibir','resolver','ajustar'].includes(x.a),r.detalle);
+ try{await detalle(r.v,['editarProductos','quitarFoto','pesoManual','consigna','documentar','pesada','comprobante','foto','verificar','recibir','resolver','ajustar'].includes(x.a),r.detalle)}
+ catch(err){if(!err.incierto)throw err;invalidar();throw Error('El cambio quedó guardado. La pantalla se actualiza al recuperar la conexión.')}
  if(['crear','incorporar','corregirPaso','deshacerSalida','salir','entrega','ausente','finalizar','rendir','reabrir'].includes(x.a))actualizarEstados()
 }
 
 async function accion(b){
  const {a2:a,k,i}=b.dataset, p=h?.paradas.find(t=>t.pedido===k);let x={a,k,i}; 
  if(a==='cola')return verPendientes();
+ if(a==='inciertaVista')return anotarIncierta(null);
+ if(a==='inciertaRevisar'){clearTimeout(relojIncierta);await confirmarIncierta();invalidar();return}
  if(a==='sincronizarAhora'){cerrarPanel();(await diario()).reanudar();invalidar();return}
  if(a==='descartarPendiente'){
   if(confirm('¿Ya revisaste el pedido? Se descartará solo este cambio local.')){await cola.quitar(k);verPendientes()}
@@ -2641,7 +2790,7 @@ function montar(panel){
  if(d&&d.isConnected&&state.who===user)return;
  if(d)close();
  user=state.who;d=document.createElement('div');d.id='vj';
- d.innerHTML='<div class="vj-head">'+B('lista','← Reparto','','','soft')+'<strong id="vj-titulo">Reparto</strong>'+'<div id="vj-herr"></div>'+'</div><div id="vj-demora" role="alert" hidden></div><div id="vj-aviso" role="status" hidden></div><div id="vj-main"></div>';
+ d.innerHTML='<div class="vj-head">'+B('lista','← Reparto','','','soft')+'<strong id="vj-titulo">Reparto</strong>'+'<div id="vj-herr"></div>'+'</div><div id="vj-demora" role="alert" hidden></div><div id="vj-copia" role="status" hidden></div><div id="vj-incierta" role="alert" hidden></div><div id="vj-aviso" role="status" hidden></div><div id="vj-main"></div>';
  const indicador=document.createElement('button');indicador.id='vj-cola';indicador.type='button';indicador.dataset.a2='cola';indicador.hidden=true;
  d.insertBefore(indicador,ref('demora'));
  d.consultar=monitorDeReparto(ref('demora'));
@@ -2678,7 +2827,7 @@ function montar(panel){
  
  if(el.dataset.f)run(async()=>{try{await subir(el)}finally{el.value=''}});
  if(el.id==='vj-fecha'){if(el.value)run(()=>diaTablero(el.value),avisoLectura("otroDia"));else el.value=fecha}};
- panel.prepend(d);window.TecladoReparto.montar(d);const inicio=epoch;run(async()=>{await iniciarDiario();if(d&&inicio===epoch)await listado(true)},'Cargando pedidos…')
+ panel.prepend(d);window.TecladoReparto.montar(d);const inicio=epoch;run(async()=>{await iniciarDiario();if(d&&inicio===epoch){cargarIncierta();await abrirListado()}},'Cargando pedidos…')
 }
 function pedido(k){run(async()=>{
  if(!lista)await listado();
@@ -2758,13 +2907,13 @@ async function sincronizar(){
  }
  }else if(modo==='lista'){const antes=lista;await listado(!antes,true);if(lista!==antes)actualizarEstados()}
  if(sesion!==epoch)return;
- ultimo=Date.now();fallos=0;proximo=0;
+ ultimo=Date.now();fallos=0;proximo=0;if(deCopia){deCopia=false;dibujarCopia()}
  if(d&&ref('aviso').textContent==='Reconectando…')status('')
  }catch{if(sesion===epoch&&d&&!busy&&h===prev&&!abierto()){demorarLectura();pendiente=true;status('Reconectando…')}}
  finally{consultando=false;if(pendiente)invalidar()}
 }
 window.addEventListener('offline',()=>{cola?.reanudar();if(activeTab==='reparto')d?.consultar?.sinRed()});
-window.addEventListener('online',()=>{cola?.reanudar();d?.consultar?.enLinea();proximo=0;fallos=0;clearTimeout(temporizador);temporizador=null;invalidar()});
+window.addEventListener('online',()=>{cola?.reanudar();d?.consultar?.enLinea();programarIncierta(300);proximo=0;fallos=0;clearTimeout(temporizador);temporizador=null;invalidar()});
 window.addEventListener('pageshow',()=>{cola?.reanudar();invalidar()});
 document.addEventListener('visibilitychange',invalidar);
 // Los eventos de Realtime siguen siendo inmediatos. El sondeo solo cubre eventos perdidos.
