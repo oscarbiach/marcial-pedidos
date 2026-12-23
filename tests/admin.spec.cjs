@@ -1886,13 +1886,13 @@ test('Canal de Reparto exige confirmación de PostgreSQL y recupera la conexión
 });
 
 // ── Entregas y cobros con respuesta perdida, lenta o rechazada ──
-async function calle(browser,{alEnviar}){
+async function calle(browser,{alEnviar,parada:extra={}}){
  const s=setup({reparto:true}),base=s.request,envios=[],aplicados=new Map(),ctl={caido:false,lecturas:0};
  const viaje={id:'10000000-0000-4000-8000-000000000001',version:3,estado:'En la calle',nombre:'Prueba',fecha:'2026-11-20',salida:'2026-11-20T12:00:00Z',total:1,terminadas:0};
  const parada={pos:1,pedido:'p1',cliente:'Cliente ficticio',direccion:'Calle 1',llegada:null,resultado:null,pago:null,vigente:true,remito:true,etapa:'listo',
-  items:[],tareas:[],controles:{},cargas:{},bajas:{}};
+  items:[],tareas:[],controles:{},cargas:{},bajas:{},...extra};
  s.request=q=>{
-  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.ruta':true,'reparto.llegar':true,'reparto.entregar':true,'reparto.cobrar':true,'reparto.foto':true}};
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.quitar_foto':true,'reparto.ruta':true,'reparto.llegar':true,'reparto.entregar':true,'reparto.cobrar':true,'reparto.foto':true}};
   if(q.name==='marcial_viajes'){
    const x=q.args.x;
    if(['lista','detalle','estados'].includes(x.a)){
@@ -1904,6 +1904,7 @@ async function calle(browser,{alEnviar}){
    const aplicar=()=>{
     if(aplicados.has(x.op)){expect(JSON.stringify(x)).toBe(aplicados.get(x.op));return {data:{v:viaje.id}}}
     if(x.version!==viaje.version)return {error:{code:'P0001',message:'El viaje cambió. Actualizá.'},status:400};
+    if(x.quitar)parada[x.a]=null;
     if(x.a==='llegue')parada.llegada='2026-11-20T12:30:00Z';
     aplicados.set(x.op,JSON.stringify(x));viaje.version++;
     return {data:{v:viaje.id}}
@@ -1919,7 +1920,7 @@ async function calle(browser,{alEnviar}){
    mostrarApp();await PuestosMarcial.actualizar();goTab('reparto')
   })
  };
- await entrar();await expect(p.locator('#vj [data-a2=llegue]')).toBeVisible();
+ await entrar();await expect(p.locator(extra.llegada?'#vj [data-a2=entrega]':'#vj [data-a2=llegue]')).toBeVisible();
  return {p,envios,aplicados,ctl,viaje,entrar,reabrir:async()=>{await p.reload();await expect(p.locator('#whoModal')).toHaveClass(/open/);await entrar()}}
 }
 const perdida={status:0,error:{message:'Failed to fetch'}};
@@ -2002,4 +2003,156 @@ test('Reparto · un rechazo definitivo se informa una vez y no bloquea el siguie
   await expect.poll(()=>c.aplicados.size).toBe(1);
   expect(c.p.errors).toEqual([])
  }finally{await c.p.close()}
+});
+
+// Oficina con una ruta ya creada, una parada y tres pedidos libres.
+async function oficina(browser,{fallarEn=0}={}){
+ const s=setup(),base=s.request,hoy='2026-11-20',envios=[],rpcs=[];
+ const viaje={id:'20000000-0000-4000-8000-000000000001',version:3,estado:'Preparando',nombre:'Ruta ficticia',fecha:hoy,salida:null,total:1,terminadas:0};
+ const pedido=(k,mas={})=>({pedido:k,cliente:'Local '+k,fecha:hoy,turno:'manana',direccion:'Calle '+k,destino:null,etapa:'por_preparar',geo:[-31.63,-60.7],tareas:[{id:k+'1',cantidad:2,medida:'kg',producto:'Queso',hecho:false,imagenes:['pedido-'+k+'/f.jpg']}],items:[],controles:{},cargas:{},bajas:{},...mas});
+ const paradas=[pedido('a',{pos:1})],libres=[pedido('b'),pedido('c'),pedido('e',{geo:null,direccion:'Santiago del Estero 3018, Santa Fe'})];
+ const ver=()=>structuredClone({...viaje,total:paradas.length,paradas});
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:Object.fromEntries(['menu.reparto','mapa.guardar','mapa.ubicaciones','mapa.ubicar','mapa.corregir','mapa.destinos','reparto.enviar','reparto.ver_foto','reparto.quitar_foto','reparto.foto','reparto.armado','pedido.fecha_entrega','pedido.remito'].map(k=>[k,true]))};
+  if(q.name==='reparto_gestion_paradas')return {data:[]};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy,plan:true,oficina:true,puede_turno:true,viajes:[{...viaje,total:paradas.length,paradas:[]}],libres:structuredClone(libres)}};
+   if(x.a==='estados')return {data:{}};
+   if(x.a==='detalle')return {data:ver()};
+   envios.push(x);
+   if(envios.length===fallarEn)return {error:{code:'P0001',message:'Pedido ya asignado'},status:400};
+   if(x.version!==viaje.version)return {error:{code:'P0001',message:'El viaje cambió. Actualizá.'},status:400};
+   if(x.a==='incorporar'){
+    const j=libres.findIndex(p=>p.pedido===x.k);
+    if(j<0||x.ids.length!==paradas.length+1||!x.origenes[x.k])return {error:{code:'P0001',message:'Faltan o se repiten pedidos'},status:400};
+    paradas.push(...libres.splice(j,1));paradas.sort((a,b)=>x.ids.indexOf(a.pedido)-x.ids.indexOf(b.pedido))
+   }
+   if(x.a==='quitarFoto')paradas[0].tareas[0].imagenes=[];
+   viaje.version++;return {data:{v:viaje.id,detalle:ver()}}
+  }
+  if(['pedido_destino_asignar','cliente_reubicar','cliente_destino_ubicar'].includes(q.name)){rpcs.push([q.name,q.args]);return {data:null}}
+  return base(q)
+ };
+ return {s,envios,rpcs,paradas,libres,viaje}
+}
+const entrarOficina=async(browser,o)=>{
+ const p=await abrir(browser,o.s,'Oscar',{width:1360,height:768});
+ await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+ await expect(p.locator('#vj-turnos [data-libre=b]')).toBeVisible();
+ return p
+};
+
+test('Reparto · suma varios pedidos juntos a una ruta creada, uno por operación',async({browser})=>{
+ const o=await oficina(browser),p=await entrarOficina(browser,o);
+ try{
+  await p.locator('[data-libre=b] .rt-pick').click();await p.locator('[data-libre=c] .rt-pick').click();
+  await p.locator('.sumar-ruta').click();
+  await expect(p.locator('#vj-panel')).toContainText('2 pedidos');
+  await p.locator('#vj-panel [data-a2=incorporarEn]').click();
+  await expect(p.locator('#vj .rt-revisar.nueva')).toHaveCount(2);
+  await p.locator('#vj .rt-conf .rt-ok').click();
+  await expect.poll(()=>o.paradas.length).toBe(3);
+  expect(o.envios.map(x=>[x.a,x.k,x.ids.length,x.version])).toEqual([['incorporar','b',2,3],['incorporar','c',3,4]]);
+  expect(new Set(o.envios.map(x=>x.op)).size).toBe(2);
+  // Desde la ruta abierta: marcar en el panel y sumar.
+  await p.locator('#vj [data-a2=pendientes]').click();
+  await expect(p.locator('#vj-panel [data-a2=sumarMarcados]')).toBeDisabled();
+  await p.locator('#vj-panel [data-a2=marcarSumar][data-k=e]').click();
+  await shot(p,'sumar-varios');
+  await p.locator('#vj-panel [data-a2=sumarMarcados]').click();
+  await expect(p.locator('#vj .rt-revisar.nueva')).toHaveCount(1);
+  await p.locator('#vj .rt-conf .rt-ok').click();
+  await expect.poll(()=>o.paradas.length).toBe(4);
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Reparto · si uno falla al sumar varios, avisa cuántos entraron y no repite',async({browser})=>{
+ const o=await oficina(browser,{fallarEn:2}),p=await entrarOficina(browser,o);
+ try{
+  await p.locator('[data-libre=b] .rt-pick').click();await p.locator('[data-libre=c] .rt-pick').click();
+  await p.locator('.sumar-ruta').click();await p.locator('#vj-panel [data-a2=incorporarEn]').click();
+  await p.locator('#vj .rt-conf .rt-ok').click();
+  await expect(p.locator('#vj-aviso')).toContainText('Se sumaron 1 de 2 pedidos');
+  expect(o.envios.length).toBe(2);expect(o.paradas.map(x=>x.pedido)).toEqual(['a','b']);
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Reparto · ubica un pedido con otra dirección que la ficha y corrige un pin existente',async({browser})=>{
+ const o=await oficina(browser),p=await entrarOficina(browser,o);
+ try{
+  await p.evaluate(()=>{
+   const orig=sb.from;window.pedidos=[];
+   const filas={pedidos:k=>({cliente_id:'c1',direccion_id:null,cliente:'Local '+k,direccion:k==='e'?'Santiago del Estero 3018, Santa Fe':'Calle '+k,estado:'Pendiente',retiro:false}),
+    clientes:()=>({id:'c1',direccion:window.dirFicha,latitud:-31.6,longitud:-60.7,ubicacion_pendiente:false})};
+   sb.from=t=>{if(!filas[t])return orig(t);let k;const q={select:()=>q,is:()=>q,eq(c,v){if(c==='id')k=v;return q},maybeSingle:async()=>({data:filas[t](k)}),then:(a,b)=>orig(t).then(a,b)};return q};
+   window.UbicacionCliente={elegir:async x=>{window.pedidos.push(x);return {latitud:-31.65,longitud:-60.71}}};
+   window.dirFicha='Sgo. del Estero 3018'
+  });
+  await p.locator('[data-libre=e] .rt-pick').click();
+  await p.locator('#vj .rt-paso .rt-poner-pin:not(.rt-mover-pin)').click();
+  await expect.poll(()=>o.rpcs.length).toBe(1);
+  expect(o.rpcs[0][0]).toBe('pedido_destino_asignar');
+  expect(o.rpcs[0][1]).toMatchObject({p_id:'e',p_destino:{direccion:'Santiago del Estero 3018, Santa Fe',latitud:-31.65,longitud:-60.71}});
+  expect(await p.evaluate(()=>pedidos[0].nombre)).toContain('la ficha dice «Sgo. del Estero 3018»');
+  await p.locator('[data-libre=b] .rt-pick').click();
+  await p.evaluate(()=>{window.dirFicha='Calle b'});
+  await p.locator('#vj .rt-mover-pin[data-k=b]').click();
+  await expect.poll(()=>o.rpcs.length).toBe(2);
+  expect(o.rpcs[1]).toEqual(['cliente_reubicar',{p_id:'c1',p_latitud:-31.65,p_longitud:-60.71,p_direccion:'Calle b'}]);
+  expect(await p.evaluate(()=>pedidos[1].latitud)).toBe(-31.6);
+  await shot(p,'corregir-pin');
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Reparto · elimina la foto del armado desde el iPad',async({browser})=>{
+ const o=await oficina(browser);
+ const p=await abrir(browser,o.s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+  p.on('dialog',x=>x.accept());
+  await expect(p.locator('#vj [data-a2=galeria],#vj [data-a2=ver]').first()).toBeVisible();
+  if(!await p.locator('#vj [data-a2=galeria]').first().isVisible())await p.locator('#vj [data-a2=ver]').first().click();
+  await p.locator('#vj [data-a2=galeria]').first().click();
+  await p.locator('#vj-panel [data-a2=quitarFoto]').click();
+  await expect.poll(()=>o.envios.map(x=>[x.a,x.archivo])).toEqual([['quitarFoto','pedido-a/f.jpg']]);
+  await expect(p.locator('#vj-panel')).toHaveCount(0);
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Reparto · el repartidor elimina una foto de entrega mal sacada',async({browser})=>{
+ const c=await calle(browser,{alEnviar:({aplicar})=>aplicar(),parada:{llegada:'2026-11-20T12:30:00Z',foto:'u/v/x.jpg',items:[{id:'1',producto:'Queso',cantidad:1,medida:'kg'}],lineas:[{id:'1',producto:'Queso',cantidad:1,medida:'kg'}],bajas:{1:{n:1}}}});
+ try{
+  c.p.on('dialog',x=>x.accept());
+  await expect(c.p.locator('#vj [data-a2=quitarEntrega][data-i=comprobante]')).toHaveCount(0);
+  await shot(c.p,'foto-entrega');
+  await c.p.locator('#vj [data-a2=quitarEntrega][data-i=foto]').click();
+  await expect(c.p.locator('#vj [data-a2=quitarEntrega]')).toHaveCount(0);
+  expect(c.envios.map(x=>[x.a,x.k,x.archivo,x.quitar])).toEqual([['foto','p1','u/v/x.jpg','si']]);
+  await expect(c.p.locator('#vj')).toContainText('Foto de entrega · Opcional');
+  expect(c.p.errors).toEqual([])
+ }finally{await c.p.close()}
+});
+
+test('Celular · permite cargar un producto que no está en la lista aunque haya parecidos',async({browser})=>{
+ const p=await abrir(browser,setup(),'Oscar',{width:390,height:844},{userAgent:'Mozilla/5.0 (iPhone)',hasTouch:true});
+ try{
+  await p.evaluate(()=>{goTab('cargar');agregarProducto('cargar')});
+  await p.locator('#pkBuscar').fill('mozza');
+  await expect(p.locator('#pkLista .pk-item')).toHaveCount(2);
+  await expect(p.locator('#pkLista .pk-libre')).toContainText('Falta vincular');
+  await shot(p,'producto-libre');
+  await p.locator('#pkBuscar').fill('Mozzarella');
+  await expect(p.locator('#pkLista .pk-libre')).toHaveCount(0);
+  await p.locator('#pkBuscar').fill('mozza');await p.locator('#pkLista .pk-libre').click();
+  await p.evaluate(()=>pickerConfirmar());
+  await expect(p.locator('#tab-cargar .item-resumen')).toContainText('mozza');
+  await expect(p.locator('#tab-cargar .ir-v')).toHaveText('Falta vincular');
+  await shot(p,'producto-libre-cargado');
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
 });

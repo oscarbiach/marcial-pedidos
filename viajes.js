@@ -644,8 +644,8 @@ let arrastre=null,sinClic=false,pendienteFoco='',fechaElegida=false;
 const esOficina=()=>esPC()&&lista?.plan;
 const puedeTurno=()=>esOficina()&&lista.puede_turno;
 const enTablero=()=>modo==='lista'&&esOficina()||modo==='crear'&&editando;
-let adicional=null,docGuardado=null,desdeBandeja=false;
-const disponibles=()=>[...(editando?(adicional?[...h.paradas,adicional]:h.paradas):base()),...extras];
+let nuevos=[],docGuardado=null,desdeBandeja=false;
+const disponibles=()=>[...(editando?[...h.paradas,...nuevos]:base()),...extras];
 const rutasAbiertas=()=>lista.viajes.filter(w=>(seleccion()[0]?.prueba?esCircuito(w):!w.prueba)&&w.fecha===fecha&&w.estado==='Preparando'&&!w.salida&&w.total<100);
 const firmaDoc=p=>JSON.stringify([p?.instruccion,p?.pagado,p?.importe]);
 const cantidadFija=w=>{
@@ -654,7 +654,7 @@ const cantidadFija=w=>{
 };
 const planActual=w=>JSON.stringify([w.estado,w.fecha,w.paradas.map(p=>p.pedido),cantidadFija(w)]);
 function sinAsignar(){
- if(!esOficina()||adicional||h?.estado!=='Preparando'||h.fecha!==fecha||h.paradas.length>=100)return '';
+ if(!esOficina()||nuevos.length||h?.estado!=='Preparando'||h.fecha!==fecha||h.paradas.length>=100)return '';
  const n=base().length;
  return n?act('pendientes','Sumar pedido · '+n,'box','','','pale'):''
 }
@@ -679,28 +679,42 @@ function liberar(p){
  (deposito?'<p class="vj-warn">Confirmá solo cuando la mercadería pendiente esté de vuelta en depósito.</p>':'')+
  B('confirmarLiberar',deposito?'Ya está en depósito · Confirmar':p?'Sacar de la ruta':'Confirmar cancelación',p?.pedido||'',deposito?'si':'no','vj-cancelar'))
 }
-function elegirRuta(k){
- const p=base().find(t=>t.pedido===k);
- if(!p||!esOficina() )return;
+function elegirRuta(){
+ const ps=seleccion();
+ if(!ps.length||ps.some(p=>p.extra)||!esOficina())return;
  const rutas=rutasAbiertas();
- panel('Sumar a ruta · '+p.cliente,rutas.map(w=>B('incorporarEn',nombreRuta(w)+' · '+w.total+(w.total===1?' pedido':' pedidos'),k,w.id,'soft')).join('')||small('Sin rutas abiertas para este día.'))
+ panel('Sumar a ruta · '+(ps.length===1?ps[0].cliente:ps.length+' pedidos'),rutas.map(w=>B('incorporarEn',nombreRuta(w)+' · '+w.total+(w.total===1?' pedido':' pedidos'),'',w.id,'soft')).join('')||small('Sin rutas abiertas para este día.'))
 }
 function pendientesRuta(){
  if(!esOficina()||!sinAsignar())return;
- panel('Sumar pedido · '+nombreRuta(h),'<input type="search" id="vj-buscar-libre" placeholder="Cliente o producto" autocomplete="off">'+base().slice().sort((a,b)=>Number(b.fecha===fecha)-Number(a.fecha===fecha)||String(a.fecha||'').localeCompare(String(b.fecha||''))).map(p=>'<button class="rt-alt" type="button" data-a2="incorporarEn" data-i="'+esc(h.id)+'" data-k="'+esc(p.pedido)+'"><span class="rt-alt-cab">'+esc(p.cliente)+' · '+(p.fecha===fecha?'Del día':p.fecha?cortaDia(p.fecha):'Sin fecha')+' · '+turno(p)+'<b>Sumar</b></span><span class="rt-alt-det">'+esc(p.direccion||'')+rtArticulos(p).map(t=>'<span>'+esc(medida(t.cantidad,t.medida)+' '+t.producto)+'</span>').join('')+'</span></button>').join(''))
+ panel('Sumar pedidos · '+nombreRuta(h),small('Tocá todos los que quieras sumar.')+'<input type="search" id="vj-buscar-libre" placeholder="Cliente o producto" autocomplete="off">'+base().slice().sort((a,b)=>Number(b.fecha===fecha)-Number(a.fecha===fecha)||String(a.fecha||'').localeCompare(String(b.fecha||''))).map(p=>'<button class="rt-alt" type="button" data-a2="marcarSumar" aria-pressed="false" data-k="'+esc(p.pedido)+'"><span class="rt-alt-cab">'+esc(p.cliente)+' · '+(p.fecha===fecha?'Del día':p.fecha?cortaDia(p.fecha):'Sin fecha')+' · '+turno(p)+'<b>Sumar</b></span><span class="rt-alt-det">'+esc(p.direccion||'')+rtArticulos(p).map(t=>'<span>'+esc(medida(t.cantidad,t.medida)+' '+t.producto)+'</span>').join('')+'</span></button>').join('')+
+ '<div class="rt-sumar"><button type="button" class="m-btn rt-ok" data-a2="sumarMarcados" disabled>Elegí pedidos</button></div>')
+}
+const marcadosSumar=()=>[...d.querySelectorAll('#vj-panel [data-a2=marcarSumar][aria-pressed=true]')].map(b=>b.dataset.k);
+function marcarSumar(b){
+ const si=b.getAttribute('aria-pressed')!=='true';
+ b.setAttribute('aria-pressed',String(si));b.querySelector('.rt-alt-cab b').textContent=si?'✓ Elegido':'Sumar';
+ const n=marcadosSumar().length,listo=d.querySelector('#vj-panel [data-a2=sumarMarcados]');
+ listo.disabled=!n;listo.textContent=n?'Sumar '+n+(n===1?' pedido':' pedidos'):'Elegí pedidos'
 }
 function salirEditor(){
  const doc=docGuardado;
- docGuardado=null;adicional=null;desdeBandeja=false;editando=false;ids=[];origen='';
+ docGuardado=null;nuevos=[];desdeBandeja=false;editando=false;ids=[];origen='';
  return doc
 }
-async function abrirRuta(v,k=''){
- if(!esPC()||!(lista.plan||lista.oficina)||!v||k&&!esOficina())throw Error('Sin permiso para organizar la ruta');
- const anterior=h,libre=k&&base().find(p=>p.pedido===k);
+async function abrirRuta(v,ks=[]){
+ if(!esPC()||!(lista.plan||lista.oficina)||!v||ks.length&&!esOficina())throw Error('Sin permiso para organizar la ruta');
+ const anterior=h,elegidos=ks.map(k=>base().find(p=>p.pedido===k));
  const [w,bandeja]=await Promise.all([rpc({a:'detalle',v}),esOficina()?rpc({a:'lista',fecha:anterior?.fecha||fecha}):null]);
  if(!w||w.estado!=='Preparando'||w.salida||anterior&&anterior.id!==v)throw Error('La ruta dejó de estar disponible');
- const nuevo=k?bandeja.libres.find(p=>p.pedido===k&&!!p.prueba===!!w.prueba):null;
- if(k&&(!libre||!nuevo||nuevo.turno!==libre.turno||nuevo.fecha!==libre.fecha||nuevo.destino!==libre.destino||nuevo.direccion!==libre.direccion||w.fecha!==fecha||w.paradas.length>=100))throw Error('El pedido cambió o ya está asignado. Volvé a elegirlo.');
+ const sumar=ks.map(k=>bandeja.libres.find(p=>p.pedido===k&&!!p.prueba===!!w.prueba));
+ if(ks.length&&w.fecha!==fecha)throw Error('La ruta es de otro día. Volvé a elegirla.');
+ if(w.paradas.length+ks.length>100)throw Error('Una ruta admite hasta 100 paradas.');
+ for(const [j,nuevo] of sumar.entries()){
+  const libre=elegidos[j];
+  if(!libre||!nuevo||nuevo.turno!==libre.turno||nuevo.fecha!==libre.fecha||nuevo.destino!==libre.destino||nuevo.direccion!==libre.direccion)
+   throw Error((libre?.cliente?'El pedido de '+libre.cliente:'Un pedido')+' cambió o ya está asignado. Volvé a elegirlo.')
+ }
  if(!editando){
   desdeBandeja=!anterior;
   const campo=ref('instruccion');
@@ -708,10 +722,10 @@ async function abrirRuta(v,k=''){
  }
  if(bandeja)lista=bandeja;
  if(!editando||planActual(w)!==planActual(anterior)){extras=[];posicion='';ids=w.paradas.map(p=>p.pedido)}
- h=w;prueba=h.prueba;editando=true;origen='';adicional=nuevo;
- if(nuevo)ids.splice(ids.length-cantidadFija(w),0,nuevo.pedido);
+ h=w;prueba=h.prueba;editando=true;origen='';nuevos=sumar;
+ if(sumar.length)ids.splice(ids.length-cantidadFija(w),0,...ks);
  crear();
- if(nuevo)desdePin(nuevo.pedido)
+ if(sumar.length)desdePin(ks[0])
 }
 async function volverRuta(){
  if(desdeBandeja)return listado();
@@ -719,9 +733,30 @@ async function volverRuta(){
 }
 async function guardarRuta(){
  if(!esOficina()||!editando||ids.length!==seleccion().length)throw Error('Revisá las paradas');
- if(!adicional)return enviar({a:'ordenar',ids});
- const {pedido:k,turno}=adicional;
- return enviar({a:'incorporar',ids,k,turno:turno||'',fecha:h.fecha})
+ return enviar(nuevos.length?{a:'incorporar',ids,fecha:h.fecha}:{a:'ordenar',ids})
+}
+// Un pedido por operación, cada una con su identificador. La base exige
+// que la ruta crezca de a uno, así que los que faltan se dejan afuera del orden.
+async function incorporarNuevos({extras:conExtras,quitarExtras,...x}){
+ const grupo=[...nuevos],faltan=new Set(grupo.map(p=>p.pedido)),ruta=h;
+ let base=h,r;
+ for(const [j,p] of grupo.entries()){
+  try{
+   if(j)base=r.detalle||await rpc({a:'detalle',v:ruta.id});
+   faltan.delete(p.pedido);
+   r=await guardarOperacion({...x,a:ruta.prueba?'sumarDemo':x.a,ids:x.ids.filter(k=>!faltan.has(k)),k:p.pedido,turno:p.turno||'',
+    ...(j?{}:{extras:conExtras,quitarExtras}),
+    ...(ruta.prueba?{}:{origenes:{[p.pedido]:[p.fecha??null,p.destino??null,p.direccion??null,p.cliente]}})},base)
+  }catch(err){
+   if(!j||err.sesion)throw err;
+   const listos=grupo.slice(0,j).map(t=>t.pedido);
+   lista={...lista,libres:lista.libres.filter(t=>!listos.includes(t.pedido))};
+   try{await detalle(ruta.id)}catch{}
+   invalidar();
+   throw Error('Se sumaron '+j+' de '+grupo.length+' pedidos. '+(err.incierto?'El de '+p.cliente+' está sin confirmar. La app lo revisa sola.':'Revisá la ruta y sumá los que faltan, desde '+p.cliente+'.'))
+  }
+ }
+ return r
 }
 const seleccion=()=>ids.map(k=>disponibles().find(p=>p.pedido===k)).filter(Boolean);
 const quitarParada=(t,k)=>'<button type="button" title="'+esc(t)+'" aria-label="'+esc(t)+'" data-a2="quitar" data-k="'+esc(k)+'">'+rtIcon('minus')+'</button>';
@@ -794,9 +829,10 @@ function alternativaPin(p){
 // nunca debe modificar el pin del domicilio principal.
 const clavePin=v=>String(v??'').trim().toLowerCase();
 const puedeUbicarRuta=p=>esOficina()&&!p.prueba&&!p.resultado&&allowed('mapa.ubicaciones')&&
- (allowed('mapa.ubicar')||allowed('mapa.destinos'));
+ (allowed('mapa.ubicar')||allowed('mapa.destinos')||allowed('mapa.corregir'));
 function botonPinRuta(p){
- if(p.extra||coord(p))return '';
+ if(p.extra)return '';
+ if(coord(p))return puedeUbicarRuta(p)&&allowed(p.destino?'mapa.destinos':'mapa.corregir')?'<button type="button" class="rt-poner-pin rt-mover-pin" data-a2="ponerPin" data-k="'+esc(p.pedido)+'" aria-label="Corregir el pin de '+esc(rotulo(p))+'" title="Corregir el pin">'+rtIcon('map-pin')+'</button>':'';
  if(!puedeUbicarRuta(p))return '<span class="rt-falta">Sin pin</span>';
  return '<button type="button" class="rt-poner-pin" data-a2="ponerPin" data-k="'+esc(p.pedido)+'" aria-label="Ubicar a '+esc(rotulo(p))+'" title="'+esc(p.direccion||'Ubicar en el mapa')+'">'+rtIcon('map-pin')+'Ubicar</button>'
 }
@@ -810,7 +846,6 @@ async function destinoPin(p){
  const pedido=await uno(sb.from('pedidos').select('cliente_id,direccion_id,cliente,direccion,estado,retiro').eq('id',p.pedido).is('eliminado_en',null));
  if(pedido.estado!=='Pendiente'||pedido.retiro||clavePin(pedido.direccion)!==clavePin(p.direccion)||pedido.cliente!==p.cliente)throw Error('El pedido cambió. Revisá la dirección.');
  const alternativo=!!pedido.direccion_id;
- if(!allowed(alternativo?'mapa.destinos':'mapa.ubicar'))throw Error('Falta permiso para ubicar este destino.');
  let destino;
  if(alternativo){
   destino=await uno(sb.from('cliente_direcciones').select('id,cliente_id,direccion,latitud,longitud').eq('id',pedido.direccion_id));
@@ -819,27 +854,40 @@ async function destinoPin(p){
   const clientes=sb.from('clientes').select('id,direccion,latitud,longitud,ubicacion_pendiente').is('eliminado_en',null);
   destino=await uno(pedido.cliente_id?clientes.eq('id',pedido.cliente_id):clientes.eq('nombre_key',clavePin(pedido.cliente)))
  }
- if(clavePin(destino.direccion)!==clavePin(pedido.direccion))throw Error('La dirección del pedido no coincide con la ficha. Revisala antes de ubicar.');
+ const permitir=k=>{if(!allowed(k))throw Error('Falta permiso para ubicar este destino.')};
+ if(clavePin(destino.direccion)!==clavePin(pedido.direccion)){
+  // El pedido va a otro lugar que la ficha: el pin se guarda solo para este pedido.
+  if(!clavePin(pedido.direccion))throw Error('El pedido no tiene dirección y la ficha dice «'+destino.direccion+'». Cargala en el pedido para ubicarlo.');
+  permitir('mapa.destinos');
+  return {id:'',cliente:alternativo?destino.cliente_id:destino.id,alternativo,direccion:pedido.direccion,ficha:destino.direccion||'',ubicado:false}
+ }
  const ubicado=!destino.ubicacion_pendiente&&destino.latitud!=null&&destino.longitud!=null;
- return {id:destino.id,cliente:alternativo?destino.cliente_id:destino.id,alternativo,direccion:destino.direccion,ubicado}
+ permitir(alternativo?'mapa.destinos':ubicado?'mapa.corregir':'mapa.ubicar');
+ return {id:destino.id,latitud:destino.latitud,longitud:destino.longitud,cliente:alternativo?destino.cliente_id:destino.id,alternativo,direccion:destino.direccion,ubicado}
 }
+const destinosPropios=new Map();
 async function ponerPin(k){
  const enFicha=()=>modo==='viaje'&&h?.estado==='Preparando'&&esPC();
- const p=(enFicha()?h.paradas:disponibles()).find(t=>t.pedido===k),sesion=epoch;
- if(!p||p.extra||coord(p)||!(enTablero()||enFicha())||!puedeUbicarRuta(p))return;
+ const p=(enFicha()?h.paradas:disponibles()).find(t=>t.pedido===k),sesion=epoch,mover=!!p&&coord(p);
+ if(!p||p.extra||!(enTablero()||enFicha())||!puedeUbicarRuta(p))return;
  const vigente=()=>sesion===epoch&&d?.isConnected&&state.pin&&user===state.who&&activeTab==='reparto'&&(enTablero()||enFicha())&&puedeUbicarRuta(p);
  const destino=await destinoPin(p);
  if(!vigente())return;
- if(destino.ubicado){invalidar();return}
- const punto=await window.UbicacionCliente.elegir({nombre:rotulo(p)+' · '+destino.direccion,direccion:destino.direccion});
+ if(destino.ubicado&&!mover){invalidar();return}
+ const propio='ficha' in destino;
+ const punto=await window.UbicacionCliente.elegir({nombre:rotulo(p)+' · '+destino.direccion+(propio?' · Solo este pedido'+(destino.ficha?': la ficha dice «'+destino.ficha+'»':''):''),direccion:destino.direccion,
+  ...(destino.ubicado?{latitud:destino.latitud,longitud:destino.longitud}:{})});
  if(!punto||!vigente())return;
  if(!Number.isFinite(punto.latitud)||!Number.isFinite(punto.longitud))throw Error('Elegí un punto en el mapa.');
  const actual=await destinoPin(p);
  if(!vigente())return;
- if(actual.ubicado||actual.id!==destino.id||actual.cliente!==destino.cliente||actual.alternativo!==destino.alternativo||actual.direccion!==destino.direccion)throw Error('El destino cambió. Revisá el pin.');
+ if(actual.ubicado!==destino.ubicado||actual.latitud!==destino.latitud||actual.longitud!==destino.longitud||actual.ficha!==destino.ficha||actual.id!==destino.id||actual.cliente!==destino.cliente||actual.alternativo!==destino.alternativo||actual.direccion!==destino.direccion)throw Error('El destino cambió. Revisá el pin.');
  const geo=[punto.latitud,punto.longitud].map(n=>Math.round(n*1e6)/1e6);
  const vacio=!destino.alternativo&&!clavePin(destino.direccion);
- const {error}=await sb.rpc(vacio?'reparto_ubicar_sin_direccion':destino.alternativo?'cliente_destino_ubicar':'cliente_reubicar',{
+ // El mismo pedido y dirección conservan su identificador al reintentar.
+ const clave=k+'|'+destino.direccion,nuevoId=propio?destinosPropios.get(clave)||crypto.randomUUID():'';
+ if(propio)destinosPropios.set(clave,nuevoId);
+ const {error}=propio?await sb.rpc('pedido_destino_asignar',{p_id:k,p_destino:{id:nuevoId,direccion:destino.direccion,latitud:geo[0],longitud:geo[1]}}):await sb.rpc(vacio?'reparto_ubicar_sin_direccion':destino.alternativo?'cliente_destino_ubicar':'cliente_reubicar',{
   p_id:destino.id,p_latitud:geo[0],p_longitud:geo[1],
   ...(vacio?{p_pedido:k,p_direccion:punto.direccion}:destino.alternativo?{p_anterior:destino.direccion}:{p_direccion:destino.direccion})
  });
@@ -847,6 +895,7 @@ async function ponerPin(k){
  if(!vigente())return;
  // Repintar en el lugar sin reiniciar la selección ni el orden en borrador.
  if(vacio)p.direccion=punto.direccion;
+ if(propio)p.destino=nuevoId;
  p.geo=geo;if(enFicha()){mapaActivo();borrarPin();invalidar();return}
  function borrarPin(){d.querySelectorAll('[data-a2="ponerPin"]').forEach(b=>{if(b.dataset.k===k)b.remove()})}
  if(!editando)carriles();
@@ -1126,17 +1175,17 @@ function darOrden() {
  const pasos=ped.map((p,j)=>'<div class="rt-paso"'+datosOrden(p,esOficina()&&ped.length>1)+'><b>'+(j+1)+'</b><span>'+esc(rotulo(p))+'</span>'+botonPinRuta(p)+
   (!editando?quitarParada('Quitar parada de '+rotulo(p),p.pedido):'')+'</div>').join('');
  const fijas=editando?cantidadFija(h):0,limite=ped.length-fijas;
- const cambios=(editando?(adicional?[adicional]:[]):ped).filter(p=>!p.prueba&&p.fecha!==fecha);
+ const cambios=(editando?nuevos:ped).filter(p=>!p.prueba&&p.fecha!==fecha);
  const sinPin=ped.filter(p=>!coord(p));
  const alerta=sinPin.length?'<div class="vj-fechas vj-sin-pin">Sin pin · '+sinPin.map(p=>esc(p.cliente)).join(', ')+'</div>':'';
  const avisoFecha=cambios.length?'<div class="vj-fechas">Entrega el '+cortaDia(fecha)+' · '+cambios.map(p=>esc(p.cliente)+' ('+(p.fecha?cortaDia(p.fecha):'sin fecha')+')').join(', ')+'</div>':'';
- const titulo=adicional?'Sumar en parada '+(ids.indexOf(adicional.pedido)+1):editando?'Guardar orden':'Confirmar ruta';
- const arriba='<div class="rt-conf"><strong>Orden de entrega</strong>'+(organizar&&ped.length>1?'<small class="vj-hint">Arrastrá el número o tocá origen y destino</small>':'')+(!ped.some(p=>p.prueba)&&esOficina()&&!adicional?rtBoton('agregarExtra','Agregar parada','plus','','rt-sec'):'')+(esOficina()&&!fijas&&ped.length>1&&ok('mapa.optimizar')?rtBoton('orden','Ordenar por tiempo','clock','','rt-sec'):'')+(!editando&&ped.length===1&&!ped[0].extra&&rutasAbiertas().length?B('elegirRuta','Sumar a ruta',ped[0].pedido,'','soft sumar-ruta'):'')+(esOficina()?rtBoton('crear',titulo+(editando?'':' · '+ped.length),'check','','rt-ok'):'')+'</div>';
+ const titulo=nuevos.length>1?'Sumar '+nuevos.length+' pedidos':nuevos.length?'Sumar en parada '+(ids.indexOf(nuevos[0].pedido)+1):editando?'Guardar orden':'Confirmar ruta';
+ const arriba='<div class="rt-conf"><strong>Orden de entrega</strong>'+(organizar&&ped.length>1?'<small class="vj-hint">Arrastrá el número o tocá origen y destino</small>':'')+(!ped.some(p=>p.prueba)&&esOficina()&&!nuevos.length?rtBoton('agregarExtra','Agregar parada','plus','','rt-sec'):'')+(esOficina()&&!fijas&&ped.length>1&&ok('mapa.optimizar')?rtBoton('orden','Ordenar por tiempo','clock','','rt-sec'):'')+(!editando&&!ped.some(p=>p.extra||!!p.prueba!==!!ped[0].prueba)&&rutasAbiertas().length?B('elegirRuta','Sumar a ruta','','','soft sumar-ruta'):'')+(esOficina()?rtBoton('crear',titulo+(editando?'':' · '+ped.length),'check','','rt-ok'):'')+'</div>';
  r.innerHTML=!ped.length?(esOficina()?rtBoton('agregarExtra','Agregar parada','plus','','rt-sec'):'')+'<div class="rt-tip">'+rtIcon('map-pin')+(base().length?'Elegí pedidos para ver el recorrido.':'Sin pedidos para esta fecha.')+'</div>':
  arriba+alerta+avisoFecha+(fijas?small(fijas===1?'Carga iniciada · La última parada queda fija.':'Carga iniciada · Las últimas '+fijas+' paradas quedan fijas.'):'')+(origen?small(origen):'')+(!editando?'<div class="rt-pasos">'+pasos+'</div>':'');
  const scroll=r.querySelector('.rt-pasos');if(scroll)scroll.scrollTop=top;
  if(editando)ref('revision').innerHTML=ped.map((p,j)=>{
-  const nueva=p.pedido===adicional?.pedido;
+  const nueva=nuevos.some(n=>n.pedido===p.pedido);
   return '<div class="rt-revisar'+(nueva?' nueva':'')+'"'+datosOrden(p,esOficina()&&limite>1&&j<limite)+'><b>'+(j+1)+'</b><div>'+esc(rotulo(p))+
    small([p.extra?p.direccion:turno(p),nueva?'Nuevo':j>=limite?'Carga fija':''].filter(Boolean).join(' · '))+'</div>'+(p.extra?quitarParada('Quitar parada',p.pedido):botonPinRuta(p))+'</div>'
  }).join('');
@@ -1418,6 +1467,7 @@ function cerrarPanel(){
  if(arrastre?.ordenando)arrastre.cancelar();
  visor?.remove();visor=null;const panel=ref('panel');if(panel){if(panel.open)panel.close();panel.remove()}
 }
+const quitarEntrega=(p,f)=>p[f]&&allowed('reparto.quitar_foto')?act('quitarEntrega',f==='foto'?'Eliminar foto de entrega':'Eliminar comprobante','close',p.pedido,f,'pale'):'';
 function panel(t,body){
  cerrarPanel();
  const dlg=document.createElement('dialog');dlg.id='vj-panel';dlg.setAttribute('aria-labelledby','vj-panel-t');
@@ -1505,7 +1555,7 @@ async function galeria(k='',i=''){
  ...(t.subfotos||[]).map(path=>({path,p,i:t.id,cliente:p.cliente,sub:true,prod:t.sustituto+' · Sustituto'}))
  ]));
  const dlg=panel('Fotos del armado',registros.map(({path,cliente,prod,p,i,sub},j)=>'<figure><figcaption><b>'+esc(cliente)+'</b><br>'+esc(prod)+'</figcaption><div id="vj-img'+j+'">'+small(path==='simulada'?'Foto simulada · Sin imagen real':'Cargando foto…')+'</div>'+
- (equipo()==='pc'&&!h.prueba&&h.estado==='Preparando'&&allowed('reparto.quitar_foto')&&!p.remito&&!p.lineas&&!Object.keys(p.cargas||{}).length&&!Object.keys(p.controles||{}).length?
+ (!h.prueba&&h.estado==='Preparando'&&allowed('reparto.quitar_foto')&&!p.remito&&!p.lineas&&!Object.keys(p.cargas||{}).length&&!Object.keys(p.controles||{}).length?
  '<button type="button" class="accion pale" style="color:#b42318" data-a2="quitarFoto" data-path="'+esc(path)+'" data-k="'+esc(p.pedido)+'" data-i="'+esc(i)+'" data-sub="'+(sub?'1':'0')+'">Eliminar foto</button>':'')+'</figure>').join('')||small('Todavía no hay fotos.'));
  const locales=new Map((cola?.pendientes()||[]).filter(r=>r.x.archivo).map(r=>[r.x.archivo,r.id]));
  for(const [j,f] of registros.entries()){
@@ -1862,8 +1912,8 @@ function calle(p){
  if(!p.instruccion)medios[3]=['Sin cobro','Sin cobro','check'];
  const pago=cobrar?'<div class="pagos nuevos"><input type="hidden" id="vj-pago" value=""><div>'+medios.map(([v,l,i])=>act('pago',l,i,k,v,'pale')).join('')+'</div></div>'+
  '<label id="vj-ef-rec" hidden>Efectivo recibido<input id="vj-monto" inputmode="decimal" placeholder="$ 0" autocomplete="off"></label>'+
- '<div id="vj-captura" hidden>'+fotoBtn(p,'comprobante',p.comprobante?'Comprobante ✓ · Repetir':'Foto del comprobante · Opcional','','pale')+'</div>':'';
- const foto=Object.values(p.bajas).some(b=>b.n>0)?fotoBtn(p,'foto',p.foto?'Entrega ✓ · Repetir':'Foto de entrega · Opcional','','pale'):'';
+ '<div id="vj-captura" hidden>'+fotoBtn(p,'comprobante',p.comprobante?'Comprobante ✓ · Repetir':'Foto del comprobante · Opcional','','pale')+quitarEntrega(p,'comprobante')+'</div>':'';
+ const foto=Object.values(p.bajas).some(b=>b.n>0)?fotoBtn(p,'foto',p.foto?'Entrega ✓ · Repetir':'Foto de entrega · Opcional','','pale')+quitarEntrega(p,'foto'):'';
  return guia('clipboard',llegada,cobrar?(p.instruccion?'Registrá el cobro':'¿Recibiste un pago?'):dif?'Revisá la devolución':'Confirmá la entrega',cual+(cobrar&&!dif?'':estado)+pago+nota+foto+
  act('volverBaja','Revisar productos','back',k,'','pale')+act('entrega',dif?'Confirmar diferencia':'Confirmar entrega','check',k),'','entregar cobros')
 }
@@ -2407,12 +2457,11 @@ async function enviar(x){
  x.extras=Object.fromEntries(extras.filter(p=>x.ids.includes(p.pedido)).map(p=>[p.pedido,{cliente:p.cliente,direccion:p.direccion,geo:p.geo}]));
  x.quitarExtras=(h?.paradas||[]).filter(p=>p.extra&&!x.ids.includes(p.pedido)).map(p=>p.pedido)
  }
- if((x.a==='crear'||x.a==='incorporar')&&!prueba){
-  const ps=x.a==='crear'?soloPedidos(seleccion()):[adicional];
-  if(ps.some(p=>!p))throw Error('Revisá los pedidos.');
+ if(x.a==='crear'&&!prueba){
+  const ps=soloPedidos(seleccion());
   x.origenes=Object.fromEntries(ps.map(p=>[p.pedido,[p.fecha??null,p.destino??null,p.direccion??null,p.cliente]]))
  }
- const r=await guardarOperacion(x.a==='incorporar'&&h.prueba?{...x,a:'sumarDemo'}:x);
+ const r=await (x.a==='incorporar'?incorporarNuevos(x):guardarOperacion(x));
  if(['cancelar','reiniciar'].includes(x.a)){limpiarMarcas();actualizarEstados();return listado()}
  if(['controlPedido','cargaPedido','bajaPedido','revisar','entrega','ausente'].includes(x.a)){limpiarMarcas();revisando=''}
  if(x.a==='consigna'){docPaso=null}
@@ -2434,6 +2483,7 @@ async function enviar(x){
 }
 
 async function accion(b){
+ if(b.dataset.a2==='marcarSumar')return marcarSumar(b);
  const {a2:a,k,i}=b.dataset, p=h?.paradas.find(t=>t.pedido===k);let x={a,k,i}; 
  if(a==='cola')return verPendientes();
  if(a==='inciertaVista')return anotarIncierta(null);
@@ -2591,7 +2641,13 @@ async function accion(b){
   return miRuta()
  }
 
- if(a==='quitarFoto'&&equipo()==='pc'){
+ if(a==='quitarEntrega'){
+ if(!p?.[i]||!['foto','comprobante'].includes(i)||!allowed('reparto.quitar_foto'))return;
+ if(!navigator.onLine)throw Error('Para eliminar la foto necesitás conexión.');
+ if(!confirm(i==='foto'?'¿Eliminar la foto de la entrega?':'¿Eliminar la foto del comprobante?'))return;
+ return enviar({a:i,k,archivo:p[i],quitar:'si'})
+ }
+ if(a==='quitarFoto'){
  if(!p||!confirm('¿Quitar esta foto del pedido? El peso se conserva.'))return;
  return enviar({a,k,i,archivo:b.dataset.path,sub:b.dataset.sub==='1'})
  }
@@ -2664,7 +2720,7 @@ async function accion(b){
  if(a==='etapaPC'&&esPC()){
   if(k==='recorrido'&&h.estado==='Preparando'&&lista.plan){if(!editando)return abrirRuta(h.id);return}
   if(editando){
-   if((adicional||ids.length!==h.paradas.length||ids.some((id,j)=>id!==h.paradas[j]?.pedido))&&!confirm('¿Salir sin guardar los cambios de la ruta?'))return;
+   if((nuevos.length||ids.length!==h.paradas.length||ids.some((id,j)=>id!==h.paradas[j]?.pedido))&&!confirm('¿Salir sin guardar los cambios de la ruta?'))return;
    salirEditor();modo='viaje'
   }
   if(ref('efectivo')){conteoGuardado=ref('efectivo').value;vistazo=h.id}
@@ -2674,8 +2730,9 @@ async function accion(b){
  if(a==='activas')return panel('En curso',rutasActivas());
  if(a==='calendario'&&esOficina())return calendarioSalida();
  if(a==='pendientes')return pendientesRuta();
- if(a==='elegirRuta')return elegirRuta(k);
- if(a==='incorporarEn')return abrirRuta(i,k);
+ if(a==='elegirRuta')return elegirRuta();
+ if(a==='incorporarEn')return abrirRuta(i,[...ids]);
+ if(a==='sumarMarcados')return abrirRuta(h.id,marcadosSumar());
  if(a==='volverRuta')return volverRuta();
  if(a==='editar'){cerrarPanel();const entry=state.pedidos.find(y=>y.id===k);if(!entry)throw Error('Actualizá para consultar este pedido.');return ArmadoPedido.abrir(entry)}
  if(a==='detalleRemito')return RepartoControl.remito(k);
@@ -2819,7 +2876,7 @@ function montar(panel){
  if((!busy||cargaEnCurso)&&ref('bultos')?.dataset.tipo==='cargas'&&
     (b.dataset.a2==='marcar'||h?.prueba&&cargaEnCurso&&b.dataset.a2==='continuar')){tocarCarga(b);return}
  if(busy)return;
- if(['marcar','elegirCobro','recibo','volverBaja','parcial','pago','miRuta','verPreparado','pagina','verLinea','galeria','faltante','sustituto','problema','devolucion','cerrar','corregir','cantidad','nota','editarOrdenCalle'].includes(b.dataset.a2)){status('');accion(b).catch(err=>status(err.message));return}
+ if(['marcarSumar','marcar','elegirCobro','recibo','volverBaja','parcial','pago','miRuta','verPreparado','pagina','verLinea','galeria','faltante','sustituto','problema','devolucion','cerrar','corregir','cantidad','nota','editarOrdenCalle'].includes(b.dataset.a2)){status('');accion(b).catch(err=>status(err.message));return}
  run(()=>accion(b),avisoLectura(b.dataset.a2))};
  d.addEventListener('input',e=>{if(e.target.id==='vj-buscar-libre')d.querySelectorAll('.rt-alt').forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(e.target.value.toLowerCase().trim()))});
  d.onchange=e=>{let el=e.target;
@@ -2857,14 +2914,14 @@ function actualizarPermisos(){
 }
 function actualizarEditor(now){
  const cambio=planActual(h)!==planActual(now);
- const p=adicional&&base().find(p=>p.pedido===adicional.pedido);
- const quitar=adicional&&(!p||p.turno!==adicional.turno||now.paradas.length>=100||!esOficina());
- const dibujar=cambio||quitar||JSON.stringify([...h.paradas,adicional].map(x=>[x?.geo,x?.cliente,x?.turno]))!==JSON.stringify([...now.paradas,p].map(x=>[x?.geo,x?.cliente,x?.turno]));
- h=now;adicional=quitar?null:p;
+ const siguen=!esOficina()?[]:nuevos.map(n=>base().find(p=>p.pedido===n.pedido&&p.turno===n.turno)).filter(Boolean).slice(0,Math.max(0,100-now.paradas.length));
+ const quitar=siguen.length<nuevos.length,varios=nuevos.length>1;
+ const dibujar=cambio||quitar||JSON.stringify([...h.paradas,...nuevos].map(x=>[x?.geo,x?.cliente,x?.turno]))!==JSON.stringify([...now.paradas,...siguen].map(x=>[x?.geo,x?.cliente,x?.turno]));
+ h=now;nuevos=siguen;
  if(cambio||quitar){
   extras=[];posicion='';ids=now.paradas.map(q=>q.pedido);
-  if(adicional)ids.splice(ids.length-cantidadFija(now),0,adicional.pedido);
-  origen=quitar?'Este pedido ya no está disponible.':'Cambió el recorrido o la carga. Revisá el orden antes de guardar.'
+  if(nuevos.length)ids.splice(ids.length-cantidadFija(now),0,...nuevos.map(p=>p.pedido));
+  origen=quitar?varios?'Algunos pedidos ya no están disponibles. Revisá el orden antes de guardar.':'Este pedido ya no está disponible.':'Cambió el recorrido o la carga. Revisá el orden antes de guardar.'
  }
  if(dibujar){darOrden();dibujarPlano(cambio)}
 }

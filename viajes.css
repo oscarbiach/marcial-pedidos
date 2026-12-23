@@ -1047,6 +1047,11 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #vj .vj-x:hover,#vj .vj-cancelar:hover{color:white;background:#ad2438}
 #vj .rt-grupos section.rt-sobre{outline:2px solid #2164bf;background:#eaf4ff}
 #vj .rt-alt[hidden]{display:none}
+#vj #vj-panel .rt-alt[aria-pressed=true]{background:var(--m-azul-50);border-color:var(--m-azul-300);box-shadow:inset 0 0 0 1px var(--m-azul-300)}
+#vj .rt-sumar{position:sticky;bottom:0;padding:.5em 0;background:var(--m-superficie,#fff)}
+#vj .rt-sumar .m-btn{width:100%;min-height:44px;justify-content:center}
+#vj .rt-sumar .m-btn:disabled{opacity:.5}
+#vj button.rt-poner-pin.rt-mover-pin{min-width:36px;padding:.35em}
 #vj #vj-buscar-libre{position:sticky;top:0;z-index:1;background:white}
 #pedidosMain .cal-muestra{width:100%;display:grid;text-align:left;gap:5px;padding:10px;color:var(--m-tinta,#142940);background:white;border:1px solid #ccd6df;border-top:3px solid #8aa5bd;border-radius:13px;font:inherit;cursor:pointer}
 #pedidosMain .cal-muestra strong{padding-bottom:7px;border-bottom:1px solid #e4eaf0}
