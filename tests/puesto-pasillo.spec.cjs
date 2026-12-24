@@ -124,13 +124,7 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
 
   await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Retiros de hoy', exact: true })).toBeVisible();
-  await page.route('**/api/camaras**',r=>r.fulfill({json:{camaras:[]}}));
-  await page.getByRole('button',{name:'Ver cámaras',exact:true}).click();
-  const camara=page.locator('#camara-configuracion');
-  await expect(camara).toBeVisible();
-  await expect(camara.locator('[role=status]')).toHaveText('Cámara sin conectar.');
-  await camara.getByRole('button',{name:'Cerrar cámaras'}).click();
-  await expect(camara).not.toBeVisible();
+  await expect(page.getByRole('button',{name:'Ver cámaras',exact:true})).toHaveCount(0);
 
   await expect(page.getByText('Actualizado 09:42')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Listos para retirar' })).toBeVisible();

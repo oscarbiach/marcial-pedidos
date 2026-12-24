@@ -47,11 +47,23 @@ function draw(keep=true){
  window.TesoreriaMarcial?.actualizar?.();
  return batch;
 }
-const required=['cliente','importe','moneda','fecha','transaccion'];
+const required=['cliente','importe','moneda','fecha'];
+// Sin ID en alguno de los dos, solo se puede sospechar la repetición: decide la persona.
+function parecido(r,registro){
+ const igual=(a,b)=>!!bnorm(a)&&bnorm(a)===bnorm(b);
+ return rows.find(x=>x.registro!==registro&&!x.eliminado_en&&!(r.transaccion&&x.transaccion)&&
+  Number(x.importe)===Number(r.importe)&&x.moneda===r.moneda&&x.fecha===r.fecha&&
+  !(r.hora&&x.hora&&String(r.hora).slice(0,5)!==String(x.hora).slice(0,5))&&
+  (igual(x.cliente,r.cliente)||igual(x.ordenante,r.ordenante)));
+}
+function aceptaParecido(r,registro){
+ const x=parecido(r,registro);
+ return !x||window.confirm('Ya hay un comprobante de '+displayClient(x)+' por '+briefMoney(x)+' con la misma fecha. ¿Confirmás que es otra transferencia?');
+}
 const missing=r=>required.filter(k=>!r[k]||!String(r[k]).trim());
 function completeInline(keys){
  return '<div class="cp-complete">'+keys.map(k=>{
-  const attr={cliente:'list="cp-fichas" autocomplete="off" placeholder="Nombre del cliente"',importe:'type="number" step="0.01" min="0.01"',fecha:'type="date"',moneda:'maxlength="3" pattern="[A-Za-z]{3}" placeholder="ARS"',transaccion:'placeholder="Como figura en el original"'}[k];
+  const attr={cliente:'list="cp-fichas" autocomplete="off" placeholder="Nombre del cliente"',importe:'type="number" step="0.01" min="0.01"',fecha:'type="date"',moneda:'maxlength="3" pattern="[A-Za-z]{3}" placeholder="ARS" value="ARS"'}[k];
   return '<label>'+esc(fields[k])+'<input required id="cp-need-'+k+'" '+attr+'></label>'
  }).join('')+'</div>';
 }
@@ -379,7 +391,7 @@ function detail(r){
  a.innerHTML=`<div class="cp-inspect">${original}<div class="cp-info"><div class="line"><h2 class="push">${esc(displayClient(r))}</h2>${status(r)}</div>
  <h2 class="amount">${esc(briefMoney(r))}</h2>
  ${r.revisar&&r.cp_clase!=='duda'&&!r.eliminado_en&&needs.length?(can('editar')?completeInline(needs):'<small>Faltan datos. Necesitás permiso de edición para completarlos.</small>'):''}
- ${r.revisar&&!r.eliminado_en&&can('editar')&&can('confirmar')&&bancoOK()?'<div class="line"><select aria-label="Tipo de movimiento" id="cp-tipo"><option value="">'+(r.cp_clase==='duda'?'Identificar movimiento…':r.cp_clase==='desviado'?'Cobranza desviada':'Cobranza')+'</option><option value="cobro">Cobranza directa</option><option value="desviado">Cobranza desviada</option>'+(window.PuestosMarcial?.permite('pagos.editar')!==false&&window.PuestosMarcial?.permite('pagos.proveedor')!==false&&window.PuestosMarcial?.visibleTab?.('pagos')!==false?'<option value="pago">Pago a tercero</option><option value="interno">Movimiento interno</option><option value="auto">Detección automática</option>':'')+'</select><button type="button" hidden id="cp-aplicar">Aplicar</button></div>':''}
+ ${r.revisar&&!r.eliminado_en&&can('editar')&&can('confirmar')&&bancoOK()?'<div class="line"><select aria-label="Tipo de movimiento" id="cp-tipo"><option value="">'+(r.cp_clase==='duda'?'Identificar movimiento…':'Tipo: '+(r.cp_clase==='desviado'?'Cobranza desviada':'Cobranza directa'))+'</option>'+[['cobro','Cobranza directa'],['desviado','Cobranza desviada']].filter(([k])=>k!==(r.cp_clase||'cobro')).map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+(window.PuestosMarcial?.permite('pagos.editar')!==false&&window.PuestosMarcial?.permite('pagos.proveedor')!==false&&window.PuestosMarcial?.visibleTab?.('pagos')!==false?'<option value="pago">Pago a tercero</option><option value="interno">Movimiento interno</option><option value="auto">Detección automática</option>':'')+'</select><button type="button" hidden id="cp-aplicar">Aplicar</button></div>':''}
  <div class="line actions">${actions}</div><div class="question"></div>
  <div class="cp-provider" hidden><strong></strong><p></p><div class="line"><button type="button" class="cp-share" disabled>Compartir por WhatsApp</button><button type="button" class="cp-copy">Copiar mensaje</button></div><small role="status"></small></div>
  <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda','transaccion','otros'].includes(k)&&!(k==='chat'&&automatic(r)&&!r.cliente)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
@@ -420,6 +432,7 @@ function detail(r){
    if(!input.reportValidity())return;
    changes[k]=k==='moneda'?input.value.toUpperCase():input.value;
   }
+  if(!aceptaParecido({...r,...changes},r.registro))return;
   return update(r,changes,'Comprobante confirmado e incluido en el total.');
  };
  $('#cp-delete').onclick=()=>{
@@ -603,11 +616,11 @@ function edit(r){
  const input=k=>{
   const type=k==='importe'?'number':k==='hora'?'time':['fecha','recibido'].includes(k)?'date':'text';
   const val=esc(r?.[k]??(k==='recibido'?today():k==='moneda'&&!r?'ARS':''));
-  return '<label class="'+(['cliente','otros'].includes(k)?'wide':'')+'">'+fields[k]+(k==='otros'?'<textarea name="otros">'+val+'</textarea>':'<input type="'+type+'" name="'+k+'" value="'+val+'" '+(k==='importe'?'min="0.01" step="0.01" placeholder="0,00"':k==='recibido'?'required':k==='hora'?'step="1"':k==='moneda'?'placeholder="ARS" pattern="[A-Za-z]{3}"':k==='transaccion'?'placeholder="Tal como figura en el original"':k==='cliente'?'placeholder="Nombre del cliente o comercio"':'')+'>')+'</label>';
+  return '<label class="'+(['cliente','otros'].includes(k)?'wide':'')+'">'+fields[k]+(k==='transaccion'?' (opcional)':'')+(k==='otros'?'<textarea name="otros">'+val+'</textarea>':'<input type="'+type+'" name="'+k+'" value="'+val+'" '+(k==='importe'?'min="0.01" step="0.01" placeholder="0,00"':k==='recibido'?'required':k==='hora'?'step="1"':k==='moneda'?'placeholder="ARS" pattern="[A-Za-z]{3}"':k==='transaccion'?'placeholder="Tal como figura en el original"':k==='cliente'?'placeholder="Nombre del cliente o comercio"':'')+'>')+'</label>';
  };
  pane.innerHTML=`<form><div class="line"><button type="button" id="cp-cancel">← Volver</button><h2>${r?'Revisar comprobante':'Nuevo comprobante'}</h2></div>
  <div class="columns"><div class="card original"><h3>Original</h3>${r?filesHTML(r):'<label class="drop"><strong>＋ Elegir fotos o PDF</strong><span>Arrastrá los archivos acá o tocá para buscar</span><small>Hasta 12 archivos de 15 MB cada uno</small><input type="file" multiple required accept="image/jpeg,image/png,image/webp,application/pdf"></label><div class="line picks"></div><div class="preview"></div>'}</div>
- <div class="card"><h3>Datos de la transferencia</h3><div class="grid">${required.map(input).join('')}</div>
+ <div class="card"><h3>Datos de la transferencia</h3><div class="grid">${[...required,'transaccion'].map(input).join('')}</div>
  <details><summary>Titulares, bancos y hora</summary><div class="grid">${['ordenante','destinatario','origen','destino','hora'].map(input).join('')}</div></details>
  <details><summary>Chat y otros datos</summary><div class="grid">${['recibido','chat','otros'].map(input).join('')}</div></details>
  <p role="alert"></p><footer><button class="confirm" type="submit">✓ Guardar y confirmar</button><button type="submit" value="rev">Guardar por revisar</button></footer></div></div></form>`;
@@ -646,7 +659,7 @@ function edit(r){
   }
   const dup=data.transaccion&&rows.find(x=>x.registro!==r?.registro&&key(x.transaccion)===key(data.transaccion));
   if(dup){alert.textContent=dup.eliminado_en?'El ID está en Papelera. Restaurá el comprobante.':'ID ya registrado. Compará los datos antes de continuar.';return}
-  if(!data.revisar){const m=missing(data);mark(m);if(m.length)return}
+  if(!data.revisar){const m=missing(data);mark(m);if(m.length)return;if((!r||r.revisar)&&!aceptaParecido({...r,...data},r?.registro))return}
   busy=true;form.querySelectorAll('button').forEach(b=>b.disabled=true);alert.textContent='Guardando…';
   try{
    if(!r){
@@ -657,7 +670,7 @@ function edit(r){
    if(v!==session)return;
    const query=r?table().update(data).eq('registro',r.registro).eq('version',r.version):table().insert(data);
    const result=await query.select('*,cp_clase').single();
-   if(result.error)throw Error(result.error.code==='23505'?'ID o archivo duplicado. Actualizá para compararlo.':'No se confirmó el guardado. Actualizá y revisá antes de reintentar.');
+   if(result.error)throw Error(result.error.code==='23505'?'ID o archivo duplicado. Actualizá para compararlo.':/Clasificá/.test(result.error.message||'')?'Falta identificar el tipo de movimiento. Guardá por revisar y elegilo en la ficha antes de confirmar.':'No se confirmó el guardado. Actualizá y revisá antes de reintentar.');
    if(!form.isConnected)return;
    exit();selected=result.data.registro;for(const el of d.querySelectorAll('nav input,nav select'))el.value='';
    rows=[result.data,...rows.filter(x=>x.registro!==selected)];detail(result.data);

@@ -4,7 +4,7 @@
   const panel=document.getElementById('adm-puestos');
 // Acciones de interfaz. Las mutaciones de negocio conservan sus controles en Supabase.
 const controles={
- 'menu.camara':'.camara-acceso',
+ 'menu.camara':'[data-g=avisos-frente]',
  'pedido.faltantes':'#despChkBody .chk-opt.warn',
  'reparto.mover':'[data-rv=mover][data-to=preparando]',
  'reparto.ruta':'[data-rr=entregar],[data-rr=deshacer],[data-rr=cobro]',
@@ -85,7 +85,7 @@ const controles={
  'whatsapp.leer':'[data-wa=chat]','whatsapp.vincular':'[data-wa=vincular]','whatsapp.reclamo':'[data-wa=reclamo-guardar]',
  'admin.clientes':'[data-ficha-nombre]','admin.pin':'#adm-pasillo form','admin.kiosco':'#pasilloKiosco',
  'admin.historial_editar':'[data-adm=his-reabrir],#adm-ped-guardar,[data-adm=ayer]',
- 'camara.mover':'[data-camara-controles]','camara.elegir':'#camara-configuracion select','camara.configurar':'#camara-configuracion details',
+ 'camara.configurar':'#avisos-frente details',
  'pagos.editar':'[data-pgv=editar]','pagos.config':'[data-pgv=config]','pagos.crear':'[data-pgv=nuevo]',
  'pagos.eliminar':'[data-pgv=eliminar]','pagos.restaurar':'[data-pgv=restaurar]','pagos.transferir':'[data-pgv=transferir]','pagos.reabrir':'[data-pgv=reabrir]',
  'notas.avisos':'#notas-bell,.gestion-oficina #notas-bell','notas.crear':'[data-g=nueva-nota]','notas.edicion':'[data-g=editar-nota]',
@@ -211,7 +211,6 @@ function aplicarControles(){
     }
     const mateo=document.getElementById('rv-mateo-nav');
     if(mateo)mateo.dataset.puestoVisible=(reglas['menu.pedidos']===false||reglas['menu.reparto']===false)?'no':'si';
-    if(reglas['menu.camara']===false)document.querySelector('[data-camara-cerrar]')?.click();
     if(boton.hidden){panel.replaceChildren();if(!panel.hidden)document.getElementById('adminPanel')?.classList.remove('open');}
     document.querySelectorAll('#pcNav [data-tab],#bottomNav [data-tab]').forEach(b=>{
       const valor=reglas[tabKey(b.dataset.tab)];
@@ -314,7 +313,7 @@ function aplicarControles(){
     ['Productos','package','productos'],
     ['WhatsApp','message-circle','menu.whatsapp whatsapp'],
     ['Notas','notebook-pen','menu.notas notas'],
-    ['Cámaras','video','menu.camara camara'],
+    ['Avisos de FRENTE','bell','menu.camara camara'],
     ['Administración','settings','admin puestos']
   ];
   const dependencias={
@@ -538,7 +537,7 @@ function aplicarControles(){
     }
     // Las hojas históricas solo se consultan o copian. Conservar las reglas
     // originales en puestos y excepciones al guardar los demás cambios.
-    const retiradas=new Set(['pedido.hoja','reparto.hoja_guardar','reparto.hoja_eliminar']);
+    const retiradas=new Set(['pedido.hoja','reparto.hoja_guardar','reparto.hoja_eliminar','camara.mover','camara.elegir']);
     const claves=Object.keys(catalogo).filter(k=>!retiradas.has(k)&&(persona||k!=='asistente.usar'));
     const padres=key=>datos.requisitos?.[key]||requisitos[key]||(dependencias[key]?[dependencias[key]]:[]);
     const tipo=k=>categorias.find(([_,__,pat])=>pat.split(' ').some(p=>k===p||k.split('.')[0]===p))?.[0]||'Otros';

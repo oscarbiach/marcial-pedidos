@@ -1,0 +1,29 @@
+#avisos-frente { width:min(440px,calc(100vw - 24px)); max-height:90dvh; overflow:auto; margin:auto; padding:18px; border:1px solid var(--m-linea,#cbd8e8); border-radius:16px; background:white; color:#193959; font-size:15px; }
+#avisos-frente::backdrop { background:#10284280; }
+#avisos-frente [hidden] { display:none!important; }
+#avisos-frente header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+#avisos-frente h2 { margin:0; font-size:19px; }
+#avisos-frente p { margin:12px 0; line-height:1.4; }
+#avisos-frente [role=status] { font-weight:700; }
+#avisos-frente button { min-height:44px; padding:8px 14px; border:1px solid #cbd8e8; border-radius:10px; background:white; color:inherit; font:inherit; cursor:pointer; }
+#avisos-frente [data-cerrar] { min-width:44px; font-size:22px; }
+#avisos-frente .af-principal { width:100%; background:#193959; color:white; }
+#avisos-frente button:disabled { opacity:.6; }
+#avisos-frente details { margin-top:14px; }
+#avisos-frente summary { padding:10px 0; cursor:pointer; }
+#avisos-frente label { display:block; margin:10px 0; }
+#avisos-frente input:not([type=checkbox]) { display:block; width:100%; box-sizing:border-box; min-height:44px; margin-top:4px; padding:8px 10px; border:1px solid #cbd8e8; border-radius:10px; font-size:16px; }
+#avisos-frente :focus-visible { outline:2px solid #2670b8; outline-offset:2px; }
+
+/* Cabecera de la app: reglas que venían junto con el visor de cámaras y siguen haciendo falta. */
+body.usuario-mateo #rv-mateo-refresh { grid-column:3; grid-row:1; }
+body.usuario-mateo #whoBtn { grid-column:4; grid-row:1; }
+body.usuario-mateo #rv-mateo-nav,body.usuario-mateo #rv-mateo-progress { grid-row:1; }
+@media(max-width:480px) {
+  body.usuario-mateo #rv-mateo-progress .rv-summary { gap:8px; }
+  #appShell>header>.hdr-marca { width:43px; height:36px; background:url("marca/logo/isotipo.svg") center/contain no-repeat; }
+  #appShell>header>.hdr-marca img { visibility:hidden; }
+}
+@media(min-width:1440px) and (max-width:1599.98px) {
+  #appShell>header>#appTitle { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+}

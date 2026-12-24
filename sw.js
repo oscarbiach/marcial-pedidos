@@ -8,22 +8,22 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-marcial-pedidos-241226-v17';
+const CACHE = 'dm-marcial-pedidos-241226-v18';
 
 const SHELL = [
   './reparto-cola.js?v=cola2212', './viajes.js?v=vivo2412', './viajes.css?v=varios2312',
   './comprobantes-revisiones.js?v=1',
-  './comprobantes.js?v=3143166',
+  './comprobantes.js?v=idopcional2412',
   './comprobantes.css?v=3143163',
-  './camara-entrada.js?v=245',
-  './camara-entrada.css?v=242',
+  './aviso-frente.js?v=1',
+  './aviso-frente.css?v=1',
   './precios-mensaje.js?v=197',
   './precios-mensaje.css?v=197',
   './',
   './index.html',
   './puesto-pasillo.html',
   './puesto-pasillo.css?v=211',
-  './puesto-pasillo.js?v=222',
+  './puesto-pasillo.js?v=223',
   './puesto-pasillo-personal.js?v=205',
   './puesto-pasillo-acceso.js?v=208',
   './backend-publico.js',
@@ -86,12 +86,12 @@ const SHELL = [
   './vendor/leaflet-1.9.4/leaflet.css',
   './turnos.js?v=170',
   './turnos.css?v=157',
-  './reparto-vivo.css?v=242',
+  './reparto-vivo.css?v=frente2412',
   './reparto-red.js?v=117',
-  './gestion.js?v=consultas2412',
+  './gestion.js?v=frente2412',
   './gestion.css?v=250',
   './bonificaciones-cliente.js?v=tar271',
-  './puestos.js?v=consultas2412',
+  './puestos.js?v=frente2412',
   './inicio-equipo.css?v=1','./inicio-equipo.js?v=1',
   './asistente.js?v=18145',
   './admin.js?v=tar272',

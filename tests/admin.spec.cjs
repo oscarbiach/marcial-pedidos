@@ -172,7 +172,9 @@ test('Comprobantes separa pendientes y protege el ID aunque se cambie la escritu
  await d.locator('.row').click();
  await d.locator('#cp-edit').click();await d.locator('[name=transaccion]').fill('001 ab0');
  await d.getByText('Guardar y confirmar').click();await expect(d.locator('[role=alert]')).toContainText('ID ya registrado');
- await d.locator('[name=transaccion]').fill('001AB1');await d.getByText('Guardar y confirmar').click();
+ // El ID es opcional: se confirma vacío.
+ await expect(d.locator('label:has([name=transaccion])')).toContainText('(opcional)');
+ await d.locator('[name=transaccion]').fill('');await d.getByText('Guardar y confirmar').click();
  await expect(d.locator('.stats')).toContainText('447.600,00');
  await d.locator('#cp-delete').click();await d.getByText('Mover a papelera',{exact:true}).click();
  await expect(d.locator('.stats')).toContainText('350.400,00');
@@ -1222,20 +1224,51 @@ test('Lectura de pretomas en carga y en el perfil de reparto',async({browser})=>
  }
 });
 
-test('Revocar acceso cierra el visor y bloquea la copia de hojas sin permiso',async({browser})=>{
+test('Un cobro sin ID se confirma desde la ficha y avisa si se parece a otro',async({browser})=>{
+ const page=await abrir(browser,setup(),'Oscar',{width:1360,height:768});
+ await page.evaluate(()=>{
+  const orig=sb.from,base={importe:1000,moneda:'ARS',fecha:'2026-12-19',recibido:'2026-12-19',ordenante:'Ana Silva',archivos:['ejemplo.pdf'],revisar:true};
+  const rows=[{...base,registro:crypto.randomUUID(),cliente:'Uno',transaccion:'A1',revisar:false},{...base,registro:crypto.randomUUID(),cliente:null,transaccion:null}];
+  sb.from=t=>t!=='marcial_comprobantes'?orig(t):{select(){return this},order(){return this},range(){return {data:rows.slice()}},update(values){this.values=values;return this},eq(k,v){if(k==='registro')this.id=v;return this},single(){const item=rows.find(r=>r.registro===this.id);Object.assign(item,this.values);return {data:item}}};
+  sb.storage.from=()=>({download:async()=>({error:true})});
+ });
+ await page.locator('#pcNav .nav-mas').click();await abrirAcceso(page,'#pcNav [data-tab=comprobantes]');
+ const d=page.locator('#cp-panel');
+ await d.locator('[data-f=rev]').click();await d.locator('.row').click();
+ await expect(d.locator('#cp-need-transaccion')).toHaveCount(0);
+ await d.locator('#cp-need-cliente').fill('Dos');
+ let texto='';
+ page.once('dialog',x=>{texto=x.message();return x.dismiss()});
+ await d.locator('#cp-confirm').click();
+ expect(texto).toContain('otra transferencia');
+ await expect(d.locator('article')).toContainText('Por revisar');
+ page.once('dialog',x=>x.accept());
+ await d.locator('#cp-confirm').click();
+ await expect(d.locator('.stats [data-f=ok]')).toContainText('2');
+ expect(page.errors).toEqual([]);await page.close();
+});
+
+test('Sin visor de cámaras, el aviso de FRENTE se muestra y respeta el permiso; revocar también bloquea la copia de hojas sin permiso',async({browser})=>{
  const s=setup(),base=s.request;
  let reglas={'menu.camara':true,'reparto.hojas':true,'reparto.hoja_copiar':false};
  s.request=q=>q.name==='marcial_mi_puesto'?{data:reglas}:base(q);
  const p=await abrir(browser,s,'Oscar');
  await p.route('http://127.0.0.1:19426/**',route=>route.abort());
  await p.evaluate(()=>PuestosMarcial.actualizar());
- const visor=p.locator('#camara-configuracion');
- await p.locator('header [data-camara-abrir]').click();
+ await expect(p.locator('[data-camara-abrir],[data-camara-entrada]')).toHaveCount(0);
+ const recibir=()=>p.evaluate(()=>navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:{tipo:'aviso-frente',texto:'Persona con prenda de alta visibilidad · 09:55:27'}})));
+ await recibir();
+ await expect(p.locator('#aviso-frente')).toContainText('FRENTE · Persona con prenda de alta visibilidad · 09:55:27');
+ const visor=p.locator('#avisos-frente');
+ await p.locator('#notas-bell').click();
+ await p.locator('[data-g=avisos-frente]').click();
  await expect(visor).toBeVisible();
  reglas={...reglas,'menu.camara':false};
  await p.evaluate(()=>PuestosMarcial.actualizar());
  await expect(visor).toBeHidden();
- await expect(p.locator('header [data-camara-abrir]')).toBeHidden();
+ await expect(p.locator('#aviso-frente')).toHaveCount(0);
+ await recibir();
+ await expect(p.locator('#aviso-frente')).toHaveCount(0);
  const copiar=()=>p.evaluate(()=>{
   state.hojas=[{id:'simulada',texto:'prueba'}];
   let copias=0;

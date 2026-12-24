@@ -61,7 +61,7 @@
  function renderBell(){
   const panel=$('notas-popover');if(!panel)return;if(!notaPermite('avisos')){closeBell();return;}
   const list=S.notes.filter(n=>n.estado==='pendiente').sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''));
-  panel.innerHTML=`<div class="g-bell-head"><h2 id="g-bell-title">Notificaciones</h2><button data-g="cerrar-bell" aria-label="Cerrar notificaciones">✕</button></div><div class="g-bell-list">${S.nError?`<p role="alert" class="g-error">${esc(S.nError)}</p><button data-g="actualizar-notas">Reintentar</button>`:''}${noteCards(list)||`<p class="g-empty">${S.nLoading?'Cargando…':S.nError?'':'No tenés notas pendientes.'}</p>`}</div><div class="g-bell-footer"><button data-g="nueva-nota">+ Nueva nota</button></div>`;
+  panel.innerHTML=`<div class="g-bell-head"><h2 id="g-bell-title">Notificaciones</h2><button data-g="cerrar-bell" aria-label="Cerrar notificaciones">✕</button></div><div class="g-bell-list">${S.nError?`<p role="alert" class="g-error">${esc(S.nError)}</p><button data-g="actualizar-notas">Reintentar</button>`:''}${noteCards(list)||`<p class="g-empty">${S.nLoading?'Cargando…':S.nError?'':'No tenés notas pendientes.'}</p>`}</div><div class="g-bell-footer"><button data-g="nueva-nota">+ Nueva nota</button>${window.AvisosFrente?.permitido()?'<button data-g="avisos-frente">Avisos de FRENTE</button>':''}</div>`;
   panel.querySelectorAll('[data-g="estado-nota"],[data-g="editar-nota"],[data-g="nueva-nota"]').forEach(b=>b.disabled=S.busy);positionBell();
  }
  function toggleBell(){
@@ -128,6 +128,7 @@
   const b=e.target.closest('[data-g]');if(!b||b.disabled)return;const a=b.dataset.g;if(!accionCat(a))return;
   if(a==='bell'){toggleBell();return;}
   if(a==='cerrar-bell'){closeBell(true);return;}
+  if(a==='avisos-frente'){closeBell();window.AvisosFrente?.abrir();return;}
   if(a==='nuevo-producto'&&accionCat(a))productForm();
   if(a==='editar-producto'&&accionCat(a)){const p=S.cat?.productos.find(p=>p.id===b.dataset.id);if(p)productForm(p);}
   if(a==='eliminar-producto'&&accionCat(a)){
