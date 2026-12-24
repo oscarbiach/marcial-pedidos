@@ -250,11 +250,22 @@ function aplicarControles(){
       if(sinReparto || sinAcceso || reglas[tabKey(activeTab)]===false || activeTab==='sin-acceso')setTab('pedidos');
     }
   }
+  // Los permisos cambian pocas veces: se revisan al entrar, al guardar un puesto
+  // y cada 5 minutos. La base los controla igual en cada operación.
+  const CADA_MS=300000, AL_VOLVER_MS=60000;
+  let ultima=-Infinity, enCurso=0;
+  function revisar(edad){
+    if(document.hidden)return;
+    const id=typeof state==='undefined' || !state.pin ? null : state.who;
+    if(id===identidad && (!id || enCurso || performance.now()-ultima<edad))return;
+    actualizar();
+  }
   async function actualizar(){
     const id=typeof state==='undefined' || !state.pin ? null : state.who;
     const numero=++carga;
     if(id!==identidad){identidad=id;datos=null;aplicar({});}
-    if(!id)return;
+    if(!id){ultima=-Infinity;return;}
+    enCurso=numero;
     try{
       const nuevas=await rpc('marcial_mi_puesto');
       if(numero===carga&&state.who===id&&nuevas?._baja){
@@ -263,9 +274,11 @@ function aplicarControles(){
       }
       if(numero!==carga || !state.pin || state.who!==id)return false;
       if(!nuevas || Array.isArray(nuevas) || typeof nuevas!=='object')return false;
+      ultima=performance.now();
       if(JSON.stringify(reglas)!==JSON.stringify(nuevas))aplicar(nuevas);
       return true;
-    }catch{ /* Conservar las restricciones vigentes si se corta la conexión. */ }
+    }catch{ultima=-Infinity; /* Conservar las restricciones vigentes si se corta la conexión y reintentar en la próxima vuelta. */ }
+    finally{if(enCurso===numero)enCurso=0;}
   }
   function selector(opciones,valor,metodo){
     const n=el('select',null);
@@ -704,9 +717,9 @@ function aplicarControles(){
       }
     };
   }
-  window.addEventListener('focus',actualizar);
-  window.addEventListener('online',actualizar);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)actualizar()});
-  setInterval(()=>{if(!document.hidden)actualizar()},30000);
+  window.addEventListener('focus',()=>revisar(AL_VOLVER_MS));
+  window.addEventListener('online',()=>revisar(AL_VOLVER_MS));
+  document.addEventListener('visibilitychange',()=>revisar(AL_VOLVER_MS));
+  setInterval(()=>revisar(CADA_MS),30000);
   actualizar();
 })();

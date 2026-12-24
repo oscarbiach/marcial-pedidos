@@ -8,17 +8,23 @@
  const notaPermite=k=>oficina()&&window.PuestosMarcial?.permite('notas.'+k)!==false;
  async function rpc(name,args={}){const r=await RepartoRed.pedir(sb.rpc(name,args));if(r.error)throw r.error;return r.data;}
  const error=e=>e.message||'No se pudo guardar. Reintentá.';
- async function aliases(){const epoch=S.epoch;try{const data=await rpc('catalogo_aliases');if(epoch===S.epoch)S.aliases=data||{};}catch(e){/* La carga de pedidos sigue disponible. */}}
+ async function aliases(){const epoch=S.epoch;try{const data=await rpc('catalogo_aliases');if(epoch===S.epoch){S.aliases=data||{};S.aliasT=performance.now();}}catch(e){/* La carga de pedidos sigue disponible. */}}
+ // Respaldo de lo que ya llega por aviso en vivo o cambia pocas veces por día.
+ const RESPALDO_MS=300000,viejo=t=>performance.now()-(t??-Infinity)>=RESPALDO_MS;
  function iniciar(){
   document.body.classList.toggle('gestion-admin',admin());document.body.classList.toggle('gestion-oficina',oficina());
   if(S.who===state.who&&S.accesoNotas===oficina())return;
   const nuevaSesion=S.who!==state.who;
   S.accesoNotas=oficina();
-  S.nAgain=false;S.nq='';S.noteMode='pendiente';$('gestion-notas')?.replaceChildren();
+  S.aliasT=S.notasT=undefined;S.vivo=false;S.nAgain=false;S.nq='';S.noteMode='pendiente';$('gestion-notas')?.replaceChildren();
   S.who=state.who;S.epoch++;S.cat=null;S.notes=[];S.aliases={};S.catError=S.nError='';S.busy=false;S.catLoading=S.nLoading=false;
   closeBell();$('gestion-modal')?.remove();if(nuevaSesion)window.AdminUI?.reiniciar();if(S.channel)sb.removeChannel(S.channel);S.channel=null;
   badge();aliases();
-  if(oficina()){loadNotes();S.channel=sb.channel('notas-oficina').on('postgres_changes',{event:'*',schema:'public',table:'app_notas'},()=>loadNotes()).subscribe();}
+  if(oficina()){loadNotes();
+   // SUBSCRIBED confirma el canal; el mensaje «system» confirma los cambios de la base.
+   const canal=S.channel=sb.channel('notas-oficina').on('postgres_changes',{event:'*',schema:'public',table:'app_notas'},()=>loadNotes());
+   canal.on('system',{},m=>{if(canal===S.channel&&m?.extension==='postgres_changes'){const volvio=!S.vivo&&m.status==='ok';S.vivo=m.status==='ok';if(volvio)loadNotes();}});
+   canal.subscribe(e=>{if(canal===S.channel&&e!=='SUBSCRIBED')S.vivo=false;});}
  }
  const permisoCat=k=>window.PuestosMarcial?.accionPanel?.('productos.'+k)??admin();
  const accionesCat={'nuevo-producto':['crear'],'editar-producto':['editar'],'eliminar-producto':['eliminar'],'restaurar-producto':['restaurar'],'crear-pendiente':['crear','alias'],vincular:['alias'],descartar:['alias'],restaurar:['alias'],detectar:['detectar']};
@@ -34,7 +40,7 @@
  }
  async function loadNotes(){
   if(!oficina())return;if(S.nLoading){S.nAgain=true;return;}const epoch=S.epoch;S.nLoading=true;
-  try{const data=await rpc('notas_leer');if(epoch!==S.epoch)return;S.notes=Array.isArray(data)?data:[];S.nError='';}
+  try{const data=await rpc('notas_leer');if(epoch!==S.epoch)return;S.notes=Array.isArray(data)?data:[];S.nError='';S.notasT=performance.now();}
   catch(e){if(epoch===S.epoch)S.nError=error(e);}finally{if(epoch===S.epoch){S.nLoading=false;badge();renderNotes();if(S.nAgain){S.nAgain=false;loadNotes();}}}
  }
  function badge(){const b=$('notas-bell');if(!b)return;const n=S.notes.filter(n=>n.estado==='pendiente'&&(!n.fecha||n.fecha<=hoyArg())).length;b.querySelector('b').textContent=n||'';b.title=S.nError?'Notas: no se pudo actualizar':n+' notas pendientes para hoy';b.setAttribute('aria-label',b.title);}
@@ -149,7 +155,7 @@
    if(!permiso||!notaPermite(permiso))return;
    if(a==='editar-nota')noteForm(n);else quick(async()=>{await rpc('notas_guardar',{p_id:n.id,p_version:n.version,p_cliente:n.cliente,p_texto:n.texto,p_fecha:n.fecha,p_estado:b.dataset.state});await loadNotes();});}
  });
- setInterval(()=>{if(!document.hidden&&state.pin){aliases();if(oficina())loadNotes();if(window.AdminUI?.abierto('productos'))loadCat();}},45000);
+ setInterval(()=>{if(!document.hidden&&state.pin){if(viejo(S.aliasT))aliases();if(oficina()&&(!S.vivo||S.nError||viejo(S.notasT)))loadNotes();if(window.AdminUI?.abierto('productos'))loadCat();}},45000);
  window.addEventListener('online',()=>{if(oficina())loadNotes();});
  window.GestionUI={iniciar,actualizarPermisos(){
    document.body.classList.toggle('gestion-admin',admin());
@@ -157,5 +163,5 @@
    if(!notaPermite('avisos'))closeBell();
    $('gestion-modal')?.querySelector('textarea[name="texto"]')?.closest('#gestion-modal')?.remove();
    if(oficina())renderNotes();
- },admin,invalidarCatalogo,oficina,key,alias:name=>S.aliases[key(name)]||name,abrir:tab=>{if(tab==='productos'){renderCat();loadCat();}if(tab==='notas'){renderNotes();loadNotes();}}};
+ },admin,refrescarAliases:aliases,invalidarCatalogo,oficina,key,alias:name=>S.aliases[key(name)]||name,abrir:tab=>{if(tab==='productos'){renderCat();loadCat();}if(tab==='notas'){renderNotes();loadNotes();}}};
 })();
