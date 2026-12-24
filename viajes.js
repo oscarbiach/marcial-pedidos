@@ -2896,16 +2896,19 @@ function pedido(k){run(async()=>{
 })}
 function abrir(){if(activeTab!=='reparto')goTab('reparto');else RepartoVivo.volver()}
 
-let ultimaAuto=0,temporizador=null,pendiente=false,ultimo=0,fallos=0,proximo=0;
+// Todo cambio de un viaje llega por aviso en vivo. Con el canal activo el sondeo es solo un respaldo.
+const RESPALDO_VIVO=60000,ESTADOS_SIN_VIVO=20000,ESTADOS_CADA=4000;
+const enVivo=()=>window.RepartoVivo?.enVivo?.()===true;
+let ultimaAuto=0,ultimoEstados=0,relojPedidos=null,temporizador=null,pendiente=false,ultimo=0,fallos=0,proximo=0;
 function demorarLectura(){
  proximo=Date.now()+Math.min(12000,1000*2**Math.min(fallos++,4))+Math.random()*500;
 }
 function invalidar(){
  if(document.hidden||!state.pin)return;
- if(activeTab==='pedidos'){if(!temporizador)temporizador=setTimeout(()=>{temporizador=null;actualizarEstados();mostrarCircuito()},100);return}
+ if(activeTab==='pedidos'){if(!relojPedidos)relojPedidos=setTimeout(()=>{relojPedidos=null;actualizarEstados();mostrarCircuito()},Math.max(100,ultimoEstados+ESTADOS_CADA+Math.random()*1000-Date.now()));return}
  if(!d||activeTab!=='reparto'||d.hidden||user!==state.who)return;
  pendiente=true;
- if(!temporizador&&!consultando)temporizador=setTimeout(sincronizar,Math.max(emergencia()?900:180,proximo-Date.now(),ultimaAuto+(emergencia()?3000:1000)-Date.now()))
+ if(!temporizador&&!consultando)temporizador=setTimeout(sincronizar,Math.max(emergencia()?900:180,proximo-Date.now(),ultimaAuto+(emergencia()?3000:2000)-Date.now()))
 }
 function actualizarPermisos(){
  if(!d?.isConnected||user!==state.who||!cel()||modo!=='viaje'||h?.estado!=='En la calle')return;
@@ -2976,7 +2979,7 @@ document.addEventListener('visibilitychange',invalidar);
 // Los eventos de Realtime siguen siendo inmediatos. El sondeo solo cubre eventos perdidos.
 setInterval(()=>{
  if(activeTab!=='reparto'||consultando||busy||temporizador)return;
- if(Date.now()-ultimo>(window.RepartoVivo?.enVivo?.()?18000:5500))invalidar();
+ if(Date.now()-ultimo>(enVivo()?RESPALDO_VIVO:5500))invalidar();
 },1500);
 let estados={},cuenta='',consultaEstados;
 async function actualizarEstados(){
@@ -2985,17 +2988,20 @@ async function actualizarEstados(){
  if(cuenta!==who){cuenta=who;estados={}}
  if(activeTab==='reparto'&&(!esPC()||emergencia()))return;
  if(consultaEstados?.who===who){consultaEstados.repetir=true;return}
- const lectura=consultaEstados={who};
+ const lectura=consultaEstados={who};ultimoEstados=Date.now();
+ let fallo=true;
  try{const {data,error}=await consultarAcotado('marcial_viajes',{x:{a:'estados'}});
+ fallo=!!error;
  if(!error&&state.who===who&&JSON.stringify(data)!==JSON.stringify(estados)){estados=data||{};window.RepartoVivo?.repintar?.()}
  }catch{}finally{
+  if(fallo)ultimoEstados=Date.now()-RESPALDO_VIVO+ESTADOS_SIN_VIVO;
   if(consultaEstados===lectura){
    consultaEstados=null;
    if(lectura.repetir&&state.who===who)actualizarEstados();
   }
  }
 }
-setInterval(()=>{if(activeTab==='pedidos')actualizarEstados()},20000);
+setInterval(()=>{if(activeTab==='pedidos'&&Date.now()-ultimoEstados>=(enVivo()?RESPALDO_VIVO:ESTADOS_SIN_VIVO))actualizarEstados()},10000);
 window.ViajesMarcial={emergencia,actualizarPermisos,ejemplos,mostrarCircuito,desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
 document.addEventListener('visibilitychange',()=>{if(d&&state.who!==user)close()});
 setInterval(()=>{if(d&&(!state.pin||state.who!==user))close()},1200)

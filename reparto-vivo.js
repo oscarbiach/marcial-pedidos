@@ -92,19 +92,21 @@
     programar();
     window.ViajesMarcial?.invalidar?.();
   }
-  // Respuesta visual inmediata. Luego se reconcilia toda la vista en una consulta.
+  // El aviso trae la fila completa: si se pudo aplicar, no hace falta volver a leer toda la cola.
   function aplicarCambio(tabla, cambio) {
-    if (!S.ready || S.busy.size || S.error || document.hidden || !tabViva()) return;
+    if (!S.ready || S.busy.size || S.error || document.hidden || !tabViva()) return false;
     const baja = cambio.eventType === 'DELETE', fila = baja ? cambio.old : cambio.new;
-    if (!fila) return;
+    if (!fila) return false;
     if (tabla === 'prep_cola' && fila.pedido_id != null) {
       const previa = S.filas.get(fila.pedido_id);
-      if (!baja && (!fila.etapa || Number(fila.version) < Number(previa?.version || 0))) return;
+      if (!baja && !fila.etapa) return false;
+      if (!baja && Number(fila.version) < Number(previa?.version || 0)) return true;
       if (baja) S.filas.delete(fila.pedido_id);
       else S.filas.set(fila.pedido_id, fila);
-    } else return;
+    } else return false;
     if (S.loading) S.revision++;
     if (!S.encolado) S.encolado = requestAnimationFrame(() => { S.encolado = null; repintar(); });
+    return true;
   }
   function reconectar() {
     clearTimeout(S.reintento); S.reintento = null;
@@ -127,8 +129,7 @@
         if (!vigente() || document.hidden) return;
         if (tabViva()) {
           if (table === 'prep_cola') {
-            programar();
-            aplicarCambio(table, cambio);
+            if (!aplicarCambio(table, cambio)) programar();
           }
           if (activeTab==='reparto'||table==='prep_cola'||table==='pedidos') window.ViajesMarcial?.invalidar?.();
         }
@@ -166,7 +167,9 @@
     S.timer = setInterval(() => {
       if (!state.pin || document.hidden || !tabViva()) return;
       if (!S.live && !S.reintento && Date.now()-S.conectandoDesde>15000) reconectar();
-      const intervalo=window.ViajesMarcial?.emergencia?.() ? (S.live?45000:12000) : (S.live?15000:3500);
+      // Si la última lectura falló, no esperar un minuto para reintentar.
+      const alDia=S.ready&&!S.error;
+      const intervalo=window.ViajesMarcial?.emergencia?.() ? (S.live&&alDia?60000:15000) : (S.live?(alDia?60000:15000):8000);
       if (navigator.onLine && !S.loading && !S.busy.size && Date.now() - (S.ultimoIntento || 0) >= intervalo) cargar();
     }, 4000);
     cargar();
@@ -302,5 +305,5 @@
   window.addEventListener('online', reanudar);
   window.addEventListener('pageshow',reanudar);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)reanudar()});
-  window.RepartoVivo={enVivo:()=>S.live,barraPlan,planificar,quitarLibre:id=>mover(id,'pendiente',true),etapa,envia,botonPedido,accionPedido,montar,acceso,navegacion,volver,refrescar:programar,repintar,activo:()=>true,detener};
+  window.RepartoVivo={enVivo:()=>S.live&&tabViva(),barraPlan,planificar,quitarLibre:id=>mover(id,'pendiente',true),etapa,envia,botonPedido,accionPedido,montar,acceso,navegacion,volver,refrescar:programar,repintar,activo:()=>true,detener};
 })();
