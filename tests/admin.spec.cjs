@@ -1248,6 +1248,45 @@ test('Un cobro sin ID se confirma desde la ficha y avisa si se parece a otro',as
  expect(page.errors).toEqual([]);await page.close();
 });
 
+test('Comprobantes y Pagos ofrecen los cinco tipos de movimiento',async({browser})=>{
+ const nombres=['Cobranza','Cobranza desviada','Pago a proveedor','Remito de compra','Gasto'];
+ const page=await abrir(browser,setup(),'Oscar',{width:390,height:844});
+ await page.evaluate(()=>{
+  const orig=sb.from,rpc=sb.rpc.bind(sb),base={version:1,importe:1000,moneda:'ARS',fecha:'2026-12-19',recibido:'2026-12-19',ordenante:'Ana Silva',destinatario:'Imprenta',archivos:['ejemplo.pdf'],revisar:true};
+  const rows=[{...base,registro:crypto.randomUUID(),cliente:'Uno',transaccion:'A1',cp_clase:'cobro'}];window.clasificados=[];
+  sb.from=t=>t!=='marcial_comprobantes'?orig(t):{select(){return this},order(){return this},range(){return {data:rows.slice()}},eq(){return this}};
+  sb.storage.from=()=>({download:async()=>({error:true})});
+  sb.rpc=(n,a)=>{
+   if(n==='cp_clasificar'){window.clasificados.push(a.p_clase);return Promise.resolve({data:null})}
+   if(n==='proveedores_pagos_leer')return Promise.resolve({data:{pagos:[],puede_transferir:true,puede_cargar:true}});
+   if(n==='cp_pagos_detectados')return Promise.resolve({data:['gasto','remito','interno'].map((clase,i)=>({id:'d'+i,version:1,clase,fecha:'2026-12-19',importe:500,moneda:'ARS',destinatario:'Imprenta',archivos:[],editar:true}))});
+   return rpc(n,a)
+  };
+  goTab('comprobantes')
+ });
+ const d=page.locator('#cp-panel');
+ await d.locator('.row').first().click();
+ await expect(d.locator('#cp-tipo option')).toHaveText(['Tipo: Cobranza',...nombres.slice(1)]);
+ await shot(page,'tipos-comprobante');
+ await d.locator('#cp-tipo').selectOption('gasto');await d.locator('#cp-aplicar').click();
+ await expect.poll(()=>page.evaluate(()=>window.clasificados)).toEqual(['gasto']);
+ await page.evaluate(()=>goTab('pagos'));
+ await page.locator('#pgv-raiz [data-modo=docs]').click();
+ await expect(page.locator('.pd-row')).toHaveCount(3);
+ await expect(page.locator('.pd-row').nth(0)).toContainText('Gasto');
+ await expect(page.locator('.pd-row').nth(1)).toContainText('Remito de compra');
+ await shot(page,'tipos-pagos');
+ await page.locator('.pd-row').nth(0).click();
+ await page.locator('#pgv-modal summary').click();
+ await expect(page.locator('#pgv-modal [name=clase] option')).toHaveText(nombres);
+ await expect(page.locator('#pgv-modal [name=clase]')).toHaveValue('gasto');
+ await page.locator('#pgv-modal [data-close]').click();
+ // Lo ya detectado como movimiento interno conserva su tipo hasta que alguien lo cambie.
+ await page.locator('.pd-row').nth(2).click();await page.locator('#pgv-modal summary').click();
+ await expect(page.locator('#pgv-modal [name=clase]')).toHaveValue('interno');
+ expect(page.errors).toEqual([]);await page.close();
+});
+
 test('Sin visor de cámaras, el aviso de FRENTE se muestra y respeta el permiso; revocar también bloquea la copia de hojas sin permiso',async({browser})=>{
  const s=setup(),base=s.request;
  let reglas={'menu.camara':true,'reparto.hojas':true,'reparto.hoja_copiar':false};
@@ -2097,6 +2136,43 @@ test('Reparto · suma varios pedidos juntos a una ruta creada, uno por operació
   await expect(p.locator('#vj .rt-revisar.nueva')).toHaveCount(1);
   await p.locator('#vj .rt-conf .rt-ok').click();
   await expect.poll(()=>o.paradas.length).toBe(4);
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Reparto · iPhone: suma pedidos a una ruta creada y vuelve a la espera',async({browser})=>{
+ const o=await oficina(browser),p=await abrir(browser,o.s,'Oscar',{width:390,height:844},{userAgent:'Mozilla/5.0 (iPhone)',hasTouch:true});
+ const sinDesborde=()=>p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
+ try{
+  await p.evaluate(async()=>{await PuestosMarcial.actualizar();goTab('reparto')});
+  await p.locator('#vj-main [data-a2=ver]').first().click();
+  await expect(p.locator('#vj-main')).toContainText('Esperando salida');
+  await p.locator('#vj [data-a2=sumarCelular]').click();
+  await p.locator('#vj-panel [data-a2=marcarSumar][data-k=b]').click();
+  await p.locator('#vj-panel [data-a2=marcarSumar][data-k=c]').click();
+  await shot(p,'iphone-sumar-panel');
+  await p.locator('#vj-panel [data-a2=sumarMarcados]').click();
+  await expect(p.locator('#vj .rt-revisar.nueva')).toHaveCount(2);
+  expect(await sinDesborde()).toBe(true);await shot(p,'iphone-sumar-orden');
+  await p.locator('#vj .rt-conf .rt-ok').click();
+  await expect.poll(()=>o.paradas.length).toBe(3);
+  expect(o.envios.map(x=>[x.a,x.k])).toEqual([['incorporar','b'],['incorporar','c']]);
+  expect(new Set(o.envios.map(x=>x.op)).size).toBe(2);
+  await expect(p.locator('#vj-main')).toContainText('Esperando salida');
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Reparto · iPhone: lo marcado en Pedidos se suma a la ruta desde el tablero',async({browser})=>{
+ const o=await oficina(browser),p=await abrir(browser,o.s,'Oscar',{width:390,height:844},{userAgent:'Mozilla/5.0 (iPhone)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{await PuestosMarcial.actualizar();ViajesMarcial.desdePedidos(['b'])});
+  await expect(p.locator('#vj-turnos [data-libre=b] .rt-pick')).toHaveAttribute('aria-pressed','true');
+  expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await p.locator('.sumar-ruta').click();await shot(p,'iphone-tablero');
+  await p.locator('#vj-panel [data-a2=incorporarEn]').click();
+  await p.locator('#vj .rt-conf .rt-ok').click();
+  await expect.poll(()=>o.paradas.map(x=>x.pedido)).toEqual(['a','b']);
   expect(p.errors).toEqual([])
  }finally{await p.close()}
 });

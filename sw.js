@@ -8,12 +8,12 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-marcial-pedidos-241226-v18';
+const CACHE = 'dm-marcial-pedidos-241226-v19';
 
 const SHELL = [
-  './reparto-cola.js?v=cola2212', './viajes.js?v=vivo2412', './viajes.css?v=varios2312',
+  './reparto-cola.js?v=cola2212', './viajes.js?v=celu2412', './viajes.css?v=varios2312',
   './comprobantes-revisiones.js?v=1',
-  './comprobantes.js?v=idopcional2412',
+  './comprobantes.js?v=tipos2412',
   './comprobantes.css?v=3143163',
   './aviso-frente.js?v=1',
   './aviso-frente.css?v=1',
@@ -67,14 +67,14 @@ const SHELL = [
   './bitacora.js?v=250',
   './proveedores-calendario.js?v=211226q',
   './proveedores-calendario.css?v=211226q',
-  './proveedores-pagos.js?v=252',
+  './proveedores-pagos.js?v=tipos2412',
   './proveedores-pagos.css?v=163',
   './bitacora.css?v=190',
   './stock-pantalla.js?v=203',
   './stock-pantalla.css?v=185',
   './preparacion.js?v=207',
   './preparacion.css',
-  './reparto-vivo.js?v=vivo2412',
+  './reparto-vivo.js?v=celu2412',
   './reparto-mapa.js?v=canal2212',
   './ubicacion-cliente.js?v=edicion2212',
   './ubicacion-cliente.css?v=242',

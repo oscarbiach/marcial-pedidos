@@ -47,6 +47,8 @@ function draw(keep=true){
  window.TesoreriaMarcial?.actualizar?.();
  return batch;
 }
+const tipos={cobro:'Cobranza',desviado:'Cobranza desviada',pago:'Pago a proveedor',remito:'Remito de compra',gasto:'Gasto'};
+const puedePagos=()=>{const m=window.PuestosMarcial;return m?.permite('pagos.editar')!==false&&m?.permite('pagos.proveedor')!==false&&m?.visibleTab?.('pagos')!==false};
 const required=['cliente','importe','moneda','fecha'];
 // Sin ID en alguno de los dos, solo se puede sospechar la repetición: decide la persona.
 function parecido(r,registro){
@@ -391,7 +393,7 @@ function detail(r){
  a.innerHTML=`<div class="cp-inspect">${original}<div class="cp-info"><div class="line"><h2 class="push">${esc(displayClient(r))}</h2>${status(r)}</div>
  <h2 class="amount">${esc(briefMoney(r))}</h2>
  ${r.revisar&&r.cp_clase!=='duda'&&!r.eliminado_en&&needs.length?(can('editar')?completeInline(needs):'<small>Faltan datos. Necesitás permiso de edición para completarlos.</small>'):''}
- ${r.revisar&&!r.eliminado_en&&can('editar')&&can('confirmar')&&bancoOK()?'<div class="line"><select aria-label="Tipo de movimiento" id="cp-tipo"><option value="">'+(r.cp_clase==='duda'?'Identificar movimiento…':'Tipo: '+(r.cp_clase==='desviado'?'Cobranza desviada':'Cobranza directa'))+'</option>'+[['cobro','Cobranza directa'],['desviado','Cobranza desviada']].filter(([k])=>k!==(r.cp_clase||'cobro')).map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+(window.PuestosMarcial?.permite('pagos.editar')!==false&&window.PuestosMarcial?.permite('pagos.proveedor')!==false&&window.PuestosMarcial?.visibleTab?.('pagos')!==false?'<option value="pago">Pago a tercero</option><option value="interno">Movimiento interno</option><option value="auto">Detección automática</option>':'')+'</select><button type="button" hidden id="cp-aplicar">Aplicar</button></div>':''}
+ ${r.revisar&&!r.eliminado_en&&can('editar')&&can('confirmar')&&bancoOK()?'<div class="line"><select aria-label="Tipo de movimiento" id="cp-tipo"><option value="">'+(r.cp_clase==='duda'?'Identificar movimiento…':'Tipo: '+tipos[r.cp_clase||'cobro'])+'</option>'+Object.entries(tipos).filter(([k])=>k!==(r.cp_clase||'cobro')&&(['cobro','desviado'].includes(k)||puedePagos())).map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+'</select><button type="button" hidden id="cp-aplicar">Aplicar</button></div>':''}
  <div class="line actions">${actions}</div><div class="question"></div>
  <div class="cp-provider" hidden><strong></strong><p></p><div class="line"><button type="button" class="cp-share" disabled>Compartir por WhatsApp</button><button type="button" class="cp-copy">Copiar mensaje</button></div><small role="status"></small></div>
  <div class="grid">${Object.entries(fields).slice(1).filter(([k])=>!['importe','moneda','transaccion','otros'].includes(k)&&!(k==='chat'&&automatic(r)&&!r.cliente)&&r[k]).map(([k,label])=>`<div class="${['otros','transaccion'].includes(k)?'wide':''}"><small>${label}</small>${esc(['fecha','recibido'].includes(k)?r[k].split('-').reverse().join('/'):r[k])}</div>`).join('')}</div>
@@ -418,7 +420,7 @@ function detail(r){
     if(error)throw error;
     if(v!==session)return;
     busy=false;await load();
-    if(v===session)notice(['pago','interno'].includes(k)?'Movimiento disponible en Pagos.':'Clasificación actualizada.');
+    if(v===session)notice(!['cobro','desviado'].includes(k)?tipos[k]+' · Quedó en Pagos, en Comprobantes.':'Clasificación actualizada.');
    }catch{if(v===session)notice('No se pudo clasificar. Actualizá y revisá los permisos.')}finally{busy=false}
   };
  }

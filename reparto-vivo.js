@@ -241,7 +241,7 @@
     window.ViajesMarcial?.montar(panel)
   }
   const marcados=new Set();let titular='';
-  function puedePlan(){return !!state.pin&&window.ViajesMarcial?.esPC()&&PuestosMarcial.accion('mapa.guardar')&&PuestosMarcial.accion('reparto.enviar')&&PuestosMarcial.visibleTab('reparto')!==false}
+  function puedePlan(){return !!state.pin&&window.ViajesMarcial?.puedeArmar()&&PuestosMarcial.accion('mapa.guardar')&&PuestosMarcial.accion('reparto.enviar')&&PuestosMarcial.visibleTab('reparto')!==false}
   function barraPlan(){
     if(titular!==state.who||!state.pin){marcados.clear();titular=state.who}
     const b=$('planPedidos');if(!b)return;

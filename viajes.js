@@ -518,7 +518,7 @@ function pasosIPad(id){
  }).join('');
  panel('Revisar pasos','<div class="vj-ipasos"><nav>'+nav+'</nav>'+filas+'</div>')
 }
-const esTablet=()=>equipo()==='ipad'&&!organizar,esPC=()=>equipo()==='pc'||equipo()==='ipad'&&organizar,cel=()=>equipo()==='iphone';
+const esTablet=()=>equipo()==='ipad'&&!organizar,esPC=()=>equipo()==='pc'||organizar,cel=()=>equipo()==='iphone'&&!organizar;
 function seleccionarPrevios(){
  const ps=base().filter(p=>!p.prueba&&!p.retiro&&!p.extra).sort((a,b)=>(a.fecha===lista.hoy?'0':a.fecha||'9999').localeCompare(b.fecha===lista.hoy?'0':b.fecha||'9999')||String(a.turno).localeCompare(String(b.turno)));
  let cab='';
@@ -569,7 +569,7 @@ function desdePedidos(pedidos){
  seleccionPedidos={quien:state.who,pedidos};
  if(activeTab!=='reparto')goTab('reparto');
  const cargar=()=>{if(activeTab!=='reparto'||!seleccionPedidos||!d)return;
- if(busy){setTimeout(cargar,80);return}fechaElegida=false;run(()=>listado(), 'Cargando pedidos…')};
+ if(busy){setTimeout(cargar,80);return}fechaElegida=false;if(cel())organizar=true;run(()=>listado(), 'Cargando pedidos…')};
  cargar()
 }
 // Última ruta vista hoy en este equipo, para poder consultarla si al abrir no hay respuesta.
@@ -634,7 +634,7 @@ async function listado(auto=false,background=false){
  const entrante=!ids.length&&rutas.find(w=>w.finalizado_en&&equipo(w)==='pc'&&lista.oficina&&(auto&&!w.prueba||background&&listaAnterior?.viajes.some(t=>t.id===w.id&&!t.finalizado_en&&(!w.prueba||prueba))));
  if(entrante)return detalle(entrante.id);
  const ofrecer=sinPrueba.filter(w=>equipo(w)==='ipad'?w.estado==='Preparando':equipo(w)==='iphone'&&w.estado!=='Preparando');
- if(!(esTablet()&&lista.plan)&&ofrecer.length===1&&(auto||background&&!antes?.viajes.some(w=>w.id===ofrecer[0].id&&w.estado===ofrecer[0].estado)))return detalle(ofrecer[0].id);
+ if(!(esTablet()&&lista.plan)&&!(organizar&&equipo()==='iphone')&&ofrecer.length===1&&(auto||background&&!antes?.viajes.some(w=>w.id===ofrecer[0].id&&w.estado===ofrecer[0].estado)))return detalle(ofrecer[0].id);
  pintarTablero(background);
  if(background&&ids.length!==prev)status('Se actualizó la selección. Un pedido dejó de estar disponible.')
 }
@@ -661,6 +661,7 @@ function sinAsignar(){
 function botonesRuta(){
  if(h?.libre)return (esTablet()?act('pasos','Pasos','clipboard','','','pale'):'')+(h.paradas.some(p=>p.viaje)?B('lista','Ver rutas','','','soft'):'');
  if(equipo()==='ipad'&&editando)return B('volverIPad','Preparación','','','soft');
+ if(equipo()==='iphone'&&editando)return '<span id="vj-libres">'+sinAsignar()+'</span>';
  if(esTablet()&&h?.estado==='Preparando')return (lista.plan?act('organizarActual','Ordenar ruta','map','','','pale'):'')+act('pasos','Pasos','clipboard','','','pale');
  if(!esPC()||!h||!(lista.plan||lista.oficina))return '';
  const prep=h.estado==='Preparando',cancelable=lista.plan&&(prep||h.estado==='En la calle');
@@ -1002,7 +1003,7 @@ function cabeceraLista(){
  const acceso=!esOficina()||!v?'':activas.length===1?rtBoton('ver',(v.finalizado_en?'Rendir':v.estado)+' · '+v.terminadas+'/'+v.total,'truck',v.id,'rt-ok'):rtBoton('activas','En curso · '+activas.length,'truck','','rt-ok');
  const dia=fecha?new Date(fecha+'T12:00:00').toLocaleDateString('es-AR',{day:'numeric',month:'long'}):'';
  return '<div class="rt-tools">'+(esOficina()?rtBoton('calendario',(fecha===lista.hoy?'Hoy, ':'')+dia,'calendar-days','','rt-dia'):'<div class="rt-tt"><h2>Mis rutas</h2></div>')+
- '<div class="rt-herr">'+(lista.plan&&!cel()?(organizar?rtBoton('finOrden','Volver','clipboard','','rt-sec'):rtBoton('previos','Preparar pedidos','box','','rt-ok')+(esTablet()?rtBoton('organizar','Organizar ruta','map','','rt-ok'):'')):'')+acceso+
+ '<div class="rt-herr">'+(lista.plan&&cel()?rtBoton('organizar','Organizar ruta','map','','rt-ok'):lista.plan?(organizar?rtBoton('finOrden','Volver','clipboard','','rt-sec'):rtBoton('previos','Preparar pedidos','box','','rt-ok')+(esTablet()?rtBoton('organizar','Organizar ruta','map','','rt-ok'):'')):'')+acceso+
  (esPC()||lista.viajes.some(w=>!w.prueba&&w.estado==='Rendido')?rtBoton('historial','Historial','history','','rt-sec'):'')+'</div></div>'
 }
 function rtDesplazar(el,lista){
@@ -2136,7 +2137,7 @@ function pintar(keep=false){
  if(esTablet()){
   html+=prep?(ok('reparto.armado')||ok('reparto.cargar')?telefono(ps):small('Sin permiso de preparación')):guia('nav','Reparto',fin||h.finalizado_en?'Reparto finalizado':'La ruta está en tu celular',act('lista','Volver a Reparto','back','','','pale'),'','pase')
  }else if(cel()){
-  html+=prep?guia('time','Reparto','Esperando salida',small('Iniciá el reparto en el iPad.')):!allowed('reparto.ruta')?small('Sin acceso a la ruta'):en&&sig?calle(sig):regreso(ps)
+  html+=prep?guia('time','Reparto','Esperando salida',small('Iniciá el reparto en el iPad.')+(lista?.plan&&!h.prueba?act('sumarCelular','Sumar pedidos','plus','','','blue'):'')):!allowed('reparto.ruta')?small('Sin acceso a la ruta'):en&&sig?calle(sig):regreso(ps)
  }else{
   const paso=consultaPaso||actualPC();
   if(ficha||paso==='preparacion')html+=oficina(ps);
@@ -2173,7 +2174,7 @@ async function detalle(v,keep=false,dato=null,externo=false){
  if(!anterior)pospuesta.clear();
  if(!anterior||next.estado!==h.estado||next.finalizado_en!==h.finalizado_en){if(!anterior||!esPC())consultaPaso='';docPaso=cambioPaso=null;recibo=false;ficha='';revisando='';viendoPreparado=enCorreccion=null;cobroPrevio=null}
  const doc=editando?salirEditor():null;
- if(equipo(next)==='ipad')organizar=false;
+ if(equipo(next)!=='pc')organizar=false;
  h=next;prueba=h.prueba;modo='viaje';setTimeout(guardarCopia,0);if(ficha&&!h.paradas.some(p=>p.pedido===ficha))ficha='';
  if(esOficina()&&!h.libre&&h.estado==='Preparando'&&h.fecha!==fecha){
   fecha=h.fecha;fechaElegida=true;
@@ -2528,6 +2529,12 @@ async function accion(b){
  if(a==='cumplirExtra'&&cel())return enviar({a,k});
  if(a==='organizar'||a==='finOrden'){const previo=organizar;organizar=a==='organizar';try{return await listado()}catch(err){organizar=previo;throw err}}
  if(a==='organizarActual'){organizar=true;try{return await abrirRuta(h.id)}catch(e){organizar=false;throw e}}
+ if(a==='sumarCelular'){
+  const dia=fecha;organizar=true;fecha=h.fecha;fechaElegida=true;
+  try{await abrirRuta(h.id)}catch(e){organizar=false;fecha=dia;throw e}
+  if(!sinAsignar())return status('No quedan pedidos sin ruta para sumar.');
+  return pendientesRuta()
+ }
  if(a==='volverIPad'){if((ids.length!==h.paradas.length||ids.some((id,j)=>id!==h.paradas[j]?.pedido))&&!confirm('¿Salir sin guardar el orden?'))return;organizar=false;return detalle(h.id)}
  if(a==='pesoPC'){
  const t=p.tareas.find(t=>t.id===i);
@@ -3002,7 +3009,7 @@ async function actualizarEstados(){
  }
 }
 setInterval(()=>{if(activeTab==='pedidos'&&Date.now()-ultimoEstados>=(enVivo()?RESPALDO_VIVO:ESTADOS_SIN_VIVO))actualizarEstados()},10000);
-window.ViajesMarcial={emergencia,actualizarPermisos,ejemplos,mostrarCircuito,desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
+window.ViajesMarcial={emergencia,actualizarPermisos,ejemplos,mostrarCircuito,desdePedidos,verEnTablero,volverLista:()=>run(()=>listado(),avisoLectura('lista')),esTablet,esPC,puedeArmar:()=>esPC()||cel(),invalidar,montar,abrir,pedido,cerrar:close,estado:k=>cuenta===state.who?estados[k]:null,actualizarEstados};
 document.addEventListener('visibilitychange',()=>{if(d&&state.who!==user)close()});
 setInterval(()=>{if(d&&(!state.pin||state.who!==user))close()},1200)
 })();
