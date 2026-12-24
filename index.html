@@ -2185,6 +2185,42 @@ const sb = window.supabase.createClient(SB_URL, SB_ANON, {
   }
 });
 
+// Productos, clientes y hojas cambian pocas veces por día: se reutiliza la
+// última lectura unos minutos en vez de bajarla en cada recarga de Pedidos.
+// Se vuelve a leer antes si este equipo guardó algo que pudo cambiarla, si
+// llega un pedido con un producto o cliente desconocido o si se toca Actualizar.
+const Maestros = (() => {
+  const DURA_MS = 5 * 60 * 1000, TRAS_GUARDAR_MS = 30000;
+  // Operaciones que en la base cambian productos, clientes u hojas.
+  const ESCRIBE = /^(catalogo_(guardar|eliminar|resolver)|guardar_hoja_reparto|guardar_pedido|editar_pedido|pedido_(guardar|destino)_\w+|despachar_con_faltantes|admin_pedido_guardar|admin_cliente_(guardar|baja|fusionar)\w*|cliente_\w*ubicar|reparto_ubicar_sin_direccion|seg_cliente_vendedor)$/;
+  let copias = {}, quien = null, sucioHasta = -Infinity, revision = 0;
+  const conocidos = { productos: new Set(), clientes: new Set() };
+  const vencer = () => { copias = {}; revision++; };
+  const guardado = () => { vencer(); sucioHasta = performance.now() + TRAS_GUARDAR_MS; };
+  async function leer(tabla, consulta, forzar) {
+    if (quien !== state.who) { vencer(); quien = state.who; }
+    const c = copias[tabla];
+    if (!forzar && c && performance.now() - c.t < DURA_MS) return c.r;
+    const antes = revision, r = await consulta();
+    if (r && !r.error && antes === revision && performance.now() >= sucioHasta) copias[tabla] = { t: performance.now(), r };
+    return r;
+  }
+  // Cada nombre desconocido provoca una sola lectura nueva, no una por recarga.
+  function falta(tabla, filas, nombres) {
+    const hay = new Set((filas || []).map(f => String(f.nombre || '').trim().toLowerCase()));
+    let nuevo = false;
+    for (const n of nombres) {
+      const k = String(n || '').trim().toLowerCase();
+      if (!k || hay.has(k) || conocidos[tabla].has(k)) continue;
+      conocidos[tabla].add(k); nuevo = true;
+    }
+    return nuevo;
+  }
+  const rpc = sb.rpc.bind(sb);
+  sb.rpc = (nombre, args, opciones) => { if (ESCRIBE.test(nombre)) guardado(); return rpc(nombre, args, opciones); };
+  return { leer, falta, vencer, guardado, reciente: tabla => !!copias[tabla] && performance.now() - copias[tabla].t < DURA_MS };
+})();
+
 // Hora del servidor: HEAD evita el caché del service worker y no envía datos.
 let relojServidor = null, relojPendiente = null, relojIntento = -Infinity;
 async function sincronizarReloj(forzar = false) {
@@ -2363,15 +2399,16 @@ async function sbGetAppData() {
   // (recién se llena con el resultado de esta misma función).
   const hoy = hoyArg();
   const corte = restarDias(hoy, 6);
-  const [prod, cli, ped, hoj] = await RepartoRed.pedir(Promise.all([
+  const copiaProd = Maestros.reciente('productos'), copiaCli = Maestros.reciente('clientes');
+  let [prod, cli, ped, hoj] = await RepartoRed.pedir(Promise.all([
     // Vienen TODOS, prendidos y apagados. Un producto apagado no se puede
     // cargar más (se filtra en el buscador de carga), pero los pedidos
     // viejos que lo tienen necesitan su ficha para seguir mostrando
     // "2 cajas (= 96 un.)" en vez de un "× 2" pelado.
     // Las medidas nuevas (alterna_unidad, caja_en) se piden aparte de las de siempre: si la base todavía
     // no las tiene (18-productos-medidas.sql sin aplicar), la app abre igual, sin esas opciones.
-    leerProductos_(),
-    leerClientes_(),
+    Maestros.leer('productos', leerProductos_),
+    Maestros.leer('clientes', leerClientes_),
     // fecha_pedido (la fecha real corregida desde Administración) puede no existir todavía en la base: selPedidos_ reintenta sin ella.
     selPedidos_(cols => sb.from('pedidos')
       .select(cols)
@@ -2379,14 +2416,25 @@ async function sbGetAppData() {
       .order('fecha', { ascending: false })),
     // Las últimas hojas de reparto. Va en el MISMO viaje que todo lo
     // demás (Promise.all), así que no agrega espera.
-    sb.from('hojas_reparto')
+    Maestros.leer('hojas', () => sb.from('hojas_reparto')
       .select('id,fecha,quien,cantidad_pedidos,clientes,texto')
       .is('eliminada_en', null)
-      .order('creado_en', { ascending: false }).limit(20)
+      .order('creado_en', { ascending: false }).limit(20))
   ]), CARGA_LIMITE_MS);
   if (prod.error) throw sbError_(prod.error);
   if (cli.error)  throw sbError_(cli.error);
   if (ped.error)  throw sbError_(ped.error);
+  // Otro equipo pudo crear un producto o cliente después de la última copia.
+  const nuevoProd = Maestros.falta('productos', prod.data, (ped.data || []).flatMap(p => (p.pedido_items || []).map(i => i.producto)));
+  const nuevoCli = Maestros.falta('clientes', cli.data, (ped.data || []).map(p => p.cliente));
+  if ((copiaProd && nuevoProd) || (copiaCli && nuevoCli)) {
+    const [p2, c2] = await RepartoRed.pedir(Promise.all([
+      copiaProd && nuevoProd ? Maestros.leer('productos', leerProductos_, true) : prod,
+      copiaCli && nuevoCli ? Maestros.leer('clientes', leerClientes_, true) : cli
+    ]), CARGA_LIMITE_MS).catch(() => [prod, cli]);
+    if (!p2.error) prod = p2;
+    if (!c2.error) cli = c2;
+  }
   // Las hojas NO frenan la carga: si la tabla todavía no existe en la base
   // (no se corrió el 06-hojas-reparto.sql), la app tiene que abrir igual y
   // seguir cargando pedidos como siempre.
@@ -2635,6 +2683,7 @@ async function sbDespacharVarios(ids) {
 
 // ✕ de una hoja de reparto guardada: baja lógica (ver 10-hojas-y-papelera.sql).
 async function sbEliminarHoja(id, quien) {
+  Maestros.guardado();
   const { data, error } = await sb.from('hojas_reparto')
     .update({ eliminada_en: new Date().toISOString(), eliminada_por: quien || null })
     .eq('id', id).is('eliminada_en', null).select('id');
@@ -3173,6 +3222,7 @@ function reload(manual) {
   if (candadoTrabado()) return;
   refrescando = true;
   refrescoDesde = performance.now();
+  if (manual) { Maestros.vencer(); window.GestionUI?.refrescarAliases?.(); }
   const btn = document.getElementById('refreshBtn');
   if (manual && btn) {
     btn.disabled = true;
@@ -6567,12 +6617,12 @@ function abrirInstalar() {
 <script src="balanza.js?v=117"></script>
 <script src="reparto-red.js?v=117"></script>
 <script src="turnos.js?v=170"></script>
-<script src="gestion.js?v=admin2212"></script>
+<script src="gestion.js?v=consultas2412"></script>
 <script src="auditoria.js?v=239"></script>
 <script src="bonificaciones-cliente.js?v=tar271"></script>
 <script src="precios-editor.js?v=265"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=admin2212"></script><script defer src="asistente.js?v=18145"></script>
+<script src="puestos.js?v=consultas2412"></script><script defer src="asistente.js?v=18145"></script>
 <script src="admin.js?v=tar272"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=3143166"></script>
