@@ -1521,7 +1521,7 @@ test('monitor de comprometido: clientes, fechas, retiros, actualización y panta
 
 test('Auditoría: administradores, filtros, detalle seguro y paginación',async({browser})=>{
  const s=await setup(browser),p=await s.open('Oscar');
- await p.evaluate(()=>{const original=sb.rpc;window.auCalls=[];sb.rpc=async(n,a)=>{if(n!=='admin_auditoria_leer')return original(n,a);auCalls.push(a);return {data:{usuarios:['Mateo','Oscar'],filas:Array.from({length:a.p_usuario?1:a.p_cursor?2:51},(_,i)=>({id:a.p_cursor?100+i:i,en:'2026-11-16T15:00:00Z',usuario:'Mateo',tabla:'prep_items',titulo:'Hifry <img src=x onerror=alert(1)>',accion:'Modificó',antes:{peso:5},despues:{peso:6},origen:'app'}))}};};});
+ await p.evaluate(()=>{const original=sb.rpc;window.auCalls=[];sb.rpc=async(n,a)=>{if(n!=='admin_auditoria_leer')return original(n,a);auCalls.push(a);return {data:{usuarios:['Mateo','Oscar'],filas:Array.from({length:a.p_usuario?1:a.p_cursor?2:51},(_,i)=>({id:a.p_cursor?100+i:i,en:'2026-11-16T15:00:00Z',usuario:'Mateo',tabla:'prep_items',titulo:'Comercio Prueba <img src=x onerror=alert(1)>',accion:'Modificó',antes:{peso:5},despues:{peso:6},origen:'app'}))}};};});
  await abrirAcceso(p,'#adminBtn');await p.locator('#adm-tab-auditoria').click();
  await expect(p.locator('.au-evento')).toHaveCount(50);await expect(p.locator('#au-lista img')).toHaveCount(0);
  await p.locator('.au-evento summary').first().click();await expect(p.locator('.au-datos').first()).toContainText('peso');
@@ -1617,12 +1617,12 @@ test('Thiago no ve WhatsApp y el cambio de usuario restaura la pestaña',async({
 
 test('Juan Marcos consulta stock comprometido sin obtener administración',async({browser})=>{
  const s=await setup(browser),p=await s.open('Juan Marcos');
- await p.evaluate(async()=>{await StockUI.aplicarAcceso();state.pedidos=[{id:'pan',cliente:'Hifry',estado:'Pendiente',fechaEntrega:'2026-11-16',items:[{prod:'Pan clásico',qty:2}]}];});
+ await p.evaluate(async()=>{await StockUI.aplicarAcceso();state.pedidos=[{id:'pan',cliente:'Comercio Prueba',estado:'Pendiente',fechaEntrega:'2026-11-16',items:[{prod:'Pan clásico',qty:2}]}];});
  await p.locator('#pcNav .nav-mas').click();
  await expect(p.locator('#pcNav [data-tab="stock"]')).toBeVisible();
  await abrirAcceso(p,'#pcNav [data-tab="stock"]');
  await expect(p.locator('#tab-stock #stock-pantalla')).toBeVisible();
- await expect(p.locator('#sc-detalle')).toContainText('Hifry');
+ await expect(p.locator('#sc-detalle')).toContainText('Comercio Prueba');
  expect(await p.evaluate(()=>StockUI._E.ok)).toBe(false);
  await expect(p.locator('#adminBtn')).toBeHidden();
  await p.locator('[data-sp="completa"]').click();
@@ -1640,14 +1640,14 @@ test('Stock abre comprometido normal, separa fechas y permite volver del kiosco'
  const s=await setup(browser),p=await s.open('Oscar',{width:1366,height:900});
  await p.evaluate(()=>{
   document.body.classList.add('stock-visible');
-  state.pedidos=[['a','Hifry','2026-11-16',2],['b','La Morena','2026-11-17',10],['c','Kansas','',3],['d','Centro','2026-11-15',1]].map(([id,cliente,fechaEntrega,qty])=>({id,cliente,fechaEntrega,estado:'Pendiente',turno:'manana',items:[{prod:'Pan clásico - Kalis',qty}]}));
+  state.pedidos=[['a','Comercio Prueba','2026-11-16',2],['b','Rotisería Prueba','2026-11-17',10],['c','Bar Prueba','',3],['d','Centro','2026-11-15',1]].map(([id,cliente,fechaEntrega,qty])=>({id,cliente,fechaEntrega,estado:'Pendiente',turno:'manana',items:[{prod:'Pan clásico - Kalis',qty}]}));
   state.products.push({n:'Pan clásico - Kalis',u:'caja',box:48});goTab('stock');
  });
  await expect(p.locator('#tab-stock #stock-pantalla.sp-normal')).toBeVisible();
  await expect(p.locator('#comp-monitor')).toHaveCount(0);
  await expect(p.getByText('Recuento',{exact:true})).toHaveCount(0);
  await expect(p.locator('.sc-fecha')).toHaveCount(4);
- await p.locator('[data-sc-dia="2026-11-16"]').click();await expect(p.locator('.sc-cliente')).toHaveCount(1);await expect(p.locator('.sc-cliente')).toContainText('Hifry');
+ await p.locator('[data-sc-dia="2026-11-16"]').click();await expect(p.locator('.sc-cliente')).toHaveCount(1);await expect(p.locator('.sc-cliente')).toContainText('Comercio Prueba');
  await p.getByText('Ver todas las fechas').click();await expect(p.locator('.sc-cliente')).toHaveCount(4);
  await expect(p.locator('.sc-fecha')).toContainText(['Atrasado','Hoy','Mañana','Sin fecha de entrega']);
 

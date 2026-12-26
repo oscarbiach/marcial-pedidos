@@ -1,3 +1,4 @@
+-- Datos personales reemplazados por ejemplos. No ejecutar esta versión en la base real.
 -- Stock propio de la app (19/10/2026).
 --
 -- Cómo funciona:
@@ -248,8 +249,8 @@ grant execute on function public.stock_cerrar_recuento(uuid), public.stock_anula
 
 -- Oscar y Joaquín
 insert into public.stock_acceso (user_id, nombre)
-select id, case when lower(email) = 'bianchi.i.oscar@gmail.com' then 'Oscar' else 'Joaquin' end
-  from auth.users where lower(email) in ('bianchi.i.oscar@gmail.com', 'joakocalvo321@gmail.com')
+select id, case when lower(email) = 'persona-uno@example.invalid' then 'Oscar' else 'Joaquin' end
+  from auth.users where lower(email) in ('persona-uno@example.invalid', 'persona-dos@example.invalid')
 on conflict (user_id) do nothing;
 
 -- ── Equivalencias y facturas por foto (stock_6, 19/10/2026) ─────────

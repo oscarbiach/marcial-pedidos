@@ -1,3 +1,4 @@
+-- Datos personales reemplazados por ejemplos. No ejecutar esta versión en la base real.
 -- Nombres anteriores comprobados por Administración, nunca coincidencias aproximadas.
 begin;
 create or replace function public.seg_clientes_aliases()
@@ -34,15 +35,15 @@ grant execute on function public.seg_clientes_aliases() to authenticated;
 with corregido as (
  update pedidos p set cliente=c.nombre
  from clientes c
- where p.cliente='Lucas Charruca' and p.fecha='2026-07-21'
-  and (select count(*) from pedidos x where x.cliente='Lucas Charruca')=1
+ where p.cliente='Cliente Ejemplo' and p.fecha='2020-01-02'
+  and (select count(*) from pedidos x where x.cliente='Cliente Ejemplo')=1
   and p.estado='Despachado' and not p.remito_hecho
   and not exists(select 1 from prep_pedidos pp where pp.pedido_id=p.id)
-  and c.id='8ba90423-f273-40cd-8c75-8818db97e864'
-  and c.nombre='Lucas Onlyburger Sauce' and c.fusionado_en is null
+  and c.id='00000000-0000-4000-8000-000000000001'
+  and c.nombre='Cliente Ejemplo Centro' and c.fusionado_en is null
  returning p.id,p.cliente
 )
 insert into admin_cambios(tabla,registro,accion,antes,despues,autor)
-select 'pedidos',id,'editar',jsonb_build_object('cliente','Lucas Charruca'),
+select 'pedidos',id,'editar',jsonb_build_object('cliente','Cliente Ejemplo'),
  jsonb_build_object('cliente',cliente),'Corrección de nombre histórico' from corregido;
 commit;

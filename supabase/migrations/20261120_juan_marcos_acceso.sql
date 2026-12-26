@@ -1,9 +1,10 @@
+-- Datos personales reemplazados por ejemplos. No ejecutar esta versión en la base real.
 begin;
 -- Misma cuenta Auth de Charly; no cambia credenciales ni pedidos histÃ³ricos.
 do $$
 declare u uuid; correo text;
 begin
- select id,email into u,correo from auth.users where id='0af26beb-bd57-4c5c-925d-e869838e282b' and lower(email)='charly@marcial.app';
+ select id,email into u,correo from auth.users where id='0af26beb-bd57-4c5c-925d-e869838e282b' and lower(email)='cuenta-anterior@example.invalid';
  if u is null then raise exception 'No coincide la cuenta existente de Charly'; end if;
  insert into public.notas_acceso(user_id,nombre) values(u,'Juan Marcos')
  on conflict(user_id) do update set nombre=excluded.nombre;
