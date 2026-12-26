@@ -69,7 +69,7 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
   });
   const root = require('./entorno.cjs').localhost+'/';
   const url = root + 'puesto-pasillo.html';
-  await page.clock.install();
+  await page.clock.install({ time: new Date('2026-12-02T12:42:00Z') });
   await page.goto(url + '#activar=' + clave);
   await expect(page.locator('#whoPinName')).toHaveText('PASILLO');
   expect(consultas).toHaveLength(0);
@@ -195,4 +195,58 @@ test('PASILLO abre la app normal y entra y sale del kiosco con su sesión', asyn
   await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
   await expect(botonKiosco).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('marcial.pasillo.sesion'))).toBeNull();
+});
+
+test('Pasillo consulta cada 10 segundos de día y una vez por minuto de noche sin nadie', async ({ browser }) => {
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1360, height: 768 } });
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  let n = 0;
+  let falla = false;
+  let filas = [];
+  await page.route('https://**/*', route => {
+    if (!route.request().url().includes('puesto_pasillo_tablero')) return route.abort();
+    n++;
+    return route.fulfill(falla ? { status: 500, json: { message: 'corte' } } : { json: { filas, actualizado: '2026-12-02T12:42:00Z' } });
+  });
+  await page.clock.install({ time: new Date('2026-12-02T23:50:00Z') }); // 20:50 en Argentina
+  await page.addInitScript(() => localStorage.setItem('marcial.pasillo.sesion', 'a'.repeat(64)));
+  await page.goto(require('./entorno.cjs').localhost + '/puesto-pasillo.html?vista=stock');
+  await expect.poll(() => n).toBe(1);
+  const pasar = async ms => { for (let i = 0; i < ms; i += 5000) { await page.clock.runFor(5000); await page.waitForTimeout(8); } };
+  const contar = async ms => { const antes = n; await pasar(ms); return n - antes; };
+
+  const dia = await contar(600000);
+  expect(dia).toBeGreaterThanOrEqual(58);
+  await pasar(3600000); // pasa a las 22
+  const noche = await contar(600000);
+  expect(noche).toBeGreaterThanOrEqual(9);
+  expect(noche).toBeLessThanOrEqual(11);
+  // Aunque sea de noche, lo nuevo aparece solo y nunca figura como desactualizado.
+  await expect(page.locator('#stock-pantalla')).not.toContainText('Datos pendientes de actualizar');
+  filas = [{ cliente: 'Cliente de prueba', fecha: '2026-12-02', retiro: false, items: [{ producto: 'Pan para hamburguesa', cantidad: 5, medida: 'caja' }] }];
+  await pasar(60000);
+  await expect(page.locator('#stock-pantalla')).toContainText('5 cajas');
+  // Si alguien toca la pantalla, se actualiza en el momento y sigue cada 10 segundos.
+  await pasar(15000);
+  let antes = n;
+  await page.keyboard.press('Shift');
+  await expect.poll(() => n).toBe(antes + 1);
+  expect(await contar(60000)).toBeGreaterThanOrEqual(5);
+
+  await page.clock.setSystemTime(new Date('2026-12-03T12:00:00Z')); // 9 de la mañana
+  expect(await contar(60000)).toBeGreaterThanOrEqual(5);
+  falla = true;
+  await pasar(40000);
+  await expect(page.locator('#ps-conexion')).toContainText('Reintentando');
+  const corte = await contar(300000);
+  expect(corte).toBeGreaterThanOrEqual(9);
+  expect(corte).toBeLessThanOrEqual(11);
+  falla = false;
+  await pasar(30000);
+  await expect(page.locator('#ps-conexion')).toContainText('Actualizado');
+  expect(await contar(60000)).toBeGreaterThanOrEqual(5);
+  console.log('Pasillo, 10 min de día', dia, '10 min de noche', noche, '5 min con la base caída', corte);
+  expect(errores).toEqual([]);
+  await page.close();
 });
