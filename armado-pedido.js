@@ -10,7 +10,7 @@
   };
   const decimal = v => v == null ? '' : String(v).replace('.',',');
   const cantidad = it => repCantidad({...it,unidades:row(it).medida_real||it.unidades});
-  const S = { open:false, epoch:0, revision:0, p:null, cola:null, items:new Map(), productos:new Map(),
+  const S = { open:false, epoch:0, revision:0, p:null, cola:null, items:new Map(),
     drafts:new Map(), fotos:new Map(), active:null, ready:false, loading:false, busy:false, again:false,
     error:'', itemError:null, timer:null, debounce:null, interacting:false, repaint:false, choosing:false, extras:new Set() };
   const fotosDe = (x,sub=false) => {const first=sub?x.sustituto_foto:x.foto;return first?[...new Set([first,...(sub?x.sustituto_fotos_extra:x.fotos_extra)||[]])]:[];};
@@ -55,7 +55,7 @@
   function abrir(p) {
     if (!acceso()) return;
     if (S.open && !cerrar()) return;
-    S.epoch++; S.revision++; S.open=true; S.p=p; S.cola=null; S.items=new Map(); S.productos=new Map();
+    S.epoch++; S.revision++; S.open=true; S.p=p; S.cola=null; S.items=new Map();
     S.retirados=[]; S.drafts.clear(); S.active=null; S.ready=false; S.busy=false; S.error=''; S.actionError=''; S.itemError=null; S.choosing=false;
     S.interacting=false; S.repaint=false;
     S.extras.clear();
@@ -74,7 +74,7 @@
     }
     r.hidden=false;window.TecladoReparto?.montar(r); document.body.classList.add('ap-abierto'); $('appShell').inert=true;
     pintar(); $('ap-cerrar')?.focus(); cargar();
-    clearInterval(S.timer); S.timer=setInterval(cargar,15000);
+    clearInterval(S.timer); S.timer=setInterval(respaldo,15000);
   }
   function cerrar(force=false) {
     if (!S.open) return true;
@@ -84,7 +84,7 @@
     S.open=false; S.epoch++; S.drafts.clear(); S.choosing=false; S.fotoPara=null;
     $('ap-raiz').replaceChildren();
     for(const [path,foto] of S.fotos) if(foto.url.startsWith('blob:')){URL.revokeObjectURL(foto.url);S.fotos.delete(path);}
-    clearInterval(S.timer); clearTimeout(S.debounce);
+    clearInterval(S.timer); clearTimeout(S.debounce); S.debounce=null;
     S.fotos.clear();
     $('ap-raiz').hidden=true; document.body.classList.remove('ap-abierto'); $('appShell').inert=false;
     if (!force) {
@@ -93,9 +93,27 @@
     }
     return true;
   }
-  function refrescar() {
-    if (!S.open) return;
-    clearTimeout(S.debounce); S.debounce=setTimeout(cargar,100);
+  // Con avisos en vivo alcanza una lectura de respaldo por minuto. Sin avisos, o tras un error, cada 15 segundos.
+  function respaldo() {
+    if (!S.error && window.RepartoVivo?.enVivo?.()===true && Date.now()-S.leido<59000) return;
+    cargar();
+  }
+  // Un aviso que seguro es de otro pedido no cambia esta pantalla. Ante la duda, se relee.
+  function ajeno(tabla,cambio) {
+    if (tabla==='prep_pedidos' || tabla==='prep_productos') return true; // No se muestran en el armado.
+    if (!cambio || !S.ready || S.loading || S.debounce) return false;
+    const fila=k=>cambio.new?.[k] ?? cambio.old?.[k];
+    const propio=id=>S.p.items.some(it=>String(it.id)===String(id));
+    if (tabla==='pedidos') return fila('id')!=null && String(fila('id'))!==String(S.p.id);
+    if (tabla==='prep_cola') return fila('pedido_id')!=null && String(fila('pedido_id'))!==String(S.p.id);
+    if (tabla==='prep_items') return fila('item_id')!=null && !propio(fila('item_id'));
+    if (tabla==='pedido_items') return fila('id')!=null && !propio(fila('id')) &&
+      (cambio.eventType==='DELETE' || fila('pedido_id')!=null && String(fila('pedido_id'))!==String(S.p.id));
+    return false;
+  }
+  function refrescar(tabla,cambio) {
+    if (!S.open || ajeno(tabla,cambio)) return;
+    clearTimeout(S.debounce); S.debounce=setTimeout(()=>{S.debounce=null;cargar();},100);
   }
   async function cargar() {
     if (!S.open || document.hidden) return;
@@ -103,13 +121,12 @@
     S.loading=true; S.again=false;
     const epoch=S.epoch,revision=S.revision,id=S.p.id;
     try {
-      const [pedido,cola,prod,archivo]=await Promise.all([
+      const [pedido,cola,archivo]=await Promise.all([
         sb.from('pedidos').select('id,fecha,quien,cliente,fecha_entrega,direccion,notas,estado,fecha_despacho,retiro,remito_hecho,pedido_items(id,producto,cantidad,fetear,sin_cuero,en_unidades,medida,orden,cantidad_entregada,motivo_faltante,detalle_faltante)').eq('id',id).is('eliminado_en',null),
         sb.from('prep_cola').select('*').eq('pedido_id',id),
-        sb.from('prep_productos').select('nombre,frio,se_pesa'),
         sb.from('prep_retirados').select('item_id,producto,preparacion').eq('pedido_id',id).order('retirado_en')
       ].map(q=>pedir(q)));
-      for(const result of [pedido,cola,prod,archivo]) if(result.error) throw result.error;
+      for(const result of [pedido,cola,archivo]) if(result.error) throw result.error;
       const p=pedido.data?.[0] ? mapPedido_(pedido.data[0]) : null;
       const ids=p?.items.map(it=>it.id) || [];
       const detalle=ids.length ? await pedir(sb.from('prep_items').select('*').in('item_id',ids)) : {data:[]};
@@ -117,11 +134,10 @@
       if(epoch!==S.epoch || revision!==S.revision || !S.open) return;
       S.p=p || {...S.p,estado:'No disponible',items:[]}; S.cola=cola.data?.[0] || null;
       S.items=new Map((detalle.data || []).map(x=>[x.item_id,x]));
-      S.productos=new Map((prod.data || []).map(x=>[x.nombre,x]));
       // Un renglón borrado no debe dejar un borrador imposible de guardar.
       for(const itemId of S.drafts.keys()) if(!ids.includes(itemId)) S.drafts.delete(itemId);
       if(S.active!==null && !ids.includes(S.active)) S.active=null;
-      S.ready=true; S.error='';
+      S.ready=true; S.error=''; S.leido=Date.now();
       S.retirados=archivo.data||[];
       const fotos=[...new Set([...(detalle.data||[]).flatMap(x=>[...fotosDe(x),...fotosDe(x,true)]),...S.retirados.flatMap(RepartoFotos.rutasRetiradas)].filter(Boolean))];
       const faltan=fotos.filter(f=>!S.fotos.has(f) || S.fotos.get(f).hasta<Date.now());
@@ -446,6 +462,6 @@
   document.addEventListener('visibilitychange',()=>{soltar();if(!document.hidden)refrescar();});
   window.addEventListener('blur',soltar);
   window.addEventListener('pageshow',()=>{soltar();refrescar();});
-  window.addEventListener('online',refrescar);
+  window.addEventListener('online',()=>refrescar());
   window.ArmadoPedido={abrir,cerrar,refrescar};
 })();
