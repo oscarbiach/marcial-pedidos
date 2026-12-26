@@ -206,17 +206,17 @@ const U=n=>'00000000-0000-0000-0000-00000000000'+n;
  // ═══ Fusión de clientes ═══
  const A='20000000-0000-0000-0000-00000000000a',B='20000000-0000-0000-0000-00000000000b',C='20000000-0000-0000-0000-00000000000c';
  await db.exec(`
-  insert into clientes(id,nombre,direccion,observaciones) values('${A}','Esteban Vergara',null,'Paga contado'),('${B}','Esteban Vergara Don Chegusan','Ruta 5 km 3','Llamar antes'),('${C}','Esteban',null,null);
-  insert into pedidos(id,fecha,cliente,estado,remito_hecho,fecha_despacho) values('fa1','2026-09-01','Esteban Vergara','Despachado',true,'2026-09-02'),('fa2','2026-09-08','esteban vergara ','Cancelado',false,null),('fa3','2026-11-18','Esteban Vergara','Pendiente',false,null),
-   ('fb1','2026-10-01','Esteban Vergara Don Chegusan','Despachado',true,'2026-10-02'),('fb2','2026-10-08','Esteban Vergara Don Chegusan','Despachado',true,'2026-10-09'),('fb3','2026-10-15','Esteban Vergara Don Chegusan','Despachado',false,'2026-10-16'),('fb4','2026-10-22','Esteban Vergara Don Chegusan','Despachado',false,'2026-10-23'),('fb5','2026-11-01','Esteban Vergara Don Chegusan','Despachado',false,'2026-11-02'),('fb6','2026-11-19','Esteban Vergara Don Chegusan','Pendiente',false,null),
-   ('fc1','2026-08-01','Esteban','Despachado',true,'2026-08-02'),('fc2','2026-08-02','Esteban','Despachado',false,'2026-08-03');
+  insert into clientes(id,nombre,direccion,observaciones) values('${A}','Ernesto Prueba',null,'Paga contado'),('${B}','Ernesto Prueba Don Ejemplo','Ruta 5 km 3','Llamar antes'),('${C}','Ernesto',null,null);
+  insert into pedidos(id,fecha,cliente,estado,remito_hecho,fecha_despacho) values('fa1','2026-09-01','Ernesto Prueba','Despachado',true,'2026-09-02'),('fa2','2026-09-08','ernesto prueba ','Cancelado',false,null),('fa3','2026-11-18','Ernesto Prueba','Pendiente',false,null),
+   ('fb1','2026-10-01','Ernesto Prueba Don Ejemplo','Despachado',true,'2026-10-02'),('fb2','2026-10-08','Ernesto Prueba Don Ejemplo','Despachado',true,'2026-10-09'),('fb3','2026-10-15','Ernesto Prueba Don Ejemplo','Despachado',false,'2026-10-16'),('fb4','2026-10-22','Ernesto Prueba Don Ejemplo','Despachado',false,'2026-10-23'),('fb5','2026-11-01','Ernesto Prueba Don Ejemplo','Despachado',false,'2026-11-02'),('fb6','2026-11-19','Ernesto Prueba Don Ejemplo','Pendiente',false,null),
+   ('fc1','2026-08-01','Ernesto','Despachado',true,'2026-08-02'),('fc2','2026-08-02','Ernesto','Despachado',false,'2026-08-03');
   update pedidos set eliminado_en=now() where id='fa2';
   update pedidos set remito_hecho=true where id in ('fa1','fb1','fb2','fc1');
   insert into prep_pedidos(pedido_id,controlado,control_firma) values('fa1',true,'fa'),('fb6',true,'x');
-  insert into pedidos_fijos values('fx1','Esteban Vergara');insert into app_notas values('10000000-0000-0000-0000-0000000000b1','Esteban Vergara','n');insert into pedidos_a_cargar values('cx1','esteban vergara');
-  insert into whatsapp_contacts values('k3','5491122','Est','Esteban Vergara'),('k4','5491133','Est2','Esteban Vergara Don Chegusan');insert into whatsapp_client_review values('Esteban Vergara'),('Esteban Vergara Don Chegusan');
-  insert into seg_decisiones(cliente_id,cliente_nombre,tipo,autor) values('${A}','Esteban Vergara','atender','Oscar'),('${B}','Esteban Vergara Don Chegusan','pausa','Joaquin');
-  insert into seg_decisiones(cliente_id,cliente_nombre,tipo,autor,vigente,cerrada_en,cierre) values('${A}','Esteban Vergara','atender','Oscar',false,now(),'automatico');
+  insert into pedidos_fijos values('fx1','Ernesto Prueba');insert into app_notas values('10000000-0000-0000-0000-0000000000b1','Ernesto Prueba','n');insert into pedidos_a_cargar values('cx1','ernesto prueba');
+  insert into whatsapp_contacts values('k3','5491122','Est','Ernesto Prueba'),('k4','5491133','Est2','Ernesto Prueba Don Ejemplo');insert into whatsapp_client_review values('Ernesto Prueba'),('Ernesto Prueba Don Ejemplo');
+  insert into seg_decisiones(cliente_id,cliente_nombre,tipo,autor) values('${A}','Ernesto Prueba','atender','Oscar'),('${B}','Ernesto Prueba Don Ejemplo','pausa','Joaquin');
+  insert into seg_decisiones(cliente_id,cliente_nombre,tipo,autor,vigente,cerrada_en,cierre) values('${A}','Ernesto Prueba','atender','Oscar',false,now(),'automatico');
   insert into seg_reglas_producto(tipo,producto_clave,cliente_id,vigente) values('excepcion','queso','${A}',true),('excepcion','pan','${A}',true),('excepcion','queso','${B}',true);
   insert into seg_agenda(cliente_id,fecha,ciclo) values('${A}','2026-11-25','2026-11-18'),('${B}','2026-11-26','2026-11-19');
  `);
@@ -230,19 +230,19 @@ const U=n=>'00000000-0000-0000-0000-00000000000'+n;
  // Vista previa
  const im=await call('admin_cliente_fusion_impacto',[A,B]);
  assert.equal(im.pedidos,3);assert.equal(im.pedidos_fijos,1);assert.equal(im.app_notas,1);assert.equal(im.pedidos_a_cargar,1);assert.equal(im.whatsapp_contacts,1);assert.equal(im.decision_conserva,'destino');assert.equal(im.decision_reemplazada,true);assert.equal(im.decision_origen,'atender');assert.equal(im.decision_destino,'pausa');assert.equal(im.excepciones,2);assert.equal(im.excepciones_reemplazadas,1);assert.equal(im.agenda,'se_descarta_la_del_origen');
- const snapAntes=(await one("select count(*)::int n from pedidos where cliente='Esteban Vergara Don Chegusan'")).n;assert.equal(snapAntes,6);
+ const snapAntes=(await one("select count(*)::int n from pedidos where cliente='Ernesto Prueba Don Ejemplo'")).n;assert.equal(snapAntes,6);
  // Fusionar A (origen) en B (destino conserva su nombre)
  const opF=uuid();
  let fu=await call('admin_cliente_fusionar',[opF,A,B,vA,vB]);
- assert.equal(fu.destino.nombre,'Esteban Vergara Don Chegusan');assert.equal(fu.origen.fusionado_en,B);assert.ok(fu.origen.eliminado_en);assert.deepEqual(fu.pedidos_movidos,['fa1','fa2','fa3']);assert.equal(fu.actualizados.pedidos,3);
- assert.equal((await one("select count(*)::int n from pedidos where cliente='Esteban Vergara Don Chegusan'")).n,9);   // incluye el eliminado
- assert.equal((await one("select count(*)::int n from pedidos where lower(trim(cliente))='esteban vergara'")).n,0);
- for(const [t,col] of [['pedidos_fijos','cliente'],['app_notas','cliente'],['pedidos_a_cargar','cliente'],['whatsapp_contacts','linked_client_name']])assert.ok((await one(`select count(*)::int n from ${t} where ${col}='Esteban Vergara Don Chegusan' and ${t==='whatsapp_contacts'?"contact_key='k3'":'true'}`)).n>=1,t);
- assert.equal((await one("select count(*)::int n from whatsapp_client_review where client_name like 'Esteban%'")).n,1);
+ assert.equal(fu.destino.nombre,'Ernesto Prueba Don Ejemplo');assert.equal(fu.origen.fusionado_en,B);assert.ok(fu.origen.eliminado_en);assert.deepEqual(fu.pedidos_movidos,['fa1','fa2','fa3']);assert.equal(fu.actualizados.pedidos,3);
+ assert.equal((await one("select count(*)::int n from pedidos where cliente='Ernesto Prueba Don Ejemplo'")).n,9);   // incluye el eliminado
+ assert.equal((await one("select count(*)::int n from pedidos where lower(trim(cliente))='ernesto prueba'")).n,0);
+ for(const [t,col] of [['pedidos_fijos','cliente'],['app_notas','cliente'],['pedidos_a_cargar','cliente'],['whatsapp_contacts','linked_client_name']])assert.ok((await one(`select count(*)::int n from ${t} where ${col}='Ernesto Prueba Don Ejemplo' and ${t==='whatsapp_contacts'?"contact_key='k3'":'true'}`)).n>=1,t);
+ assert.equal((await one("select count(*)::int n from whatsapp_client_review where client_name like 'Ernesto%'")).n,1);
  // Remitos de despachados intactos; el pendiente (cambió el cliente) los pierde por el trigger
  assert.equal((await one("select remito_hecho from pedidos where id='fa1'")).remito_hecho,true);assert.equal((await one("select control_firma from prep_pedidos where pedido_id='fa1'")).control_firma,'fa');
  // Decisiones: queda la del destino vigente; la del origen cerrada 'reemplazada' y movida con el historial
- let dec=(await db.query("select cliente_id,tipo,vigente,cierre,cerrada_por from seg_decisiones where cliente_nombre like 'Esteban%' order by creado_en,tipo")).rows;
+ let dec=(await db.query("select cliente_id,tipo,vigente,cierre,cerrada_por from seg_decisiones where cliente_nombre like 'Ernesto%' order by creado_en,tipo")).rows;
  assert.equal(dec.length,3);assert.ok(dec.every(x=>x.cliente_id===B));assert.deepEqual(dec.filter(x=>x.vigente).map(x=>x.tipo),['pausa']);assert.ok(dec.some(x=>x.cierre==='reemplazada'&&x.tipo==='atender'&&x.cerrada_por==='Oscar'));
  // Excepciones y agenda
  const ex=(await db.query("select cliente_id,producto_clave,vigente,cierre from seg_reglas_producto order by producto_clave,vigente")).rows;assert.ok(ex.every(x=>x.cliente_id===B));assert.equal(ex.filter(x=>x.vigente).length,2);assert.equal(ex.filter(x=>x.cierre==='reemplazada').length,1);
@@ -252,8 +252,8 @@ const U=n=>'00000000-0000-0000-0000-00000000000'+n;
  const ca=await one('select eliminado_por,fusionado_en from clientes where id=$1',[A]);assert.equal(ca.fusionado_en,B);assert.equal(ca.eliminado_por,'Oscar');
  assert.equal((await one("select count(*)::int n from clientes where id=$1",[A])).n,1);   // no se borra
  // Oculto salvo «Ver dados de baja», marcado con quién lo absorbió; no se restaura
- assert.ok(!(await call('admin_clientes_listar',['esteban',false])).some(x=>x.id===A));
- const fl=(await call('admin_clientes_listar',['esteban',true])).find(x=>x.id===A);assert.equal(fl.fusionado_con,'Esteban Vergara Don Chegusan');
+ assert.ok(!(await call('admin_clientes_listar',['ernesto',false])).some(x=>x.id===A));
+ const fl=(await call('admin_clientes_listar',['ernesto',true])).find(x=>x.id===A);assert.equal(fl.fusionado_con,'Ernesto Prueba Don Ejemplo');
  await assert.rejects(call('admin_cliente_baja',[uuid(),A,false]),/fusionado/);
  await assert.rejects(call('admin_cliente_guardar',[uuid(),A,fu.origen.version,J({direccion:'x'})]),/fusionado/);
  // Registro con la lista de pedidos movidos, en destino y origen
@@ -264,19 +264,19 @@ const U=n=>'00000000-0000-0000-0000-00000000000'+n;
  await assert.rejects(call('admin_cliente_fusionar',[uuid(),A,C,fu.origen.version,vC]),/ya fue fusionado/);
  await assert.rejects(call('admin_cliente_fusionar',[uuid(),C,A,vC,fu.origen.version]),/ya fue fusionado/);
  // Redirección: insert directo y guardar_pedido con el nombre del origen quedan en el destino y no reviven al origen
- await db.exec("insert into pedidos(id,fecha,cliente) values('nuevo1','2026-11-20','  ESTEBAN vergara ')");assert.equal((await one("select cliente from pedidos where id='nuevo1'")).cliente,'Esteban Vergara Don Chegusan');
+ await db.exec("insert into pedidos(id,fecha,cliente) values('nuevo1','2026-11-20','  ERNESTO prueba ')");assert.equal((await one("select cliente from pedidos where id='nuevo1'")).cliente,'Ernesto Prueba Don Ejemplo');
  const nClientes=(await one('select count(*)::int n from clientes')).n;
- await call('guardar_pedido',[J({id:'nuevo2',fecha:'2026-11-20',quien:'Oscar',cliente:'Esteban Vergara',direccion:'Calle nueva 1'}),J([{producto:'Queso',cantidad:1}])]);
- assert.equal((await one("select cliente from pedidos where id='nuevo2'")).cliente,'Esteban Vergara Don Chegusan');assert.equal((await one('select count(*)::int n from clientes')).n,nClientes);
+ await call('guardar_pedido',[J({id:'nuevo2',fecha:'2026-11-20',quien:'Oscar',cliente:'Ernesto Prueba',direccion:'Calle nueva 1'}),J([{producto:'Queso',cantidad:1}])]);
+ assert.equal((await one("select cliente from pedidos where id='nuevo2'")).cliente,'Ernesto Prueba Don Ejemplo');assert.equal((await one('select count(*)::int n from clientes')).n,nClientes);
  assert.ok((await one('select eliminado_en from clientes where id=$1',[A])).eliminado_en);   // el origen sigue de baja
  assert.ok(!(await call('admin_clientes_listar',['',false])).some(x=>x.id===A));
  // Fusión encadenada: B (destino) pasa a otro destino C; el nombre del origen original sigue redirigiendo al final de la cadena
  const vB2=await cv(B),vC2=await cv(C);await call('admin_cliente_fusionar',[uuid(),B,C,vB2,vC2]);
- await db.exec("insert into pedidos(id,fecha,cliente) values('nuevo3','2026-11-20','Esteban Vergara')");assert.equal((await one("select cliente from pedidos where id='nuevo3'")).cliente,'Esteban');
- assert.equal((await one("select count(*)::int n from pedidos where cliente='Esteban'")).n,2+9+2+1);
+ await db.exec("insert into pedidos(id,fecha,cliente) values('nuevo3','2026-11-20','Ernesto Prueba')");assert.equal((await one("select cliente from pedidos where id='nuevo3'")).cliente,'Ernesto');
+ assert.equal((await one("select count(*)::int n from pedidos where cliente='Ernesto'")).n,2+9+2+1);
  assert.equal((await one("select count(*)::int n from seg_decisiones where cliente_id=$1 and vigente",[C])).n,1);
  // Corregir el cliente de un pedido a un nombre fusionado lo apunta al final de la cadena
- await as(2);r=await call('admin_pedido_guardar',[uuid(),'nuevo3',await ver('nuevo3'),J({cliente:'esteban vergara don chegusan'})]);assert.equal(r.pedido.cliente,'Esteban');await as(1);
+ await as(2);r=await call('admin_pedido_guardar',[uuid(),'nuevo3',await ver('nuevo3'),J({cliente:'ernesto prueba don ejemplo'})]);assert.equal(r.pedido.cliente,'Ernesto');await as(1);
  // ═══ Fusión + seguimiento v2: vendedor, etiquetas e historial de contactos pasan al que queda ═══
  await db.exec(`alter table clientes add column if not exists vendedor text;
   create table if not exists seg_etiquetas(id uuid primary key,nombre text);
@@ -301,21 +301,21 @@ const U=n=>'00000000-0000-0000-0000-00000000000'+n;
  await call('admin_cliente_fusionar',[uuid(),Z,W,await cv(Z),await cv(W)]);assert.equal((await one(`select vendedor from clientes where id='${W}'`)).vendedor,'Oscar');
  await db.exec(fs.readFileSync('supabase/migrations/20261125_seguimiento_aliases.sql','utf8'));
  const LA='40000000-0000-0000-0000-000000000001',LB='40000000-0000-0000-0000-000000000002';
- await db.exec(`insert into clientes(id,nombre) values('${LA}','Lucas Charruca - Sauce'),('${LB}','Destino final')`);
- await call('admin_cliente_guardar',[uuid(),LA,await cv(LA),J({nombre:'Lucas Onlyburger Sauce'})]);
+ await db.exec(`insert into clientes(id,nombre) values('${LA}','Sofi - Local Norte'),('${LB}','Destino final')`);
+ await call('admin_cliente_guardar',[uuid(),LA,await cv(LA),J({nombre:'Kiosco Norte'})]);
  let aliases=(await db.query('select * from seg_clientes_aliases()')).rows;
- assert.equal(aliases.find(a=>a.alias==='lucas charruca').cliente_id,LA);
+ assert.equal(aliases.find(a=>a.alias==='sofi').cliente_id,LA);
  await call('admin_cliente_fusionar',[uuid(),LA,LB,await cv(LA),await cv(LB)]);
  aliases=(await db.query('select * from seg_clientes_aliases()')).rows;
- assert.equal(aliases.find(a=>a.alias==='lucas charruca').nombre,'Destino final');
- assert.equal(aliases.find(a=>a.alias==='lucas onlyburger sauce').cliente_id,LB);
- await db.exec("insert into clientes(nombre) values('Lucas Charruca')");
- assert.equal((await db.query("select * from seg_clientes_aliases() where alias='lucas charruca'")).rows.length,0);
+ assert.equal(aliases.find(a=>a.alias==='sofi').nombre,'Destino final');
+ assert.equal(aliases.find(a=>a.alias==='kiosco norte').cliente_id,LB);
+ await db.exec("insert into clientes(nombre) values('Sofi')");
+ assert.equal((await db.query("select * from seg_clientes_aliases() where alias='sofi'")).rows.length,0);
  await db.exec(`update clientes set nombre='Fusion previa' where id='${LA}'`);
- await db.exec("insert into clientes(id,nombre) values('8ba90423-f273-40cd-8c75-8818db97e864','Lucas Onlyburger Sauce');insert into pedidos(id,cliente,fecha,estado,remito_hecho) values('historico-corto','Lucas Charruca','2026-07-21','Despachado',false)");
+ await db.exec("insert into clientes(id,nombre) values('00000000-0000-4000-8000-000000000001','Cliente Ejemplo Centro');insert into pedidos(id,cliente,fecha,estado,remito_hecho) values('historico-corto','Cliente Ejemplo','2020-01-02','Despachado',false)");
  await db.exec(fs.readFileSync('supabase/migrations/20261125_seguimiento_aliases.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261125_seguimiento_aliases.sql','utf8'));
- assert.equal((await one("select cliente from pedidos where id='historico-corto'")).cliente,'Lucas Onlyburger Sauce');
+ assert.equal((await one("select cliente from pedidos where id='historico-corto'")).cliente,'Cliente Ejemplo Centro');
  assert.equal((await one("select count(*)::int n from admin_cambios where registro='historico-corto'")).n,1);
  await as(null);assert.equal((await db.query('select * from seg_clientes_aliases()')).rows.length,0);
  // Direcciones confirmadas, destinos por pedido y recorrido del repartidor.

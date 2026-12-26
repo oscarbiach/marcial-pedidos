@@ -465,16 +465,16 @@ test('Panel de administración: la ficha del cliente permite asignar vendedor y 
 });
 
 test('Joaquin opera sobre el cliente actual aunque el historial conserve nombres anteriores',async({browser})=>{
- const s=setup();s.db.clientes.find(c=>c.id==='c2').nombre='Lucas Onlyburger Sauce';
- s.db.pedidos=s.db.pedidos.filter(p=>p.cliente!=='Kiosco Sur').concat(semanal('Lucas Charruca','2026-11-17',6));
- s.db.aliases=[{alias:'lucas charruca',nombre:'Lucas Onlyburger Sauce',cliente_id:'c2'}];
+ const s=setup();s.db.clientes.find(c=>c.id==='c2').nombre='Nombre Actual';
+ s.db.pedidos=s.db.pedidos.filter(p=>p.cliente!=='Kiosco Sur').concat(semanal('Nombre Anterior','2026-11-17',6));
+ s.db.aliases=[{alias:'nombre anterior',nombre:'Nombre Actual',cliente_id:'c2'}];
  const page=await entrar(browser,s,'Joaquin');
- await expect(fila(page,'lucas charruca')).toHaveCount(0);
- await expect(fila(page,'lucas onlyburger sauce')).toBeVisible();
- await fila(page,'lucas onlyburger sauce').locator('[data-sc="escribi"]').click();
- await expect(fila(page,'lucas onlyburger sauce').locator('[data-sc="resultado"]')).toBeVisible();
+ await expect(fila(page,'nombre anterior')).toHaveCount(0);
+ await expect(fila(page,'nombre actual')).toBeVisible();
+ await fila(page,'nombre actual').locator('[data-sc="escribi"]').click();
+ await expect(fila(page,'nombre actual').locator('[data-sc="resultado"]')).toBeVisible();
  expect(s.db.llamadas.find(l=>l.f==='seg_escribi').p_cliente_id).toBe('c2');
- await vista(page,'clientes');await page.locator('#sc-cq').fill('Lucas');
+ await vista(page,'clientes');await page.locator('#sc-cq').fill('Nombre');
  await expect(page.locator('#sc-raiz .sv-table tbody tr')).toHaveCount(1);
  sinErrores(page);
 });

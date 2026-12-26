@@ -17,7 +17,7 @@ function setup(opts={}){
  const db={pedidos:[pedidoDb('p1','Almacén del Centro','2026-11-20',{remito_hecho:true,fecha_entrega:'2026-11-21'}),pedidoDb('p2','La Esquina','2026-11-18',{estado:'Despachado',fecha_despacho:'2026-11-19',pedido_items:[{id:2,producto:'Mozzarella',cantidad:2,orden:0},{id:902,producto:'Pan nuevo',cantidad:1,orden:1}]}),pedidoDb('pj','Almacén del Centro','2026-07-10',{estado:'Despachado',fecha_despacho:'2026-07-12'}),pedidoDb('pe','Eliminado SA','2026-11-10',{eliminado_en:'2026-11-11T00:00:00+00:00'})],
   clientes:[{id:'c1',nombre:'Almacén del Centro',direccion:'San Martín 123',eliminado_en:null,version:'2026-11-01T10:00:00.000001+00:00'},{id:'c2',nombre:'La Esquina',direccion:'Mitre 50',eliminado_en:null,version:'2026-11-01T10:00:00.000001+00:00'},{id:'c3',nombre:'Viejo Cliente',direccion:'',eliminado_en:'2026-10-01T10:00:00+00:00',version:'2026-11-01T10:00:00.000001+00:00'}],
   productos:[{nombre:'Mozzarella',unidad:'unidad',activo:true},{nombre:'Aceite',unidad:'caja',activo:true}],cambios:[],ops:new Map(),llamadas:[],telefonos:{'almacen del centro':['5491155550000']}};
- if(opts.fusion){db.clientes.push({id:'c4',nombre:'Esteban Vergara',direccion:'',observaciones:null,eliminado_en:null,version:'2026-11-01T10:00:00.000001+00:00'},{id:'c5',nombre:'Esteban Vergara Don Chegusan',direccion:'Ruta 5',observaciones:'Llamar antes',eliminado_en:null,version:'2026-11-01T10:00:00.000001+00:00'});db.pedidos.push(pedidoDb('e1','Esteban Vergara','2026-11-05',{estado:'Despachado'}),pedidoDb('e2','Esteban Vergara Don Chegusan','2026-11-06',{estado:'Despachado'}));}
+ if(opts.fusion){db.clientes.push({id:'c4',nombre:'Ernesto Prueba',direccion:'',observaciones:null,eliminado_en:null,version:'2026-11-01T10:00:00.000001+00:00'},{id:'c5',nombre:'Ernesto Prueba Don Ejemplo',direccion:'Ruta 5',observaciones:'Llamar antes',eliminado_en:null,version:'2026-11-01T10:00:00.000001+00:00'});db.pedidos.push(pedidoDb('e1','Ernesto Prueba','2026-11-05',{estado:'Despachado'}),pedidoDb('e2','Ernesto Prueba Don Ejemplo','2026-11-06',{estado:'Despachado'}));}
  for(let i=0;i<34;i++)db.pedidos.push(pedidoDb('r'+(100+i),'Relleno '+i,'2026-10-'+String(28-(i%27)).padStart(2,'0'),{estado:'Despachado',fecha_despacho:'2026-10-29'}));
  const ctl={fallar:false,perderRespuesta:false,colgar:false,tick:0};
  const ts=()=>'2026-11-20T15:00:'+String(10+(++ctl.tick)).padStart(2,'0')+'.000001+00:00';
@@ -537,26 +537,26 @@ test('Clientes: observación visible en la ficha del seguimiento y fusión con v
  await page.evaluate(()=>SegUI.cerrarVentanas());
  // Fusión
  await abrirAcceso(page,'#adminBtn');await page.locator('#adm-tab-clientes').click();
- await page.locator('#adm-cli-q').fill('esteban vergara');await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(2);
- await page.locator('#adm-cli-lista .adm-fila',{hasText:'Don Chegusan'}).click();
+ await page.locator('#adm-cli-q').fill('ernesto prueba');await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(2);
+ await page.locator('#adm-cli-lista .adm-fila',{hasText:'Don Ejemplo'}).click();
  await page.locator('#adm-cli-form [name="direccion"]').fill('Ruta 5 km 3');
  await page.locator('[data-adm="cli-fusionar"]').click();await expect(page.locator('#adm-cli-msg')).toContainText('Guardá o descartá');
  await page.locator('#adm-cli-form [name="direccion"]').fill('Ruta 5');
  await page.locator('[data-adm="cli-fusionar"]').click();
  await expect(page.locator('#adm-fusion')).toBeVisible();await expect(page.locator('#adm-fu-q')).toBeFocused();
- await expect(page.locator('#adm-fu-lista .adm-fila')).toHaveCount(3);await page.locator('#adm-fu-q').fill('esteban');await expect(page.locator('#adm-fu-lista .adm-fila')).toHaveCount(1);   // excluye al mismo cliente
+ await expect(page.locator('#adm-fu-lista .adm-fila')).toHaveCount(3);await page.locator('#adm-fu-q').fill('ernesto');await expect(page.locator('#adm-fu-lista .adm-fila')).toHaveCount(1);   // excluye al mismo cliente
  await expect(page.locator('#adm-fusion [data-adm="fu-ok"]')).toBeDisabled();
  await page.locator('#adm-fu-lista .adm-fila').click();
  await expect(page.locator('#adm-fu-impacto')).toContainText('1 pedido');await expect(page.locator('#adm-fu-impacto')).toContainText('1 contacto de WhatsApp');await expect(page.locator('#adm-fu-impacto')).toContainText('se conserva la de');
  await expect(page.locator('#adm-fusion [data-adm="fu-ok"]')).toBeDisabled();   // falta la confirmación explícita
  // El nombre que queda: invertir
- await page.locator('#adm-fu-r-otro').check();await expect(page.locator('#adm-fu-impacto')).toContainText('«Esteban Vergara»');
- await page.locator('#adm-fu-r-actual').check();await expect(page.locator('#adm-fu-impacto')).toContainText('«Esteban Vergara Don Chegusan»');
+ await page.locator('#adm-fu-r-otro').check();await expect(page.locator('#adm-fu-impacto')).toContainText('«Ernesto Prueba»');
+ await page.locator('#adm-fu-r-actual').check();await expect(page.locator('#adm-fu-impacto')).toContainText('«Ernesto Prueba Don Ejemplo»');
  await page.locator('#adm-fu-entiendo').check();await expect(page.locator('#adm-fusion [data-adm="fu-ok"]')).toBeEnabled();
  await shot(page,'fusion-ventana');
  // Escape cierra solo la sub-ventana
  await page.keyboard.press('Escape');await expect(page.locator('#adm-fusion')).toBeHidden();await expect(panel(page)).toBeVisible();
- await page.locator('[data-adm="cli-fusionar"]').click();await page.locator('#adm-fu-q').fill('esteban');await expect(page.locator('#adm-fu-lista .adm-fila')).toHaveCount(1);await page.locator('#adm-fu-lista .adm-fila').click();await page.locator('#adm-fu-entiendo').check();
+ await page.locator('[data-adm="cli-fusionar"]').click();await page.locator('#adm-fu-q').fill('ernesto');await expect(page.locator('#adm-fu-lista .adm-fila')).toHaveCount(1);await page.locator('#adm-fu-lista .adm-fila').click();await page.locator('#adm-fu-entiendo').check();
  // Primer intento: la respuesta se pierde pero el servidor lo aplicó; el reintento usa el mismo op y no duplica
  s.ctl.perderRespuesta=true;await page.locator('#adm-fu-ok').click();
  await expect(page.locator('#adm-fu-msg')).toContainText('Sin conexión');await expect(page.locator('#adm-fu-ok')).toHaveText('Reintentar');
@@ -564,12 +564,12 @@ test('Clientes: observación visible en la ficha del seguimiento y fusión con v
  await expect(page.locator('#adm-fusion')).toBeHidden();
  const fl=s.db.llamadas.filter(l=>l.f==='fusion');expect(fl).toHaveLength(2);expect(fl[1].op).toBe(fl[0].op);expect(s.db.cambios.filter(c=>c.accion==='fusionar')).toHaveLength(1);
  // Quedó la ficha del cliente que se conserva, con el historial; el otro, fuera de la lista y de la app
- await expect(page.locator('#adm-ficha-h')).toHaveText('Esteban Vergara Don Chegusan');await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);
- await expect(page.locator('#adm-cli-hist')).toContainText('Fusionó «Esteban Vergara» en este cliente');
- expect(s.db.pedidos.filter(p=>p.cliente==='Esteban Vergara Don Chegusan')).toHaveLength(2);
- const nom=await page.evaluate(()=>state.clientes.map(c=>c.n));expect(nom).not.toContain('Esteban Vergara');expect(nom).toContain('Esteban Vergara Don Chegusan');
- expect(await page.evaluate(()=>state.pedidos.filter(p=>p.cliente==='Esteban Vergara Don Chegusan').length)).toBe(2);
- await page.locator('#adm-cli-bajas').check();await expect(page.locator('#adm-cli-lista')).toContainText('Fusionado con Esteban Vergara Don Chegusan');
+ await expect(page.locator('#adm-ficha-h')).toHaveText('Ernesto Prueba Don Ejemplo');await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);
+ await expect(page.locator('#adm-cli-hist')).toContainText('Fusionó «Ernesto Prueba» en este cliente');
+ expect(s.db.pedidos.filter(p=>p.cliente==='Ernesto Prueba Don Ejemplo')).toHaveLength(2);
+ const nom=await page.evaluate(()=>state.clientes.map(c=>c.n));expect(nom).not.toContain('Ernesto Prueba');expect(nom).toContain('Ernesto Prueba Don Ejemplo');
+ expect(await page.evaluate(()=>state.pedidos.filter(p=>p.cliente==='Ernesto Prueba Don Ejemplo').length)).toBe(2);
+ await page.locator('#adm-cli-bajas').check();await expect(page.locator('#adm-cli-lista')).toContainText('Fusionado con Ernesto Prueba Don Ejemplo');
  await page.locator('#adm-cli-lista .adm-fila',{hasText:'Fusionado con'}).click();await expect(page.locator('#adm-cli-form [name="nombre"]')).toBeDisabled();await expect(page.locator('[data-adm="cli-restaurar"]')).toHaveCount(0);
  expect(page.errors).toEqual([]);await page.close();
 });
