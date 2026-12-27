@@ -2265,3 +2265,50 @@ test('Celular · permite cargar un producto que no está en la lista aunque haya
   expect(p.errors).toEqual([])
  }finally{await p.close()}
 });
+
+test('Viajes · la ventana de faltante muestra las cantidades con coma',async({browser})=>{
+ const s=setup({reparto:true}),base=s.request,envios=[];
+ const viaje={id:'v1',version:1,estado:'Preparando',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
+ const items=['a','b'].map(id=>({id,cantidad:4,producto:'Producto '+id,medida:'un'}));
+ const parada={pos:1,pedido:'p1',cliente:'Prueba',direccion:'Calle',etapa:'preparando',vigente:true,
+  remito:false,items,tareas:items.map(t=>({...t,zona:'Secos',hecho:false,imagenes:[]})),controles:{},cargas:{},bajas:{}};
+ const detalle=()=>({...viaje,paradas:[parada]});
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'reparto.faltante':true,'reparto.sustituir':true,'reparto.control':true,'reparto.cargar':true}};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(x.a==='detalle')return {data:detalle()};
+   if(x.a==='estados')return {data:{}};
+   envios.push(x);
+   if(x.a==='ajustar'){
+    const t=parada.tareas.find(t=>t.id===x.i);
+    Object.assign(t,{falta:x.enviado<t.cantidad,enviado:x.enviado,sustituto:x.sustituto||null,sustituto_cantidad:x.cant_sub||null,sustituto_medida:x.unidad_sub||null,sustituye:x.cubre||null});
+    viaje.version++;
+   }
+   return {data:{v:viaje.id,detalle:detalle()}};
+  }
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{sb.auth.getSession=async()=>({data:{session:{user:{id:'operador'}}}});await PuestosMarcial.actualizar();goTab('reparto')});
+  const vj=p.locator('#vj'),boton=a=>vj.locator('[data-a2='+a+']:visible').first();
+  await boton('iniciarPedido').click();
+  // En el iPad estos campos usan el teclado en pantalla: acá se escribe el valor directo.
+  const poner=(campo,v)=>campo.evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))},v);
+  await expect(boton('faltante')).toBeVisible();
+  await boton('faltante').click();
+  const faltan=vj.locator('#vj-faltan'),guardar=boton('ajustar');
+  await expect(faltan).toBeVisible();
+  // Un faltante mayor que lo pedido, o cero, no se envía.
+  for(const mal of ['9','0']){await poner(vj.locator('#vj-faltan'),mal);await guardar.click();await p.waitForTimeout(150)}
+  expect(envios).toEqual([]);
+  await poner(vj.locator('#vj-faltan'),'1,5');await expect(vj.locator('#vj-resto')).toHaveText('Enviás 2,5 un del original');
+  await guardar.click();await expect.poll(()=>envios.length).toBe(1);expect(envios[0].enviado).toBe(2.5);
+  // Lo guardado también se muestra con coma al volver al producto.
+  await expect(vj.locator('.diferencia').first()).toContainText('Faltan 1,5 un');
+  expect(await vj.innerText()).not.toMatch(/\d\.\d/);
+  expect(p.errors).toEqual([]);
+ }finally{await p.close()}
+});
