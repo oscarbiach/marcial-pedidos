@@ -4,7 +4,7 @@
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const pedir=q=>RepartoRed.pedir(q),rutas=x=>[x?.foto,...(x?.fotos_extra||[])].filter(Boolean);
  const camara=()=>'<svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 5l2-2h4l2 2h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="4"/></svg>';
- const cache=new Map();let vista=null,timer,leyendo=false;
+ const cache=new Map();let vista=null,timer,leyendo=false,leido=0;
  function boton(p,rapido=false){
   if(rapido&&(p.estado!=='Pendiente'||!window.PuestosMarcial?.accion?.('pedido.foto_retiro')))return '';
   if(!p.retiro||p.enCola||p.errorCola||!state.pin||!['Pendiente','Despachado'].includes(p.estado))return '';
@@ -19,7 +19,7 @@
    for(let n=0;n<items.length;n+=150){const r=await pedir(sb.from('prep_items').select('item_id,peso,foto,fotos_extra').in('item_id',items.slice(n,n+150)));if(r.error)throw r.error;rows.push(...r.data||[]);}
    if(usuario!==state.who)return;
    const conDatos=new Set(rows.filter(x=>x.peso>0||rutas(x).length).map(x=>String(x.item_id)));
-   pedidos.forEach(p=>cache.set(p.id,p.items.some(i=>conDatos.has(String(i.id)))));marcar();
+   pedidos.forEach(p=>cache.set(p.id,p.items.some(i=>conDatos.has(String(i.id)))));marcar();leido=Date.now();
   }catch{/* La consulta puntual permite reintentar si falla la conexión. */}finally{leyendo=false;}
  }
  const programar=()=>{clearTimeout(timer);timer=setTimeout(refrescar,180);};
@@ -123,7 +123,14 @@
  document.addEventListener('pointerdown',e=>{if(e.target.closest('[data-retiro-fotos]'))e.stopPropagation();},true);
  document.addEventListener('mousedown',e=>{if(e.target.closest('[data-retiro-fotos]'))e.stopPropagation();},true);
  const root=document.getElementById('detailBody');if(root)new MutationObserver(programar).observe(root,{childList:true,subtree:true});
- setInterval(()=>{if(vista&&vista.usuario!==state.who)vista.doc.close();if(activeTab==='pedidos')programar();},15000);
+ // Los avisos en vivo de Reparto ya piden esta lectura cuando cambia una foto o un peso.
+ // Con avisos alcanza un respaldo por minuto. Sin avisos, o si la última lectura falló, cada 15 segundos.
+ setInterval(()=>{
+  if(vista&&vista.usuario!==state.who)vista.doc.close();
+  if(activeTab!=='pedidos')return;
+  if(window.RepartoVivo?.enVivo?.()===true&&Date.now()-leido<59000)return;
+  programar();
+ },15000);
  let fotoHabilitada;
  window.addEventListener('marcial-permisos',()=>{
   const permiso=!!window.PuestosMarcial?.accion?.('pedido.foto_retiro');
@@ -131,5 +138,5 @@
   fotoHabilitada=permiso;
   if(state.pin&&typeof activeTab!=='undefined'&&activeTab==='pedidos'&&typeof renderPedidos==='function')renderPedidos()
  });
- window.RetiroExpress={boton,abrir,refrescar:programar,iniciar(){if(vista&&vista.usuario!==state.who)vista.doc.close();cache.clear();programar();}};
+ window.RetiroExpress={boton,abrir,refrescar:programar,iniciar(){if(vista&&vista.usuario!==state.who)vista.doc.close();cache.clear();leido=0;programar();}};
 })();
