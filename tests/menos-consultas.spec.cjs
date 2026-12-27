@@ -87,3 +87,40 @@ test('Notas usa el aviso en vivo y vuelve a consultar sola si se corta',async({b
  await page.clock.runFor(46000);await expect.poll(()=>s.n.notas_leer).toBeGreaterThan(n+1);
  await page.close();
 });
+// Las dos pantallas no tienen avisos en vivo: se consulta seguido solo cuando hace falta.
+async function pantalla(browser,tab,permisos={}){
+ const t=await abrir(browser,{permisos:{'menu.notas':false,'menu.cargar':true,'pedido.crear':true,'pedido.pretoma_ver':true,'comprobantes':true,'menu.comprobantes':true,...permisos}}),{page}=t;
+ const errores=[];page.on('pageerror',e=>errores.push(e.message));
+ await page.evaluate(async t=>{await PuestosMarcial.actualizar();window.GestionUI={...window.GestionUI,admin:()=>true};goTab(t)},tab);
+ const pasar=async ms=>{for(let i=0;i<ms;i+=2000){await page.clock.runFor(Math.min(2000,ms-i));await page.waitForTimeout(8)}};
+ return {...t,errores,pasar};
+}
+test('Comprobantes consulta cada 30 segundos en calma y cada 8 mientras se lee un archivo',async({browser})=>{
+ const {page,s,errores,pasar}=await pantalla(browser,'comprobantes');s.cp_resumen={pendientes:0};
+ await expect(page.locator('#cp-panel .stats')).toContainText('Confirmados');await pasar(2000);
+ let n=s.n.cp_resumen;expect(n).toBeGreaterThanOrEqual(1);await pasar(300000);
+ const calma=s.n.cp_resumen-n;expect(calma).toBeGreaterThanOrEqual(8);expect(calma).toBeLessThanOrEqual(10);
+ s.cp_resumen={pendientes:1};await pasar(34000);await expect(page.locator('.cp-progress')).toContainText('Analizando archivo');
+ n=s.n.cp_resumen;await pasar(64000);const leyendo=s.n.cp_resumen-n;expect(leyendo).toBeGreaterThanOrEqual(7);
+ s.cp_resumen={pendientes:0};await pasar(9000);await expect(page.locator('.cp-progress')).toBeEmpty();
+ // Una lectura trabada no deja la pantalla consultando seguido para siempre.
+ s.cp_resumen={pendientes:2};await pasar(340000);n=s.n.cp_resumen;await pasar(120000);expect(s.n.cp_resumen-n).toBeLessThanOrEqual(4);
+ // Al volver a la ventana se actualiza en el momento.
+ await pasar(10000);n=s.n.cp_resumen;await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await expect.poll(()=>s.n.cp_resumen).toBe(n+1);
+ n=s.n.cp_resumen;await page.evaluate(()=>goTab('pedidos'));await pasar(60000);expect(s.n.cp_resumen).toBe(n);
+ console.log('Comprobantes: 5 min en calma',calma,'1 min leyendo',leyendo);expect(errores).toEqual([]);await page.close();
+});
+test('Pretomas consulta cada 10 segundos en uso y cada 30 si nadie toca la pantalla',async({browser})=>{
+ const {page,s,errores,pasar}=await pantalla(browser,'cargar');await pasar(1000);
+ let n=s.n.pt_bandeja;expect(n).toBeGreaterThanOrEqual(1);
+ for(let i=0;i<6;i++){await page.mouse.move(200+i*5,300);await pasar(10000)}
+ const uso=s.n.pt_bandeja-n;expect(uso).toBeGreaterThanOrEqual(5);
+ await pasar(130000);n=s.n.pt_bandeja;await pasar(300000);const quieta=s.n.pt_bandeja-n;
+ expect(quieta).toBeGreaterThanOrEqual(9);expect(quieta).toBeLessThanOrEqual(11);
+ // Una pretoma nueva aparece sola, y al volver a usar la pantalla no se espera.
+ s.pt_bandeja=[{id:'a',nombre:'Cliente ficticio',hora:'12:10',vence:new Date('2026-11-22').getTime(),lineas:[{producto:'Mozzarella',cantidad:1,unidad:'unidad'}]}];
+ await pasar(32000);await expect(page.locator('.ptr-card')).toHaveCount(1);
+ n=s.n.pt_bandeja;await page.keyboard.press('Shift');await expect.poll(()=>s.n.pt_bandeja).toBe(n+1);
+ n=s.n.pt_bandeja;await pasar(60000);expect(s.n.pt_bandeja-n).toBeGreaterThanOrEqual(5);
+ console.log('Pretomas: 1 min en uso',uso,'5 min sin tocar',quieta);expect(errores).toEqual([]);await page.close();
+});
