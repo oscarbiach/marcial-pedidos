@@ -152,3 +152,70 @@ test('Armado no pierde un cambio que llega mientras está leyendo ni durante un 
  s.falla=false;await pasar(16000);await expect(page.locator('#ap-raiz .ap-error')).toHaveCount(0);
  expect(t.errores).toEqual([]);await page.close();
 });
+
+// Resumen para remito: solo relee cuando cambia ese pedido.
+async function abrirRemito(browser){
+ const page=await browser.newPage({serviceWorkers:'block',viewport:{width:1440,height:900}}),errores=[];page.on('pageerror',e=>errores.push(e.message));
+ const s={n:{},falla:false,peso:null,remito:false,items:[{id:11,producto:'Pan',cantidad:2,orden:0}],espera:null};
+ await page.clock.install({time:new Date('2026-11-20T15:00:00Z')});
+ await page.exposeFunction('__db',async q=>{
+  if(q.name==='prep_leer'||q.table==='prep_retirados'){const k=q.name||q.table;s.n[k]=(s.n[k]||0)+1;if(s.falla)return {error:{message:'corte'}}}
+  if(q.name==='prep_leer'){
+   const data={pedido:{id:'p1',cliente:'Cliente ficticio',fecha:'2026-11-20',quien:'Oscar',estado:'Pendiente',remito_hecho:s.remito,pedido_items:structuredClone(s.items)},cola:{pedido_id:'p1',etapa:'listo',version:1},control:null,
+    items:s.items.map(i=>({item_id:i.id,separado:true,peso:s.peso})),productos:[],firma:'f'};
+   if(s.espera)await s.espera;return {data};
+  }
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true}};
+  if(q.name==='marcial_viajes')return {data:{plan:true,oficina:true,hoy:'2026-11-20',viajes:[],dias:{},libres:[]}};
+  if(q.name==='catalogo_aliases')return {data:{}};if(q.name==='stock_es_admin')return {data:false};
+  return {data:[]};
+ });
+ await page.route('**/vendor/supabase-2.45.4.min.js',r=>r.fulfill({body:mock,contentType:'text/javascript'}));
+ await page.route('https://**/*',r=>r.abort());
+ await page.route('**/manifest.webmanifest?hora=*',r=>r.fulfill({status:200,headers:{Date:'Fri, 20 Nov 2026 15:00:00 GMT'},body:''}));
+ await page.goto(testURL);
+ await page.evaluate(async()=>{state.who='Oscar';state.pin='ok';document.getElementById('whoModal').classList.remove('open');mostrarApp();await PuestosMarcial.actualizar();RepartoVivo.acceso();goTab('reparto')});
+ const aviso=(tabla,c={})=>page.evaluate(([t,c])=>{for(const x of __canales)if(x.n.startsWith('reparto-vivo-'))for(const [k,f,cb] of x.l)if(t==='system'?k==='system':f===t)cb(c)},[tabla,c]);
+ const vivo=ok=>aviso('system',{extension:'postgres_changes',status:ok?'ok':'error'});
+ const pasar=async ms=>{for(let i=0;i<ms;i+=2500){await page.clock.runFor(Math.min(2500,ms-i));await page.waitForTimeout(12)}};
+ await vivo(true);await pasar(2500);
+ await page.evaluate(()=>RepartoControl.remito('p1'));const raiz=page.locator('#rc-raiz');await expect(raiz).toContainText('Pan');
+ const contar=()=>{const n=s.n;s.n={};return {total:Object.values(n).reduce((a,b)=>a+b,0),...n}};
+ return {page,s,raiz,errores,aviso,vivo,pasar,contar,apertura:contar()};
+}
+test('Resumen para remito en calma relee una vez por minuto y sin avisos cada 15 segundos',async({browser})=>{
+ const t=await abrirRemito(browser);await t.pasar(300000);const vivo=t.contar();
+ console.log('Remito: abrir',t.apertura,'5 min en vivo',vivo);
+ expect(vivo.prep_leer).toBeGreaterThanOrEqual(4);expect(vivo.prep_leer).toBeLessThanOrEqual(5);
+ await t.vivo(false);t.contar();await t.page.evaluate(()=>{sb.channel=()=>{const c={on:()=>c,subscribe:()=>c};return c}});
+ await t.pasar(60000);expect(t.contar().prep_leer).toBeGreaterThanOrEqual(3);
+ expect(t.errores).toEqual([]);await t.page.close();
+});
+test('Resumen para remito ignora otros pedidos y muestra enseguida los cambios propios',async({browser})=>{
+ const t=await abrirRemito(browser),{s,aviso,pasar,contar,raiz,page}=t;
+ for(let i=0;i<10;i++){
+  await aviso('prep_items',{eventType:'UPDATE',new:{item_id:90+i},old:{}});await aviso('prep_cola',{eventType:'UPDATE',new:{pedido_id:'p2',etapa:'listo',version:i},old:{}});
+  await aviso('pedidos',{eventType:'UPDATE',new:{id:'p2'},old:{id:'p2'}});await aviso('pedido_items',{eventType:'INSERT',new:{id:80+i,pedido_id:'p2'},old:{}});
+  await aviso('pedido_items',{eventType:'DELETE',new:{},old:{id:70+i}});await aviso('prep_pedidos',{eventType:'UPDATE',new:{pedido_id:'p2'},old:{}});
+  await aviso('prep_productos',{eventType:'UPDATE',new:{nombre:'Queso'},old:{}});await page.clock.runFor(300);await page.waitForTimeout(12);
+ }
+ const ajenos=contar();console.log('Remito: 70 avisos de otros pedidos',ajenos);expect(ajenos.total).toBe(0);
+ s.peso=2.5;await aviso('prep_items',{eventType:'UPDATE',new:{item_id:11},old:{}});await pasar(300);await expect(raiz).toContainText('2,5 kg');expect(contar().prep_leer).toBe(1);
+ s.items.push({id:12,producto:'Queso',cantidad:1,orden:1});await aviso('pedido_items',{eventType:'INSERT',new:{id:12,pedido_id:'p1'},old:{}});await pasar(300);await expect(raiz).toContainText('Queso');
+ s.items.pop();await aviso('pedido_items',{eventType:'DELETE',new:{},old:{id:12}});await pasar(300);await expect(raiz).not.toContainText('Queso');
+ contar();
+ for(const [x,fila] of [['pedidos',{id:'p1'}],['prep_cola',{pedido_id:'p1'}],['prep_pedidos',{pedido_id:'p1'}],['prep_productos',{nombre:'Pan'}]]){await aviso(x,{eventType:'UPDATE',new:fila,old:{}});await pasar(300);expect(contar().prep_leer).toBe(1)}
+ // Un aviso sin datos suficientes no se descarta.
+ for(const x of ['pedidos','prep_cola','prep_items','pedido_items','prep_pedidos','prep_productos']){await aviso(x,{eventType:'UPDATE',new:{},old:{}});await pasar(300);expect(contar().prep_leer).toBe(1)}
+ expect(t.errores).toEqual([]);await page.close();
+});
+test('Resumen para remito no pierde un cambio mientras lee, tras un corte ni tras un error',async({browser})=>{
+ const t=await abrirRemito(browser),{s,aviso,vivo,pasar,contar,raiz,page}=t;let seguir;
+ s.espera=new Promise(r=>seguir=r);await aviso('pedidos',{eventType:'UPDATE',new:{id:'p1'},old:{}});await page.clock.runFor(200);await expect.poll(()=>s.n.prep_leer).toBe(1);
+ s.items.push({id:12,producto:'Queso',cantidad:1,orden:1});await aviso('prep_items',{eventType:'INSERT',new:{item_id:12},old:{}});
+ s.espera=null;seguir();await pasar(500);await expect(raiz).toContainText('Queso');
+ await vivo(false);s.peso=3.5;await vivo(true);await pasar(300);await expect(raiz).toContainText('3,5 kg');
+ s.falla=true;await aviso('pedidos',{eventType:'UPDATE',new:{id:'p1'},old:{}});await pasar(300);await expect(raiz.locator('.rc-error')).toBeVisible();
+ s.falla=false;await pasar(16000);await expect(raiz.locator('.rc-error')).toHaveCount(0);
+ expect(t.errores).toEqual([]);await page.close();
+});
