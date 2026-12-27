@@ -2265,3 +2265,109 @@ test('Celular · permite cargar un producto que no está en la lista aunque haya
   expect(p.errors).toEqual([])
  }finally{await p.close()}
 });
+
+test('Viajes · faltante y sustituto al preparar: valida y envía una sola vez',async({browser})=>{
+ const s=setup({reparto:true}),base=s.request,envios=[];
+ const viaje={id:'v1',version:1,estado:'Preparando',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
+ const items=['a','b'].map(id=>({id,cantidad:4,producto:'Producto '+id,medida:'un'}));
+ const parada={pos:1,pedido:'p1',cliente:'Prueba',direccion:'Calle',etapa:'preparando',vigente:true,
+  remito:false,items,tareas:items.map(t=>({...t,zona:'Secos',hecho:false,imagenes:[]})),controles:{},cargas:{},bajas:{}};
+ const detalle=()=>({...viaje,paradas:[parada]});
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'reparto.faltante':true,'reparto.sustituir':true,'reparto.control':true,'reparto.cargar':true}};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(x.a==='detalle')return {data:detalle()};
+   if(x.a==='estados')return {data:{}};
+   envios.push(x);
+   if(x.a==='ajustar'){
+    const t=parada.tareas.find(t=>t.id===x.i);
+    Object.assign(t,{falta:x.enviado<t.cantidad,enviado:x.enviado,sustituto:x.sustituto||null,sustituto_cantidad:x.cant_sub||null,sustituto_medida:x.unidad_sub||null,sustituye:x.cubre||null});
+    viaje.version++;
+   }
+   return {data:{v:viaje.id,detalle:detalle()}};
+  }
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{sb.auth.getSession=async()=>({data:{session:{user:{id:'operador'}}}});await PuestosMarcial.actualizar();goTab('reparto')});
+  const vj=p.locator('#vj'),boton=a=>vj.locator('[data-a2='+a+']:visible').first();
+  await boton('iniciarPedido').click();
+  // En el iPad estos campos usan el teclado en pantalla: acá se escribe el valor directo.
+  const poner=(campo,v)=>campo.evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))},v);
+  await expect(boton('faltante')).toBeVisible();
+  await boton('faltante').click();
+  const faltan=vj.locator('#vj-faltan'),guardar=boton('ajustar');
+  await expect(faltan).toBeVisible();
+  // Un faltante mayor que lo pedido, o cero, no se envía.
+  for(const mal of ['9','0']){await poner(vj.locator('#vj-faltan'),mal);await guardar.click();await p.waitForTimeout(150)}
+  expect(envios).toEqual([]);
+  await poner(vj.locator('#vj-faltan'),'1,5');await expect(vj.locator('#vj-resto')).toContainText(/2[.,]5 un del original/);
+  await guardar.dblclick();
+  await expect.poll(()=>envios.length).toBe(1);
+  expect(envios[0]).toMatchObject({a:'ajustar',k:'p1',i:'a',enviado:2.5});expect(envios[0].sustituto).toBeUndefined();
+  await p.waitForTimeout(400);expect(envios).toHaveLength(1);
+  // Sustituto: tiene que tener nombre y no puede reemplazar más de lo que falta.
+  await expect(boton('sustituto')).toBeVisible();await boton('sustituto').click();
+  await expect(vj.locator('#vj-sub')).toBeVisible();
+  await poner(vj.locator('#vj-faltan'),'2');await poner(vj.locator('#vj-subcant'),'1');await poner(vj.locator('#vj-cubre'),'2');
+  await boton('ajustar').click();await p.waitForTimeout(150);expect(envios).toHaveLength(1);
+  await poner(vj.locator('#vj-sub'),'Producto b');await poner(vj.locator('#vj-cubre'),'3');
+  await boton('ajustar').click();await p.waitForTimeout(150);expect(envios).toHaveLength(1);
+  await poner(vj.locator('#vj-cubre'),'2');await boton('ajustar').click();
+  await expect.poll(()=>envios.length).toBe(2);
+  expect(envios[1]).toMatchObject({a:'ajustar',i:'a',enviado:2,sustituto:'Producto b',cant_sub:1,cubre:2});
+  expect(envios[1].op).not.toBe(envios[0].op);
+  expect(p.errors).toEqual([]);
+ }finally{await p.close()}
+});
+
+test('Viajes · al controlar y cargar se ve lo que realmente se envía cuando hubo faltante y sustituto',async({browser})=>{
+ const s=setup({reparto:true}),base=s.request,envios=[];
+ const viaje={id:'v1',version:1,estado:'Preparando',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
+ // La base arma las líneas a cargar así: lo que se envía del original y, aparte, el sustituto con id "a:s".
+ const pedidos=[{id:'a',cantidad:4,producto:'Producto a',medida:'un'},{id:'b',cantidad:3,producto:'Producto b',medida:'un'}];
+ const items=[{...pedidos[0],cantidad:2},{id:'a:s',producto:'Producto c',cantidad:1,medida:'unidad',sustituto_de:'Producto a'},pedidos[1]];
+ const tareas=[{...pedidos[0],zona:'Secos',hecho:true,imagenes:['f1.jpg'],subfotos:['f2.jpg'],falta:true,enviado:2,sustituto:'Producto c',sustituto_cantidad:1,sustituto_medida:'unidad',sustituye:1},
+  {...pedidos[1],zona:'Secos',hecho:true,imagenes:['f3.jpg']}];
+ const parada={pos:1,pedido:'p1',cliente:'Prueba',direccion:'Calle',etapa:'listo',vigente:true,remito:true,items,tareas,controles:{},cargas:{},bajas:{}};
+ const detalle=()=>({...viaje,paradas:[parada]});
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'reparto.control':true,'reparto.cargar':true}};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(x.a==='detalle')return {data:detalle()};
+   if(x.a==='estados')return {data:{}};
+   envios.push(x);
+   if(x.a==='controlPedido')parada.controles=Object.fromEntries(items.map(t=>[t.id,true]));
+   if(x.a==='cargaParcial')parada.cargas={_parcial:x.marcas};
+   if(x.a==='cargaPedido')parada.cargas=Object.fromEntries(items.map(t=>[t.id,true]));
+   viaje.version++;
+   return {data:{v:viaje.id,detalle:detalle()}};
+  }
+  return base(q);
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{sb.auth.getSession=async()=>({data:{session:{user:{id:'operador'}}}});await PuestosMarcial.actualizar();goTab('reparto')});
+  const bultos=p.locator('#vj-bultos'),filas=bultos.locator('.bulto'),paso=p.locator('#vj-paso button');
+  for(const tipo of ['controles','cargas']){
+   await expect(bultos).toHaveAttribute('data-tipo',tipo);
+   await expect(filas).toHaveCount(3);
+   const textos=await filas.allInnerTexts();
+   expect(textos[0]).toContain('2 un Producto a');expect(textos[1]).toContain('Producto c');expect(textos[2]).toContain('3 un Producto b');
+   expect(textos.join(' ')).not.toContain('4 un');
+   for(const fila of await filas.all())await fila.click();
+   await paso.click();
+  }
+  await expect(p.locator('#vj-main')).toContainText('Pedidos cargados');
+  // Cada paso se confirma una sola vez y la carga incluye el sustituto.
+  expect(envios.filter(x=>x.a==='controlPedido')).toHaveLength(1);expect(envios.filter(x=>x.a==='cargaPedido')).toHaveLength(1);
+  expect(new Set(envios.map(x=>x.op)).size).toBe(envios.length);
+  console.log('Viajes con faltante:',JSON.stringify(envios.map(x=>[x.a,x.marcas?Object.keys(x.marcas):''])));
+  expect(p.errors).toEqual([]);
+ }finally{await p.close()}
+});
