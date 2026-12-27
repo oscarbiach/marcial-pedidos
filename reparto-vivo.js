@@ -134,7 +134,7 @@
           if (activeTab==='reparto'||table==='prep_cola'||table==='pedidos') window.ViajesMarcial?.invalidar?.();
         }
         window.Preparacion?.refrescar();
-        window.RepartoControl?.refrescar();
+        window.RepartoControl?.refrescar(table, cambio);
         if (table === 'prep_items') window.RetiroExpress?.refrescar();
       });
     }
@@ -142,6 +142,7 @@
     // Una tabla fuera de la publicación invalida todo el grupo.
     function estadoDatos(ok) {
       if (!vigente()) return;
+      if (ok && !S.live) window.RepartoControl?.refrescar(); // Pudo cambiar algo durante el corte.
       S.live = ok;
       if (ok) {
         clearTimeout(S.reintento); S.reintento = null; S.intentos = 0;
