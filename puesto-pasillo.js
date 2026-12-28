@@ -275,10 +275,12 @@
     }
   }
 
-  // De día, siempre cada 10 segundos. De noche y sin nadie en la pantalla, una vez por minuto.
+  // Con avisos de la base, una lectura de respaldo por minuto. Sin avisos: de día cada 10 segundos,
+  // y de noche sin nadie en la pantalla, una vez por minuto.
   // Si la base falla varias veces seguidas, cada 30 segundos para no sumarle carga.
   function espera() {
     if (fallosSeguidos > 2) return 30000;
+    if (enVivo && !fallosSeguidos) return 60000;
     const h = Number(hora.format(new Date()));
     const noche = h >= NOCHE.desde || h < NOCHE.hasta;
     return noche && Date.now() - tocada >= 120000 ? 60000 : CADA;
@@ -289,9 +291,46 @@
     if (ms === CADA || Date.now() - pedida >= ms - 1000) actualizar();
   }
 
+  // La tabla pasillo_avisos solo dice que algo cambió. El primer aviso se atiende enseguida;
+  // una seguidilla se junta en una lectura cada 10 segundos, nunca más que sin avisos.
+  let cliente;
+  let enVivo = false;
+  let espera10;
+  function aviso() {
+    if (espera10) return;
+    espera10 = setTimeout(() => {
+      espera10 = undefined;
+      if (peticion) aviso();
+      else actualizar();
+    }, Math.max(300, pedida + CADA - Date.now()));
+  }
+
+  function escuchar() {
+    const { url, anon } = window.MarcialBackend || {};
+    if (!url || !window.supabase?.createClient) return;
+    try {
+      // Sin sesión: no lee ni toca la del resto de la app.
+      cliente = window.supabase.createClient(url, anon, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'marcial.pasillo.avisos' }
+      });
+      cliente.channel('pasillo-avisos')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'pasillo_avisos' }, aviso)
+        .on('system', {}, m => {
+          if (m.extension !== 'postgres_changes') return;
+          const antes = enVivo;
+          enVivo = m.status === 'ok';
+          // Lo que cambió antes de quedar conectado no llegó por aviso: se lee una vez.
+          if (enVivo && !antes) aviso();
+        })
+        .subscribe(estado => { if (estado !== 'SUBSCRIBED') enVivo = false; });
+    } catch {
+      enVivo = false;
+    }
+  }
+
   function tocar() {
     tocada = Date.now();
-    if (tocada - pedida >= CADA) actualizar();
+    if (!enVivo && tocada - pedida >= CADA) actualizar();
   }
 
   function detener() {
@@ -325,6 +364,9 @@
   }
 
   function limpiarVista() {
+    // Cortar los avisos nunca puede impedir salir del puesto.
+    try { cliente?.removeAllChannels(); } catch { /* ya estaba cortado */ }
+    enVivo = false;
     StockPantalla.cerrar();
     detener();
     clave = null;
@@ -372,4 +414,5 @@
   }, 12000);
 
   irA(vista);
+  escuchar();
 })();
