@@ -9,3 +9,7 @@ verify_jwt = true
 # Lee fotos de facturas de proveedor para Stock (solo stock_acceso). Usa ANTHROPIC_API_KEY.
 [functions.stock-factura]
 verify_jwt = true
+
+# Lista de fotos para la copia en Google Drive: revisa su propia clave (cabecera x-copia-clave) y solo lee.
+[functions.copia-fotos]
+verify_jwt = false
