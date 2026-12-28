@@ -11,7 +11,7 @@
 const CACHE = 'dm-marcial-pedidos-261226-v23';
 
 const SHELL = [
-  './reparto-cola.js?v=cola2212', './viajes.js?v=celu2412', './viajes.css?v=varios2312',
+  './reparto-cola.js?v=cola2212', './viajes.js?v=turno2612', './viajes.css?v=varios2312',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=calma2612',
   './comprobantes.css?v=3143163',
@@ -72,10 +72,10 @@ const SHELL = [
   './bitacora.css?v=190',
   './stock-pantalla.js?v=203',
   './stock-pantalla.css?v=185',
-  './preparacion.js?v=207',
+  './preparacion.js?v=avisos2612',
   './preparacion.css',
-  './reparto-vivo.js?v=celu2412',
-  './reparto-mapa.js?v=canal2212',
+  './reparto-vivo.js?v=avisos2612',
+  './reparto-mapa.js?v=memoria2612',
   './ubicacion-cliente.js?v=edicion2212',
   './ubicacion-cliente.css?v=242',
   './direcciones-pedido.js?v=edicion2212',
@@ -104,7 +104,7 @@ const SHELL = [
   './administracion-vista.css?v=tar271',
   './reparto-fotos.js?v=165',
   './reparto-fotos.css?v=165',
-  './armado-pedido.js?v=acceso2112',
+  './armado-pedido.js?v=memoria2612',
   './peso-fuentes.js?v=117',
   './balanza.js?v=117',
   './armado-pedido.css?v=165',
