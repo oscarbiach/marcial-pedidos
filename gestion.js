@@ -43,7 +43,9 @@
   try{const data=await rpc('notas_leer');if(epoch!==S.epoch)return;S.notes=Array.isArray(data)?data:[];S.nError='';S.notasT=performance.now();}
   catch(e){if(epoch===S.epoch)S.nError=error(e);}finally{if(epoch===S.epoch){S.nLoading=false;badge();renderNotes();if(S.nAgain){S.nAgain=false;loadNotes();}}}
  }
- function badge(){const b=$('notas-bell');if(!b)return;const n=S.notes.filter(n=>n.estado==='pendiente'&&(!n.fecha||n.fecha<=hoyArg())).length;b.querySelector('b').textContent=n||'';b.title=S.nError?'Notas: no se pudo actualizar':n+' notas pendientes para hoy';b.setAttribute('aria-label',b.title);}
+ // Lo que falta en Feteo, solo para administradores (feteo-avisos.js).
+ const faltaFeteo=()=>window.FeteoAvisos?.texto()||null;
+ function badge(){const b=$('notas-bell');if(!b)return;const n=S.notes.filter(n=>n.estado==='pendiente'&&(!n.fecha||n.fecha<=hoyArg())).length,f=faltaFeteo();b.querySelector('b').textContent=n+(f?1:0)||'';b.title=(S.nError?'Notas: no se pudo actualizar':n+' notas pendientes para hoy')+(f?'. Feteo: '+f.titulo.toLowerCase():'');b.setAttribute('aria-label',b.title);}
  function renderCat(){
   const root=$('gestion-productos');if(!root||!(window.PuestosMarcial?.seccion('productos')??admin()))return;
   if(!root.querySelector('.g-tools'))root.innerHTML=`<div class="g-head"><h2>Catálogo de productos</h2><button data-g="nuevo-producto" class="g-primary">+ Nuevo producto</button></div><div class="g-tools"><input id="g-buscar" type="search" placeholder="Buscar producto…" aria-label="Buscar producto"><button data-g="detectar">Detectar pendientes</button></div><div class="g-tabs"></div><div class="g-error" role="alert"></div><div class="av-listado"><div class="av-columnas"><span>Producto</span><span>Medida</span><span>Acciones</span></div><div class="g-list"></div></div>`;
@@ -60,8 +62,8 @@
  function positionBell(){const panel=$('notas-popover'),bell=$('notas-bell');if(!panel||!bell)return;const r=bell.getBoundingClientRect();panel.style.top=Math.max(8,r.bottom+8)+'px';panel.style.right=Math.min(Math.max(8,innerWidth-r.right),Math.max(8,innerWidth-panel.offsetWidth-8))+'px';panel.style.maxHeight=Math.max(120,innerHeight-r.bottom-24)+'px';}
  function renderBell(){
   const panel=$('notas-popover');if(!panel)return;if(!notaPermite('avisos')){closeBell();return;}
-  const list=S.notes.filter(n=>n.estado==='pendiente').sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''));
-  panel.innerHTML=`<div class="g-bell-head"><h2 id="g-bell-title">Notificaciones</h2><button data-g="cerrar-bell" aria-label="Cerrar notificaciones">✕</button></div><div class="g-bell-list">${S.nError?`<p role="alert" class="g-error">${esc(S.nError)}</p><button data-g="actualizar-notas">Reintentar</button>`:''}${noteCards(list)||`<p class="g-empty">${S.nLoading?'Cargando…':S.nError?'':'No tenés notas pendientes.'}</p>`}</div><div class="g-bell-footer"><button data-g="nueva-nota">+ Nueva nota</button>${window.AvisosFrente?.permitido()?'<button data-g="avisos-frente">Avisos de FRENTE</button>':''}</div>`;
+  const list=S.notes.filter(n=>n.estado==='pendiente').sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||'')),f=faltaFeteo();
+  panel.innerHTML=`<div class="g-bell-head"><h2 id="g-bell-title">Notificaciones</h2><button data-g="cerrar-bell" aria-label="Cerrar notificaciones">✕</button></div><div class="g-bell-list">${S.nError?`<p role="alert" class="g-error">${esc(S.nError)}</p><button data-g="actualizar-notas">Reintentar</button>`:''}${f?`<button class="g-aviso" data-g="ver-feteo"><i><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-scissors"/></svg></i><span><small>Feteo</small><b>${esc(f.titulo)}</b><span>${esc(f.texto)}</span></span></button>`:''}${noteCards(list)||`<p class="g-empty">${S.nLoading?'Cargando…':S.nError?'':'No tenés notas pendientes.'}</p>`}</div><div class="g-bell-footer"><button data-g="nueva-nota">+ Nueva nota</button>${window.AvisosFrente?.permitido()?'<button data-g="avisos-frente">Avisos de FRENTE</button>':''}</div>`;
   panel.querySelectorAll('[data-g="estado-nota"],[data-g="editar-nota"],[data-g="nueva-nota"]').forEach(b=>b.disabled=S.busy);positionBell();
  }
  function toggleBell(){
@@ -128,6 +130,7 @@
   const b=e.target.closest('[data-g]');if(!b||b.disabled)return;const a=b.dataset.g;if(!accionCat(a))return;
   if(a==='bell'){toggleBell();return;}
   if(a==='cerrar-bell'){closeBell(true);return;}
+  if(a==='ver-feteo'){closeBell();goTab('feteo');return;}
   if(a==='avisos-frente'){closeBell();window.AvisosFrente?.abrir();return;}
   if(a==='nuevo-producto'&&accionCat(a))productForm();
   if(a==='editar-producto'&&accionCat(a)){const p=S.cat?.productos.find(p=>p.id===b.dataset.id);if(p)productForm(p);}
@@ -158,7 +161,7 @@
  });
  setInterval(()=>{if(!document.hidden&&state.pin){if(viejo(S.aliasT))aliases();if(oficina()&&(!S.vivo||S.nError||viejo(S.notasT)))loadNotes();if(window.AdminUI?.abierto('productos'))loadCat();}},45000);
  window.addEventListener('online',()=>{if(oficina())loadNotes();});
- window.GestionUI={iniciar,actualizarPermisos(){
+ window.GestionUI={iniciar,actualizarCampana(){badge();renderBell();},avisosPermitidos:()=>notaPermite('avisos'),actualizarPermisos(){
    document.body.classList.toggle('gestion-admin',admin());
    if(S.accesoNotas!==oficina())iniciar();
    if(!notaPermite('avisos'))closeBell();

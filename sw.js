@@ -8,10 +8,11 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-marcial-pedidos-281226-v29';
+const CACHE = 'dm-marcial-pedidos-281226-v30';
 
 const SHELL = [
   './reparto-cola.js?v=cola2212', './viajes.js?v=coma2712', './viajes.css?v=varios2312',
+  './operacion.js?v=feteo2812', './operacion.css?v=feteo2812', './feteo.js?v=feteo2812', './feteo.css?v=feteo2812', './feteo-avisos.js?v=feteo2812',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=calma2612',
   './comprobantes.css?v=3143163',
@@ -88,11 +89,11 @@ const SHELL = [
   './turnos.css?v=157',
   './reparto-vivo.css?v=frente2412',
   './reparto-red.js?v=117',
-  './gestion.js?v=frente2412',
+  './gestion.js?v=feteo2812',
   './gestion.css?v=250',
   './bonificaciones-cliente.js?v=tar271',
-  './puestos.js?v=frente2412',
-  './inicio-equipo.css?v=1','./inicio-equipo.js?v=1',
+  './puestos.js?v=feteo2812',
+  './inicio-equipo.css?v=1','./inicio-equipo.js?v=feteo2812',
   './asistente.js?v=18145',
   './admin.js?v=tar272',
   './precios-editor.js?v=265',
@@ -117,7 +118,7 @@ const SHELL = [
   './calendario.css?v=211226r',
   './calendario.js?v=limpieza2112',
   './pantallas-compactas.css?v=211',
-  './navegacion.js?v=modulos1',
+  './navegacion.js?v=feteo2812',
   './marca/iconos.svg?v=170',
   './pedidos-fijos.js?v=170'
 ];
