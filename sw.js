@@ -11,7 +11,7 @@
 const CACHE = 'dm-marcial-pedidos-261226-v22';
 
 const SHELL = [
-  './reparto-cola.js?v=cola2212', './viajes.js?v=celu2412', './viajes.css?v=varios2312',
+  './reparto-cola.js?v=cola2212', './viajes.js?v=turno2612', './viajes.css?v=varios2312',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=tipos2412',
   './comprobantes.css?v=3143163',
@@ -75,7 +75,7 @@ const SHELL = [
   './preparacion.js?v=avisos2612',
   './preparacion.css',
   './reparto-vivo.js?v=avisos2612',
-  './reparto-mapa.js?v=canal2212',
+  './reparto-mapa.js?v=memoria2612',
   './ubicacion-cliente.js?v=edicion2212',
   './ubicacion-cliente.css?v=242',
   './direcciones-pedido.js?v=edicion2212',
