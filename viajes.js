@@ -261,7 +261,7 @@ const unidad=(u,n)=>{
  const base=Object.keys(formas).find(k=>k===u||formas[k]===u);
  return base?(Number(n)===1?base:formas[base]):u
 };
-const medida=(n,u)=>n+' '+unidad(u,n);
+const medida=(n,u)=>String(n).replace('.',',')+' '+unidad(u,n);
 const desc=t=>'<b>'+esc(medida(t.cantidad,t.medida))+'</b> · '+esc(t.producto)+' '+esc(t.detalle||'')+(t.sustituto_de?small('En lugar de '+t.sustituto_de):'')+(t.peso&&t.medida!=='kg'?small(t.peso+' kg'):'');
 const num=id=>{const s=ref(id).value.trim().replace(',','.');if(!/^\d+(\.\d{1,3})?$/.test(s))throw Error('Ingresá una cantidad válida.');return Number(s)};
 const especiales=['liberarRuta','sacarPedido','fechaLibre','sumarDemo'];
@@ -605,10 +605,13 @@ async function abrirListado(){
  catch(err){if(!mostrarCopia()&&!deCopia)throw err;demorarLectura();setTimeout(invalidar,0)}
  finally{clearTimeout(aviso)}
 }
+// Cambia cada vez que se mueve un pedido acá. Una lectura que salió antes ya no sirve.
+let movimientos=0;
 async function listado(auto=false,background=false){
- const antes=lista,dia=fechaElegida?fecha:undefined;
+ const antes=lista,movidos=movimientos,dia=fechaElegida?fecha:undefined;
  const data=await rpc({a:'lista',fecha:dia});
  if(deCopia){deCopia=false;dibujarCopia()}
+ if(background&&movidos!==movimientos){pendiente=true;return}
  if(background&&(busy||arrastre||abierto()||modo!=='lista'||lista!==antes||JSON.stringify(data)===JSON.stringify(lista)))return;
  listaAnterior=antes;lista=data;fecha=dia||lista.hoy;setTimeout(guardarCopia,0);
  cargaLocal=null;modo='lista';vista='';if(editando)salirEditor();h=null;ficha='';última='';consultaPaso='';docPaso=cambioPaso=null;
@@ -1283,13 +1286,14 @@ async function cambiarTurno(k,t,rect) {
  cerrarPanel();
  const anterior=p.turno||'', e=epoch,fechaPrevia=p.fecha||null,nuevoDia=fechaPrevia!==fecha;
  if(nuevoDia)p.fecha=fecha;
- rtReubicar(p,t,rect);
+ movimientos++;rtReubicar(p,t,rect);
  const tarjeta=rtCard(k);
  tarjeta?.setAttribute('aria-busy','true');
  try{
   if(p.prueba&&nuevoDia)await rpc({a:'fechaLibre',k,fecha,fechaPrevia});
   const res=await rpc({a:nuevoDia&&!p.prueba?'moverDiaTurno':'turnoLibre',k,fecha:p.fecha||lista.hoy,fechaPrevia,turno:t,anterior,prueba:!!p.prueba});
   if(!res?.ok)throw Error('No se guardó el turno');
+  movimientos++;
   if(!prueba){
    const fila=state.pedidos?.find(y=>y.id===k);
    if(fila){fila.turno=t;if(nuevoDia)fila.fechaEntrega=p.fecha}
@@ -1310,6 +1314,7 @@ async function moverFecha(k,dia){
  cerrarPanel();if((p.fecha||null)===dia)return;
  const r=await rpc({a:'fechaLibre',k,fecha:dia,fechaPrevia:p.fecha||null});
  if(!r?.ok)throw Error('No se pudo mover el pedido');
+ movimientos++;
  p.fecha=dia;ids=ids.filter(id=>id!==k);
  const fila=state.pedidos?.find(t=>t.id===k);if(fila)fila.fechaEntrega=dia;
  carriles();darOrden();dibujarPlano();invalidar();window.RepartoVivo?.refrescar?.()

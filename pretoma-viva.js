@@ -804,6 +804,12 @@ window.PretomaViva={
 }
 document.addEventListener('visibilitychange',refresh)
 window.addEventListener('online',refresh)
-setInterval(refresh,10000)
+// Con la pantalla en uso se consulta cada 10 segundos. Si nadie la toca por 2 minutos, cada 30.
+let actividad=Date.now(),pedida=Date.now()
+const quieta=()=>Date.now()-actividad>=120000
+function tic(){if(quieta()&&Date.now()-pedida<29000)return;pedida=Date.now();refresh()}
+function tocada(){const volvio=quieta();actividad=Date.now();if(volvio)tic()}
+for(const evento of ['pointerdown','pointermove','keydown','wheel','touchstart'])window.addEventListener(evento,tocada,{capture:true,passive:true})
+setInterval(tic,10000)
 refresh()
 })()

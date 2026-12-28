@@ -19,23 +19,44 @@
  function abrir(ids,modo){
   if(S.busy)return;
   if(window.ArmadoPedido&&!ArmadoPedido.cerrar())return;
-  S.epoch++;S.open=true;S.ids=[...new Set(ids)];S.rows=[];S.modo=modo;S.error='';S.actionError='';S.expanded=new Set(S.ids);S.focus=document.activeElement;
+  S.epoch++;S.open=true;S.ids=[...new Set(ids)];S.rows=[];S.leido=0;S.modo=modo;S.error='';S.actionError='';S.expanded=new Set(S.ids);S.focus=document.activeElement;
   let r=$('rc-raiz');
   if(!r){r=document.createElement('section');r.id='rc-raiz';r.className='rc';r.setAttribute('role','dialog');r.setAttribute('aria-modal','true');r.setAttribute('aria-labelledby','rc-title');r.addEventListener('click',clic);r.addEventListener('pointerdown',e=>{S.interacting=true;S.backdropDown=e.target===r;});document.body.appendChild(r);}
   S.interacting=false;S.repaint=false;
   r.hidden=false;window.TecladoReparto?.montar(r);$('appShell').inert=true;document.body.classList.add('rc-abierto');pintar();r.querySelector('[data-rc="cerrar"]')?.focus();cargar();
-  clearInterval(S.timer);S.timer=setInterval(cargar,15000);
+  clearInterval(S.timer);S.timer=setInterval(respaldo,15000);
  }
  function cerrar(force=false){
   if(S.busy&&!force){toast('Esperá a que termine de guardarse.');return false;}
   if(force)S.busy=false;
-  S.open=false;S.epoch++;clearInterval(S.timer);clearTimeout(S.debounce);
+  S.open=false;S.epoch++;clearInterval(S.timer);clearTimeout(S.debounce);S.debounce=null;
   if($('rc-raiz'))$('rc-raiz').hidden=true;
   $('appShell').inert=false;document.body.classList.remove('rc-abierto');
   if(!force&&S.focus?.isConnected)S.focus.focus({preventScroll:true});
   return true;
  }
- function refrescar(){if(!S.open)return;clearTimeout(S.debounce);S.debounce=setTimeout(cargar,120);}
+ // Con avisos en vivo alcanza una lectura de respaldo por minuto. Sin avisos, o tras un error, cada 15 segundos.
+ function respaldo(){
+  if(!S.error&&S.leido&&window.RepartoVivo?.enVivo?.()===true&&Date.now()-S.leido<59000)return;
+  cargar();
+ }
+ // Un aviso que seguro es de otro pedido no cambia este resumen. Ante la duda, se relee.
+ function ajeno(tabla,cambio){
+  if(!cambio||!S.leido||S.loading||S.busy||S.debounce||S.rows.length!==S.ids.length)return false;
+  const fila=k=>cambio.new?.[k]??cambio.old?.[k],items=S.rows.flatMap(r=>r.pedido.pedido_items||[]);
+  const otroPedido=id=>id!=null&&!S.ids.some(x=>String(x)===String(id));
+  const otroItem=id=>id!=null&&!items.some(x=>String(x.id)===String(id));
+  if(tabla==='pedidos')return otroPedido(fila('id'));
+  if(tabla==='prep_cola'||tabla==='prep_pedidos')return otroPedido(fila('pedido_id'));
+  if(tabla==='prep_items')return otroItem(fila('item_id'));
+  if(tabla==='pedido_items')return otroItem(fila('id'))&&(cambio.eventType==='DELETE'||otroPedido(fila('pedido_id')));
+  if(tabla==='prep_productos')return fila('nombre')!=null&&!items.some(x=>x.producto===fila('nombre'));
+  return false;
+ }
+ function refrescar(tabla,cambio){
+  if(!S.open||ajeno(tabla,cambio))return;
+  clearTimeout(S.debounce);S.debounce=setTimeout(()=>{S.debounce=null;cargar();},120);
+ }
  async function cargar(){
   if(!S.open||document.hidden)return;
   if(S.loading||S.busy){S.again=true;return;}
@@ -51,7 +72,7 @@
    if(archivo.error)throw archivo.error;
    for(const r of rows)r.retirados=(archivo.data||[]).filter(x=>x.pedido_id===r.pedido.id);
    if(epoch!==S.epoch||revision!==S.revision){S.again=true;return;}
-   S.rows=rows;S.error='';if(S.modo==='camioneta')consultarRuta(rows);
+   S.rows=rows;S.error='';S.leido=Date.now();if(S.modo==='camioneta')consultarRuta(rows);
    const paths=[...new Set(rows.flatMap(r=>[...(r.items||[]).flatMap(x=>[...fotosDe(x),...fotosDe(x,true)]),...r.retirados.flatMap(RepartoFotos.rutasRetiradas)]).filter(Boolean))];
    const missing=paths.filter(p=>!S.fotos.has(p)||S.fotos.get(p).hasta<Date.now());
    if(missing.length){
@@ -213,7 +234,7 @@
  });
  const soltar=()=>setTimeout(()=>{S.interacting=false;if(S.repaint)pintar();},0);
  document.addEventListener('pointerup',soltar);document.addEventListener('pointercancel',soltar);
- window.addEventListener('online',refrescar);document.addEventListener('visibilitychange',()=>{soltar();if(!document.hidden)refrescar();});
+ window.addEventListener('online',()=>refrescar());document.addEventListener('visibilitychange',()=>{soltar();if(!document.hidden)refrescar();});
  window.addEventListener('blur',soltar);window.addEventListener('pageshow',()=>{soltar();refrescar();});
  window.RepartoControl={remito:id=>abrir([id],'remito'),camioneta:ids=>abrir(ids,'camioneta'),refrescar,cerrar};
 })();
