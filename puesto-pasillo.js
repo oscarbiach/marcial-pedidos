@@ -25,6 +25,12 @@
   let compromisos = [];
   let ultimoStock = 0;
   let falloStock = false;
+  let pedida = 0;
+  let fallosSeguidos = 0;
+  let tocada = Date.now();
+  const hora = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' });
+  const CADA = 10000;
+  const NOCHE = { desde: 22, hasta: 5 };
 
   if (buscado.hash) {
     buscado.hash = '';
@@ -220,6 +226,7 @@
 
   async function actualizar() {
     if (peticion || !clave || document.hidden) return;
+    pedida = Date.now();
     const actual = new AbortController();
     const pendiente = vista;
     peticion = actual;
@@ -237,6 +244,7 @@
         return;
       }
       if (!respuesta.ok || !Array.isArray(cuerpo?.filas)) throw Error('Consulta incompleta');
+      fallosSeguidos = 0;
       datos = pendiente === 'retiros' ? cuerpo.filas.filter(pedido => pedido.listo === true) : cuerpo.filas;
       if (pendiente === 'retiros') retiroSinDatos = '';
       if (pendiente === 'stock') {
@@ -252,6 +260,7 @@
       }
     } catch {
       if (peticion !== actual) return;
+      fallosSeguidos++;
       if (pendiente === 'stock') falloStock = true;
       else {
         datos = [];
@@ -264,6 +273,25 @@
       clearTimeout(limite);
       if (peticion === actual) peticion = undefined;
     }
+  }
+
+  // De día, siempre cada 10 segundos. De noche y sin nadie en la pantalla, una vez por minuto.
+  // Si la base falla varias veces seguidas, cada 30 segundos para no sumarle carga.
+  function espera() {
+    if (fallosSeguidos > 2) return 30000;
+    const h = Number(hora.format(new Date()));
+    const noche = h >= NOCHE.desde || h < NOCHE.hasta;
+    return noche && Date.now() - tocada >= 120000 ? 60000 : CADA;
+  }
+
+  function tic() {
+    const ms = espera();
+    if (ms === CADA || Date.now() - pedida >= ms - 1000) actualizar();
+  }
+
+  function tocar() {
+    tocada = Date.now();
+    if (tocada - pedida >= CADA) actualizar();
   }
 
   function detener() {
@@ -335,7 +363,8 @@
   window.addEventListener('resize', reacomodarRetiros);
   document.fonts?.ready.then(reacomodarRetiros);
   window.addEventListener('online', actualizar);
-  setInterval(actualizar, 10000);
+  for (const evento of ['pointerdown', 'pointermove', 'keydown']) window.addEventListener(evento, tocar, { capture: true, passive: true });
+  setInterval(tic, CADA);
   setInterval(() => {
     if (vista !== 'retiros' || !clave || document.hidden || paginasRetiros.length < 2) return;
     pagina = (pagina + 1) % paginasRetiros.length;
