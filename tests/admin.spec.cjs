@@ -2412,6 +2412,8 @@ test('Viajes · al controlar y cargar se ve lo que realmente se envía cuando hu
   }
   await expect(p.locator('#vj-main')).toContainText('Pedidos cargados');
   // Cada paso se confirma una sola vez y la carga incluye el sustituto.
+  // La pantalla se adelanta: el envío final sale un instante después de mostrar la carga completa.
+  await expect.poll(()=>envios.filter(x=>x.a==='cargaPedido').length).toBe(1);await p.waitForTimeout(1000);
   expect(envios.filter(x=>x.a==='controlPedido')).toHaveLength(1);expect(envios.filter(x=>x.a==='cargaPedido')).toHaveLength(1);
   expect(new Set(envios.map(x=>x.op)).size).toBe(envios.length);
   console.log('Viajes con faltante:',JSON.stringify(envios.map(x=>[x.a,x.marcas?Object.keys(x.marcas):''])));
