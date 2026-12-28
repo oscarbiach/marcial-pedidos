@@ -286,7 +286,7 @@
  document.addEventListener('visibilitychange',refrescarVisible);
  window.Bitacora={iniciar,permitido,abrir(){
   iniciar();limpiarDiario();E.registro=false;E.actual=true;E.semana=null;E.data=null;cargar(true);
-  clearInterval(E.timer);E.timer=setInterval(refrescarVisible,30000);
+  clearInterval(E.timer);E.timer=setInterval(refrescarVisible,60000);
   clearInterval(E.reloj);E.reloj=setInterval(()=>{
    if(activeTab==='bitacora'&&!document.hidden&&E.data&&$('bt-reloj'))asistencia.actualizarReloj(E.data,ahoraServidor());
   },1000);

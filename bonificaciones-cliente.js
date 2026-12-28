@@ -539,7 +539,7 @@
    if(info.getClientRects().length)info.parentElement.parentElement.actualizarLista?.();
   });
  }
- setInterval(()=>{if(!document.hidden)document.getElementById('adm-bonificaciones')?.revisarAcuerdos?.();},25000);
+ setInterval(()=>{if(!document.hidden)document.getElementById('adm-bonificaciones')?.revisarAcuerdos?.();},60000);
  setInterval(revisarLista,60000);
  document.addEventListener('visibilitychange',revisarLista);
  window.BonificacionesCliente={montar:(el,id)=>montar(el,id),abrir,cerrar(){sesion++;borradores.clear();const panel=document.getElementById('adm-bonificaciones');if(panel){panel.seleccionar=null;panel.actualizarBonif=null;panel.revisarAcuerdos=null;panel.replaceChildren();}}};

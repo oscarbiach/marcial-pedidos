@@ -124,3 +124,13 @@ test('Pretomas consulta cada 10 segundos en uso y cada 30 si nadie toca la panta
  n=s.n.pt_bandeja;await pasar(60000);expect(s.n.pt_bandeja-n).toBeGreaterThanOrEqual(5);
  console.log('Pretomas: 1 min en uso',uso,'5 min sin tocar',quieta);expect(errores).toEqual([]);await page.close();
 });
+test('Bitácora y Pagos consultan una vez por minuto, y en el momento al volver a la ventana',async({browser})=>{
+ for(const [tab,lecturas] of [['bitacora',['bitacora_leer']],['pagos',['proveedores_pagos_leer','cp_pagos_detectados']]]){
+  const {page,s,errores,pasar}=await pantalla(browser,tab,{'menu.bitacora':true,'menu.pagos':true});await pasar(3000);
+  const total=()=>lecturas.reduce((v,k)=>v+(s.n[k]||0),0),n=total();expect(n).toBeGreaterThanOrEqual(lecturas.length);
+  await pasar(300000);const calma=total()-n;expect(calma).toBeGreaterThanOrEqual(4*lecturas.length);expect(calma).toBeLessThanOrEqual(5*lecturas.length);
+  const antes=total();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await expect.poll(total).toBe(antes+lecturas.length);
+  await page.evaluate(()=>goTab('pedidos'));await pasar(2000);const fuera=total();await pasar(120000);expect(total()).toBe(fuera);
+  console.log(tab+': 5 min',calma);expect(errores).toEqual([]);await page.close();
+ }
+});
