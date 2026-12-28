@@ -22,12 +22,9 @@
   const S = {
     abierto:false, fecha:'', turno:'todos', paraHoy:true, soloPendientes:false,
     pedidosMapa:new Map(), clientes:new Map(), pendientes:new Map(), entregados:new Map(),
-    cargando:false, aviso:null, ubicando:null, buscar:'', generacion:0, opener:null
+    aviso:null, ubicando:null, buscar:'', opener:null
   };
-  let mapa, capa, marcadores = new Map(), leaflet, canalEntregas, relojEntregas;
-  function actualizarDatos(){
-    if (S.abierto && !S.cargando) cargar();
-  }
+  let mapa, capa, marcadores = new Map(), leaflet;
 
   // state, sb, hoyArg y toast son globales del script principal de index.html.
   const editor=()=>EDITORES.includes(state.who);
@@ -119,23 +116,19 @@
     if (!S.abierto) return;
     iniciarMapa();
     vistaInicial();
+    conectar();
+    clearInterval(reloj);reloj=setInterval(repasar,5000);
     await cargar();
     cargarVivo();
-    if(!S.abierto)return;
-    if(canalEntregas)sb.removeChannel(canalEntregas);
-    canalEntregas=sb.channel('mapa-vivo-'+Date.now()).on('postgres_changes',{event:'*',schema:'public',table:'reparto_pulso'},programarVivo);
-    canalEntregas.on('postgres_changes',{event:'*',schema:'public',table:'pedidos'},actualizarDatos);
-    canalEntregas.subscribe();
-    clearInterval(relojEntregas);relojEntregas=setInterval(()=>{if(!document.hidden){cargarVivo();actualizarDatos()}},15000);
   }
   let revision=0,timerVivo,rutas=[],elegida='',trazo,pines,ultimaVista='';
   function programarVivo(){clearTimeout(timerVivo);timerVivo=setTimeout(cargarVivo,120)}
   async function cargarVivo(){
     if(!S.abierto||!mapa||!puedeVerRutas())return;
-    const n=++revision;
+    const n=++revision;ultimoVivo=Date.now();
     const {data,error}=await sb.rpc('reparto_gestion_paradas',{x:{a:'mapaVivo'}});
     if(n!==revision||!S.abierto||!puedeVerRutas())return;
-    if(error){ultimaVista='';rutas=[];mostrarVivo();$('rm-raiz').querySelector('.rm-resumen').textContent='No se pudo actualizar la ruta';ultimaVista='';return}
+    if(error){ultimoVivo=Date.now()-REPASO_VIVO+SIN_AVISOS;ultimaVista='';rutas=[];mostrarVivo();$('rm-raiz').querySelector('.rm-resumen').textContent='No se pudo actualizar la ruta';ultimaVista='';return}
     rutas=data||[];mostrarVivo()
   }
   function mostrarVivo(){
@@ -165,10 +158,10 @@
   }
   function cerrar() {
     if (!S.abierto) return;
-    S.abierto = false; S.ubicando = null; S.generacion++;
+    S.abierto = false; S.ubicando = null;
     revision++;clearTimeout(timerVivo);pines?.clearLayers();trazo?.([],[]);ultimaVista=elegida='';rutas=[];
     $('rm-raiz').dataset.ruta='';$('rm-raiz').querySelector('.rm-lista').replaceChildren();$('rm-raiz').querySelector('.rm-resumen').replaceChildren();
-    if(canalEntregas)sb.removeChannel(canalEntregas);canalEntregas=null;clearInterval(relojEntregas);
+    desconectar();
     const r = $('rm-raiz'); if (r) r.hidden = true;
     if (S.opener?.isConnected) S.opener.focus({preventScroll:true});
   }
@@ -218,48 +211,178 @@
   }
 
   // ── Datos ───────────────────────────────────────────────────────────
-  async function pedidosConsulta(fecha){
-    let q=sb.from('pedidos').select('id,cliente_id,cliente,estado,direccion_id,turno,fecha_entrega').is('eliminado_en',null).not('retiro','is',true);
-    if(!S.paraHoy)return q.eq('estado','Pendiente').range(0,4999);
-    const [conFecha,sinFecha]=await Promise.all([
-      q.eq('fecha_entrega',fecha).in('estado',['Pendiente','Despachado']).range(0,4999),
-      sb.from('pedidos').select('id,cliente_id,cliente,estado,direccion_id,turno,fecha_entrega,fecha_despacho').is('eliminado_en',null).not('retiro','is',true).is('fecha_entrega',null).eq('estado','Despachado').eq('fecha_despacho',fecha).range(0,4999)
-    ]);
-    return {error:conFecha.error||sinFecha.error,data:[...(conFecha.data||[]),...(sinFecha.data||[]).filter(p=>!p.fecha_entrega&&p.fecha_despacho===fecha)]};
+  // Todo lo leído queda en memoria. Los avisos en vivo modifican solo la fila que
+  // cambió; las lecturas completas quedan para abrir, «Actualizar» y los repasos.
+  const REPASO_VIVO=60000, REPASO_PEDIDOS=120000, REPASO_CLIENTES=600000, SIN_AVISOS=30000;
+  const CAMPOS_PEDIDO=['id','cliente_id','cliente','estado','direccion_id','turno','fecha_entrega','fecha_despacho','retiro','eliminado_en'];
+  const CAMPOS_CLIENTE=['id','nombre','direccion','latitud','longitud','ubicacion_pendiente','eliminado_en'];
+  const CAMPOS_DESTINO=['id','cliente_id','alias','direccion','latitud','longitud'];
+  const D={clientes:new Map(),destinos:new Map(),pedidos:new Map()};
+  let canal,canalClientes,conectadoEn=0,avisos=false,avisosClientes=false,reloj,timerPedidos,timerClientes,timerPintar;
+  let ultimoVivo=0,ultimosPedidos=0,ultimosClientes=0,fallaPedidos=false,fallaClientes=false;
+  let genPedidos=0,genClientes=0,enCursoPedidos=null,enCursoClientes=null,buscados=new Set();
+
+  const numero=v=>v==null?null:Number(v);
+  const punto=f=>({...f,latitud:numero(f.latitud),longitud:numero(f.longitud)});
+  const elegir=(f,campos)=>Object.fromEntries(campos.map(k=>[k,f[k]]));
+  // Un aviso sin todos los campos (o sin permiso) no alcanza para actualizar la fila.
+  const filaDe=(m,campos)=>!m?.errors?.length&&m?.new&&campos.every(k=>k in m.new)?elegir(m.new,campos):null;
+
+  function conectar(){
+    desconectarCanales();conectadoEn=Date.now();
+    const propio=canal=sb.channel('mapa-vivo-'+Date.now());
+    propio.on('postgres_changes',{event:'*',schema:'public',table:'reparto_pulso'},programarVivo);
+    propio.on('postgres_changes',{event:'*',schema:'public',table:'pedidos'},avisoPedido);
+    // SUBSCRIBED confirma el canal; este mensaje confirma los avisos de la base.
+    propio.on('system',{},m=>{
+      if(propio!==canal||m.extension!=='postgres_changes')return;
+      const antes=avisos;avisos=m.status==='ok';
+      // Lo que cambió antes de quedar conectado no llegó por aviso: se lee una vez.
+      if(avisos&&!antes&&ultimosPedidos){leerPedidos();cargarVivo()}
+    });
+    propio.subscribe(estado=>{if(propio===canal&&estado!=='SUBSCRIBED')avisos=false});
+    conectarClientes();
   }
-  async function cargar() {
-    const gen = ++S.generacion, fecha = S.fecha, turno = S.turno;
-    S.cargando = true; S.aviso = null; pintarPanel();
-    try {
-      const [cli, ped, destinos] = await Promise.all([
-        !verTodos()?sb.rpc('marcial_mapa_cartera'):sb.from('clientes').select('id,nombre,direccion,latitud,longitud,ubicacion_pendiente').is('eliminado_en', null).order('nombre').range(0, 4999),
-        pedidosConsulta(fecha),
-        sb.from('cliente_direcciones').select('id,cliente_id,alias,direccion,latitud,longitud').range(0,4999),
+  // Va aparte: si la base todavía no publica estas tablas, el error no corta los avisos de pedidos.
+  function conectarClientes(){
+    const propio=canalClientes=sb.channel('mapa-clientes-'+Date.now());
+    propio.on('postgres_changes',{event:'*',schema:'public',table:'clientes'},avisoCliente);
+    propio.on('postgres_changes',{event:'*',schema:'public',table:'cliente_direcciones'},avisoDestino);
+    propio.on('system',{},m=>{
+      if(propio!==canalClientes||m.extension!=='postgres_changes')return;
+      const antes=avisosClientes;avisosClientes=m.status==='ok';
+      if(avisosClientes&&!antes&&ultimosClientes)leerClientes();
+      if(!avisosClientes){canalClientes=null;sb.removeChannel(propio)}
+    });
+    propio.subscribe(estado=>{if(propio===canalClientes&&estado!=='SUBSCRIBED')avisosClientes=false});
+  }
+  function desconectarCanales(){
+    const viejos=[canal,canalClientes];canal=canalClientes=null;avisos=avisosClientes=false;
+    for(const c of viejos)if(c)sb.removeChannel(c);
+  }
+  function desconectar(){
+    desconectarCanales();clearInterval(reloj);
+    clearTimeout(timerPedidos);clearTimeout(timerClientes);clearTimeout(timerPintar);
+    genPedidos++;genClientes++;enCursoPedidos=enCursoClientes=null;
+    ultimoVivo=ultimosPedidos=ultimosClientes=0;buscados.clear();
+  }
+  // Red de seguridad: con avisos, un repaso espaciado; sin avisos, cada 30 segundos.
+  function repasar(){
+    if(!S.abierto||document.hidden||!navigator.onLine||!ultimosPedidos)return;
+    const ahora=Date.now(),vencio=(desde,cada)=>ahora-desde>=cada;
+    if(!avisos&&vencio(conectadoEn,REPASO_VIVO))conectar();
+    if(vencio(ultimoVivo,avisos?REPASO_VIVO:SIN_AVISOS))cargarVivo();
+    if(!enCursoPedidos&&vencio(ultimosPedidos,avisos&&!fallaPedidos?REPASO_PEDIDOS:SIN_AVISOS))leerPedidos();
+    if(!enCursoClientes&&vencio(ultimosClientes,fallaClientes?SIN_AVISOS:REPASO_CLIENTES))leerClientes();
+  }
+
+  function correspondePedido(p){
+    if(p.eliminado_en||p.retiro===true)return false;
+    if(!S.paraHoy)return p.estado==='Pendiente';
+    return p.fecha_entrega?p.fecha_entrega===S.fecha&&['Pendiente','Despachado'].includes(p.estado):p.estado==='Despachado'&&p.fecha_despacho===S.fecha;
+  }
+  function aplicarPedido({id,fila}){
+    if(fila&&correspondePedido(fila))D.pedidos.set(id,fila);else D.pedidos.delete(id);
+  }
+  function aplicarFila(tabla,{id,fila}){
+    if(fila&&!fila.eliminado_en)D[tabla].set(id,punto(fila));else D[tabla].delete(id);
+  }
+  function avisoPedido(m){
+    if(!S.abierto)return;
+    const borrado=m?.eventType==='DELETE'&&m.old?.id,fila=borrado?null:filaDe(m,CAMPOS_PEDIDO);
+    if(!borrado&&!fila){clearTimeout(timerPedidos);timerPedidos=setTimeout(leerPedidos,400);return}
+    const cambio={id:borrado||fila.id,fila};
+    // Si hay una lectura en camino puede traer la versión anterior: se vuelve a aplicar al llegar.
+    enCursoPedidos?.push(cambio);
+    aplicarPedido(cambio);buscarFaltantes();programarPintado();
+  }
+  function avisoFila(tabla,campos,m){
+    if(!S.abierto)return;
+    const borrado=m?.eventType==='DELETE'&&m.old?.id,fila=borrado?null:filaDe(m,campos);
+    // Con acceso limitado, la base decide qué clientes corresponden.
+    if((!borrado&&!fila)||!verTodos()){programarClientes();return}
+    const cambio={tabla,id:borrado||fila.id,fila};
+    enCursoClientes?.push(cambio);aplicarFila(tabla,cambio);programarPintado();
+  }
+  const avisoCliente=m=>avisoFila('clientes',CAMPOS_CLIENTE,m), avisoDestino=m=>avisoFila('destinos',CAMPOS_DESTINO,m);
+  function programarClientes(){clearTimeout(timerClientes);timerClientes=setTimeout(leerClientes,1500)}
+  function programarPintado(){clearTimeout(timerPintar);timerPintar=setTimeout(()=>{if(S.abierto){armar();refrescar()}},80)}
+  // Un pedido puede traer un cliente o una dirección recién creados. Cada uno se busca una sola vez.
+  function buscarFaltantes(){
+    if(!ultimosClientes||enCursoClientes)return;
+    let falta=false;
+    for(const p of D.pedidos.values()){
+      for(const [id,donde] of [[p.cliente_id,D.clientes],[p.direccion_id,D.destinos]]){
+        if(!id||donde.has(id)||buscados.has(id))continue;
+        buscados.add(id);falta=true;
+      }
+    }
+    if(falta)programarClientes();
+  }
+
+  async function pedidosConsulta(fecha){
+    const base=()=>sb.from('pedidos').select(CAMPOS_PEDIDO.join(',')).is('eliminado_en',null).not('retiro','is',true);
+    if(!S.paraHoy)return base().eq('estado','Pendiente').range(0,4999);
+    const [conFecha,sinFecha]=await Promise.all([
+      base().eq('fecha_entrega',fecha).in('estado',['Pendiente','Despachado']).range(0,4999),
+      base().is('fecha_entrega',null).eq('estado','Despachado').eq('fecha_despacho',fecha).range(0,4999)
+    ]);
+    return {error:conFecha.error||sinFecha.error,data:[...(conFecha.data||[]),...(sinFecha.data||[])]};
+  }
+  async function leerPedidos(){
+    if(!S.abierto)return;
+    clearTimeout(timerPedidos);
+    const gen=++genPedidos,cambios=enCursoPedidos=[];ultimosPedidos=Date.now();
+    try{
+      const {data,error}=await pedidosConsulta(S.fecha);
+      if(error)throw error;
+      if(gen!==genPedidos)return;
+      D.pedidos=new Map((data||[]).filter(correspondePedido).map(p=>[p.id,p]));
+      cambios.forEach(aplicarPedido);enCursoPedidos=null;fallaPedidos=false;
+    }catch(e){if(gen!==genPedidos)return;enCursoPedidos=null;fallaPedidos=e||true}
+    buscarFaltantes();terminarLectura();
+  }
+  async function leerClientes(){
+    if(!S.abierto)return;
+    clearTimeout(timerClientes);
+    const gen=++genClientes,cambios=enCursoClientes=[];ultimosClientes=Date.now();
+    try{
+      const [cli,destinos]=await Promise.all([
+        !verTodos()?sb.rpc('marcial_mapa_cartera'):sb.from('clientes').select('id,nombre,direccion,latitud,longitud,ubicacion_pendiente').is('eliminado_en',null).order('nombre').range(0,4999),
+        sb.from('cliente_direcciones').select(CAMPOS_DESTINO.join(',')).range(0,4999)
       ]);
-      const err = cli.error || ped.error || destinos.error;
-      if (err) throw err;
-      if (gen !== S.generacion) return;
-      S.clientes = new Map(cli.data.map(c => [c.id, { ...c, latitud: c.latitud == null ? null : Number(c.latitud), longitud: c.longitud == null ? null : Number(c.longitud) }]));
-      const porNombre = new Map(cli.data.map(c => [normal(c.nombre), c.id]));
-      const usados=new Set(ped.data.map(p=>p.direccion_id));
-      for(const d of destinos.data||[]){
-        const c=S.clientes.get(d.cliente_id);if(!c||(!d.alias&&!usados.has(d.id)))continue;
-        S.clientes.set(d.id,{...d,latitud:d.latitud==null?null:Number(d.latitud),longitud:d.longitud==null?null:Number(d.longitud),nombre:c.nombre+' · '+(d.alias||'Otra entrega'),destino:true});
-      }
-      S.pendientes = new Map(); S.entregados = new Map();S.pedidosMapa=new Map();
-      for (const p of ped.data) {
-        if(!verTodos() && p.cliente_id && !S.clientes.has(p.cliente_id))continue;
-        if(turno!=='todos'&&(p.turno||'')!==turno)continue;
-        const id = p.direccion_id ? (S.clientes.has(p.direccion_id)?p.direccion_id:null) : p.cliente_id && S.clientes.has(p.cliente_id) ? p.cliente_id : porNombre.get(normal(p.cliente));
-        if(!id)continue;
-        S.pedidosMapa.set(id,(S.pedidosMapa.get(id)||0)+1);
-        const m = p.estado === 'Despachado' ? S.entregados : S.pendientes;m.set(id, (m.get(id) || 0) + 1);
-      }
-    } catch(e){
-      if (gen !== S.generacion) return;
-      S.aviso = { tipo: 'error', texto: navigator.onLine ? 'No se pudieron cargar las ubicaciones. ' + mensaje(e) : 'Sin conexión: no se pudieron cargar las ubicaciones.', reintentar: true };
-    } finally {
-      if (gen === S.generacion) { S.cargando = false; refrescar(); }
+      const error=cli.error||destinos.error;if(error)throw error;
+      if(gen!==genClientes)return;
+      D.clientes=new Map(cli.data.map(c=>[c.id,punto(c)]));
+      D.destinos=new Map((destinos.data||[]).map(d=>[d.id,punto(d)]));
+      cambios.forEach(c=>aplicarFila(c.tabla,c));enCursoClientes=null;fallaClientes=false;
+    }catch(e){if(gen!==genClientes)return;enCursoClientes=null;fallaClientes=e||true}
+    buscarFaltantes();terminarLectura();
+  }
+  function terminarLectura(){
+    if(!S.abierto||enCursoPedidos||enCursoClientes)return;
+    const e=fallaClientes||fallaPedidos;
+    S.aviso=e?{ tipo:'error', texto:navigator.onLine?'No se pudieron cargar las ubicaciones. '+mensaje(e):'Sin conexión: no se pudieron cargar las ubicaciones.', reintentar:true }:null;
+    armar();refrescar();
+  }
+  const cargar=()=>Promise.all([leerClientes(),leerPedidos()]);
+  // Cruza lo que está en memoria con el turno elegido. No consulta la base.
+  function armar(){
+    S.clientes=new Map(D.clientes);
+    const porNombre=new Map([...D.clientes.values()].map(c=>[normal(c.nombre),c.id]));
+    const usados=new Set([...D.pedidos.values()].map(p=>p.direccion_id));
+    for(const d of D.destinos.values()){
+      const c=D.clientes.get(d.cliente_id);if(!c||(!d.alias&&!usados.has(d.id)))continue;
+      S.clientes.set(d.id,{...d,nombre:c.nombre+' · '+(d.alias||'Otra entrega'),destino:true});
+    }
+    S.pendientes=new Map();S.entregados=new Map();S.pedidosMapa=new Map();
+    for(const p of D.pedidos.values()){
+      if(!verTodos()&&p.cliente_id&&!S.clientes.has(p.cliente_id))continue;
+      if(S.turno!=='todos'&&(p.turno||'')!==S.turno)continue;
+      const id=p.direccion_id?(S.clientes.has(p.direccion_id)?p.direccion_id:null):p.cliente_id&&S.clientes.has(p.cliente_id)?p.cliente_id:porNombre.get(normal(p.cliente));
+      if(!id)continue;
+      S.pedidosMapa.set(id,(S.pedidosMapa.get(id)||0)+1);
+      const m=p.estado==='Despachado'?S.entregados:S.pendientes;m.set(id,(m.get(id)||0)+1);
     }
   }
   async function elegirUbicacion(id) {
@@ -275,17 +398,21 @@
     const lat = Math.round(latlng.lat * 1e6) / 1e6, lng = Math.round(latlng.lng * 1e6) / 1e6;
     S.ubicando = null; pintarUbicando();
     const antes = { direccion:c.direccion, latitud: c.latitud, longitud: c.longitud, ubicacion_pendiente: c.ubicacion_pendiente };
-    if(!c.destino)c.direccion = direccion ?? c.direccion;
-    c.latitud = lat; c.longitud = lng; c.ubicacion_pendiente = false; refrescar();
+    const guardada = c.destino ? c.direccion : direccion ?? c.direccion, tabla = c.destino ? 'destinos' : 'clientes';
+    const poner = datos => { const f = D[tabla].get(id); if (f) D[tabla].set(id, { ...f, ...datos }); armar(); refrescar(); };
+    const nuevo = { direccion:guardada, latitud:lat, longitud:lng, ubicacion_pendiente:false };
+    poner(nuevo);
     try {
-      const { error } = await sb.rpc(c.destino?'cliente_destino_ubicar':'cliente_direccion_ubicar', { p_id: id, p_latitud: lat, p_longitud: lng, p_anterior: antes.direccion, ...(!c.destino?{p_direccion:c.direccion}:{}) });
+      const { error } = await sb.rpc(c.destino?'cliente_destino_ubicar':'cliente_direccion_ubicar', { p_id: id, p_latitud: lat, p_longitud: lng, p_anterior: antes.direccion, ...(!c.destino?{p_direccion:guardada}:{}) });
       if (error) throw error;
+      // Una lectura que haya salido antes de guardar no debe volver al punto anterior.
+      poner(nuevo);enCursoClientes?.push({tabla,id,fila:D[tabla].get(id)});
     } catch (error) {
-      Object.assign(c, antes); refrescar();
+      poner(antes);
       toast(navigator.onLine ? 'No se pudo guardar la ubicación. ' + mensaje(error) : 'Sin conexión: la ubicación no se guardó.');
       return;
     }
-    const local=!c.destino&&state.clientes?.find(x=>normal(x.n)===normal(c.nombre));if(local)local.d=c.direccion;
+    const local=!c.destino&&state.clientes?.find(x=>normal(x.n)===normal(c.nombre));if(local)local.d=guardada;
     toast(`Ubicación de ${c.nombre} guardada`);
   }
 
@@ -309,8 +436,8 @@
     const t=e.target;
     if(t.dataset.rm==='rutaViva'){elegida=t.value;mostrarVivo();return}
     if(t.dataset.rm==='pendientes'){S.soloPendientes=t.checked||!permisoMapa('alternar',true);t.checked=S.soloPendientes;refrescar();return}
-    if(t.dataset.rm==='hoy'){S.paraHoy=t.checked;S.fecha=hoyArg();cargar()}
-    if(t.dataset.rm==='turno'){S.turno=t.value;cargar()}
+    if(t.dataset.rm==='hoy'){S.paraHoy=t.checked;S.fecha=hoyArg();leerPedidos()}
+    if(t.dataset.rm==='turno'){S.turno=t.value;armar();refrescar()}
   }
   // ── Mapa ────────────────────────────────────────────────────────────
   // Un pedido pendiente manda sobre uno ya despachado del mismo cliente.

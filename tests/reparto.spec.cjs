@@ -21,6 +21,7 @@ async function setup(browser,{soloPrecios=false,turnosPlegados=false,horaServido
  async function emit(table){await Promise.all(pages.filter(p=>!p.isClosed()).map(p=>p.evaluate(t=>(window.__listeners||[]).filter(([name])=>name===t).forEach(([,cb])=>cb({})),table)));}
  async function request(q){
   if(q.name==='reparto_gestion_paradas'&&q.args.x.a==='clientesDemo')return {data:[]};
+  if(q.name==='reparto_gestion_paradas'&&q.args.x.a==='mapaVivo')return {data:structuredClone(db.mapa_vivo||[])};
   if(q.name==='marcial_viajes'){
    const {a}=q.args.x;
    if(a==='estados')return {data:structuredClone({})};
@@ -2488,21 +2489,19 @@ test('guardar pedidos nuevos y editar dirección no abre confirmación de pin',a
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta por turnos: solo EN REPARTO, borradores separados y bloqueo de preparación',async({browser})=>{
+test('pedidos y rutas por turno: filtro del Mapa y bloqueo de preparación en Mi ruta',async({browser})=>{
  const A='51000000-0000-0000-0000-00000000000a',B='51000000-0000-0000-0000-00000000000b';const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'Calle 1',latitud:-31.64,longitud:-60.70,eliminado_en:null},{id:B,nombre:'La Esquina',direccion:'Calle 2',latitud:-31.65,longitud:-60.72,eliminado_en:null}];
  s.db.pedidos=[pedido('p1','Almacén del Centro',{turno:'manana'}),pedido('p2','La Esquina',{turno:'manana'}),pedido('p3','Almacén del Centro',{turno:'tarde'}),pedido('p4','La Esquina',{turno:''})];
- s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1},{pedido_id:'p3',etapa:'listo',version:1},{pedido_id:'p4',etapa:'por_preparar',version:1}];s.db.rutas_turno=[];
- const o=await s.open('Oscar');await abrirMapa(o);const rm=o.locator('#rm-raiz');
+ s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1},{pedido_id:'p3',etapa:'listo',version:1},{pedido_id:'p4',etapa:'por_preparar',version:1}];s.db.rutas_turno=[{fecha:'2026-11-16',turno:'manana',paradas:[A],version:1},{fecha:'2026-11-16',turno:'tarde',paradas:[A],version:1}];
+ // El Mapa separa los pedidos por turno; el armado de cada ruta está en Reparto.
+ const o=await s.open('Oscar');await abrirMapa(o);const rm=o.locator('#rm-raiz'),turno=rm.getByRole('combobox',{name:'Turno del pedido'});
  const pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
- await expect(pin('La Esquina')).toHaveCount(0);await expect(rm.locator('.rm-parada')).toHaveCount(0);
- await pin('Almacén del Centro').click();await expect(rm.locator('.rm-parada')).toHaveCount(1);
- await rm.getByRole('combobox',{name:'Turno de la ruta'}).selectOption('tarde');await expect(rm.locator('.rm-parada')).toHaveCount(0);
- await pin('Almacén del Centro').click();await rm.getByRole('button',{name:'Guardar ruta'}).click();await expect(rm.locator('.rm-estado')).toContainText('Guardada');
- await rm.getByRole('combobox',{name:'Turno de la ruta'}).selectOption('manana');await expect(rm.locator('.rm-parada')).toHaveCount(1);
- await rm.getByRole('button',{name:'Guardar ruta'}).click();await expect(rm.locator('.rm-estado')).toContainText('Guardada');
- expect(s.db.rutas_turno.map(r=>r.turno).sort()).toEqual(['manana','tarde']);
- const m=await s.open('Mateo',{width:390,height:844},{hasTouch:true});await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+ await rm.getByRole('checkbox',{name:'Solo con pedido'}).check();
+ await turno.selectOption('tarde');await expect(pin('La Esquina')).toHaveCount(0);await expect(pin('Almacén del Centro')).toHaveCount(1);
+ await turno.selectOption('');await expect(pin('La Esquina')).toHaveCount(1);await expect(pin('Almacén del Centro')).toHaveCount(0);
+ await turno.selectOption('manana');await expect(pin('La Esquina')).toHaveCount(1);await expect(pin('Almacén del Centro')).toHaveCount(1);
+ const m=await s.open('Mateo',{width:390,height:844},{hasTouch:true});await abrirMiRuta(m);const rr=m.locator('.rr');
  await expect(rr.locator('.rr-preparando')).toContainText('Todavía está en preparación');await expect(rr.locator('[data-rr="entregar"]')).toHaveCount(0);
  await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).tap();await expect(rr.locator('.rr-actual')).toContainText('Pedido en preparación');
  expect(s.db.pedidos[0].estado).toBe('Pendiente');await expect(rr.locator('[data-rr="entregar"]')).toHaveCount(0);
@@ -2519,7 +2518,7 @@ test('ruta móvil: botones grandes, llegada con reintento y pantalla estable al 
   s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.64,longitud:-60.70,eliminado_en:null}];
   s.db.pedidos=[pedido('p1','Almacén del Centro',{estado:'Despachado',turno:'manana',productos:[{id:1,producto:'Pan Liso Clásico XL Kalis',cantidad:3,medida:'caja'},{id:2,producto:'Queso sustituto',cantidad:1,medida:'unidad',peso:3.5,sustituto_de:'Tybo'},{id:3,producto:'Panceta',cantidad:19,medida:'kg'}]})];
   s.db.rutas_turno=[{fecha:'2026-11-16',turno:'manana',paradas:[A],version:1}];
-  const m=await s.open('Mateo',{width,height:width===320?568:844},{hasTouch:width<=820});m.setDefaultTimeout(5000);await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+  const m=await s.open('Mateo',{width,height:width===320?568:844},{hasTouch:width<=820});m.setDefaultTimeout(5000);await abrirMiRuta(m);const rr=m.locator('.rr');
   await expect(rr.getByRole('button',{name:'LLEGUÉ',exact:true})).toBeVisible();expect((await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).boundingBox()).height).toBeGreaterThanOrEqual(70);
   if(width===390)await m.screenshot({path:'test-results/ruta-movil-llegue.png',animations:'disabled'});
   s.failItem(true);await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).click();await expect(rr.locator('.rr-alerta')).toContainText('No se guardó la llegada');
@@ -2546,11 +2545,16 @@ function prepararRuta(s){
  s.db.prep_cola=s.db.pedidos.filter(p=>p.estado==='Pendiente').map(p=>({pedido_id:p.id,etapa:'preparando',version:1}));
  (s.db.rutas_turno||[]).forEach(r=>r.turno='manana');
 }
-async function abrirMapa(p,ruta=true){
+async function abrirMapa(p){
  const nav=p.locator(p.viewportSize().width<768?'#bottomNav':'#pcNav'),b=nav.locator('[data-tab="mapa"]');
  if(!await b.isVisible())await nav.locator('.nav-mas').click();
  await b.click();await expect(p.locator('#rm-raiz')).toBeVisible();
- if(ruta){await p.locator('#rm-raiz').getByRole('checkbox',{name:'En reparto',exact:true}).check();await p.locator('#rm-raiz').getByRole('combobox',{name:'Turno de la ruta'}).selectOption('manana');}
+}
+// Mi ruta ya no tiene botón: los viajes se arman y se siguen en Reparto. El módulo
+// todavía se publica, así que sus pruebas lo abren por su función.
+async function abrirMiRuta(p,turno='manana'){
+ await p.evaluate(t=>RutaRepartidor.abrir('2026-11-16',t),turno);
+ await expect(p.locator('.rr')).toBeVisible();
 }
 
 test('Mapa separado: filtros por pedido, día y turno; la planificación queda en Reparto',async({browser})=>{
@@ -2558,7 +2562,7 @@ test('Mapa separado: filtros por pedido, día y turno; la planificación queda e
  s.db.clientes=names.map((nombre,i)=>({id:`60000000-0000-0000-0000-00000000000${i}`,nombre,direccion:`Calle ${i}`,latitud:-31.64+i*.004,longitud:-60.70,eliminado_en:null}));
  s.db.pedidos=[pedido('p1',names[0],{turno:'manana'}),pedido('p2',names[1],{turno:'tarde'}),pedido('p3',names[2],{turno:''}),pedido('p4',names[3],{turno:'manana',fecha_entrega:'2026-11-17'}),pedido('p5',names[5],{turno:'manana',estado:'Despachado'})];
  s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1}];s.db.rutas_turno=[];
- const o=await s.open('Oscar');await abrirMapa(o,false);const rm=o.locator('#rm-raiz'),select=rm.getByRole('combobox',{name:'Turno del pedido'}),pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
+ const o=await s.open('Oscar');await abrirMapa(o);const rm=o.locator('#rm-raiz'),select=rm.getByRole('combobox',{name:'Turno del pedido'}),pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
  await expect(o.locator('#tab-mapa')).toHaveClass(/active/);await expect(o.locator('#pcNav')).toBeVisible();
  await expect(pin('Sin pedido')).toBeVisible();
  await rm.getByRole('checkbox',{name:'Solo con pedido'}).check();
@@ -2574,7 +2578,7 @@ test('Mapa separado: filtros por pedido, día y turno; la planificación queda e
  await expect(rm.getByRole('button',{name:/guardar ruta|orden óptimo/i})).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
-test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óptima',async({browser})=>{
+test('mapa del día: pines por estado, tarjeta del pin y vista inicial',async({browser})=>{
  const A='20000000-0000-0000-0000-00000000000a',B='20000000-0000-0000-0000-00000000000b',C='20000000-0000-0000-0000-00000000000c',E='20000000-0000-0000-0000-00000000000e',F='20000000-0000-0000-0000-00000000000f';
  const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.640,longitud:-60.705,eliminado_en:null},
@@ -2584,14 +2588,9 @@ test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óp
   {id:F,nombre:'La Esquina',direccion:'Urquiza 9',latitud:-31.640,longitud:-60.680,eliminado_en:null}];
  s.db.pedidos.push(pedido('p6','Cantina Sur'));
  s.db.rutas_turno=[];
- const tablas=[];
  prepararRuta(s);const o=await s.open('Oscar');
  await o.route(/arcgisonline\.com/,r=>r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=','base64')}));
- await o.route('https://router.project-osrm.org/**',r=>{const u=r.request().url();
-  if(u.includes('/table/')){tablas.push(u);const pts=decodeURIComponent(u.split('/driving/')[1].split('?')[0]).split(';').map(x=>x.split(',').map(Number));
-   return r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',durations:pts.map(a=>pts.map(b=>Math.round(Math.hypot(a[0]-b[0],a[1]-b[1])*100000)))})});}
-  r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',routes:[{distance:5000,duration:600,geometry:{type:'LineString',coordinates:[[-60.72,-31.64],[-60.70,-31.64]]}}]})});});
- await abrirMapa(o,false);
+ await abrirMapa(o);
  const rm=o.locator('#rm-raiz');await expect(rm.locator('.leaflet-container')).toBeVisible();await o.clock.runFor(400);
  await rm.getByRole('checkbox',{name:'Solo con pedido'}).uncheck();
  // Vista inicial sobre Santa Fe con el mapa base sin íconos.
@@ -2603,49 +2602,25 @@ test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óp
  // Tarjeta del pin: ancha y con el estado.
  const pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
  await pin('Bar Norte').hover();const tip=rm.locator('.leaflet-tooltip.rm-tip');
- await expect(tip).toContainText('Sin dirección cargada');await expect(tip).toContainText('Sin pedidos con estos filtros');await expect(tip).toContainText('Activá En reparto');
+ await expect(tip).toContainText('Sin dirección cargada');await expect(tip).toContainText('Sin pedidos con estos filtros');
  expect((await tip.boundingBox()).width).toBeGreaterThanOrEqual(220);
  await pin('Despachado').hover();await o.clock.runFor(250);await expect(tip).toContainText('✓ 1 despachado');
- await expect(tip).toContainText('Activá En reparto');
  await pin('Despachado').click();await expect(rm.locator('.rm-parada')).toHaveCount(0);
  await pin('Despachado').focus();await o.keyboard.press('Enter');await expect(rm.locator('.rm-parada')).toHaveCount(0);
  await expect(rm.locator('.leaflet-tile-pane')).toHaveCSS('filter','grayscale(1) brightness(1.07)');
  await expect(rm.locator('.rm-pin-pendiente').first()).toHaveCSS('background-color','rgb(18, 97, 214)');
  await pin('Almacén del Centro').hover();await o.clock.runFor(250);await expect(tip).toContainText('1 pedido en reparto');
  await pin('Almacén del Centro').click();await expect(rm.locator('.rm-parada')).toHaveCount(0);
- await rm.getByRole('checkbox',{name:'En reparto',exact:true}).check();
- // Ruta óptima con los pedidos del día: propone, no guarda.
- await expect(rm.locator('.rm-sug')).toContainText('Ordena los 3 clientes en reparto');await expect(rm.locator('.rm-sug')).toContainText('volviendo al depósito');
- await rm.getByRole('button',{name:'Ordenar por tiempo'}).click();
- await expect(rm.locator('.rm-parada')).toHaveCount(3);expect(tablas).toHaveLength(1);expect(tablas[0]).toContain('/driving/-60.696985,-31.642243;');
- // Desde el depósito (Marcial Candioti 2957) lo más corto es La Esquina, Almacén y Cantina.
- expect((await rm.locator('.rm-parada b').allTextContents()).sort()).toEqual(['Almacén del Centro','Cantina Sur','La Esquina']);
- await pin('Distribuidora Marcial').hover();await o.clock.runFor(250);await expect(rm.locator('.leaflet-tooltip.rm-tip')).toContainText('Marcial Candioti 2957');
- await expect(rm.locator('.rm-msg-info')).toContainText('Orden sugerido para 3 paradas');
- await expect(rm.locator('.rm-estado')).toHaveText('Sin guardar');expect(s.writes.some(w=>w.name==='ruta_turno_guardar')).toBe(false);
- await expect(pin('Almacén del Centro')).toHaveText(/[123]/);
- // Sin pedido EN REPARTO no se agrega, ni con click ni con el orden óptimo.
- await rm.getByRole('button',{name:'Deshacer cambios'}).click();await expect(rm.locator('.rm-parada')).toHaveCount(0);
- await expect(pin('Bar Norte')).toHaveCount(0);await pin('Cantina Sur').click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Cantina Sur']);
- await rm.getByRole('button',{name:'Ordenar por tiempo'}).click();
- await expect(rm.locator('.rm-parada')).toHaveCount(3);
- await rm.getByRole('button',{name:'Volver al orden anterior'}).click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Cantina Sur']);
- // Sin recorrido por calles: estima en línea recta.
- await o.unroute('https://router.project-osrm.org/**');
- await rm.getByRole('button',{name:'Ordenar por tiempo'}).click();
- await expect(rm.locator('.rm-msg-info')).toContainText('estimada en línea recta');await expect(rm.locator('.rm-parada')).toHaveCount(3);
- await rm.getByRole('button',{name:'Guardar ruta'}).click();await expect(rm.locator('.rm-estado')).toHaveText('Guardada por Oscar');
- expect(s.db.rutas_turno[0].paradas).toHaveLength(3);
+ await pin('Distribuidora Marcial').hover();await o.clock.runFor(250);await expect(tip.last()).toContainText('Marcial Candioti 2957');
+ expect(s.writes).toHaveLength(0);
  // Celular: leyenda visible y sin desbordar.
  const m=await s.open('Joaquin',{width:390,height:844});
- await abrirMapa(m);const rmm=m.locator('#rm-raiz');await expect(rmm.locator('.rm-parada')).toHaveCount(3);
+ await abrirMapa(m);const rmm=m.locator('#rm-raiz');await expect(rmm.locator('.rm-pin-pendiente')).toHaveCount(3);
  await expect(rmm.locator('.rm-leyenda')).toBeVisible();
  expect(await m.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
  expect(s.errors).toEqual([]);await s.close();
 });
-test('ruta del día: búsqueda de dirección, confirmación y dos destinos del mismo cliente',async({browser})=>{
+test('mapa del día: búsqueda de dirección, confirmación y dos destinos del mismo cliente',async({browser})=>{
  const A='40000000-0000-0000-0000-00000000000a',D='40000000-0000-0000-0000-00000000000d';const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 3299',latitud:-31.63,longitud:-60.70,eliminado_en:null}];
  s.db.cliente_direcciones=[{id:D,cliente_id:A,alias:'Depósito',direccion:'Belgrano 100, Santo Tomé',latitud:-31.66,longitud:-60.77}];
@@ -2653,9 +2628,8 @@ test('ruta del día: búsqueda de dirección, confirmación y dos destinos del m
  prepararRuta(s);const o=await s.open('Oscar');let consultas=0;
  await o.route('https://apis.datos.gob.ar/**',r=>{consultas++;return r.fulfill({contentType:'application/json',body:JSON.stringify({direcciones:[{nomenclatura:'San Martín 3299, Santa Fe',ubicacion:{lat:-31.6379,lon:-60.7041}}]})});});
  await abrirMapa(o);const rm=o.locator('#rm-raiz');
- await rm.locator('.leaflet-marker-icon[title="Almacén del Centro"]').click();await rm.locator('.leaflet-marker-icon[title="Almacén del Centro · Depósito"]').click();
- await expect(rm.locator('.rm-parada')).toHaveCount(2);
- await rm.locator('.rm-sin summary').click();await rm.getByRole('textbox',{name:'Buscar ubicación de cliente'}).fill('Almacén');
+ await expect(rm.locator('.leaflet-marker-icon[title="Almacén del Centro"] .rm-pin-pendiente')).toHaveCount(1);await expect(rm.locator('.leaflet-marker-icon[title="Almacén del Centro · Depósito"] .rm-pin-pendiente')).toHaveCount(1);
+ await rm.getByRole('textbox',{name:'Buscar ubicación de cliente'}).fill('Almacén');
  await rm.locator(`.rm-sin-lista button[data-id="${A}"]`).click();const uc=o.locator('.uc-dialog');
  await uc.getByRole('textbox',{name:'Dirección',exact:true}).fill('San Martín 3299');await uc.getByRole('combobox',{name:'Localidad',exact:true}).fill('Santa Fe');
  await expect(uc.getByRole('button',{name:'Confirmar ubicación'})).toBeDisabled();expect(consultas).toBe(0);
@@ -2702,26 +2676,25 @@ test('direcciones de pedidos: elegir habitual, guardada y excepcional sin altera
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta de Mateo: próxima entrega, efectivo, transferencia, no cobrado, deshacer y oficina en vivo',async({browser})=>{
+test('ruta de Mateo: próxima entrega, efectivo, transferencia, no cobrado y deshacer',async({browser})=>{
  const A='50000000-0000-0000-0000-00000000000a',B='50000000-0000-0000-0000-00000000000b';const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.64,longitud:-60.70,eliminado_en:null},{id:B,nombre:'La Esquina',direccion:'Mitre 50',latitud:-31.65,longitud:-60.72,eliminado_en:null}];
  s.db.pedidos[0].estado='Despachado';s.db.pedidos[1].estado='Despachado';s.db.rutas_turno=[{fecha:'2026-11-16',paradas:[A,B],version:1}];
- prepararRuta(s);const oficina=await s.open('Oscar');await abrirMapa(oficina);
+ prepararRuta(s);
  const m=await s.open('Mateo',{width:820,height:1180}),tramos=[];
  await m.route('https://router.project-osrm.org/**',r=>{tramos.push(decodeURIComponent(r.request().url()).split('/driving/')[1].split('?')[0]);return r.fulfill({contentType:'application/json',body:JSON.stringify({routes:[{geometry:{coordinates:[[-60.70,-31.64],[-60.72,-31.65]]}}]})});});
- await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+ await abrirMiRuta(m);const rr=m.locator('.rr');
  await expect(rr.locator('.rr-actual h2')).toHaveText('Almacén del Centro');await expect(rr.locator('.rr-avance')).toContainText('0/2');
  await expect(rr.locator('.rr-mapa')).toBeHidden();await rr.getByRole('button',{name:'Mapa',exact:true}).click();
  await expect.poll(()=>tramos.at(-1)).toBe('-60.696985,-31.642243;-60.7,-31.64');await expect(rr.locator('.rr-pin')).toHaveCount(2);await expect(rr.locator('.leaflet-marker-icon[title="La Esquina"]')).toHaveCount(0);
  expect((await rr.locator('.rr-mapa').boundingBox()).width).toBeGreaterThan(800);await rr.getByRole('button',{name:'Entrega',exact:true}).click();
  await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).click();await expect(rr.locator('.rr-actual')).toContainText('Para bajar');
- await expect(oficina.locator('.rm-llegada')).toHaveText('● En el cliente');
  await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-alerta')).toContainText('Elegí cómo');
  await rr.getByRole('button',{name:'Efectivo',exact:true}).click();s.failItem(true);
  await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-alerta')).toContainText('No se guardó');await expect(rr.locator('.rr-avance')).toContainText('0/2');
  s.failItem(false);await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-actual h2')).toHaveText('La Esquina');
  await expect.poll(()=>tramos.at(-1)).toBe('-60.7,-31.64;-60.72,-31.65');
- await expect(oficina.locator('.rm-entrega-ok')).toContainText('Efectivo');
+ expect(s.db.pedidos[0].pago_medio).toBe('efectivo');
  await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).click();
  await rr.getByRole('button',{name:'No cobrado',exact:true}).click();await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-avance')).toContainText('2/2');
  await expect(rr.locator('.rr-actual h2')).toHaveText('Volvemos al depósito');await expect.poll(()=>tramos.at(-1)).toBe('-60.72,-31.65;-60.696985,-31.642243');
@@ -2734,7 +2707,7 @@ test('ruta de Mateo: próxima entrega, efectivo, transferencia, no cobrado, desh
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta del día: dirección modificada y cliente con entregados y pendientes',async({browser})=>{
+test('mapa del día: dirección modificada y cliente con entregados y pendientes',async({browser})=>{
  const A='30000000-0000-0000-0000-00000000000a',B='30000000-0000-0000-0000-00000000000b';
  const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 3299',latitud:-31.66,longitud:-60.75,ubicacion_pendiente:true,eliminado_en:null},
@@ -2743,11 +2716,13 @@ test('ruta del día: dirección modificada y cliente con entregados y pendientes
  s.db.rutas_turno=[{fecha:'2026-11-16',paradas:[A],version:1,actualizado_por:'Oscar'}];
  prepararRuta(s);const o=await s.open('Oscar');await abrirMapa(o);
  const rm=o.locator('#rm-raiz'),pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
- await expect(rm.locator('.rm-parada')).toHaveCount(1);
+ // Con pendiente y entregado manda el pendiente, y la tarjeta cuenta los dos.
+ await expect(pin('Despachado').locator('.rm-pin-pendiente')).toHaveCount(1);
+ await pin('Despachado').hover();await o.clock.runFor(250);const tip=rm.locator('.leaflet-tooltip.rm-tip');
+ await expect(tip).toContainText('1 pedido en reparto');await expect(tip).toContainText('✓ 1 despachado');
+ // Una dirección cambiada sin confirmar no se dibuja en el punto viejo.
  await expect(pin('Almacén del Centro')).toHaveCount(0);
- await expect(rm.locator('.rm-resumen')).toContainText('1 parada sin ubicación');
- await pin('Despachado').click();await expect(rm.locator('.rm-parada')).toHaveCount(2);
- await rm.locator('.rm-sin summary').click();
+ await expect(rm.locator('.rm-sin summary')).toContainText('1 por ubicar');
  await rm.locator('.rm-sin-lista li').filter({hasText:'Almacén del Centro'}).getByRole('button',{name:'Ubicar',exact:true}).click();
  const uc=o.locator('.uc-dialog');await expect(uc).toBeVisible();
  const caja=await uc.locator('.uc-mapa').boundingBox();await o.mouse.click(caja.x+caja.width*.4,caja.y+caja.height*.4);
@@ -2761,7 +2736,7 @@ test('ruta del día: dirección modificada y cliente con entregados y pendientes
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y ubicación',async({browser})=>{
+test('mapa del día: orden de la ruta en vivo, recorrido, respaldo del mapa y ubicación',async({browser})=>{
  const A='10000000-0000-0000-0000-00000000000a',B='10000000-0000-0000-0000-00000000000b',C='10000000-0000-0000-0000-00000000000c',D='10000000-0000-0000-0000-00000000000d';
  const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.640,longitud:-60.700,eliminado_en:null},
@@ -2771,78 +2746,40 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
   {id:'10000000-0000-0000-0000-00000000000e',nombre:'Despachado',direccion:'Rivadavia 1',latitud:-31.630,longitud:-60.690,eliminado_en:null}];
  s.db.rutas_turno=[];s.db.pedidos.push(pedido('p6','Bar Norte'),pedido('p7','Cantina Sur'));
  const pedidosOsrm=[];
+ const viaje=orden=>({id:'v1',estado:'En ruta',fecha:'2026-11-16',paradas:orden.map((i,k)=>({pos:k+1,cliente:s.db.clientes[i].nombre,geo:[s.db.clientes[i].latitud,s.db.clientes[i].longitud],resultado:null}))});
  prepararRuta(s);const o=await s.open('Oscar');
  await o.route('https://router.project-osrm.org/**',r=>{pedidosOsrm.push(r.request().url());r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',routes:[{distance:12345,duration:1500,geometry:{type:'LineString',coordinates:[[-60.72,-31.655],[-60.71,-31.65],[-60.70,-31.64]]}}]})});});
  await abrirMapa(o);
  const rm=o.locator('#rm-raiz');
  await expect(rm).toBeVisible();await expect(rm.locator('.leaflet-container')).toBeVisible();await o.clock.runFor(400);
- await expect(rm.locator('.rm-pin')).toHaveCount(4);await expect(rm.locator('.rm-pin-deposito')).toHaveCount(1);
- await expect(rm.locator('.rm-pin-pendiente')).toHaveCount(3);await expect(rm.locator('.rm-pin-entregado')).toHaveCount(0);
+ await expect(rm.locator('.rm-pin')).toHaveCount(5);await expect(rm.locator('.rm-pin-deposito')).toHaveCount(1);
+ await expect(rm.locator('.rm-pin-pendiente')).toHaveCount(3);await expect(rm.locator('.rm-pin-entregado')).toHaveCount(1);
  expect(await rm.locator('#rm-mapa').evaluate(e=>e.getBoundingClientRect().height)).toBeGreaterThan(400);
- await expect(rm.locator('.rm-vacia')).toContainText('La ruta está vacía');
+ await expect(rm.locator('.rm-resumen')).toHaveText('Sin rutas en curso');
  // Si el mapa base sin íconos no responde, se usa OpenStreetMap.
  await expect.poll(()=>rm.locator('img.leaflet-tile').first().getAttribute('src')).toMatch(/tile\.openstreetmap\.org\/1[23]\//);
  const pin=nombre=>rm.locator(`.leaflet-marker-icon[title="${nombre}"]`);
- await pin('Cantina Sur').click();await pin('Almacén del Centro').click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Cantina Sur','Almacén del Centro']);
- await expect(pin('Cantina Sur')).toHaveText('1');await expect(pin('Almacén del Centro')).toHaveText('2');
- await o.clock.runFor(400);await expect(rm.locator('.rm-resumen')).toContainText('12,3 km');await expect(rm.locator('.rm-estimado strong')).toHaveText('≈ 35 min');
- expect(pedidosOsrm.at(-1)).toContain('/driving/-60.696985,-31.642243;-60.720000,-31.655000;-60.700000,-31.640000;-60.696985,-31.642243?');
- await rm.getByRole('spinbutton',{name:'Minutos por entrega'}).fill('10');await rm.getByRole('spinbutton',{name:'Minutos por entrega'}).blur();await expect(rm.locator('.rm-estimado strong')).toHaveText('≈ 45 min');
- await expect(rm.locator('.rm-regreso')).toContainText('Regreso a Distribuidora Marcial');
- await pin('Bar Norte').click();
- await expect(pin('Bar Norte')).toHaveText('3');
- await rm.getByRole('button',{name:'Subir Almacén del Centro'}).click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Almacén del Centro','Cantina Sur','Bar Norte']);
- await expect(pin('Almacén del Centro')).toHaveText('1');await expect(pin('Cantina Sur')).toHaveText('2');
- await o.clock.runFor(400);await expect.poll(()=>pedidosOsrm.length).toBe(2);expect(pedidosOsrm.at(-1)).toContain('-60.700000,-31.640000;-60.720000,-31.655000;-60.715000,-31.620000');
- // Arrastrar Bar Norte al principio con el asa.
- const asa=await rm.locator('.rm-parada').nth(2).locator('.rm-asa').boundingBox(),primero=await rm.locator('.rm-parada').nth(0).boundingBox();
- await o.mouse.move(asa.x+asa.width/2,asa.y+asa.height/2);await o.mouse.down();
- await o.mouse.move(asa.x+asa.width/2,primero.y+primero.height/2,{steps:8});await o.mouse.up();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Bar Norte','Almacén del Centro','Cantina Sur']);
- await expect(pin('Bar Norte')).toHaveText('1');
- await rm.getByRole('button',{name:'Quitar Cantina Sur de la ruta'}).click();
- await expect(rm.locator('.rm-parada')).toHaveCount(2);await expect(pin('Cantina Sur')).toHaveText('');
- await expect(rm.locator('.rm-estado')).toHaveText('Sin guardar');
- await o.clock.runFor(400);await expect(rm.locator('.rm-resumen')).toContainText('12,3 km');
- await rm.getByRole('button',{name:'Guardar ruta'}).click();
- await expect(rm.locator('.rm-estado')).toHaveText('Guardada por Oscar');
- expect(s.db.rutas_turno[0]).toMatchObject({fecha:'2026-11-16',paradas:[B,A],version:1,distancia_m:12345,duracion_s:1500});
- expect(s.writes.find(w=>w.name==='ruta_turno_guardar').args.p_version).toBe(0);
- // Al volver a abrir se carga el orden guardado.
+ // El orden se arma en Reparto; el Mapa lo muestra en vivo y sigue sus cambios.
+ s.db.mapa_vivo=[viaje([2,0])];await s.emit('reparto_pulso');await o.clock.runFor(200);
+ const paradas=rm.locator('.rm-lista button'),orden=nombre=>rm.locator(`.leaflet-marker-icon[title="${nombre}"] .rm-pin-orden`);
+ await expect(paradas).toHaveText(['1 · Cantina Sur','2 · Almacén del Centro']);await expect(rm.locator('.rm-resumen')).toHaveText('En ruta · 0/2');
+ await expect(orden('Cantina Sur')).toHaveText('1');await expect(orden('Almacén del Centro')).toHaveText('2');
+ await expect(rm.locator('path.rt-tramo')).toHaveCount(3);
+ await o.clock.runFor(500);await expect.poll(()=>decodeURIComponent(pedidosOsrm.at(-1)||'')).toContain('/driving/-60.696985,-31.642243;-60.72,-31.655;-60.7,-31.64;-60.696985,-31.642243?');
+ s.db.mapa_vivo=[viaje([1,0,2])];await s.emit('reparto_pulso');await o.clock.runFor(200);
+ await expect(paradas).toHaveText(['1 · Bar Norte','2 · Almacén del Centro','3 · Cantina Sur']);await expect(orden('Bar Norte')).toHaveText('1');
+ // Al volver a abrir muestra el último orden. Nada de esto escribe en la base.
  await rm.getByRole('button',{name:'Volver a Reparto'}).click();await expect(rm).toBeHidden();
- await abrirMapa(o);
- await expect(rm.locator('.rm-parada b')).toHaveText(['Bar Norte','Almacén del Centro']);
- // Otro compañero guardó antes: no se pisa su versión.
- s.db.rutas_turno[0].version=5;s.db.rutas_turno[0].paradas=[A];
- await pin('Cantina Sur').click();await rm.getByRole('button',{name:'Guardar ruta'}).click();
- await expect(rm.locator('.rm-msg-error')).toContainText('Otro compañero guardó');
- expect(s.db.rutas_turno[0].paradas).toEqual([A]);
- await rm.getByRole('button',{name:'Recargar ruta'}).click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Almacén del Centro']);
- // Sin conexión al guardar: el orden queda en el equipo y se reintenta.
- await pin('Bar Norte').click();s.failItem(true);
- await rm.getByRole('button',{name:'Guardar ruta'}).click();
- await expect(rm.locator('.rm-msg-error')).toContainText('Tus cambios quedan en este equipo');
- expect(await o.evaluate(()=>JSON.parse(localStorage.getItem('marcial.ruta.borrador.2026-11-16.manana')).paradas)).toEqual([A,B]);
- s.failItem(false);await rm.locator('.rm-msg-error').getByRole('button',{name:'Reintentar'}).click();
- await expect(rm.locator('.rm-estado')).toHaveText('Guardada por Oscar');
- expect(s.db.rutas_turno[0].paradas).toEqual([A,B]);
- expect(await o.evaluate(()=>localStorage.getItem('marcial.ruta.borrador.2026-11-16.manana'))).toBeNull();
- // Si OSRM no responde, se unen las paradas en línea recta.
- await o.unroute('https://router.project-osrm.org/**');
- await pin('Cantina Sur').click();await o.clock.runFor(400);
- await expect(rm.locator('.rm-resumen')).toContainText('en línea recta');
- await expect(rm.locator('path.leaflet-interactive, path[stroke-dasharray="8 8"]')).toHaveCount(1);
+ await abrirMapa(o);await expect(paradas).toHaveCount(3);
+ s.db.mapa_vivo=[];await s.emit('reparto_pulso');await o.clock.runFor(200);await expect(paradas).toHaveCount(0);await expect(rm.locator('path.rt-tramo')).toHaveCount(0);
+ expect(s.writes).toHaveLength(0);
  // Ubicar un cliente sin coordenadas tocando el mapa.
- await rm.locator('.rm-sin summary').click();
  await rm.locator('.rm-sin-lista li').filter({hasText:'Despensa Nueva'}).getByRole('button',{name:'Ubicar'}).click();
  const uc=o.locator('.uc-dialog');await expect(uc).toContainText('Despensa Nueva');
  const caja=await uc.locator('.uc-mapa').boundingBox();
  await o.mouse.click(caja.x+caja.width*0.3,caja.y+caja.height*0.7);
  await uc.getByRole('button',{name:'Confirmar ubicación'}).click();
- await expect(rm.locator('.rm-pin')).toHaveCount(4);
+ await expect(rm.locator('.rm-pin')).toHaveCount(6);await expect(pin('Despensa Nueva')).toHaveCount(1);
  const ubicar=s.writes.find(w=>w.name==='cliente_direccion_ubicar');
  expect(ubicar.args.p_id).toBe(D);expect(Number.isFinite(ubicar.args.p_latitud)&&Number.isFinite(ubicar.args.p_longitud)).toBe(true);
  await o.keyboard.press('Escape');await expect(rm).toBeHidden();
@@ -2850,7 +2787,7 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
  // Celular: mapa arriba y paradas abajo, sin desbordar.
  const m=await s.open('Joaquin',{width:390,height:844});
  await abrirMapa(m);
- const rmm=m.locator('#rm-raiz');await expect(rmm.locator('.rm-parada')).toHaveCount(2);
+ const rmm=m.locator('#rm-raiz');await expect(rmm.locator('.rm-pin-pendiente')).toHaveCount(3);
  const [mapaM,panelM]=await Promise.all([rmm.locator('#rm-mapa').boundingBox(),rmm.locator('.rm-panel').boundingBox()]);
  expect(mapaM.height).toBeGreaterThanOrEqual(220);expect(panelM.y).toBeGreaterThanOrEqual(mapaM.y+mapaM.height-1);
  expect(await m.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -2860,18 +2797,17 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
 });
 
 
-test('ruta de carga: sin pin visible, diálogo centrado y entrega ya despachada',async({browser})=>{
+test('mapa: cliente sin pin visible, diálogo centrado y entrega ya despachada',async({browser})=>{
  const A='61000000-0000-0000-0000-00000000000a',B='61000000-0000-0000-0000-00000000000b',s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 3299',latitud:-31.64,longitud:-60.70,ubicacion_pendiente:true,eliminado_en:null},
    {id:B,nombre:'La Esquina',direccion:'Calle 200',latitud:null,longitud:null,eliminado_en:null}];
  s.db.pedidos=[pedido('p1','Almacén del Centro',{turno:'',estado:'Despachado'}),pedido('p2','La Esquina',{turno:''})];
- s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:1},{pedido_id:'p2',etapa:'listo',version:1}];s.db.rutas_turno=[];
+ s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:1},{pedido_id:'p2',etapa:'listo',version:1}];s.db.rutas_turno=[{fecha:'2026-11-16',turno:'',paradas:[A],version:1}];
  const o=await s.open('Oscar',{width:1360,height:768});
- await o.evaluate(()=>goTab('reparto'));
- await o.locator('[data-rv="planificar"]').click();
+ await abrirMapa(o);
  const rm=o.locator('#rm-raiz');await rm.locator('[data-rm=turno]').selectOption('');
- await expect(rm.locator('.rm-gris')).toHaveCount(2);
- await rm.locator('.rm-gris').filter({hasText:'Almacén'}).getByText('Ubicar').click();
+ await expect(rm.locator('.rm-sin-lista li')).toHaveCount(2);await expect(rm.locator('.rm-pin:not(.rm-pin-deposito)')).toHaveCount(0);
+ await rm.locator('.rm-sin-lista li').filter({hasText:'Almacén'}).getByRole('button',{name:'Ubicar',exact:true}).click();
  const uc=o.locator('.uc-dialog');await expect(uc).toBeVisible();
  const box=await uc.boundingBox();expect(Math.abs(box.x+box.width/2-680)).toBeLessThan(2);expect(Math.abs(box.y+box.height/2-384)).toBeLessThan(2);
  const map=await uc.locator('.uc-mapa').boundingBox();
@@ -2880,74 +2816,53 @@ test('ruta de carga: sin pin visible, diálogo centrado y entrega ya despachada'
  await uc.getByLabel('Coordenadas o enlace de Google Maps').fill('https://www.google.com/maps/search/?api=1&query=-31.6321%2C-60.701');
  await uc.getByText('Ver punto').click();await uc.getByText('Confirmar ubicación').click();
  await expect.poll(()=>s.db.clientes[0].latitud).toBe(-31.6321);
- await rm.getByRole('button',{name:'Ordenar por tiempo'}).click();
- await expect(rm.locator('.rm-parada')).toHaveCount(2);
- await expect(rm.locator('.rm-parada.rm-sin-ubic')).toContainText('La Esquina');
- await rm.getByText('Guardar ruta para Mateo').click();await expect(rm.locator('.rm-estado')).toContainText('Guardada');
+ await expect(rm.locator('.leaflet-marker-icon[title="Almacén del Centro"] .rm-pin-entregado')).toHaveCount(1);
+ await expect(rm.locator('.rm-sin-lista li')).toHaveCount(1);await expect(rm.locator('.rm-sin-lista')).toContainText('La Esquina');
  const m=await s.open('Mateo',{width:360,height:760},{hasTouch:true});
- await m.getByRole('button',{name:'Mi ruta',exact:true}).tap();
+ await abrirMiRuta(m,'');
  await expect(m.locator('.rr [data-turno=""]')).toHaveAttribute('aria-pressed','true');
  await expect(m.locator('.rr-actual')).toContainText('Almacén del Centro');
  expect(s.errors).toEqual([]);await s.close();
 });
 
 
-test('ruta personalizada: agregar, realizar sin cobrar y limpiar solo al guardar',async({browser})=>{
- const s=await setup(browser);s.db.rutas_turno=[];s.db.clientes=[];s.db.pedidos=[];s.db.prep_cola=[];
- const p=await s.open('Oscar',{width:1360,height:768});await abrirMapa(p);
- const rm=p.locator('#rm-raiz');
- async function agregar(nombre,coord){
-  await rm.getByRole('button',{name:'+ Parada extra'}).click();
-  const d=p.locator('.uc-dialog');await d.getByLabel('¿Qué hay que hacer?').fill(nombre);
-  if(coord){await d.getByLabel('Coordenadas o enlace de Google Maps').fill(coord);await d.getByText('Ver punto').click()}
-  await d.getByText(coord?'Agregar parada':'Agregar sin pin',{exact:true}).click();
- }
- await agregar('Buscar cajas','-31.63,-60.70');await agregar('Retirar llaves');
- await expect(rm.locator('.rm-extra')).toHaveCount(2);
- await rm.getByText('Guardar ruta para Mateo').click();await expect(rm.locator('.rm-estado')).toContainText('Guardada');
- await rm.getByRole('button',{name:'Actualizar mapa'}).click();
- await expect(rm.locator('.rm-extra b')).toHaveText(['Buscar cajas','Retirar llaves']);
- const m=await s.open('Mateo',{width:390,height:844},{hasTouch:true});
- await m.getByRole('button',{name:'Mi ruta',exact:true}).tap();
+test('ruta personalizada: realizar una parada extra sin cobrar',async({browser})=>{
+ const s=await setup(browser);s.db.clientes=[];s.db.pedidos=[];s.db.prep_cola=[];
+ const X='62000000-0000-0000-0000-00000000000a',Y='62000000-0000-0000-0000-00000000000b';
+ s.db.rutas_turno=[{fecha:'2026-11-16',turno:'manana',version:1,paradas:[X,Y],extras:{[X]:{id:X,nombre:'Buscar cajas',latitud:-31.63,longitud:-60.70,hecha:false,revision:0},[Y]:{id:Y,nombre:'Retirar llaves',hecha:false,revision:0}}}];
+ const m=await s.open('Mateo',{width:390,height:844},{hasTouch:true});await abrirMiRuta(m);
  const rr=m.locator('.rr-actual');
  await expect(rr).toContainText('Buscar cajas');await expect(rr.locator('[data-rr=cobro]')).toHaveCount(0);
  await rr.getByText('Marcar como realizada').tap();await expect(rr).toContainText('Retirar llaves');
  expect(s.db.rutas_turno[0].extras[s.db.rutas_turno[0].paradas[0]].hecha).toBe(true);
- const vaciar=rm.getByRole('button',{name:'Limpiar ruta'});
- p.once('dialog',d=>d.dismiss());await vaciar.click();await expect(rm.locator('.rm-extra')).toHaveCount(2);
- p.once('dialog',d=>d.accept());await vaciar.click();await expect(rm.locator('.rm-extra')).toHaveCount(0);
- expect(s.db.rutas_turno[0].paradas).toHaveLength(2);
- await rm.getByText('Volver al orden anterior').click();await expect(rm.locator('.rm-extra')).toHaveCount(2);
- p.once('dialog',d=>d.accept());await vaciar.click();await rm.getByText('Guardar ruta para Mateo').click();
- await expect.poll(()=>s.db.rutas_turno[0].paradas.length).toBe(0);
  expect(s.db.clientes).toHaveLength(0);expect(s.db.pedidos).toHaveLength(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta sin saltos al quitar paradas y recalcular',async({browser})=>{
+test('ruta en vivo: la lista y el mapa no saltan al marcar entregas',async({browser})=>{
  const s=await setup(browser);
- s.db.clientes=Array.from({length:12},(_,i)=>({id:'61000000-0000-0000-0000-'+String(i+1).padStart(12,'0'),nombre:'Parada '+i,direccion:'Calle 123',latitud:-31.63+i*.001,longitud:-60.70,eliminado_en:null}));
- s.db.pedidos=s.db.clientes.map((c,i)=>pedido('p'+(i+1),c.nombre,{cliente_id:c.id}));
- s.db.rutas_turno=[{fecha:'2026-11-16',version:1,paradas:s.db.clientes.map(c=>c.id)}];
- prepararRuta(s);const o=await s.open('Oscar',{width:1360,height:768});
- await o.route('https://router.project-osrm.org/**',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',routes:[{distance:5000,duration:600,geometry:{type:'LineString',coordinates:[[-60.72,-31.64],[-60.70,-31.64]]}}]})}));
- await abrirMapa(o);const rm=o.locator('#rm-raiz');await expect(rm.locator('.rm-parada')).toHaveCount(12);
- await o.clock.runFor(450);await expect(rm.locator('.rm-estimado')).toBeVisible();
- const b=rm.locator('.rm-quitar').nth(4);await b.evaluate(el=>el.scrollIntoView({block:'center'}));
- const y=(await b.boundingBox()).y;
- for(const n of [11,10]){
-  await b.click();await expect(rm.locator('.rm-parada')).toHaveCount(n);
-  expect(Math.abs((await b.boundingBox()).y-y)).toBeLessThan(2);
-  await o.clock.runFor(450);await expect(rm.locator('.rm-estimado')).toBeVisible();
-  expect(Math.abs((await b.boundingBox()).y-y)).toBeLessThan(2);
+ s.db.clientes=[];s.db.pedidos=[];s.db.prep_cola=[];
+ const paradas=Array.from({length:12},(_,i)=>({pos:i+1,cliente:'Parada '+i,geo:[-31.63+i*.001,-60.70],resultado:null}));
+ s.db.mapa_vivo=[{id:'v1',estado:'En ruta',fecha:'2026-11-16',paradas}];
+ const o=await s.open('Oscar',{width:1360,height:500});await abrirMapa(o);
+ const rm=o.locator('#rm-raiz'),fila=rm.locator('.rm-lista button').nth(8);
+ await expect(rm.locator('.rm-lista button')).toHaveCount(12);await o.clock.runFor(1000);
+ await fila.evaluate(el=>el.scrollIntoView({block:'center'}));
+ const y=(await fila.boundingBox()).y,vista=await rm.locator('.leaflet-map-pane').getAttribute('style');
+ for(const n of [1,2]){
+  paradas[n-1].resultado='Entregado';await s.emit('reparto_pulso');await o.clock.runFor(200);
+  await expect(rm.locator('.rm-resumen')).toHaveText('En ruta · '+n+'/12');
+  expect(Math.abs((await fila.boundingBox()).y-y)).toBeLessThan(2);
+  expect(await rm.locator('.leaflet-map-pane').getAttribute('style')).toBe(vista);
  }
+ await expect(rm.locator('.rm-lista button').first()).toHaveText('✓ · Parada 0 · Entregado');
  expect(s.errors).toEqual([]);await s.close();
 });
 
 test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async({browser})=>{
  const s=await setup(browser);
  s.db.clientes=['Almacén del Centro','La Esquina'].map((nombre,i)=>({id:'50000000-0000-0000-0000-00000000000'+(i?'b':'a'),nombre,direccion:'San Martín 123',latitud:-31.64-i*.01,longitud:-60.70-i*.02,eliminado_en:null}));
- s.db.rutas_turno=[];prepararRuta(s);
+ prepararRuta(s);
  const o=await s.open('Oscar',{width:1360,height:768});
  const mock=()=>{
   const rpc=sb.rpc.bind(sb);window.enviosGPS=[];
@@ -2957,17 +2872,15 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
   return {data:window.sinCupo?{estado:'sin_cupo'}:{hora:Date.now(),tiempos:[[0,100,10],[10,0,100],[100,10,0]],giros:[[140,'Doblá a la derecha']],linea:body.puntos,dur:600,dist:4000}};
  }}};
  await o.evaluate(mock);await abrirMapa(o);const rm=o.locator('#rm-raiz');
- await rm.getByText('Ordenar por tiempo').click();await expect(rm.locator('.rm-parada').first()).toContainText('La Esquina');
- await o.clock.runFor(500);await expect(rm.locator('.rm-vivo')).toContainText('TomTom');
- expect(await o.evaluate(()=>llamadas.map(x=>x.tipo))).toEqual(['matriz','ruta']);
- await o.route('https://router.project-osrm.org/**',r=>r.fulfill({json:{code:'Ok',routes:[{geometry:{coordinates:[[-60.7,-31.64],[-60.72,-31.65]]},distance:2000,duration:500}]}}));
- await o.evaluate(()=>window.sinCupo=true);await rm.getByText('Recalcular ruta').click();await o.clock.runFor(500);
- await expect(rm.locator('.rm-vivo')).toContainText('Sin tránsito en vivo');
- await expect(rm.locator('.rm-parada').first()).toContainText('La Esquina');
+// Abrir el Mapa no consulta tránsito: solo se pide de forma explícita y sin cupo no hay dato.
+ expect(await o.evaluate(()=>llamadas)).toEqual([]);
+ const pedir=()=>o.evaluate(ps=>RepartoMapa.transito('matriz',[RepartoMapa.origen,...ps]),s.db.clientes);
+ expect((await pedir()).tiempos).toHaveLength(3);expect(await o.evaluate(()=>llamadas.map(x=>x.tipo))).toEqual(['matriz']);
+ await o.evaluate(()=>window.sinCupo=true);expect(await pedir()).toBeNull();
  s.db.pedidos.forEach(p=>p.estado='Despachado');s.db.rutas_turno=[{fecha:'2026-11-16',turno:'manana',paradas:s.db.clientes.map(c=>c.id),version:1}];
  const m=await s.open('Mateo',{width:390,height:844});await m.evaluate(mock);
  await m.evaluate(()=>Object.defineProperty(navigator,'geolocation',{value:{watchPosition(ok){queueMicrotask(()=>ok({coords:{latitude:-31.635,longitude:-60.69}}));return 5},clearWatch(n){window.fin=n}}}));
- await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+ await abrirMiRuta(m);const rr=m.locator('.rr');
  await expect(rr.locator('.rr-pin')).toHaveCount(2);
  await rr.getByText('Cómo llegar').click();
  await expect(rr.locator('.rr-mapa')).toBeVisible();
