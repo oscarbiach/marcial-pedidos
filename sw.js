@@ -23,7 +23,7 @@ const SHELL = [
   './index.html',
   './puesto-pasillo.html',
   './puesto-pasillo.css?v=211',
-  './puesto-pasillo.js?v=224',
+  './puesto-pasillo.js?v=225',
   './puesto-pasillo-personal.js?v=205',
   './puesto-pasillo-acceso.js?v=208',
   './backend-publico.js',

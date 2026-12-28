@@ -250,3 +250,69 @@ test('Pasillo consulta cada 10 segundos de día y una vez por minuto de noche si
   expect(errores).toEqual([]);
   await page.close();
 });
+
+test('Pasillo con avisos en vivo: una lectura por minuto y lo nuevo aparece enseguida', async ({ browser }) => {
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1360, height: 768 } });
+  const errores = [];
+  page.on('pageerror', e => errores.push(e.message));
+  let n = 0;
+  let filas = [];
+  await page.route('https://**/*', route => {
+    if (!route.request().url().includes('puesto_pasillo_tablero')) return route.abort();
+    n++;
+    return route.fulfill({ json: { filas, actualizado: '2026-12-02T12:42:00Z' } });
+  });
+  await page.route('**/vendor/supabase-2.45.4.min.js', route => route.fulfill({ contentType: 'text/javascript', body: `
+    window.supabase = { createClient: () => ({
+      channel() {
+        const c = { on(tipo, filtro, f) { if (tipo === 'system') window.sistema = f; else { window.avisar = f; window.tabla = filtro.table; } return c; },
+          subscribe(f) { window.estado = f; return c; } };
+        return c;
+      },
+      removeAllChannels() { window.cerrado = true; }
+    }) };` }));
+  await page.clock.install({ time: new Date('2026-12-02T13:00:00Z') }); // 10 de la mañana
+  await page.addInitScript(() => localStorage.setItem('marcial.pasillo.sesion', 'a'.repeat(64)));
+  await page.goto(require('./entorno.cjs').localhost + '/puesto-pasillo.html?vista=stock');
+  await expect.poll(() => n).toBe(1);
+  const pasar = async ms => { for (let i = 0; i < ms; i += 1000) { await page.clock.runFor(1000); await page.waitForTimeout(8); } };
+  const contar = async ms => { const antes = n; await pasar(ms); return n - antes; };
+  const sistema = status => page.evaluate(s => { window.estado('SUBSCRIBED'); window.sistema({ extension: 'postgres_changes', status: s }); }, status);
+  const avisar = () => page.evaluate(() => window.avisar({}));
+
+  // Si la base todavía no tiene los avisos, todo sigue como siempre.
+  await sistema('error');
+  expect(await contar(60000)).toBeGreaterThanOrEqual(5);
+
+  await sistema('ok');
+  await pasar(12000);
+  expect(await page.evaluate(() => window.tabla)).toBe('pasillo_avisos');
+  const calma = await contar(600000);
+  expect(calma).toBeGreaterThanOrEqual(9);
+  expect(calma).toBeLessThanOrEqual(11);
+  await expect(page.locator('#stock-pantalla')).not.toContainText('Datos pendientes de actualizar');
+
+  // Tras un rato en calma, un pedido nuevo se ve en un segundo.
+  const previa = n;
+  for (let i = 0; i < 70 && n === previa; i++) await pasar(1000);
+  expect(n).toBe(previa + 1);
+  await pasar(15000);
+  filas = [{ cliente: 'Cliente de prueba', fecha: '2026-12-02', retiro: false, items: [{ producto: 'Pan para hamburguesa', cantidad: 5, medida: 'caja' }] }];
+  await avisar();
+  await pasar(1000);
+  await expect(page.locator('#stock-pantalla')).toContainText('5 cajas');
+
+  // Muchos avisos seguidos nunca suman más lecturas que hoy.
+  const antes = n;
+  for (let i = 0; i < 60; i++) { await avisar(); await pasar(1000); }
+  const seguidos = n - antes;
+  expect(seguidos).toBeLessThanOrEqual(7);
+  expect(seguidos).toBeGreaterThanOrEqual(5);
+
+  // Si se corta la conexión de avisos, vuelve solo a cada 10 segundos.
+  await page.evaluate(() => window.estado('CHANNEL_ERROR'));
+  expect(await contar(60000)).toBeGreaterThanOrEqual(5);
+  console.log('Pasillo con avisos, 10 min en calma', calma, '1 min con avisos sin parar', seguidos);
+  expect(errores).toEqual([]);
+  await page.close();
+});
