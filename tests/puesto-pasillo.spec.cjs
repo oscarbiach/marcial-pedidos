@@ -209,6 +209,9 @@ test('Pasillo consulta cada 10 segundos de día y una vez por minuto de noche si
     n++;
     return route.fulfill(falla ? { status: 500, json: { message: 'corte' } } : { json: { filas, actualizado: '2026-12-02T12:42:00Z' } });
   });
+  // Sin conexión de avisos, y sin llegar nunca a la base real: https no cubre los avisos en vivo (wss).
+  let avisos = 0;
+  await page.routeWebSocket(/.*/, ws => { avisos++; ws.close(); });
   await page.clock.install({ time: new Date('2026-12-02T23:50:00Z') }); // 20:50 en Argentina
   await page.addInitScript(() => localStorage.setItem('marcial.pasillo.sesion', 'a'.repeat(64)));
   await page.goto(require('./entorno.cjs').localhost + '/puesto-pasillo.html?vista=stock');
@@ -246,6 +249,7 @@ test('Pasillo consulta cada 10 segundos de día y una vez por minuto de noche si
   await pasar(30000);
   await expect(page.locator('#ps-conexion')).toContainText('Actualizado');
   expect(await contar(60000)).toBeGreaterThanOrEqual(5);
+  expect(avisos).toBeGreaterThan(0);
   console.log('Pasillo, 10 min de día', dia, '10 min de noche', noche, '5 min con la base caída', corte);
   expect(errores).toEqual([]);
   await page.close();

@@ -61,7 +61,7 @@
     const grupos=[
       ['Pedidos',principales],
       ['Precios',['whatsapp','tarifas']],
-      ['Operación',['mapa','stock','llegadas','bitacora']],
+      ['Operación',['feteo','mapa','stock','llegadas','bitacora']],
       ['Administración',['comprobantes','pagos','notas']]
     ].map(([nombre,ids])=>{
       const titulo=document.createElement('strong');
