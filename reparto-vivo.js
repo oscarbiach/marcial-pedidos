@@ -133,7 +133,7 @@
           }
           if (activeTab==='reparto'||table==='prep_cola'||table==='pedidos') window.ViajesMarcial?.invalidar?.();
         }
-        window.Preparacion?.refrescar();
+        window.Preparacion?.refrescar(table, cambio);
         window.RepartoControl?.refrescar(table, cambio);
         if (table === 'prep_items') window.RetiroExpress?.refrescar();
       });
@@ -142,6 +142,7 @@
     // Una tabla fuera de la publicación invalida todo el grupo.
     function estadoDatos(ok) {
       if (!vigente()) return;
+      if (ok && !S.live) window.ArmadoPedido?.refrescar(); // Pudo cambiar algo durante el corte.
       if (ok && !S.live) window.RepartoControl?.refrescar(); // Pudo cambiar algo durante el corte.
       S.live = ok;
       if (ok) {
