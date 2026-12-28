@@ -21,16 +21,23 @@ async function setup(browser,{soloPrecios=false,turnosPlegados=false,horaServido
  async function emit(table){await Promise.all(pages.filter(p=>!p.isClosed()).map(p=>p.evaluate(t=>(window.__listeners||[]).filter(([name])=>name===t).forEach(([,cb])=>cb({})),table)));}
  async function request(q){
   if(q.name==='reparto_gestion_paradas'&&q.args.x.a==='clientesDemo')return {data:[]};
+  if(q.name==='reparto_gestion_paradas'&&q.args.x.a==='mapaVivo')return {data:structuredClone(db.mapa_vivo||[])};
   if(q.name==='marcial_viajes'){
    const {a}=q.args.x;
-   if(a==='estados')return {data:[]};
+   if(a==='estados')return {data:structuredClone({})};
+   if(a==='turnoLibre'){
+    const x=q.args.x,p=db.pedidos.find(p=>p.id===x.k);moves.push(x);
+    if(fail||failItem)return {error:{message:'Conexión interrumpida'}};
+    if(!p||(p.turno||'')!==x.anterior)return {error:{message:'El pedido cambió. Revisá el turno.'}};
+    p.turno=x.turno;setTimeout(()=>emit('pedidos'),0);return {data:{ok:true}};
+   }
    if(a!=='lista')return {error:{message:'Falta simular la acción de rutas '+a}};
    const oficina=['Oscar','Joaquin','Thiago'].includes(q.who);
    const libres=db.pedidos.filter(p=>p.estado==='Pendiente'&&!p.retiro&&!p.eliminado_en).map(p=>({
     pedido:p.id,cliente:p.cliente,direccion:p.direccion,fecha:p.fecha_entrega,turno:p.turno,
     tareas:p.pedido_items.map(item=>({...item,medida:item.medida||'unidad'}))
    }));
-   return {data:{hoy:'2026-11-16',plan:oficina,oficina,viajes:[],libres:oficina?libres:[]}};
+   return {data:{hoy:'2026-11-16',plan:oficina,oficina,puede_turno:oficina,viajes:[],libres:oficina?libres:[]}};
   }
   if(q.name==='puesto_pasillo_pin_guardar'){writes.push(q);return {data:null};}
   if(q.name==='puesto_pasillo_retiro'){
@@ -236,95 +243,61 @@ async function setup(browser,{soloPrecios=false,turnosPlegados=false,horaServido
     SegUI.aplicarAcceso();mostrarApp(); if(w!=='Mateo')goTab(soloPrecios||w==='Juan Marcos'?'pedidos':'reparto');
   },{w:who,products:db.productos,soloPrecios});
   if(soloPrecios||who==='Juan Marcos')return page;
-  await expect(page.locator('#tab-reparto :is(#vj-turnos,.rt-personal)')).toBeVisible();
+  await expect(page.locator('#tab-reparto :is(#vj-turnos,.rt-personal,.vj-ipad-inicio)').first()).toBeVisible();
   await expect(page.locator('#tab-reparto')).not.toContainText('Cannot read');
   if(!turnosPlegados){await page.evaluate(()=>RepartoVivo.montar());await page.clock.runFor(400);}
   return page;
  }
  return {db,open,emit,moves,errors,writes,uploads,fail:()=>{fail=true},failItem:v=>{failItem=v},failPhoto:v=>{failPhoto=v},failLoad:v=>{failLoad=v},changeOnLoad:()=>{changeOnLoad=true},close:async()=>Promise.all(pages.map(p=>p.close()))};
 }
-test('turnos siempre desplegados y preparación muestra incidencias en vivo',async({browser})=>{
+test('turnos siempre visibles y armado muestra incidencias en vivo',async({browser})=>{
  const s=await setup(browser,{turnosPlegados:true,horaServidor:'2026-11-16T16:00:00Z'});s.db.pedidos[0].turno='manana';s.db.pedidos[1].turno='tarde';
- s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1},{pedido_id:'p2',etapa:'preparando',version:1}];
+ enCola(s);s.db.prep_cola.push({pedido_id:'p2',etapa:'preparando',version:1});
  s.db.prep_items=[{item_id:1,falta:true,enviado:1,separado:true},{item_id:2,falta:true,enviado:0,separado:true,sustituto:'Tybo',sustituto_cantidad:2,sustituto_medida:'unidad',sustituye:2}];
  const o=await s.open('Oscar');
- await expect(o.locator('.rv-preparando [data-turno="manana"] .rv-card')).toBeVisible();
- await expect(o.locator('.rv-preparando [data-turno="tarde"] .rv-card')).toBeVisible();
- for(const t of ['manana','tarde']){const g=o.locator('.rv-preparando [data-turno="'+t+'"]');expect(await g.locator('.rv-card').evaluate(e=>getComputedStyle(e).borderLeftColor)).toBe(await g.evaluate(e=>getComputedStyle(e).borderLeftColor));}
- await expect(o.locator('.rv-card[data-id="p1"]')).toContainText('Faltan');
- await expect(o.locator('.rv-card[data-id="p2"]')).toContainText('Sustituto: Tybo');
- await expect(o.locator('.rv-card[data-id="p2"] .rv-product-done')).toHaveCount(0);
+ await expect(libre(o,'p1','manana')).toBeVisible();await expect(libre(o,'p2','tarde')).toBeVisible();
+ await abrirPreparacion(o,'p2');await expect(o.locator('.ap-item-status')).toHaveText('Con sustituto');await o.locator('#ap-cerrar').click();
+ await abrirPreparacion(o);await expect(o.locator('.ap-item-status')).toHaveText('Con faltante');
  s.db.prep_items[0].enviado=0;await s.emit('prep_items');
- await expect(o.locator('.rv-card[data-id="p1"]')).toContainText('Sin disponibilidad');
- await expect(o.locator('.rv-card[data-id="p1"] .rv-product-unavailable')).toBeVisible();
- await o.locator('.rv-card[data-id="p1"] h3').click();
- await expect(o.locator('.ap-item-status')).toContainText('Sin disponibilidad');
- await o.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
+ await expect(o.locator('.ap-item-status')).toContainText('Sin disponibilidad');await o.locator('#ap-cerrar').click();
+ await irAPedidos(o,s);
  await expect(o.locator('#tab-pedidos [data-turno="manana"] .order-card')).toBeVisible();
  await expect(o.locator('#tab-pedidos [data-turno="tarde"] .order-card')).toBeVisible();
  await expect(o.locator('details.turno-plegable')).toHaveCount(0);
- for(const g of await o.locator('#tab-pedidos .cal-turno').all()){for(const edge of await g.locator('.oc-edge,.blk-edge').all()){expect(await edge.evaluate(e=>getComputedStyle(e).backgroundColor)).toBe(await g.evaluate(e=>getComputedStyle(e).borderLeftColor));}}
- await o.screenshot({path:'test-results/turnos-colores.png'});
+ // Cada turno se distingue por el color de su tarjeta.
+ const color=turno=>o.locator(`#tab-pedidos [data-turno="${turno}"] .oc-edge`).first().evaluate(e=>getComputedStyle(e).backgroundColor);
+ expect(await color('manana')).not.toBe(await color('tarde'));
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('Reparto muestra el turno tarde desde las 13 de Argentina sin volver a enviarlo',async({browser})=>{
+test('el turno tarde empieza a las 13 de Argentina y Reparto muestra los dos turnos todo el día',async({browser})=>{
  const s=await setup(browser,{horaServidor:'2026-11-16T15:59:40Z'});
  s.db.pedidos[0].turno='manana';s.db.pedidos[1].turno='tarde';
- s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:2},{pedido_id:'p2',etapa:'preparando',version:1}];
  const p=await s.open('Oscar',undefined,{timezoneId:'America/Los_Angeles'}),m=await s.open('Mateo',{width:390,height:844});
- for(const page of [p,m]){
-  await expect(page.locator('.rv-card[data-id=p1]')).toBeVisible();
-  await expect(page.locator('.rv-card[data-id=p2]')).toHaveCount(0);
-  await expect(page.locator('[data-rv=camioneta]:visible')).toBeEnabled();
- }
- await p.locator('[data-rv=camioneta]:visible').click();
- await expect(p.locator('.rc-order')).toHaveCount(1);
- await expect(p.locator('#rc-content [data-ficha-nombre]')).toHaveCount(0);
- await p.locator('[data-rc=cerrar]').click();
- await p.evaluate(rows=>{state.pedidos=rows.map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
- await expect(p.locator('#pedidosList [data-envio-pedido=p2]:visible')).toHaveText(/EN REPARTO/);
- await p.evaluate(()=>goTab('reparto'));
- await p.locator('[data-rv=hojas]').click();
- await expect(p.locator('#repLista')).toContainText('Almacén del Centro');
- await expect(p.locator('#repLista')).not.toContainText('La Esquina');
- await expect(p.locator('#repLista [data-ficha-nombre]')).toHaveCount(0);
- await p.clock.fastForward(20000);
- await expect(p.locator('#repLista')).toContainText('La Esquina');
- await p.evaluate(()=>RepartoVivo.volver());
- await m.clock.fastForward(20000);
- for(const page of [p,m]){
-  await expect(page.locator('.rv-preparando .rv-card[data-id=p2]')).toBeVisible();
-  await expect(page.locator('[data-rv=camioneta]:visible')).toBeDisabled();
- }
- await m.clock.fastForward('11:00:00');
- await expect(m.locator('.rv-card[data-id=p2]')).toHaveCount(0);
- expect(s.db.prep_cola.find(c=>c.pedido_id==='p2')).toMatchObject({etapa:'preparando',version:1});
+ const turnoInicial=async()=>{await m.evaluate(()=>RutaRepartidor.abrir());const t=await m.locator('.rr [data-rr="turno"][aria-pressed="true"]').getAttribute('data-turno');await m.evaluate(()=>RutaRepartidor.cerrar());return t;};
+ await expect(libre(p,'p1','manana')).toBeVisible();await expect(libre(p,'p2','tarde')).toBeVisible();
+ expect(await p.evaluate(()=>horarioReparto().tarde)).toBe(false);expect(await turnoInicial()).toBe('manana');
+ for(const page of [p,m])await page.clock.fastForward(21000);
+ expect(await p.evaluate(()=>horarioReparto().tarde)).toBe(true);expect(await turnoInicial()).toBe('tarde');
+ await expect(libre(p,'p1','manana')).toBeVisible();await expect(libre(p,'p2','tarde')).toBeVisible();
+ await m.clock.fastForward('11:00:00');expect(await m.evaluate(()=>horarioReparto().tarde)).toBe(false);
  expect(s.moves).toHaveLength(0);expect(s.errors).toEqual([]);await s.close();
 });
 
-test('turnos manuales: grupos, cambio en vivo, error y carga conjunta de la tanda',async({browser})=>{
+test('turnos manuales: cambio en vivo entre pantallas, error recuperable y detalle',async({browser})=>{
  const s=await setup(browser,{horaServidor:'2026-11-16T16:00:00Z'});s.db.pedidos[0].turno='manana';s.db.pedidos[1].turno='tarde';
- s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:1},{pedido_id:'p2',etapa:'preparando',version:1}];
- const o=await s.open('Oscar'),m=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});
- await expect(m.locator('.rv-listo .rv-card')).toContainText('Almacén del Centro');
- await expect(m.locator('.rv-preparando .rv-card')).toContainText('La Esquina');
- await expect(m.locator('#rv-raiz .turno-selector,#rv-raiz .turno-grupo,[data-rv-turno]')).toHaveCount(0);
- await expect(o.locator('.rv-listo [data-turno="manana"]')).toContainText('Almacén del Centro');
- await expect(o.locator('.rv-listo select')).toHaveCount(0);
- await expect(m.locator('[data-rv="camioneta"]')).toBeDisabled();
- await o.locator('[data-turno-id="p2"]').selectOption('manana');
- await expect(o.locator('[data-turno-id="p2"]')).toBeEnabled();await s.emit('pedidos');
- await expect(m.locator('.rv-card')).toHaveCount(2);await expect(m.locator('[data-rv="camioneta"]')).toBeDisabled();
- s.failItem(true);await o.locator('[data-turno-id="p2"]').selectOption('tarde');
- await expect(o.locator('[data-turno-id="p2"]')).toHaveValue('manana');s.failItem(false);
- await o.evaluate(()=>goTab('pedidos'));
- await expect(o.locator('#tab-pedidos .cal-dia.es-hoy .cal-turno[data-turno="manana"]')).toContainText('La Esquina');
+ const o=await s.open('Oscar'),j=await s.open('Joaquin');
+ await expect(libre(j,'p2','tarde')).toBeVisible();
+ await tomar(o,'p2');await soltarEnTurno(o,'manana');
+ await expect(libre(o,'p2','manana')).toBeVisible();expect(s.db.pedidos[1].turno).toBe('manana');
+ await j.clock.runFor(4000);await expect(libre(j,'p2','manana')).toBeVisible();
+ s.failItem(true);await tomar(o,'p2');await soltarEnTurno(o,'tarde');
+ await expect(o.locator('#vj-aviso')).toContainText('Conexión interrumpida');await expect(libre(o,'p2','manana')).toBeVisible();
+ expect(s.db.pedidos[1].turno).toBe('manana');s.failItem(false);
+ await irAPedidos(o,s);await expect(o.locator('#tab-pedidos .cal-dia.es-hoy .cal-turno[data-turno="manana"]')).toContainText('La Esquina');
  await o.evaluate(()=>openPedidoDetail('p2'));await o.locator('#detailBody [data-turno-id="p2"]').selectOption('');
- await expect(o.locator('#detailBody [data-turno-id="p2"]')).toBeEnabled();await s.emit('pedidos');
- await m.locator('.rv-preparando [data-to="listo"]').click();
- await m.locator('[data-rv="camioneta"]').click();
- await expect(m.locator('.rc-order')).toHaveCount(2);await expect(m.locator('#rc-raiz .turno-grupo')).toHaveCount(0);
+ await expect(o.locator('#detailBody [data-turno-id="p2"]')).toBeEnabled();expect(s.db.pedidos[1].turno||'').toBe('');
+ await j.clock.runFor(4000);await expect(libre(j,'p2','')).toBeVisible();
  expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -344,144 +317,138 @@ test('turno elegido se guarda y conserva al editar solo productos o mover fecha'
 async function irAPedidos(page,s){
  await page.evaluate(rows=>{state.pedidos=rows.filter(r=>!r.eliminado_en).map(mapPedido_);goTab('pedidos');renderPedidos();},s.db.pedidos);
 }
-test('dos pantallas: envío, avance, retorno y sincronización sin refrescar',async({browser})=>{
- const s=await setup(browser),oscar=await s.open('Oscar'),mateo=await s.open('Mateo');
+test('dos pantallas: navegación de Mateo, selección propia y despacho en vivo',async({browser})=>{
+ const s=await setup(browser),oscar=await s.open('Oscar'),joaquin=await s.open('Joaquin'),mateo=await s.open('Mateo');
  await expect(mateo.locator('#tab-reparto')).toHaveClass(/active/);
  await expect(mateo.locator('#pcNav')).toBeHidden();await expect(mateo.locator('#rv-mateo-nav')).toBeVisible();
  await mateo.evaluate(()=>goTab('cargar'));
  await expect(mateo.locator('#tab-reparto')).toHaveClass(/active/);
- await irAPedidos(oscar,s);
- const envio=oscar.locator('[data-envio-pedido="p1"]').first();
- await envio.click();await expect(envio).toHaveText('EN REPARTO');
- await expect(mateo.locator('.rv-preparando .rv-card')).toHaveCount(1);
- await envio.click();await expect(oscar.locator('#tab-reparto')).toHaveClass(/active/);
- await mateo.locator('.rv-card[data-id="p1"]').press('ArrowLeft');
- await expect(oscar.locator('.rv-preparando .rv-card[data-etapa="preparando"]')).toHaveCount(1);
- await expect(oscar.locator('[data-stage="por_preparar"]')).toHaveCount(0);
- await mateo.locator('[data-id="p1"][data-to="listo"]').click();
- await expect(oscar.locator('.rv-listo .rv-card')).toHaveCount(1);
- await mateo.locator('.rv-card[data-id="p1"]').press('ArrowLeft');
- await expect(oscar.locator('.rv-preparando .rv-card')).toHaveCount(1);
+ // Elegir pedidos es de cada pantalla y no escribe nada: la ruta se confirma aparte.
+ await libre(oscar,'p1').locator('.rt-pick').click();await libre(oscar,'p2').locator('.rt-pick').click();
+ await expect(oscar.locator('.rt-paso')).toHaveCount(2);await expect(joaquin.locator('.rt-paso')).toHaveCount(0);
+ expect(s.writes).toHaveLength(0);expect(s.moves).toHaveLength(0);
+ // Al despacharse desde otro lado sale de los dos tableros y de la selección.
  s.db.pedidos[0].estado='Despachado';await s.emit('pedidos');
- await expect(mateo.locator('.rv-card')).toHaveCount(0);
+ for(const p of [oscar,joaquin]){await p.clock.runFor(4000);await expect(libre(p,'p1')).toHaveCount(0);await expect(libre(p,'p2')).toHaveCount(1);}
+ await expect(oscar.locator('.rt-paso')).toHaveCount(1);await expect(oscar.locator('#vj-aviso')).toContainText('Un pedido dejó de estar disponible');
  expect(s.errors).toEqual([]);await s.close();
 });
+// Tablero de Reparto: tarjetas por turno, que se arrastran de un turno a otro.
+const libre=(page,id,turno)=>page.locator((turno===undefined?'#vj-turnos ':`#vj-turnos [data-carril="${turno}"] `)+`article[data-libre="${id}"]`);
 async function touch(page,points,hold=false){
  const cdp=await page.context().newCDPSession(page);
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[points[0]]});
- if(hold)await page.clock.runFor(240);
+ if(hold)await page.clock.runFor(260);
  for(const point of points.slice(1))await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[point]});
  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
 }
-test('gesto corto no cambia de columna, scroll vertical y fallo de escritura',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');s.db.prep_cola.push({pedido_id:'p2',etapa:'por_preparar',version:1});const page=await s.open('Thiago',{width:390,height:844},{hasTouch:true});
- await expect(page.locator('.rv-preparando .rv-card[data-etapa="por_preparar"]')).toHaveCount(2);
- const card=page.locator('.rv-card[data-id="p1"] li').first();
- await card.scrollIntoViewIfNeeded();
- let box=await card.boundingBox();
- await touch(page,[{x:box.x+10,y:box.y+5},{x:box.x+13,y:box.y+35},{x:box.x+15,y:box.y+65}]);
- expect(s.moves).toHaveLength(0);
- await card.scrollIntoViewIfNeeded();box=await card.boundingBox();
- await touch(page,[{x:box.x+10,y:box.y+5},{x:box.x+40,y:box.y+5},{x:box.x+120,y:box.y+5}]);
- expect(s.moves).toHaveLength(0);
- await expect(page.locator('#ap-raiz')).toBeHidden();
- await page.clock.runFor(400); // terminar la supresión del click que genera el gesto táctil
- s.fail();await page.locator('[data-id="p2"][data-to="preparando"]').click();
+test('gesto corto o vertical no cambia de turno y un fallo de escritura vuelve atrás',async({browser})=>{
+ const s=await setup(browser);s.db.pedidos[0].turno=s.db.pedidos[1].turno='manana';
+ const page=await s.open('Thiago',{width:1440,height:900},{hasTouch:true});
+ const card=libre(page,'p1','manana');await expect(card).toBeVisible();
+ const box=await card.boundingBox(),x=box.x+box.width/2,y=box.y+box.height-14;
+ await touch(page,[{x,y},{x:x+3,y:y+30},{x:x+5,y:y+60}]);
+ await touch(page,[{x,y},{x:x+4,y},{x:x+6,y}]);
+ await expect(page.locator('.rt-fantasma')).toHaveCount(0);expect(s.moves).toHaveLength(0);
+ await expect(page.locator('#ap-raiz')).toHaveCount(0);
+ await page.clock.runFor(400);
+ s.fail();await tomar(page,'p2');await soltarEnTurno(page,'tarde');
  await expect.poll(()=>s.moves.length).toBe(1);
- await expect(page.locator('.rv-preparando .rv-card[data-etapa="por_preparar"]')).toHaveCount(2);
+ await expect(page.locator('#vj-aviso')).toContainText('Conexión interrumpida');
+ await expect(libre(page,'p2','manana')).toBeVisible();expect(s.db.pedidos[1].turno).toBe('manana');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- await page.screenshot({path:'test-results/reparto-mobile.png',fullPage:true});
  expect(s.errors).toEqual([]);await s.close();
 });
 
-async function agarrar(page,id){
- const card=page.locator(`#rv-raiz .rv-card[data-id="${id}"]`);
- await expect(async()=>{await expect(card).toBeVisible();await card.scrollIntoViewIfNeeded();}).toPass({timeout:5000});
- const r=await card.boundingBox();
- await page.mouse.move(r.x+35,r.y+55);await page.mouse.down();await page.mouse.move(r.x+50,r.y+65,{steps:3});
- await expect(page.locator('.rv-ghost')).toBeVisible();
+async function tomar(page,id,desde='.rt-pick'){
+ const agarre=libre(page,id).locator(desde).first();await expect(agarre).toBeVisible();await agarre.scrollIntoViewIfNeeded();
+ const r=await agarre.boundingBox(),x=r.x+Math.min(30,r.width/2),y=r.y+r.height/2;
+ await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+14,y+6,{steps:3});
+ await expect(page.locator('.rt-fantasma')).toBeVisible();
 }
-async function soltarEn(page,etapa){
- const r=await page.locator(`[data-stage="${etapa}"]>h3`).boundingBox();
+async function soltarEnTurno(page,turno){
+ const r=await page.locator(`#vj-turnos [data-carril="${turno}"] .rt-enc`).boundingBox();
  await page.mouse.move(r.x+r.width/2,r.y+r.height/2,{steps:12});await page.mouse.up();
 }
 test('arrastre libre: destinos válidos, retorno, fuera y Escape',async({browser})=>{
- const s=await setup(browser);enCola(s,'preparando');const page=await s.open('Oscar');
- await agarrar(page,'p1');
- await expect(page.locator('[data-stage="preparando"]')).not.toHaveClass(/rv-drop-allowed/);
- await expect(page.locator('[data-stage="listo"]')).toHaveClass(/rv-drop-allowed/);
- await soltarEn(page,'preparando');expect(s.moves).toHaveLength(0);
- await agarrar(page,'p1');await page.keyboard.press('Escape');await page.mouse.up();
- await expect(page.locator('.rv-ghost')).toHaveCount(0);expect(s.moves).toHaveLength(0);
- await agarrar(page,'p1');await page.mouse.move(5,90);await page.mouse.up();expect(s.moves).toHaveLength(0);
- await agarrar(page,'p1');await soltarEn(page,'preparando');
- await expect(page.locator('.rv-preparando .rv-card')).toHaveCount(1);
- await agarrar(page,'p1');await soltarEn(page,'listo');
- await expect(page.locator('.rv-listo .rv-card')).toHaveCount(1);
- await agarrar(page,'p1');await soltarEn(page,'preparando');
- await expect(page.locator('.rv-preparando .rv-card')).toHaveCount(1);
- await agarrar(page,'p1');await soltarEn(page,'preparando');
- expect(s.moves.map(m=>m.p_etapa)).toEqual(['listo','preparando']);
- await expect(page.locator('#ap-raiz')).toBeHidden();
+ const s=await setup(browser);s.db.pedidos[0].turno='manana';const page=await s.open('Oscar');
+ const fantasma=page.locator('.rt-fantasma'),carril=turno=>page.locator(`#vj-turnos [data-carril="${turno}"]`);
+ await tomar(page,'p1');
+ let r=await carril('manana').locator('.rt-enc').boundingBox();await page.mouse.move(r.x+30,r.y+10,{steps:4});await expect(carril('manana')).not.toHaveClass(/rt-sobre/);
+ r=await carril('tarde').locator('.rt-enc').boundingBox();await page.mouse.move(r.x+30,r.y+10,{steps:4});await expect(carril('tarde')).toHaveClass(/rt-sobre/);
+ await page.keyboard.press('Escape');await page.mouse.up();await expect(fantasma).toHaveCount(0);expect(s.moves).toHaveLength(0);
+ await tomar(page,'p1');await page.mouse.move(5,90);await page.mouse.up();await expect(fantasma).toHaveCount(0);expect(s.moves).toHaveLength(0);
+ await tomar(page,'p1');await soltarEnTurno(page,'manana');expect(s.moves).toHaveLength(0);
+ for(const [turno,n] of [['tarde',1],['manana',2]]){
+  await tomar(page,'p1');await soltarEnTurno(page,turno);
+  await expect(libre(page,'p1',turno)).toBeVisible();await expect.poll(()=>s.db.pedidos[0].turno).toBe(turno);expect(s.moves).toHaveLength(n);
+ }
+ expect(s.moves.map(m=>[m.anterior,m.turno])).toEqual([['manana','tarde'],['tarde','manana']]);
+ await expect(page.locator('#ap-raiz')).toHaveCount(0);await expect(page.locator('.rt-paso')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 test('arrastre no pisa cambios que llegan de otra pantalla',async({browser})=>{
- const s=await setup(browser);enCola(s,'preparando');const page=await s.open('Oscar');
- await agarrar(page,'p1');
- s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:2,actualizado_por:'Thiago'}];
- await s.emit('prep_cola');await page.waitForTimeout(350);
- await expect(page.locator('.rv-ghost')).toBeVisible();
- await soltarEn(page,'listo');
- expect(s.moves).toHaveLength(0);
- await expect(page.locator('.rv-listo .rv-card')).toHaveCount(1);
+ const s=await setup(browser);s.db.pedidos[0].turno='manana';const page=await s.open('Oscar');
+ await tomar(page,'p1');
+ // Otra persona ya lo dejó sin turno mientras la tarjeta está en el aire.
+ s.db.pedidos[0].turno='';await s.emit('pedidos');await page.clock.runFor(4000);
+ await expect(page.locator('.rt-fantasma')).toBeVisible();
+ await soltarEnTurno(page,'tarde');
+ await expect(page.locator('#vj-aviso')).toContainText('El pedido cambió');
+ expect(s.db.pedidos[0].turno).toBe('');await page.clock.runFor(4000);
+ await expect(libre(page,'p1','')).toBeVisible();
  expect(s.errors).toEqual([]);await s.close();
 });
-test('oficina saca con la X de cada columna y puede reenviar la misma preparación',async({browser})=>{
- for(const [who,stage] of [['Oscar','por_preparar'],['Joaquin','preparando'],['Thiago','listo']]){
-  const s=await setup(browser);enCola(s,stage);s.db.prep_items.push({item_id:1,peso:2.5,foto:'prueba.jpg'});
-  const p=await s.open(who),quitar=p.locator('.rv-quitar[data-id="p1"]');
-  await expect(p.locator('[data-stage]')).toHaveCount(2);await expect(p.locator('[data-rv-turno]')).toHaveCount(0);
-  await quitar.click();await expect(p.locator('.rv-card[data-id="p1"]')).toHaveCount(0);
-  await irAPedidos(p,s);const envio=p.locator('[data-envio-pedido="p1"]').first();await expect(envio).toHaveText('ENVIAR A REPARTO');
-  await envio.click();await expect(envio).toHaveAttribute('aria-label','En reparto · Preparando');expect(s.db.prep_items[0]).toMatchObject({peso:2.5,foto:'prueba.jpg'});
-  expect(s.db.pedidos[0].estado).toBe('Pendiente');expect(s.moves.map(m=>m.p_etapa)).toEqual(['pendiente','preparando']);
+test('oficina suma y quita pedidos de la ruta sin escribir ni tocar lo preparado',async({browser})=>{
+ for(const who of ['Oscar','Joaquin','Thiago']){
+  const s=await setup(browser);enCola(s);s.db.prep_items.push({item_id:1,peso:2.5,foto:'prueba.jpg'});
+  const p=await s.open(who),numero=id=>libre(p,id).locator('.rt-pick>b');
+  await libre(p,'p1').locator('.rt-pick').click();await libre(p,'p2').locator('.rt-pick').click();
+  await expect(p.locator('.rt-paso')).toHaveCount(2);await expect(numero('p1')).toHaveText('1');await expect(numero('p2')).toHaveText('2');
+  await p.getByRole('button',{name:/^Quitar parada de Almacén del Centro/}).click();
+  await expect(p.locator('.rt-paso')).toHaveCount(1);await expect(numero('p2')).toHaveText('1');await expect(libre(p,'p1')).not.toHaveClass(/rt-elegida/);
+  await libre(p,'p1').locator('.rt-pick').click();await expect(numero('p1')).toHaveText('2');
+  expect(s.db.prep_items[0]).toMatchObject({peso:2.5,foto:'prueba.jpg'});expect(s.db.pedidos[0].estado).toBe('Pendiente');
+  expect(s.moves).toHaveLength(0);expect(s.writes).toHaveLength(0);
   expect(s.errors).toEqual([]);await s.close();
  }
 });
-test('autoscroll durante arrastre y limpieza al cambiar de pestaña',async({browser})=>{
- const s=await setup(browser);for(let i=10;i<25;i++)s.db.pedidos.push(pedido('p'+i,'Cliente '+i));
- s.db.prep_cola=s.db.pedidos.map(p=>({pedido_id:p.id,etapa:'por_preparar',version:1}));
- const page=await s.open('Oscar');await agarrar(page,'p1');
- const list=page.locator('[data-col="preparando"]'),r=await list.boundingBox();
- await page.mouse.move(r.x+50,Math.min(r.y+r.height-5,930),{steps:10});
- await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThan(40);
- await page.evaluate(()=>goTab('pedidos'));
- await expect(page.locator('.rv-ghost')).toHaveCount(0);
- await page.mouse.up();expect(s.moves).toHaveLength(0);
+test('autoscroll al ordenar la ruta y limpieza al cambiar de pestaña',async({browser})=>{
+ const s=await setup(browser);for(let i=10;i<34;i++)s.db.pedidos.push(pedido('p'+i,'Cliente '+i,{turno:'manana'}));
+ const page=await s.open('Oscar');await irAPedidos(page,s);
+ await page.evaluate(ids=>ViajesMarcial.desdePedidos(ids),s.db.pedidos.filter(p=>p.id.length===3).map(p=>p.id));
+ const pasos=page.locator('.rt-pasos');await expect(pasos.locator('.rt-paso')).toHaveCount(24);
+ await page.clock.runFor(1000);await pasos.scrollIntoViewIfNeeded();
+ const primero=await pasos.locator('.rt-paso').first().textContent(),n=await pasos.locator('.rt-paso>b').first().boundingBox(),caja=await pasos.boundingBox();
+ await page.mouse.move(n.x+n.width/2,n.y+n.height/2);await page.mouse.down();
+ await page.mouse.move(n.x+20,Math.min(caja.y+caja.height,1000)-6,{steps:10});
+ await expect.poll(async()=>{await page.clock.runFor(100);return pasos.evaluate(el=>el.scrollTop)}).toBeGreaterThan(40);
+ await page.keyboard.press('Escape');await page.mouse.up();
+ await expect(pasos.locator('.rt-paso').first()).toHaveText(primero);await expect(page.locator('.rt-elevada')).toHaveCount(0);
+ await tomar(page,'p10');await page.evaluate(()=>goTab('pedidos'));await page.mouse.up();
+ await expect(page.locator('.rt-fantasma')).toHaveCount(0);expect(s.moves).toHaveLength(0);
  expect(s.errors).toEqual([]);await s.close();
 });
-test('Mateo mueve desde el cuerpo de la tarjeta con pulsación larga',async({browser})=>{
- const s=await setup(browser);enCola(s,'preparando');
- const page=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});
- const r=await page.locator('.rv-card[data-id="p1"] li').boundingBox();
- const target=await page.locator('[data-stage="listo"]>h3').boundingBox();
- await touch(page,[{x:r.x+16,y:r.y+16},{x:r.x+16,y:r.y+50},{x:target.x+target.width/2,y:target.y+20}],true);
- await expect(page.locator('.rv-listo .rv-card')).toHaveCount(1);
- await expect(page.locator('#ap-raiz')).toBeHidden();
- await expect(page.locator('.rv-ghost')).toHaveCount(0);
- await page.locator('.rv-card[data-id="p1"] li').scrollIntoViewIfNeeded();
- const back=await page.locator('.rv-card[data-id="p1"] li').boundingBox(),queue=await page.locator('[data-stage="preparando"]>h3').boundingBox();
- await touch(page,[{x:back.x+25,y:back.y+10},{x:queue.x+40,y:queue.y+20}],true);
- await expect(page.locator('.rv-preparando .rv-card')).toHaveCount(1);
- expect(s.moves.map(m=>m.p_etapa)).toEqual(['listo','preparando']);
+test('pulsación larga mueve la tarjeta con el dedo',async({browser})=>{
+ const s=await setup(browser);s.db.pedidos[0].turno='manana';
+ const page=await s.open('Oscar',{width:1440,height:900},{hasTouch:true});
+ const llevar=async destino=>{
+  const card=libre(page,'p1');await card.scrollIntoViewIfNeeded();
+  const r=await card.boundingBox(),x=r.x+r.width/2,y=r.y+r.height-12,d=await page.locator(`#vj-turnos [data-carril="${destino}"] .rt-enc`).boundingBox();
+  await touch(page,[{x,y},{x:x+4,y:y+12},{x:d.x+d.width/2,y:d.y+d.height/2}],true);
+  await expect(libre(page,'p1',destino)).toBeVisible();await expect.poll(()=>s.db.pedidos[0].turno).toBe(destino);await page.clock.runFor(400);
+ };
+ await llevar('tarde');await llevar('manana');
+ await expect(page.locator('.rt-fantasma')).toHaveCount(0);await expect(page.locator('#ap-raiz')).toHaveCount(0);
+ expect(s.moves.map(m=>m.turno)).toEqual(['tarde','manana']);
  expect(s.errors).toEqual([]);await s.close();
 });
 test('detalle conserva peso en edición; novedades y navegación de Mateo',async({browser})=>{
  const s=await setup(browser);s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1,actualizado_por:'Oscar'}];
  s.db.prep_productos=[{nombre:'Mozzarella',frio:true,se_pesa:true}];
  const page=await s.open('Mateo');
- await page.locator('.rv-card[data-id="p1"] h3').click();await abrirProducto(page);
- await expect(page.locator('[data-ap="peso"]')).toHaveAttribute('inputmode','decimal');
+ await abrirPreparacion(page);await abrirProducto(page);
+ await expect(page.locator('[data-ap="peso"]')).toHaveAttribute('data-vj-pad','');
  const input=page.locator('[data-ap="foto"]');
  await s.emit('prep_items');await page.waitForTimeout(250);
  await expect(input).toContainText('Agregar foto');
@@ -492,7 +459,7 @@ test('detalle conserva peso en edición; novedades y navegación de Mateo',async
  await page.evaluate(()=>goTab('pedidos'));
  await expect(page.locator('#tab-pedidos')).toHaveClass(/active/);
  await page.evaluate(()=>{state.who='Joaquin';mostrarApp();goTab('reparto')});
- await expect(page.locator('#pcNav [data-tab="cargar"]')).toBeVisible();
+ await abrirAcceso(page,'#pcNav [data-tab="cargar"]');await expect(page.locator('#tab-cargar')).toHaveClass(/active/);
  await expect(page.locator('#rv-mateo-nav')).toBeHidden();
  expect(s.errors).toEqual([]);await s.close();
 });
@@ -627,27 +594,25 @@ test('Mateo abre con productos plegados; guardar pliega y marcar listo cierra',a
  const s=await setup(browser);enCola(s);
  s.db.pedidos[0].notas='Entregar por la puerta lateral';
  s.db.pedidos[0].pedido_items.push({id:10,producto:'Aceite',cantidad:1,orden:1});
- const page=await s.open('Mateo'),oscar=await s.open('Oscar');
- const card=page.locator('.rv-card[data-id="p1"]');
- await card.locator('h3').click();await expect(page.locator('#ap-titulo')).toHaveText('Almacén del Centro');
+ const page=await s.open('Mateo');
+ await abrirPreparacion(page);await expect(page.locator('#ap-titulo')).toHaveText('Almacén del Centro');
  await expect(page.locator('.ap-editor')).toHaveCount(0);await abrirProducto(page);expect(s.moves).toHaveLength(0);
  await expect(page.locator('.ap-observacion')).toContainText('puerta lateral');
  await page.screenshot({path:'test-results/armado-desktop.png',animations:'disabled'});
  await page.locator('[data-ap="guardar"]').click();
  await expect(page.locator('.ap-editor')).toHaveCount(0);await abrirProducto(page,10);
  await expect(page.locator('.ap-progress-head b')).toHaveText('1 de 2 productos preparados');
- await expect(oscar.locator('.rv-preparando .rv-card')).toHaveCount(1);
+ expect(s.db.prep_cola[0].etapa).toBe('preparando');
  await expect(page.locator('#ap-finalizar')).toBeDisabled();
  await page.locator('[data-ap="guardar"]').click();
  await expect(page.locator('.ap-progress-head b')).toHaveText('2 de 2 productos preparados');
  await page.locator('#ap-finalizar').click();
  await expect(page.locator('#ap-raiz')).toBeHidden();
- await expect(oscar.locator('.rv-listo .rv-card')).toHaveCount(1);
+ expect(s.db.prep_cola[0].etapa).toBe('listo');
  expect(s.db.pedidos[0].estado).toBe('Pendiente');
  expect(s.db.prep_items.filter(i=>i.separado)).toHaveLength(2);
- await card.focus();await page.keyboard.press('Enter');await expect(page.locator('#ap-raiz')).toBeVisible();
+ await abrirPreparacion(page);
  await page.keyboard.press('Escape');await expect(page.locator('#ap-raiz')).toBeHidden();
- await card.focus();await page.keyboard.press('Space');await expect(page.locator('#ap-raiz')).toBeVisible();
  expect(s.errors).toEqual([]);await s.close();
 });
 
@@ -743,16 +708,14 @@ test('novedades remotas preservan borradores; pedido despachado deja de ser edit
 });
 
 test('arrastrar desde el nombre y los productos no selecciona texto ni abre el armado',async({browser})=>{
- const s=await setup(browser);enCola(s,'preparando');const page=await s.open('Oscar');
- for(const [selector,stage] of [['h3','listo'],['li','preparando']]){
-  await page.locator('.rv-card[data-id="p1"] '+selector).first().scrollIntoViewIfNeeded();
-  const r=await page.locator('.rv-card[data-id="p1"] '+selector).first().boundingBox();
-  await page.mouse.move(r.x+12,r.y+8);await page.mouse.down();await page.mouse.move(r.x+70,r.y+15,{steps:8});
-  await expect(page.locator('.rv-ghost')).toBeVisible();
-  expect(await page.evaluate(()=>getSelection().toString())).toBe('');
-  await soltarEn(page,stage);await expect(page.locator('.rv-'+stage+' .rv-card[data-id="p1"]')).toBeVisible();
+ const s=await setup(browser);s.db.pedidos[0].turno='manana';const page=await s.open('Oscar');
+ for(const [selector,turno] of [['.rt-pick','tarde'],['.rt-items li','manana']]){
+  await tomar(page,'p1',selector);expect(await page.evaluate(()=>getSelection().toString())).toBe('');
+  await soltarEnTurno(page,turno);await expect(libre(page,'p1',turno)).toBeVisible();await expect.poll(()=>s.db.pedidos[0].turno).toBe(turno);
  }
- await expect(page.locator('#ap-raiz')).toBeHidden();expect(s.errors).toEqual([]);await s.close();
+ // Soltar no cuenta como tocar: no la suma a la ruta.
+ await expect(libre(page,'p1')).not.toHaveClass(/rt-elegida/);
+ await expect(page.locator('#ap-raiz')).toHaveCount(0);expect(s.errors).toEqual([]);await s.close();
 });
 
 test('producto fuera de catálogo define medida opcional y foto sin exigir peso',async({browser})=>{
@@ -765,82 +728,69 @@ test('producto fuera de catálogo define medida opcional y foto sin exigir peso'
  expect(s.db.prep_items[0].peso).toBe(null);expect(s.db.prep_items[0].medida_real).toBe('caja');
  await page.locator('[data-ap="guardar"]').click();await expect(page.locator('.ap-item-status')).toHaveText('Preparado');
  await page.locator('#ap-finalizar').click();await expect(page.locator('#ap-raiz')).toBeHidden();
- await page.evaluate(()=>RepartoControl.camioneta(['p1']));await page.locator('[data-rc="expandir"]').click();
+ await page.evaluate(()=>RepartoControl.remito('p1'));
  await expect(page.locator('#rc-content table')).toContainText('2 cajas');
  await expect(page.locator('.rc-photo img')).toHaveCount(1);
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('sustituto parcial, remito compartido y carga crean solo el faltante pendiente en Pedidos',async({browser})=>{
+test('sustituto parcial y remito compartido muestran solo el faltante pendiente',async({browser})=>{
  const s=await setup(browser);enCola(s);s.db.pedidos[0].pedido_items[0].cantidad=5;
  const mateo=await s.open('Mateo'),oscar=await s.open('Oscar');
- await expect(mateo.locator('[data-rv="camioneta"]')).toBeDisabled();
- await mateo.locator('.rv-card h3').click();await abrirProducto(mateo);await mateo.locator('[data-ap="falta"]').click();
- await mateo.locator('[data-ap="faltante"]').fill('4');await mateo.locator('[data-ap="reemplazar"]').click();
+ await abrirPreparacion(mateo);await abrirProducto(mateo);await mateo.locator('[data-ap="falta"]').click();
+ await ingresarNumero(mateo.locator('[data-ap="faltante"]'),'4');await mateo.locator('[data-ap="reemplazar"]').click();
  await mateo.getByRole('textbox',{name:'Buscar producto sustituto'}).fill('Mozzarella alternativa');await mateo.locator('[data-product="Mozzarella alternativa"]').click();
- await mateo.locator('[data-ap="sustituto_cantidad"]').fill('2');await mateo.locator('[data-ap="sustituye"]').fill('2');
+ await ingresarNumero(mateo.locator('[data-ap="sustituto_cantidad"]'),'2');await ingresarNumero(mateo.locator('[data-ap="sustituye"]'),'2');
  await expect(mateo.locator('.ap-pending')).toContainText('Queda pendiente: 2');
  await mateo.locator('[data-ap="guardar"]').click();await expect(mateo.locator('.ap-item-status')).toHaveText('Sustituto · Con faltante');
  await mateo.locator('#ap-finalizar').click();await expect(mateo.locator('#ap-raiz')).toBeHidden();
- await expect(mateo.locator('[data-rv="camioneta"]')).toBeEnabled();
- await oscar.locator('.rv-listo .rv-card h3').click();await expect(oscar.locator('#rc-title')).toHaveText('Resumen para remito');await expect(oscar.locator('table')).toHaveCount(0);await oscar.locator('[data-rc="expandir"]').click();
+ await abrirResumen(oscar);await expect(oscar.locator('#rc-title')).toHaveText('Resumen para remito');
  await expect(oscar.locator('.rc-sub-row')).toContainText('Mozzarella alternativa');
  await expect(oscar.locator('.rc-sub-row')).toContainText('2 un.');await expect(oscar.locator('.rc-missing')).toContainText('Pendiente: 2 un.');
  await oscar.locator('[data-rc="remito"]').click();await expect(oscar.locator('[data-rc="remito"]')).toHaveAttribute('aria-pressed','true');
  await oscar.screenshot({path:'test-results/remito-desktop.png',animations:'disabled'});
- await mateo.locator('[data-rv="camioneta"]').click();await expect(mateo.locator('[data-rc="remito"]')).toHaveCount(0);
- await expect(mateo.locator('[data-rc="cargar"]')).toBeEnabled();await mateo.locator('[data-rc="expandir"]').click();
- await expect(mateo.locator('[data-rc="control"]')).toHaveCount(0);await expect(oscar.locator('[data-rc="control"]')).toHaveCount(0);
- s.failLoad(true);await mateo.locator('[data-rc="cargar"]').click();await expect(mateo.locator('.rc-error')).toContainText('No se cargó');
- expect(s.db.pedidos[0].estado).toBe('Pendiente');expect(s.db.pedidos.filter(p=>p.id==='repo_p1')).toHaveLength(0);
- s.failLoad(false);await mateo.locator('[data-rc="cargar"]').click();
- await expect(mateo.locator('.rc-status')).toHaveText('✓ Cargado y despachado');
- await expect(oscar.locator('.rc-status')).toHaveText('✓ Cargado y despachado');
- expect(s.db.pedidos[0].estado).toBe('Despachado');expect(s.db.pedidos.find(p=>p.id==='repo_p1').pedido_items[0].cantidad).toBe(2);
- await mateo.locator('[data-rc="cerrar"]').click();await mateo.evaluate(()=>goTab('pedidos'));
- await expect(mateo.locator('[data-pid="repo_p1"]')).toHaveClass(/es-repo/);
+ // La carga se confirma en Viajes: el resumen solo muestra y marca el remito.
+ await abrirResumen(mateo);await expect(mateo.locator('.rc-missing')).toContainText('Pendiente: 2 un.');
+ await expect(mateo.locator('[data-rc="remito"],[data-rc="control"],[data-rc="cargar"]')).toHaveCount(0);await expect(oscar.locator('[data-rc="cargar"]')).toHaveCount(0);
+ expect(s.db.pedidos[0]).toMatchObject({estado:'Pendiente',remito_hecho:true});expect(s.db.pedidos.filter(p=>p.id.startsWith('repo_'))).toHaveLength(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('sustitución completa sin pesaje no genera reposición; control de camioneta en móvil',async({browser})=>{
+test('sustitución completa sin pesaje no deja faltante; resumen en móvil',async({browser})=>{
  const s=await setup(browser);enCola(s,'listo');
  s.db.prep_items=[{item_id:1,separado:true,falta:true,enviado:0,sustituto:'Otro queso',sustituto_cantidad:3,sustituto_medida:'unidad',sustituye:2,sustituto_foto:'foto-sub.jpg'}];
  const page=await s.open('Mateo',{width:390,height:844},{hasTouch:true});
- await page.locator('[data-rv="camioneta"]').tap();await page.locator('[data-rc="expandir"]').tap();
+ await abrirResumen(page);
  await expect(page.locator('.rc-sub-row')).toContainText('3 un.');await expect(page.locator('.rc-sub-row img')).toHaveCount(1);
  await expect(page.locator('.rc-status')).toHaveText('Completo');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('#rc-content').scrollWidth<=innerWidth)).toBe(true);
- await page.screenshot({path:'test-results/camioneta-mobile.png',animations:'disabled'});
- await expect(page.locator('[data-rc="cargar"]')).toBeEnabled();
- await page.locator('[data-rc="cargar"]').tap();await expect(page.locator('.rc-loaded')).toBeVisible();
+ await page.screenshot({path:'test-results/resumen-mobile.png',animations:'disabled'});
+ await expect(page.locator('.rc-missing')).toHaveCount(0);
  expect(s.db.pedidos.filter(p=>p.id.startsWith('repo_'))).toHaveLength(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('control viejo rechaza carga y muestra el cambio para revisar de nuevo',async({browser})=>{
+test('resumen viejo rechaza el remito y muestra el cambio para revisar de nuevo',async({browser})=>{
  const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,falta:false}];
- const page=await s.open('Mateo');await page.locator('[data-rv="camioneta"]').click();
- await test.step('confirmar el primer control',async()=>{await expect(page.locator('[data-rc="cargar"]')).toBeEnabled();});
- s.changeOnLoad();
- await test.step('rechazar la carga desactualizada',async()=>{await page.locator('[data-rc="cargar"]').click();await expect(page.locator('.rc-error')).toContainText('El pedido cambió');});
- await expect(page.locator('[data-rc="cargar"]')).toBeEnabled();expect(s.db.pedidos[0].estado).toBe('Pendiente');
- await page.locator('[data-rc="expandir"]').click();await expect(page.locator('table')).toContainText('2,15 kg');
- await expect(page.locator('[data-rc="cargar"]')).toBeEnabled();
+ const page=await s.open('Oscar');await abrirResumen(page);const remito=page.locator('[data-rc="remito"]');await expect(remito).toBeEnabled();
+ // El armado cambia sin que llegue el aviso a esta pantalla.
+ s.db.prep_items[0].peso=2.15;await remito.click();
+ await expect(page.locator('.rc-error')).toContainText('El pedido cambió');expect(!!s.db.pedidos[0].remito_hecho).toBe(false);
+ await expect(page.locator('#rc-content table')).toContainText('2,15 kg');await expect(remito).toBeEnabled();
+ await remito.click();await expect(remito).toHaveAttribute('aria-pressed','true');expect(s.db.pedidos[0].remito_hecho).toBe(true);
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('Un pedido anterior abre el armado desde Preparando; Mateo no ve autor ni fecha',async({browser})=>{
+test('Un pedido sin empezar abre el armado completo; Mateo no ve autor ni fecha',async({browser})=>{
  const s=await setup(browser);enCola(s,'por_preparar');
  s.db.pedidos[0].pedido_items.push(...[10,11,12].map(id=>({id,producto:'Producto '+id,cantidad:id,orden:id})));
- const mateo=await s.open('Mateo',{width:390,height:844},{hasTouch:true}),oscar=await s.open('Oscar');
- const card=mateo.locator('.rv-card[data-id="p1"]');
- await expect(card.locator('.rv-grip,.rv-card-top')).toHaveCount(0);
- await expect(card.locator('li')).toHaveCount(4);
- await expect(oscar.locator('.rv-card[data-id="p1"] .rv-card-top')).toContainText('Oscar');
- await expect(oscar.locator('.rv-card[data-id="p1"] .rv-card-top')).toContainText('16/11/2026');
- await card.getByRole('button',{name:'Abrir para armar'}).tap();
- await expect(mateo.locator('#ap-raiz')).toBeVisible();
- await expect(oscar.locator('.rv-preparando .rv-card[data-etapa="preparando"]')).toHaveCount(1);
+ const mateo=await s.open('Mateo',{width:390,height:844},{hasTouch:true});
+ await abrirPreparacion(mateo);await expect(mateo.locator('.ap-item-head')).toHaveCount(4);
+ await expect(mateo.locator('#ap-raiz')).not.toContainText('Oscar');await expect(mateo.locator('#ap-raiz')).not.toContainText('16/11/2026');
+ // Abrir solo consulta; el primer producto guardado empieza la preparación.
+ expect(s.moves).toHaveLength(0);
+ await abrirProducto(mateo);await mateo.locator('[data-ap="guardar"]').tap();await expect(mateo.locator('.ap-item-status').first()).toHaveText('Preparado');
+ await expect.poll(()=>s.db.prep_cola[0].etapa).toBe('preparando');
  expect(s.moves.map(m=>m.p_etapa)).toEqual(['preparando']);
  expect(s.errors).toEqual([]);await s.close();
 });
@@ -854,11 +804,10 @@ test('Mateo cambia entre Reparto y Pedidos con un único botón redondo',async({
   await expect(page.locator('#pcNav')).toBeHidden();
   const toggle=page.locator('#rv-mateo-nav');await expect(toggle).toHaveText('');await expect(toggle).toHaveCSS('border-radius','50%');
   await expect(toggle).toHaveAttribute('aria-label','Ir a Pedidos');await expect(toggle.locator('use')).toHaveAttribute('href','marca/iconos.svg#i-shopping-cart');
-  await expect(page.locator('#rv-mateo-progress .rv-summary>b')).toHaveText('0/1');
-  await expect(page.locator('#rv-mateo-progress .rv-truck')).toHaveText('');
+  await expect(page.locator('#rv-mateo-progress')).toHaveText('Reparto');
   await expect(page.locator('#rv-mateo-refresh')).toHaveText('↻');
   const main=await page.locator('main').boundingBox(),bar=await page.locator('#rv-mateo-progress').boundingBox(),nav=await toggle.boundingBox(),refresh=await page.locator('#rv-mateo-refresh').boundingBox();
-  expect(main.width).toBeGreaterThan(width-25);expect(Math.abs(bar.y-nav.y)).toBeLessThan(2);
+  expect(main.width).toBeGreaterThan(width-25);expect(Math.abs(bar.y+bar.height/2-nav.y-nav.height/2)).toBeLessThan(2);
   expect(refresh.x-nav.x-nav.width).toBeGreaterThanOrEqual(4);expect(refresh.y).toBe(nav.y);
   await toggle.click();await expect(page.locator('#tab-pedidos')).toHaveClass(/active/);
   await expect(page.locator('#rv-mateo-progress')).toBeHidden();
@@ -888,7 +837,7 @@ test('ventanas centradas: el fondo cierra, soltar fuera desde adentro no cierra'
  const rc=await page.locator('.rc-panel').boundingBox();
  expect(Math.abs(rc.x+rc.width/2-720)).toBeLessThan(2);
  await expect.poll(async()=>{const r=await page.locator('.rc-panel').boundingBox();return Math.abs(r.y+r.height/2-500);}).toBeLessThan(2);
- await expect(page.locator('.rc-table-wrap')).toHaveCount(0);
+ await expect(page.locator('.rc-table-wrap')).toBeVisible();
  await page.mouse.move(rc.x+20,rc.y+25);await page.mouse.down();await page.mouse.move(8,500);await page.mouse.up();await expect(page.locator('#rc-raiz')).toBeVisible();
  await page.mouse.click(8,500);await expect(page.locator('#rc-raiz')).toBeHidden();
  expect(s.errors).toEqual([]);await s.close();
@@ -913,29 +862,29 @@ test('eliminar fotos conserva pesos y borradores; un fallo conserva la imagen',a
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('desplazamiento vertical desde una tarjeta de Mateo no mueve ni abre pedidos',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');
- for(let i=10;i<16;i++){s.db.pedidos.push(pedido('p'+i,'Cliente '+i));s.db.prep_cola.push({pedido_id:'p'+i,etapa:'por_preparar',version:1});}
- const page=await s.open('Mateo',{width:390,height:844},{hasTouch:true});
- const producto=page.locator('.rv-card[data-id="p1"] li').first();await producto.scrollIntoViewIfNeeded();
- const r=await producto.boundingBox(),scroll=()=>page.locator('.rv-preparando .rv-list').evaluate(el=>scrollY+el.scrollTop);
- const antes=await scroll();
- await touch(page,[{x:r.x+10,y:r.y+8},{x:r.x+10,y:r.y-27},{x:r.x+10,y:r.y-90}]);
- expect((await scroll())-antes).toBeGreaterThan(30);expect(s.moves).toHaveLength(0);
- await expect(page.locator('#ap-raiz')).toBeHidden();await expect(page.locator('.rv-ghost')).toHaveCount(0);
- await page.context().setOffline(true);await expect(page.locator('.rv-connection')).toHaveText('Sin conexión');
- await expect(page.locator('.rv-card').first()).toHaveCSS('touch-action','pan-y');
+test('desplazamiento vertical desde una tarjeta no mueve ni elige pedidos; sin conexión no cambia el turno',async({browser})=>{
+ const s=await setup(browser);s.db.pedidos[0].turno='manana';
+ for(let i=10;i<30;i++)s.db.pedidos.push(pedido('p'+i,'Cliente '+i,{turno:'manana'}));
+ const page=await s.open('Oscar',{width:1440,height:700},{hasTouch:true});
+ const card=libre(page,'p10');await card.scrollIntoViewIfNeeded();await page.evaluate(()=>window.recorrido=()=>[document.scrollingElement,...document.querySelectorAll('#tab-reparto *')].reduce((n,e)=>n+e.scrollTop,0));
+ const r=await card.boundingBox(),x=r.x+r.width/2,y=Math.min(r.y+r.height-10,640),antes=await page.evaluate(()=>recorrido());
+ await touch(page,[{x,y},{x,y:y-35},{x,y:y-90},{x,y:y-150}]);
+ await expect.poll(()=>page.evaluate(()=>recorrido())).toBeGreaterThan(antes+30);
+ expect(s.moves).toHaveLength(0);await expect(page.locator('.rt-fantasma,.rt-paso')).toHaveCount(0);
+ await page.clock.runFor(400);await page.context().setOffline(true);await expect(page.locator('#vj-demora')).toBeVisible();
+ await libre(page,'p1').scrollIntoViewIfNeeded();await tomar(page,'p1');await soltarEnTurno(page,'tarde');
+ await expect(page.locator('#vj-aviso')).toContainText('Sin conexión');expect(s.moves).toHaveLength(0);await expect(libre(page,'p1','manana')).toHaveCount(1);
  expect(s.errors).toEqual([]);await s.close();
 });
 
 
-test('resumen solo en listos y consulta de fotos de una entrega anterior',async({browser})=>{
+test('consulta de fotos y resumen de una entrega anterior',async({browser})=>{
  const s=await setup(browser);enCola(s,'por_preparar');s.db.pedidos[0].pedido_items[0].producto='Aceite';
- const page=await s.open('Oscar');await expect(page.locator('[data-rv="remito"][data-id="p1"]')).toHaveCount(0);
+ const page=await s.open('Oscar');
  s.db.pedidos[0].estado='Despachado';s.db.pedidos[0].fecha_despacho='2026-11-13';
  s.db.prep_items=[{item_id:1,separado:true,foto:'pedido-p1/antigua.jpg',falta:true,enviado:0,sustituto:'Pan',sustituto_cantidad:1,sustituto_medida:'caja',sustituye:2,sustituto_foto:'pedido-p1/pan.jpg'}];
  await page.evaluate(()=>{state.pedidos=[{id:'p1',cliente:'Entrega anterior',estado:'Despachado',fecha:'2026-11-13',items:[]}];openPedidoDetail('p1');});
- await page.getByRole('button',{name:'Resumen y fotos de preparación'}).click();await page.locator('[data-rc="expandir"]').click();
+ await page.getByRole('button',{name:'Resumen y fotos de preparación'}).click();
  await expect(page.locator('.rc-not-sent')).toContainText('No se envía');await expect(page.locator('[data-rc="remito"]')).toHaveCount(0);
  await page.locator('.rc-photo').click();await expect(page.locator('.rc-viewer')).toBeVisible();
  await page.locator('.rc-viewer').click({position:{x:8,y:200}});await expect(page.locator('.rc-viewer')).toHaveCount(0);await expect(page.locator('#rc-raiz')).toBeVisible();
@@ -999,7 +948,7 @@ test('releer una foto guardada conserva la foto y deja la duda para oficina',asy
 
 test('oficina revisa dudas con tick o corrige en una ventana del mismo tamaño; Mateo no ve botones',async({browser})=>{
  const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,foto:'foto.jpg',peso:5.45,peso_revision:'dudoso'}];
- const p=await s.open('Oscar');await abrirResumen(p);await p.locator('[data-rc="expandir"]').click();
+ const p=await s.open('Oscar');await abrirResumen(p);
  await p.setViewportSize({width:900,height:1000});await p.emulateMedia({reducedMotion:'reduce'});await p.getByRole('button',{name:'Revisar peso: ¿5,45 kg?'}).click();const box=await p.locator('.rc-weight-panel').boundingBox();
  await p.getByRole('button',{name:'Ampliar foto del peso'}).click();await expect(p.locator('.rc-review-photo')).toBeVisible();await p.keyboard.press('Escape');await expect(p.locator('.rc-review-photo')).toHaveCount(0);await expect(p.locator('.rc-weight-dialog')).toBeVisible();
  await p.getByRole('button',{name:'Corregir peso',exact:true}).click();expect(await p.locator('.rc-weight-panel').boundingBox()).toEqual(box);
@@ -1009,14 +958,14 @@ test('oficina revisa dudas con tick o corrige en una ventana del mismo tamaño; 
  s.failItem(false);await p.getByRole('button',{name:'Guardar peso corregido'}).click();await expect(p.locator('.rc-weight-dialog')).toHaveCount(0);
  await expect(p.locator('.rc-weight-ok')).toHaveText('5,08 kg');expect(s.db.prep_items[0].peso_revision).toBe('confirmado');expect(s.db.prep_items[0].foto).toBe('foto.jpg');
  await p.locator('.rc-weight-ok').click();await p.getByRole('button',{name:'El peso está bien'}).click();await expect(p.locator('.rc-weight-dialog')).toHaveCount(0);
- const mateo=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});await mateo.evaluate(()=>RepartoControl.remito('p1'));await mateo.locator('[data-rc="expandir"]').click();await expect(mateo.locator('[data-rc="peso"]')).toHaveCount(0);
- const movil=await s.open('Oscar',{width:390,height:844},{hasTouch:true});await movil.evaluate(()=>RepartoControl.remito('p1'));await movil.locator('[data-rc="expandir"]').click();await expect(movil.locator('[data-rc="peso"]')).toHaveCount(0);
+ const mateo=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});await mateo.evaluate(()=>RepartoControl.remito('p1'));await expect(mateo.locator('[data-rc="peso"]')).toHaveCount(0);
+ const movil=await s.open('Oscar',{width:390,height:844},{hasTouch:true});await movil.evaluate(()=>RepartoControl.remito('p1'));await expect(movil.locator('[data-rc="peso"]')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 
 test('foto grande queda sobre el encabezado y cierra solo su visor',async({browser})=>{
  const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,foto:'foto.jpg'}];
- const page=await s.open('Oscar');await abrirResumen(page);await page.locator('[data-rc="expandir"]').click();await page.locator('.rc-photo').click();
+ const page=await s.open('Oscar');await abrirResumen(page);await page.locator('.rc-photo').click();
  await page.evaluate(()=>{const c=document.createElement('canvas');c.width=1050;c.height=1400;c.getContext('2d').fillRect(0,0,1050,1400);document.querySelector('.rc-viewer img').src=c.toDataURL();});
  await page.locator('.rc-viewer img').evaluate(img=>img.decode());
  const box=await page.locator('.rc-viewer img').boundingBox();expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(1000);expect(box.x+box.width).toBeLessThanOrEqual(1440);
@@ -1042,7 +991,7 @@ test('Reposición muestra fecha de origen solo en el detalle, también para pedi
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('Permisos efectivos · Mateo mantiene su tablero y solo ve el remito en Listos',async({browser})=>{
+test('Permisos efectivos · Mateo mantiene su pantalla y ve el remito sin poder marcarlo',async({browser})=>{
  const s=await setup(browser);enCola(s,'preparando');
  const mateo=await s.open('Mateo',{width:820,height:1180},{hasTouch:true});
  await mateo.evaluate(async()=>{
@@ -1055,85 +1004,60 @@ test('Permisos efectivos · Mateo mantiene su tablero y solo ve el remito en Lis
  });
  s.db.pedidos.find(p=>p.id==='p1').remito_hecho=true;
  await s.emit('pedidos');
- await expect(mateo.locator('[data-rv=mi-ruta]')).toBeVisible();
- await expect(mateo.locator('.rv-remito-done,[data-rv=marcar-remito]')).toHaveCount(0);
- await mateo.locator('.rv-preparando [data-rv=mover]').click();
- await expect(mateo.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
- await expect(mateo.locator('[data-rv=marcar-remito]')).toHaveCount(0);
+ await expect(mateo.locator('#tab-reparto .rt-personal')).toBeVisible();
+ await abrirResumen(mateo);
+ await expect(mateo.locator('.rc-status')).toHaveText('✓ Remito hecho');
+ await expect(mateo.locator('[data-rc=remito],[data-rc=cargar]')).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
-test('remito anticipado solo para Oscar y Joaquin; Mateo lo ve al pasar a Listos',async({browser})=>{
- const s=await setup(browser);enCola(s,'preparando');
+test('remito: Oscar y Joaquin lo marcan en Pedidos y todas las pantallas lo ven en vivo',async({browser})=>{
+ const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true}];
  const oscar=await s.open('Oscar'),joaquin=await s.open('Joaquin'),mateo=await s.open('Mateo'),thiago=await s.open('Thiago');
- for(const p of [mateo,thiago])await expect(p.locator('[data-rv="marcar-remito"]')).toHaveCount(0);
- const posicion=await oscar.locator('.rv-card[data-id="p1"]').evaluate(card=>{
-  const editar=card.querySelector('[data-rv="editar"]').getBoundingClientRect(),remito=card.querySelector('[data-rv="marcar-remito"]').getBoundingClientRect();
-  return {centrado:Math.abs(editar.x+editar.width/2-remito.x-remito.width/2)<1,debajo:remito.top>=editar.bottom};
- });expect(posicion).toEqual({centrado:true,debajo:true});
- await oscar.locator('[data-rv="marcar-remito"]').click();
- await expect(oscar.locator('[data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
- await expect(oscar.locator('#prep-raiz')).toHaveCount(0);
- await s.emit('pedidos');
- await expect(joaquin.locator('[data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
- await expect(mateo.locator('.rv-remito-done')).toHaveCount(0);
- await joaquin.locator('[data-rv="marcar-remito"]').click();
- await expect(joaquin.locator('[data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
- await joaquin.locator('[data-rv="marcar-remito"]').click();
- await expect(joaquin.locator('[data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
- await mateo.locator('.rv-preparando [data-rv="mover"]').click();
- await expect(mateo.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
- await expect(oscar.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
- await oscar.locator('.rv-listo [data-rv="marcar-remito"]').click();
- await expect(oscar.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
- await s.emit('pedidos');
- await expect(joaquin.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
- await joaquin.locator('.rv-listo [data-rv="marcar-remito"]').click();
- await expect(joaquin.locator('.rv-listo [data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','true');
- await expect(joaquin.locator('.rv-listo .rv-card')).toHaveCSS('background-color','rgb(238, 248, 242)');
- await expect(joaquin.locator('.rv-listo .rv-card')).toHaveClass(/rv-remito-confirmado/);
- await expect(joaquin.locator('#rc-raiz')).toHaveCount(0);
- await s.emit('pedidos');
- await expect(mateo.locator('.rv-listo .rv-remito-done')).toHaveText('✓ Remito hecho');
- for(const p of [mateo,thiago])await expect(p.locator('[data-rv="marcar-remito"]')).toHaveCount(0);
+ for(const [p,puede] of [[oscar,true],[joaquin,true],[mateo,false],[thiago,false]]){
+  await irAPedidos(p,s);await expect(p.locator('#pedidosList [data-pid="p1"] [onclick*="toggleRemito"]')).toHaveCount(puede?1:0);
+  await abrirResumen(p);
+ }
+ await expect(mateo.locator('[data-rc="remito"]')).toHaveCount(0);
+ const boton=p=>p.locator('[data-rc="remito"]');
+ for(const [quien,valor] of [[oscar,true],[joaquin,false],[joaquin,true]]){
+  await boton(quien).click();await expect(boton(quien)).toHaveAttribute('aria-pressed',String(valor));
+  await expect.poll(()=>!!s.db.pedidos[0].remito_hecho).toBe(valor);
+  await expect(boton(quien===oscar?joaquin:oscar)).toHaveAttribute('aria-pressed',String(valor));
+  await expect(mateo.locator('.rc-status')).toHaveText(valor?'✓ Remito hecho':'Completo');
+ }
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('Reparto ordena los remitos por hora de marcado en cada turno y columna',async({browser})=>{
- const s=await setup(browser,{horaServidor:'2026-11-16T16:00:00Z'});
- s.db.pedidos=[1,2,3,4,5,6].map(i=>pedido('p'+i,'Cliente '+i,{turno:i===6?'manana':'tarde',
-  remito_hecho:[2,3,5,6].includes(i),remito_hecho_en:({2:'2026-11-16T12:00:00.000120+00:00',3:'2026-11-16T12:00:00.000110+00:00',5:'2026-11-16T11:00:00+00:00',6:'2026-11-16T09:00:00+00:00'})[i]}));
- s.db.prep_cola=s.db.pedidos.map((p,i)=>({pedido_id:p.id,etapa:[3,4].includes(i)?'listo':'preparando',version:1,enviado_en:'2026-11-15T10:00:00Z'}));
- const page=await s.open('Oscar');
- const ids=stage=>page.locator('.rv-'+stage+' [data-turno="tarde"] .rv-card').evaluateAll(cards=>cards.map(c=>c.dataset.id));
- await expect.poll(()=>ids('preparando')).toEqual(['p3','p2','p1']);
- await expect.poll(()=>ids('listo')).toEqual(['p5','p4']);
- await page.locator('.rv-card[data-id="p3"] [data-rv="mover"]').click();
- await expect.poll(()=>ids('listo')).toEqual(['p5','p3','p4']);
- await page.locator('.rv-card[data-id="p5"] [data-rv="marcar-remito"]').click();
- await expect.poll(()=>ids('listo')).toEqual(['p3','p4','p5']);
- await page.locator('.rv-card[data-id="p5"] [data-rv="marcar-remito"]').click();
- await expect.poll(()=>ids('listo')).toEqual(['p3','p5','p4']);
- const otra=await s.open('Joaquin',{width:390,height:844});
- await expect(otra.locator('.rv-listo [data-turno="tarde"] .rv-card').first()).toHaveAttribute('data-id','p3');
- await s.close();
+test('Reparto ordena cada turno por cliente y separa los pedidos de otros días',async({browser})=>{
+ const s=await setup(browser);
+ s.db.pedidos=[['p1','Delta','tarde'],['p2','Álamo','tarde'],['p3','Bar','tarde'],['p4','Zeta','manana'],['p5','Cantina','']].map(([id,c,turno])=>pedido(id,c,{turno}));
+ s.db.pedidos.push(pedido('p6','Mañana mismo',{turno:'tarde',fecha_entrega:'2026-11-17'}),pedido('p7','Sin día',{turno:'tarde',fecha_entrega:null}));
+ for(const quien of ['Oscar','Joaquin']){
+  const page=await s.open(quien),ids=turno=>page.locator(`#vj-turnos [data-carril="${turno}"] article`).evaluateAll(x=>x.sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top||a.getBoundingClientRect().left-b.getBoundingClientRect().left).map(e=>e.dataset.libre));
+  await expect.poll(()=>ids('tarde')).toEqual(['p2','p3','p1']);expect(await ids('manana')).toEqual(['p4']);expect(await ids('')).toEqual(['p5']);
+  await page.locator('.rt-mas>summary').click();await expect(page.locator('.rt-mas')).toContainText('Otros pedidos 2');
+  expect(await ids('fecha:')).toEqual(['p7']);expect(await ids('fecha:2026-11-17')).toEqual(['p6']);
+ }
+ expect(s.errors).toEqual([]);await s.close();
 });
 
-test('Listos muestra remito hecho y preparación distingue productos completos en vivo',async({browser})=>{
+test('resumen muestra el remito y el armado distingue productos completos en vivo',async({browser})=>{
  const s=await setup(browser);enCola(s,'preparando');
- const page=await s.open('Oscar');
- await expect(page.locator('.rv-product-done')).toHaveCount(0);
+ const page=await s.open('Oscar'),otra=await s.open('Joaquin');
+ await abrirPreparacion(page);await expect(page.locator('.ap-item-status')).toHaveText('Por preparar');
  s.db.prep_items=[{item_id:1,separado:true,peso:5.45,foto:'peso.jpg'}];await s.emit('prep_items');
- await expect(page.locator('.rv-product-done')).toHaveCount(1);
- s.db.prep_cola[0].etapa='listo';s.db.pedidos[0].remito_hecho=true;await s.emit('pedidos');
- await expect(page.locator('.rv-listo [data-rv="marcar-remito"][aria-pressed="true"]')).toHaveText('Remito hecho');
- s.db.pedidos[0].remito_hecho=false;await s.emit('pedidos');await expect(page.locator('[data-rv="marcar-remito"]')).toHaveAttribute('aria-pressed','false');
+ await expect(page.locator('.ap-item-status')).toHaveText('Preparado');
+ await abrirResumen(otra);s.db.prep_cola[0].etapa='listo';s.db.pedidos[0].remito_hecho=true;await s.emit('pedidos');
+ await expect(otra.locator('[data-rc="remito"]')).toHaveAttribute('aria-pressed','true');await expect(otra.locator('[data-rc="remito"]')).toHaveText('✓ Remito hecho');
+ s.db.pedidos[0].remito_hecho=false;await s.emit('pedidos');await expect(otra.locator('[data-rc="remito"]')).toHaveAttribute('aria-pressed','false');
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('editar desde Por preparar usa el formulario existente y no está disponible para Mateo',async({browser})=>{
+test('editar un pedido en preparación usa el formulario existente; Mateo solo cambia productos',async({browser})=>{
  const s=await setup(browser);enCola(s,'por_preparar');const page=await s.open('Oscar'),mateo=await s.open('Mateo');
- await expect(mateo.locator('[data-rv="editar"]')).toHaveCount(0);
- await page.locator('[data-rv="editar"]').click();await expect(page.locator('#pedidoModal')).toHaveClass(/open/);
+ await irAPedidos(mateo,s);await mateo.evaluate(()=>openPedidoDetail('p1'));await expect(mateo.locator('#detailModal')).toHaveClass(/open/);await mateo.getByRole('button',{name:'Editar pedido'}).click();
+ await expect(mateo.locator('#pedItemRows')).toBeVisible();await expect(mateo.locator('#p_cliente')).toBeHidden();await expect(mateo.locator('#p_extrasBtn')).toBeHidden();
+ await irAPedidos(page,s);await page.evaluate(()=>openPedidoDetail('p1'));await page.getByRole('button',{name:'Editar pedido'}).click();await expect(page.locator('#pedidoModal')).toHaveClass(/open/);
  await expect(page.locator('#p_cliente')).toHaveValue('Almacén del Centro');await expect(page.locator('#p_editId')).toHaveValue('p1');
  expect(s.errors).toEqual([]);await s.close();
 });
@@ -1150,9 +1074,8 @@ test('faltante expresa lo que falta, no lo enviado, y conserva decimales',async(
 
 test('edición de reparto muestra solo productos y volver a Pedidos restaura los campos',async({browser})=>{
  const s=await setup(browser);enCola(s,'por_preparar');const p=await s.open('Oscar');
- const b=p.locator('[data-rv="editar"]');
- const sizes=await b.evaluate(el=>({button:el.getBoundingClientRect().width,parent:el.parentElement.clientWidth,padding:parseFloat(getComputedStyle(el.parentElement).paddingLeft)+parseFloat(getComputedStyle(el.parentElement).paddingRight)}));expect(Math.abs(sizes.button-(sizes.parent-sizes.padding))).toBeLessThan(2);
- await b.click();await expect(p.locator('#p_cliente')).toBeHidden();await expect(p.locator('#p_extrasBtn')).toBeHidden();await expect(p.locator('#p_retiro')).toBeHidden();await expect(p.locator('#pedItemRows')).toBeVisible();
+ await p.evaluate(fila=>openPedidoEdit(fila.id,mapPedido_(fila)),s.db.pedidos[0]);
+ await expect(p.locator('#p_cliente')).toBeHidden();await expect(p.locator('#p_extrasBtn')).toBeHidden();await expect(p.locator('#p_retiro')).toBeHidden();await expect(p.locator('#pedItemRows')).toBeVisible();
  await p.evaluate(()=>{const rpc=sb.rpc;sb.rpc=(name,args)=>{if(name==='pedido_guardar_turno'&&args.p_editar){window.edicionEnviada=args;return Promise.resolve({data:{ok:true}});}return rpc(name,args);};document.getElementById('p_cliente').value='Alterado';document.getElementById('p_fecha').value='2030-01-01';submitEditPedido();});
  await expect.poll(()=>p.evaluate(()=>window.edicionEnviada?.p.cliente)).toBe('Almacén del Centro');expect(await p.evaluate(()=>window.edicionEnviada.p.fecha_entrega)).toBe('2026-11-16');
  await p.evaluate(pedido=>{closeModal('pedidoModal');state.pedidos=[mapPedido_(pedido)];openPedidoEdit(pedido.id);},s.db.pedidos[0]);
@@ -1228,10 +1151,11 @@ test('Mateo agrega una foto sin perder el peso manual y oficina abre el resumen'
 });
 
 
-test('Enviar a preparar se recupera de una respuesta que nunca llega sin F5',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');const p=await s.open('Oscar');await p.evaluate(()=>{window.sinRecarga=true;const rpc=sb.rpc;sb.rpc=(n,a)=>{if(n==='prep_mover'&&!window.movimientoColgado){window.movimientoColgado=true;return new Promise(()=>{});}return rpc(n,a);};});
- const button=p.locator('[data-rv="mover"][data-id="p1"]');await button.click();await expect(button).toHaveText('Guardando…');await p.clock.fastForward(21000);
- await expect(button).toBeEnabled();await button.click();await expect(p.locator('.rv-preparando [data-id="p1"].rv-card')).toBeVisible();expect(await p.evaluate(()=>window.sinRecarga)).toBe(true);expect(s.moves).toHaveLength(1);expect(s.errors).toEqual([]);await s.close();
+test('Marcar listo se recupera de una respuesta que nunca llega sin F5',async({browser})=>{
+ const s=await setup(browser);enCola(s);s.db.prep_items=[{item_id:1,separado:true}];const p=await s.open('Mateo');await p.evaluate(()=>{window.sinRecarga=true;const rpc=sb.rpc;sb.rpc=(n,a)=>{if(n==='prep_mover'&&!window.movimientoColgado){window.movimientoColgado=true;return new Promise(()=>{});}return rpc(n,a);};});
+ await abrirPreparacion(p);const boton=p.locator('#ap-finalizar');await boton.click();await expect(boton).toBeDisabled();await p.clock.fastForward(21000);
+ await expect(boton).toBeEnabled();expect(s.db.prep_cola[0].etapa).toBe('preparando');await boton.click();await expect(p.locator('#ap-raiz')).toBeHidden();
+ expect(s.db.prep_cola[0].etapa).toBe('listo');expect(await p.evaluate(()=>window.sinRecarga)).toBe(true);expect(s.moves).toHaveLength(1);expect(s.errors).toEqual([]);await s.close();
 });
 
 test('guardar producto libera la pantalla si la escritura queda sin respuesta y conserva el borrador',async({browser})=>{
@@ -1243,28 +1167,37 @@ test('guardar producto libera la pantalla si la escritura queda sin respuesta y 
 
 
 test('movimiento confirmado con respuesta perdida se recupera sin duplicar ni aceptar respuesta tardía',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');const p=await s.open('Oscar');await p.evaluate(()=>{const rpc=sb.rpc;sb.rpc=async(n,a)=>{const result=await rpc(n,a);if(n==='prep_mover'&&!window.respuestaPerdida){window.respuestaPerdida=true;return new Promise(resolve=>window.resolverTarde=()=>resolve(result));}return result;};});
- await p.locator('[data-rv="mover"][data-id="p1"]').click();await expect.poll(()=>p.evaluate(()=>!!window.resolverTarde)).toBe(true);await p.clock.fastForward(21000);
- await expect(p.locator('.rv-preparando .rv-card[data-id="p1"]')).toBeVisible();expect(s.moves).toHaveLength(1);
- await p.locator('.rv-preparando .rv-card[data-id="p1"]').press('ArrowRight');await expect(p.locator('.rv-listo .rv-card[data-id="p1"]')).toBeVisible();await p.evaluate(()=>window.resolverTarde());await p.waitForTimeout(200);await expect(p.locator('.rv-listo .rv-card[data-id="p1"]')).toBeVisible();expect(s.moves).toHaveLength(2);expect(s.errors).toEqual([]);await s.close();
+ const s=await setup(browser);enCola(s);s.db.prep_items=[{item_id:1,separado:true}];const p=await s.open('Mateo');await p.evaluate(()=>{const rpc=sb.rpc;sb.rpc=async(n,a)=>{const result=await rpc(n,a);if(n==='prep_mover'&&!window.respuestaPerdida){window.respuestaPerdida=true;return new Promise(resolve=>window.resolverTarde=()=>resolve(result));}return result;};});
+ await abrirPreparacion(p);await p.locator('#ap-finalizar').click();await expect.poll(()=>p.evaluate(()=>!!window.resolverTarde)).toBe(true);await p.clock.fastForward(21000);
+ // La base lo confirmó: la relectura lo muestra listo y no ofrece moverlo otra vez.
+ await expect(p.locator('#ap-finalizar')).toHaveText('✓ Pedido listo');await expect(p.locator('#ap-finalizar')).toBeDisabled();expect(s.moves).toHaveLength(1);
+ await p.evaluate(()=>window.resolverTarde());await p.waitForTimeout(200);await expect(p.locator('#ap-raiz')).toBeVisible();await expect(p.locator('#ap-finalizar')).toHaveText('✓ Pedido listo');
+ expect(s.moves).toHaveLength(1);expect(s.db.prep_cola[0].etapa).toBe('listo');expect(s.errors).toEqual([]);await s.close();
 });
 
-test('una lectura iniciada antes de mover no devuelve la tarjeta a la columna vieja',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');const p=await s.open('Oscar');await p.evaluate(()=>{const db=window.__db;window.__db=async q=>{const data=await db(q);if(q.table==='prep_cola'&&!window.lecturaVieja){window.lecturaVieja=true;return new Promise(resolve=>window.soltarLecturaVieja=()=>resolve(data));}return data;};RepartoVivo.refrescar();});
- await expect.poll(()=>p.evaluate(()=>!!window.soltarLecturaVieja)).toBe(true);await p.locator('[data-rv="mover"][data-id="p1"]').click();await expect(p.locator('.rv-preparando .rv-card[data-id="p1"]')).toBeVisible();
- await p.evaluate(()=>{new MutationObserver(()=>{if(document.querySelector('.rv-preparando .rv-card[data-id="p1"][data-etapa="por_preparar"]'))window.retroceso=true;}).observe(document.getElementById('rv-raiz'),{childList:true,subtree:true});window.soltarLecturaVieja();});
- await p.waitForTimeout(400);expect(await p.evaluate(()=>!!window.retroceso)).toBe(false);await expect(p.locator('.rv-preparando .rv-card[data-id="p1"]')).toBeVisible();expect(s.errors).toEqual([]);await s.close();
+test('una lectura iniciada antes de mover no devuelve la tarjeta al turno viejo',async({browser})=>{
+ const s=await setup(browser);s.db.pedidos[0].turno='manana';const p=await s.open('Oscar');await expect(libre(p,'p1','manana')).toBeVisible();
+ await p.evaluate(()=>{const rpc=sb.rpc;sb.rpc=async(n,a)=>{const data=await rpc(n,a);if(n==='marcial_viajes'&&a.x.a==='lista'&&!window.lecturaVieja){window.lecturaVieja=true;return new Promise(resolve=>window.soltarLecturaVieja=()=>resolve(data));}return data;};ViajesMarcial.invalidar();});
+ await expect.poll(async()=>{await p.clock.runFor(500);return p.evaluate(()=>!!window.soltarLecturaVieja)}).toBe(true);
+ await tomar(p,'p1');await soltarEnTurno(p,'tarde');await expect(libre(p,'p1','tarde')).toBeVisible();await expect.poll(()=>s.db.pedidos[0].turno).toBe('tarde');
+ await p.evaluate(()=>{new MutationObserver(()=>{if(document.querySelector('#vj-turnos [data-carril="manana"] article[data-libre="p1"]'))window.retroceso=true;}).observe(document.getElementById('vj-turnos'),{childList:true,subtree:true});window.soltarLecturaVieja();});
+ await p.clock.runFor(5000);await p.waitForTimeout(200);expect(await p.evaluate(()=>!!window.retroceso)).toBe(false);await expect(libre(p,'p1','tarde')).toBeVisible();expect(s.moves).toHaveLength(1);expect(s.errors).toEqual([]);await s.close();
 });
 
-test('una sincronización colgada permite actualizar desde la app sin recargar',async({browser})=>{
- const s=await setup(browser);enCola(s,'por_preparar');const p=await s.open('Oscar');await p.evaluate(()=>{const db=window.__db;window.__db=q=>{if(q.table==='pedidos'&&!window.lecturaColgada){window.lecturaColgada=true;return new Promise(()=>{});}return db(q);};RepartoVivo.refrescar();});
- await expect.poll(()=>p.evaluate(()=>!!window.lecturaColgada)).toBe(true);await p.clock.fastForward(21000);await expect(p.locator('.rv-error')).toBeVisible();await p.locator('.rv-error [data-rv="refresh"]').click();await expect(p.locator('.rv-error')).toHaveCount(0);await expect(p.locator('[data-rv="mover"][data-id="p1"]')).toBeEnabled();expect(s.errors).toEqual([]);await s.close();
+test('una sincronización colgada avisa y se recupera sin recargar',async({browser})=>{
+ const s=await setup(browser);s.db.pedidos[0].turno='manana';const p=await s.open('Oscar');await expect(libre(p,'p1','manana')).toBeVisible();
+ await p.evaluate(()=>{window.sinRecarga=true;const rpc=sb.rpc;sb.rpc=(n,a)=>{if(n==='marcial_viajes'&&a.x.a==='lista'&&!window.lecturaColgada){window.lecturaColgada=true;return new Promise(()=>{});}return rpc(n,a);};ViajesMarcial.invalidar();});
+ await expect.poll(async()=>{await p.clock.runFor(500);return p.evaluate(()=>!!window.lecturaColgada)}).toBe(true);
+ await p.clock.runFor(9000);await expect(p.locator('#vj-demora')).toBeVisible();await expect(libre(p,'p1','manana')).toBeVisible();
+ s.db.pedidos[0].turno='tarde';
+ await expect.poll(async()=>{await p.clock.runFor(5000);return libre(p,'p1','tarde').count()},{timeout:15000}).toBe(1);
+ expect(await p.evaluate(()=>window.sinRecarga)).toBe(true);expect(s.errors).toEqual([]);await s.close();
 });
 
-test('carga sin respuesta libera la ventana y permite reintentar sin duplicar reposiciones',async({browser})=>{
- const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,falta:true,enviado:1}];const p=await s.open('Mateo');await p.locator('[data-rv="camioneta"]').click();await expect(p.locator('[data-rc="cargar"]')).toBeEnabled();
- await p.evaluate(()=>{const rpc=sb.rpc;sb.rpc=(n,a)=>{if(n==='prep_cargar'&&!window.cargaColgada){window.cargaColgada=true;return new Promise(()=>{});}return rpc(n,a);};});await p.locator('[data-rc="cargar"]').click();await expect.poll(()=>p.evaluate(()=>!!window.cargaColgada)).toBe(true);await p.clock.fastForward(21000);
- await expect(p.locator('[data-rc="cargar"]')).toBeEnabled();await p.locator('[data-rc="cargar"]').click();await expect(p.locator('.rc-loaded')).toBeVisible();expect(s.db.pedidos.filter(x=>x.id==='repo_p1')).toHaveLength(1);expect(s.errors).toEqual([]);await s.close();
+test('remito sin respuesta libera la ventana y permite reintentar',async({browser})=>{
+ const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,falta:true,enviado:1}];const p=await s.open('Oscar');await abrirResumen(p);const remito=p.locator('[data-rc="remito"]');await expect(remito).toBeEnabled();
+ await p.evaluate(()=>{const rpc=sb.rpc;sb.rpc=(n,a)=>{if(n==='prep_confirmar'&&!window.remitoColgado){window.remitoColgado=true;return new Promise(()=>{});}return rpc(n,a);};});await remito.click();await expect.poll(()=>p.evaluate(()=>!!window.remitoColgado)).toBe(true);await expect(remito).toBeDisabled();await p.clock.fastForward(21000);
+ await expect(p.locator('.rc-error')).toBeVisible();await expect(remito).toBeEnabled();await remito.click();await expect(remito).toHaveAttribute('aria-pressed','true');expect(s.db.pedidos[0]).toMatchObject({estado:'Pendiente',remito_hecho:true});expect(s.errors).toEqual([]);await s.close();
 });
 
 
@@ -1290,7 +1223,7 @@ test('varias fotos por caja persisten, llegan a oficina y se quitan individualme
  await p.screenshot({path:'test-results/varias-fotos-ipad.png',animations:'disabled'});
  await p.locator('[data-ap="ver-foto"]').nth(2).click();await expect(p.locator('.ap-viewer')).toBeVisible();await p.locator('.ap-viewer [aria-label="Cerrar foto"]').click();
  await p.locator('[data-ap="guardar"]').click();await p.locator('#ap-cerrar').click();await abrirPreparacion(p);await abrirProducto(p);await expect(p.locator('[data-ap="ver-foto"]')).toHaveCount(3);
- await office.evaluate(()=>RepartoControl.remito('p1'));await office.locator('[data-rc="expandir"]').click();await expect(office.locator('.rc-photo')).toHaveCount(3);
+ await office.evaluate(()=>RepartoControl.remito('p1'));await expect(office.locator('.rc-photo')).toHaveCount(3);
  await office.locator('.rc-photo').nth(2).click();await office.locator('.rc-viewer [aria-label="Cerrar foto"]').click();await expect(office.locator('.rc-panel')).toBeVisible();
  await p.locator('[data-ap="quitar-foto"]').first().click();await expect(p.locator('[data-ap="ver-foto"]')).toHaveCount(2);expect(s.db.prep_items[0].foto).not.toBe('anterior.jpg');
  await expect(office.locator('.rc-photo')).toHaveCount(2);expect(s.errors).toEqual([]);await s.close();
@@ -1309,7 +1242,7 @@ test('preparación a revisar conserva fotos y peso con señal roja y explica sol
  const s=await setup(browser);enCola(s,'listo');
  s.db.prep_items=[{item_id:1,separado:true,peso:3.25,foto:'a.jpg',fotos_extra:['b.jpg'],revisar_edicion:true}];
  s.db.prep_retirados=[{pedido_id:'p1',item_id:229,producto:'Producto retirado',preparacion:{peso:1.2,foto:'retirada.jpg'}}];
- const p=await s.open('Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});await abrirResumen(p);await p.locator('[data-rc="expandir"]').click();
+ const p=await s.open('Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});await abrirResumen(p);
  await expect(p.locator('.rc-edit-warning')).toHaveCount(1);
  await expect(p.locator('.rc-edit-warning')).toContainText('3,25 kg');
  await expect(p.locator('.rf-edit-warning')).toHaveCount(0);
@@ -1334,7 +1267,7 @@ test('preparación a revisar conserva fotos y peso con señal roja y explica sol
 
 test('visor PC navega solo las fotos del producto y vuelve al remito al cerrar',async({browser})=>{
  const s=await setup(browser);enCola(s,'listo');s.db.prep_items=[{item_id:1,separado:true,falta:true,enviado:1,foto:'a.jpg',fotos_extra:['b.jpg','c.jpg'],sustituto:'Pan',sustituto_cantidad:1,sustituye:1,sustituto_medida:'caja',sustituto_foto:'s1.jpg',sustituto_fotos_extra:['s2.jpg']}];
- const p=await s.open('Oscar');await abrirResumen(p);await p.locator('[data-rc="expandir"]').click();
+ const p=await s.open('Oscar');await abrirResumen(p);
  await p.locator('[data-path="b.jpg"]').click();const v=p.locator('.rc-viewer');await expect(v.locator('.rf-count')).toHaveText('2/3');
  await v.getByRole('button',{name:'Foto siguiente'}).click();await expect(v.locator('.rf-count')).toHaveText('3/3');await p.keyboard.press('ArrowRight');await expect(v.locator('.rf-count')).toHaveText('1/3');
  await p.keyboard.press('ArrowLeft');await expect(v.locator('.rf-count')).toHaveText('3/3');await v.getByRole('button',{name:'Foto anterior'}).click();await expect(v.locator('.rf-count')).toHaveText('2/3');
@@ -2556,21 +2489,19 @@ test('guardar pedidos nuevos y editar dirección no abre confirmación de pin',a
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta por turnos: solo EN REPARTO, borradores separados y bloqueo de preparación',async({browser})=>{
+test('pedidos y rutas por turno: filtro del Mapa y bloqueo de preparación en Mi ruta',async({browser})=>{
  const A='51000000-0000-0000-0000-00000000000a',B='51000000-0000-0000-0000-00000000000b';const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'Calle 1',latitud:-31.64,longitud:-60.70,eliminado_en:null},{id:B,nombre:'La Esquina',direccion:'Calle 2',latitud:-31.65,longitud:-60.72,eliminado_en:null}];
  s.db.pedidos=[pedido('p1','Almacén del Centro',{turno:'manana'}),pedido('p2','La Esquina',{turno:'manana'}),pedido('p3','Almacén del Centro',{turno:'tarde'}),pedido('p4','La Esquina',{turno:''})];
- s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1},{pedido_id:'p3',etapa:'listo',version:1},{pedido_id:'p4',etapa:'por_preparar',version:1}];s.db.rutas_turno=[];
- const o=await s.open('Oscar');await abrirMapa(o);const rm=o.locator('#rm-raiz');
+ s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1},{pedido_id:'p3',etapa:'listo',version:1},{pedido_id:'p4',etapa:'por_preparar',version:1}];s.db.rutas_turno=[{fecha:'2026-11-16',turno:'manana',paradas:[A],version:1},{fecha:'2026-11-16',turno:'tarde',paradas:[A],version:1}];
+ // El Mapa separa los pedidos por turno; el armado de cada ruta está en Reparto.
+ const o=await s.open('Oscar');await abrirMapa(o);const rm=o.locator('#rm-raiz'),turno=rm.getByRole('combobox',{name:'Turno del pedido'});
  const pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
- await expect(pin('La Esquina')).toHaveCount(0);await expect(rm.locator('.rm-parada')).toHaveCount(0);
- await pin('Almacén del Centro').click();await expect(rm.locator('.rm-parada')).toHaveCount(1);
- await rm.getByRole('combobox',{name:'Turno de la ruta'}).selectOption('tarde');await expect(rm.locator('.rm-parada')).toHaveCount(0);
- await pin('Almacén del Centro').click();await rm.getByRole('button',{name:'Guardar ruta'}).click();await expect(rm.locator('.rm-estado')).toContainText('Guardada');
- await rm.getByRole('combobox',{name:'Turno de la ruta'}).selectOption('manana');await expect(rm.locator('.rm-parada')).toHaveCount(1);
- await rm.getByRole('button',{name:'Guardar ruta'}).click();await expect(rm.locator('.rm-estado')).toContainText('Guardada');
- expect(s.db.rutas_turno.map(r=>r.turno).sort()).toEqual(['manana','tarde']);
- const m=await s.open('Mateo',{width:390,height:844},{hasTouch:true});await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+ await rm.getByRole('checkbox',{name:'Solo con pedido'}).check();
+ await turno.selectOption('tarde');await expect(pin('La Esquina')).toHaveCount(0);await expect(pin('Almacén del Centro')).toHaveCount(1);
+ await turno.selectOption('');await expect(pin('La Esquina')).toHaveCount(1);await expect(pin('Almacén del Centro')).toHaveCount(0);
+ await turno.selectOption('manana');await expect(pin('La Esquina')).toHaveCount(1);await expect(pin('Almacén del Centro')).toHaveCount(1);
+ const m=await s.open('Mateo',{width:390,height:844},{hasTouch:true});await abrirMiRuta(m);const rr=m.locator('.rr');
  await expect(rr.locator('.rr-preparando')).toContainText('Todavía está en preparación');await expect(rr.locator('[data-rr="entregar"]')).toHaveCount(0);
  await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).tap();await expect(rr.locator('.rr-actual')).toContainText('Pedido en preparación');
  expect(s.db.pedidos[0].estado).toBe('Pendiente');await expect(rr.locator('[data-rr="entregar"]')).toHaveCount(0);
@@ -2587,7 +2518,7 @@ test('ruta móvil: botones grandes, llegada con reintento y pantalla estable al 
   s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.64,longitud:-60.70,eliminado_en:null}];
   s.db.pedidos=[pedido('p1','Almacén del Centro',{estado:'Despachado',turno:'manana',productos:[{id:1,producto:'Pan Liso Clásico XL Kalis',cantidad:3,medida:'caja'},{id:2,producto:'Queso sustituto',cantidad:1,medida:'unidad',peso:3.5,sustituto_de:'Tybo'},{id:3,producto:'Panceta',cantidad:19,medida:'kg'}]})];
   s.db.rutas_turno=[{fecha:'2026-11-16',turno:'manana',paradas:[A],version:1}];
-  const m=await s.open('Mateo',{width,height:width===320?568:844},{hasTouch:width<=820});m.setDefaultTimeout(5000);await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+  const m=await s.open('Mateo',{width,height:width===320?568:844},{hasTouch:width<=820});m.setDefaultTimeout(5000);await abrirMiRuta(m);const rr=m.locator('.rr');
   await expect(rr.getByRole('button',{name:'LLEGUÉ',exact:true})).toBeVisible();expect((await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).boundingBox()).height).toBeGreaterThanOrEqual(70);
   if(width===390)await m.screenshot({path:'test-results/ruta-movil-llegue.png',animations:'disabled'});
   s.failItem(true);await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).click();await expect(rr.locator('.rr-alerta')).toContainText('No se guardó la llegada');
@@ -2614,11 +2545,16 @@ function prepararRuta(s){
  s.db.prep_cola=s.db.pedidos.filter(p=>p.estado==='Pendiente').map(p=>({pedido_id:p.id,etapa:'preparando',version:1}));
  (s.db.rutas_turno||[]).forEach(r=>r.turno='manana');
 }
-async function abrirMapa(p,ruta=true){
+async function abrirMapa(p){
  const nav=p.locator(p.viewportSize().width<768?'#bottomNav':'#pcNav'),b=nav.locator('[data-tab="mapa"]');
  if(!await b.isVisible())await nav.locator('.nav-mas').click();
  await b.click();await expect(p.locator('#rm-raiz')).toBeVisible();
- if(ruta){await p.locator('#rm-raiz').getByRole('checkbox',{name:'En reparto',exact:true}).check();await p.locator('#rm-raiz').getByRole('combobox',{name:'Turno de la ruta'}).selectOption('manana');}
+}
+// Mi ruta ya no tiene botón: los viajes se arman y se siguen en Reparto. El módulo
+// todavía se publica, así que sus pruebas lo abren por su función.
+async function abrirMiRuta(p,turno='manana'){
+ await p.evaluate(t=>RutaRepartidor.abrir('2026-11-16',t),turno);
+ await expect(p.locator('.rr')).toBeVisible();
 }
 
 test('Mapa separado: filtros por pedido, día y turno; la planificación queda en Reparto',async({browser})=>{
@@ -2626,7 +2562,7 @@ test('Mapa separado: filtros por pedido, día y turno; la planificación queda e
  s.db.clientes=names.map((nombre,i)=>({id:`60000000-0000-0000-0000-00000000000${i}`,nombre,direccion:`Calle ${i}`,latitud:-31.64+i*.004,longitud:-60.70,eliminado_en:null}));
  s.db.pedidos=[pedido('p1',names[0],{turno:'manana'}),pedido('p2',names[1],{turno:'tarde'}),pedido('p3',names[2],{turno:''}),pedido('p4',names[3],{turno:'manana',fecha_entrega:'2026-11-17'}),pedido('p5',names[5],{turno:'manana',estado:'Despachado'})];
  s.db.prep_cola=[{pedido_id:'p1',etapa:'preparando',version:1}];s.db.rutas_turno=[];
- const o=await s.open('Oscar');await abrirMapa(o,false);const rm=o.locator('#rm-raiz'),select=rm.getByRole('combobox',{name:'Turno del pedido'}),pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
+ const o=await s.open('Oscar');await abrirMapa(o);const rm=o.locator('#rm-raiz'),select=rm.getByRole('combobox',{name:'Turno del pedido'}),pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
  await expect(o.locator('#tab-mapa')).toHaveClass(/active/);await expect(o.locator('#pcNav')).toBeVisible();
  await expect(pin('Sin pedido')).toBeVisible();
  await rm.getByRole('checkbox',{name:'Solo con pedido'}).check();
@@ -2642,7 +2578,7 @@ test('Mapa separado: filtros por pedido, día y turno; la planificación queda e
  await expect(rm.getByRole('button',{name:/guardar ruta|orden óptimo/i})).toHaveCount(0);
  expect(s.errors).toEqual([]);await s.close();
 });
-test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óptima',async({browser})=>{
+test('mapa del día: pines por estado, tarjeta del pin y vista inicial',async({browser})=>{
  const A='20000000-0000-0000-0000-00000000000a',B='20000000-0000-0000-0000-00000000000b',C='20000000-0000-0000-0000-00000000000c',E='20000000-0000-0000-0000-00000000000e',F='20000000-0000-0000-0000-00000000000f';
  const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.640,longitud:-60.705,eliminado_en:null},
@@ -2652,14 +2588,9 @@ test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óp
   {id:F,nombre:'La Esquina',direccion:'Urquiza 9',latitud:-31.640,longitud:-60.680,eliminado_en:null}];
  s.db.pedidos.push(pedido('p6','Cantina Sur'));
  s.db.rutas_turno=[];
- const tablas=[];
  prepararRuta(s);const o=await s.open('Oscar');
  await o.route(/arcgisonline\.com/,r=>r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=','base64')}));
- await o.route('https://router.project-osrm.org/**',r=>{const u=r.request().url();
-  if(u.includes('/table/')){tablas.push(u);const pts=decodeURIComponent(u.split('/driving/')[1].split('?')[0]).split(';').map(x=>x.split(',').map(Number));
-   return r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',durations:pts.map(a=>pts.map(b=>Math.round(Math.hypot(a[0]-b[0],a[1]-b[1])*100000)))})});}
-  r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',routes:[{distance:5000,duration:600,geometry:{type:'LineString',coordinates:[[-60.72,-31.64],[-60.70,-31.64]]}}]})});});
- await abrirMapa(o,false);
+ await abrirMapa(o);
  const rm=o.locator('#rm-raiz');await expect(rm.locator('.leaflet-container')).toBeVisible();await o.clock.runFor(400);
  await rm.getByRole('checkbox',{name:'Solo con pedido'}).uncheck();
  // Vista inicial sobre Santa Fe con el mapa base sin íconos.
@@ -2671,49 +2602,25 @@ test('ruta del día: pines por estado, tarjeta del pin, vista inicial y ruta óp
  // Tarjeta del pin: ancha y con el estado.
  const pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
  await pin('Bar Norte').hover();const tip=rm.locator('.leaflet-tooltip.rm-tip');
- await expect(tip).toContainText('Sin dirección cargada');await expect(tip).toContainText('Sin pedidos con estos filtros');await expect(tip).toContainText('Activá En reparto');
+ await expect(tip).toContainText('Sin dirección cargada');await expect(tip).toContainText('Sin pedidos con estos filtros');
  expect((await tip.boundingBox()).width).toBeGreaterThanOrEqual(220);
  await pin('Despachado').hover();await o.clock.runFor(250);await expect(tip).toContainText('✓ 1 despachado');
- await expect(tip).toContainText('Activá En reparto');
  await pin('Despachado').click();await expect(rm.locator('.rm-parada')).toHaveCount(0);
  await pin('Despachado').focus();await o.keyboard.press('Enter');await expect(rm.locator('.rm-parada')).toHaveCount(0);
  await expect(rm.locator('.leaflet-tile-pane')).toHaveCSS('filter','grayscale(1) brightness(1.07)');
  await expect(rm.locator('.rm-pin-pendiente').first()).toHaveCSS('background-color','rgb(18, 97, 214)');
  await pin('Almacén del Centro').hover();await o.clock.runFor(250);await expect(tip).toContainText('1 pedido en reparto');
  await pin('Almacén del Centro').click();await expect(rm.locator('.rm-parada')).toHaveCount(0);
- await rm.getByRole('checkbox',{name:'En reparto',exact:true}).check();
- // Ruta óptima con los pedidos del día: propone, no guarda.
- await expect(rm.locator('.rm-sug')).toContainText('Ordena los 3 clientes en reparto');await expect(rm.locator('.rm-sug')).toContainText('volviendo al depósito');
- await rm.getByRole('button',{name:'Ordenar por tiempo'}).click();
- await expect(rm.locator('.rm-parada')).toHaveCount(3);expect(tablas).toHaveLength(1);expect(tablas[0]).toContain('/driving/-60.696985,-31.642243;');
- // Desde el depósito (Marcial Candioti 2957) lo más corto es La Esquina, Almacén y Cantina.
- expect((await rm.locator('.rm-parada b').allTextContents()).sort()).toEqual(['Almacén del Centro','Cantina Sur','La Esquina']);
- await pin('Distribuidora Marcial').hover();await o.clock.runFor(250);await expect(rm.locator('.leaflet-tooltip.rm-tip')).toContainText('Marcial Candioti 2957');
- await expect(rm.locator('.rm-msg-info')).toContainText('Orden sugerido para 3 paradas');
- await expect(rm.locator('.rm-estado')).toHaveText('Sin guardar');expect(s.writes.some(w=>w.name==='ruta_turno_guardar')).toBe(false);
- await expect(pin('Almacén del Centro')).toHaveText(/[123]/);
- // Sin pedido EN REPARTO no se agrega, ni con click ni con el orden óptimo.
- await rm.getByRole('button',{name:'Deshacer cambios'}).click();await expect(rm.locator('.rm-parada')).toHaveCount(0);
- await expect(pin('Bar Norte')).toHaveCount(0);await pin('Cantina Sur').click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Cantina Sur']);
- await rm.getByRole('button',{name:'Ordenar por tiempo'}).click();
- await expect(rm.locator('.rm-parada')).toHaveCount(3);
- await rm.getByRole('button',{name:'Volver al orden anterior'}).click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Cantina Sur']);
- // Sin recorrido por calles: estima en línea recta.
- await o.unroute('https://router.project-osrm.org/**');
- await rm.getByRole('button',{name:'Ordenar por tiempo'}).click();
- await expect(rm.locator('.rm-msg-info')).toContainText('estimada en línea recta');await expect(rm.locator('.rm-parada')).toHaveCount(3);
- await rm.getByRole('button',{name:'Guardar ruta'}).click();await expect(rm.locator('.rm-estado')).toHaveText('Guardada por Oscar');
- expect(s.db.rutas_turno[0].paradas).toHaveLength(3);
+ await pin('Distribuidora Marcial').hover();await o.clock.runFor(250);await expect(tip.last()).toContainText('Marcial Candioti 2957');
+ expect(s.writes).toHaveLength(0);
  // Celular: leyenda visible y sin desbordar.
  const m=await s.open('Joaquin',{width:390,height:844});
- await abrirMapa(m);const rmm=m.locator('#rm-raiz');await expect(rmm.locator('.rm-parada')).toHaveCount(3);
+ await abrirMapa(m);const rmm=m.locator('#rm-raiz');await expect(rmm.locator('.rm-pin-pendiente')).toHaveCount(3);
  await expect(rmm.locator('.rm-leyenda')).toBeVisible();
  expect(await m.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
  expect(s.errors).toEqual([]);await s.close();
 });
-test('ruta del día: búsqueda de dirección, confirmación y dos destinos del mismo cliente',async({browser})=>{
+test('mapa del día: búsqueda de dirección, confirmación y dos destinos del mismo cliente',async({browser})=>{
  const A='40000000-0000-0000-0000-00000000000a',D='40000000-0000-0000-0000-00000000000d';const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 3299',latitud:-31.63,longitud:-60.70,eliminado_en:null}];
  s.db.cliente_direcciones=[{id:D,cliente_id:A,alias:'Depósito',direccion:'Belgrano 100, Santo Tomé',latitud:-31.66,longitud:-60.77}];
@@ -2721,9 +2628,8 @@ test('ruta del día: búsqueda de dirección, confirmación y dos destinos del m
  prepararRuta(s);const o=await s.open('Oscar');let consultas=0;
  await o.route('https://apis.datos.gob.ar/**',r=>{consultas++;return r.fulfill({contentType:'application/json',body:JSON.stringify({direcciones:[{nomenclatura:'San Martín 3299, Santa Fe',ubicacion:{lat:-31.6379,lon:-60.7041}}]})});});
  await abrirMapa(o);const rm=o.locator('#rm-raiz');
- await rm.locator('.leaflet-marker-icon[title="Almacén del Centro"]').click();await rm.locator('.leaflet-marker-icon[title="Almacén del Centro · Depósito"]').click();
- await expect(rm.locator('.rm-parada')).toHaveCount(2);
- await rm.locator('.rm-sin summary').click();await rm.getByRole('textbox',{name:'Buscar ubicación de cliente'}).fill('Almacén');
+ await expect(rm.locator('.leaflet-marker-icon[title="Almacén del Centro"] .rm-pin-pendiente')).toHaveCount(1);await expect(rm.locator('.leaflet-marker-icon[title="Almacén del Centro · Depósito"] .rm-pin-pendiente')).toHaveCount(1);
+ await rm.getByRole('textbox',{name:'Buscar ubicación de cliente'}).fill('Almacén');
  await rm.locator(`.rm-sin-lista button[data-id="${A}"]`).click();const uc=o.locator('.uc-dialog');
  await uc.getByRole('textbox',{name:'Dirección',exact:true}).fill('San Martín 3299');await uc.getByRole('combobox',{name:'Localidad',exact:true}).fill('Santa Fe');
  await expect(uc.getByRole('button',{name:'Confirmar ubicación'})).toBeDisabled();expect(consultas).toBe(0);
@@ -2770,26 +2676,25 @@ test('direcciones de pedidos: elegir habitual, guardada y excepcional sin altera
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta de Mateo: próxima entrega, efectivo, transferencia, no cobrado, deshacer y oficina en vivo',async({browser})=>{
+test('ruta de Mateo: próxima entrega, efectivo, transferencia, no cobrado y deshacer',async({browser})=>{
  const A='50000000-0000-0000-0000-00000000000a',B='50000000-0000-0000-0000-00000000000b';const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.64,longitud:-60.70,eliminado_en:null},{id:B,nombre:'La Esquina',direccion:'Mitre 50',latitud:-31.65,longitud:-60.72,eliminado_en:null}];
  s.db.pedidos[0].estado='Despachado';s.db.pedidos[1].estado='Despachado';s.db.rutas_turno=[{fecha:'2026-11-16',paradas:[A,B],version:1}];
- prepararRuta(s);const oficina=await s.open('Oscar');await abrirMapa(oficina);
+ prepararRuta(s);
  const m=await s.open('Mateo',{width:820,height:1180}),tramos=[];
  await m.route('https://router.project-osrm.org/**',r=>{tramos.push(decodeURIComponent(r.request().url()).split('/driving/')[1].split('?')[0]);return r.fulfill({contentType:'application/json',body:JSON.stringify({routes:[{geometry:{coordinates:[[-60.70,-31.64],[-60.72,-31.65]]}}]})});});
- await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+ await abrirMiRuta(m);const rr=m.locator('.rr');
  await expect(rr.locator('.rr-actual h2')).toHaveText('Almacén del Centro');await expect(rr.locator('.rr-avance')).toContainText('0/2');
  await expect(rr.locator('.rr-mapa')).toBeHidden();await rr.getByRole('button',{name:'Mapa',exact:true}).click();
  await expect.poll(()=>tramos.at(-1)).toBe('-60.696985,-31.642243;-60.7,-31.64');await expect(rr.locator('.rr-pin')).toHaveCount(2);await expect(rr.locator('.leaflet-marker-icon[title="La Esquina"]')).toHaveCount(0);
  expect((await rr.locator('.rr-mapa').boundingBox()).width).toBeGreaterThan(800);await rr.getByRole('button',{name:'Entrega',exact:true}).click();
  await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).click();await expect(rr.locator('.rr-actual')).toContainText('Para bajar');
- await expect(oficina.locator('.rm-llegada')).toHaveText('● En el cliente');
  await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-alerta')).toContainText('Elegí cómo');
  await rr.getByRole('button',{name:'Efectivo',exact:true}).click();s.failItem(true);
  await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-alerta')).toContainText('No se guardó');await expect(rr.locator('.rr-avance')).toContainText('0/2');
  s.failItem(false);await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-actual h2')).toHaveText('La Esquina');
  await expect.poll(()=>tramos.at(-1)).toBe('-60.7,-31.64;-60.72,-31.65');
- await expect(oficina.locator('.rm-entrega-ok')).toContainText('Efectivo');
+ expect(s.db.pedidos[0].pago_medio).toBe('efectivo');
  await rr.getByRole('button',{name:'LLEGUÉ',exact:true}).click();
  await rr.getByRole('button',{name:'No cobrado',exact:true}).click();await rr.getByRole('button',{name:'Entregado → Siguiente'}).click();await expect(rr.locator('.rr-avance')).toContainText('2/2');
  await expect(rr.locator('.rr-actual h2')).toHaveText('Volvemos al depósito');await expect.poll(()=>tramos.at(-1)).toBe('-60.72,-31.65;-60.696985,-31.642243');
@@ -2802,7 +2707,7 @@ test('ruta de Mateo: próxima entrega, efectivo, transferencia, no cobrado, desh
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta del día: dirección modificada y cliente con entregados y pendientes',async({browser})=>{
+test('mapa del día: dirección modificada y cliente con entregados y pendientes',async({browser})=>{
  const A='30000000-0000-0000-0000-00000000000a',B='30000000-0000-0000-0000-00000000000b';
  const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 3299',latitud:-31.66,longitud:-60.75,ubicacion_pendiente:true,eliminado_en:null},
@@ -2811,11 +2716,13 @@ test('ruta del día: dirección modificada y cliente con entregados y pendientes
  s.db.rutas_turno=[{fecha:'2026-11-16',paradas:[A],version:1,actualizado_por:'Oscar'}];
  prepararRuta(s);const o=await s.open('Oscar');await abrirMapa(o);
  const rm=o.locator('#rm-raiz'),pin=n=>rm.locator(`.leaflet-marker-icon[title="${n}"]`);
- await expect(rm.locator('.rm-parada')).toHaveCount(1);
+ // Con pendiente y entregado manda el pendiente, y la tarjeta cuenta los dos.
+ await expect(pin('Despachado').locator('.rm-pin-pendiente')).toHaveCount(1);
+ await pin('Despachado').hover();await o.clock.runFor(250);const tip=rm.locator('.leaflet-tooltip.rm-tip');
+ await expect(tip).toContainText('1 pedido en reparto');await expect(tip).toContainText('✓ 1 despachado');
+ // Una dirección cambiada sin confirmar no se dibuja en el punto viejo.
  await expect(pin('Almacén del Centro')).toHaveCount(0);
- await expect(rm.locator('.rm-resumen')).toContainText('1 parada sin ubicación');
- await pin('Despachado').click();await expect(rm.locator('.rm-parada')).toHaveCount(2);
- await rm.locator('.rm-sin summary').click();
+ await expect(rm.locator('.rm-sin summary')).toContainText('1 por ubicar');
  await rm.locator('.rm-sin-lista li').filter({hasText:'Almacén del Centro'}).getByRole('button',{name:'Ubicar',exact:true}).click();
  const uc=o.locator('.uc-dialog');await expect(uc).toBeVisible();
  const caja=await uc.locator('.uc-mapa').boundingBox();await o.mouse.click(caja.x+caja.width*.4,caja.y+caja.height*.4);
@@ -2829,7 +2736,7 @@ test('ruta del día: dirección modificada y cliente con entregados y pendientes
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y ubicación',async({browser})=>{
+test('mapa del día: orden de la ruta en vivo, recorrido, respaldo del mapa y ubicación',async({browser})=>{
  const A='10000000-0000-0000-0000-00000000000a',B='10000000-0000-0000-0000-00000000000b',C='10000000-0000-0000-0000-00000000000c',D='10000000-0000-0000-0000-00000000000d';
  const s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 123',latitud:-31.640,longitud:-60.700,eliminado_en:null},
@@ -2839,78 +2746,40 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
   {id:'10000000-0000-0000-0000-00000000000e',nombre:'Despachado',direccion:'Rivadavia 1',latitud:-31.630,longitud:-60.690,eliminado_en:null}];
  s.db.rutas_turno=[];s.db.pedidos.push(pedido('p6','Bar Norte'),pedido('p7','Cantina Sur'));
  const pedidosOsrm=[];
+ const viaje=orden=>({id:'v1',estado:'En ruta',fecha:'2026-11-16',paradas:orden.map((i,k)=>({pos:k+1,cliente:s.db.clientes[i].nombre,geo:[s.db.clientes[i].latitud,s.db.clientes[i].longitud],resultado:null}))});
  prepararRuta(s);const o=await s.open('Oscar');
  await o.route('https://router.project-osrm.org/**',r=>{pedidosOsrm.push(r.request().url());r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',routes:[{distance:12345,duration:1500,geometry:{type:'LineString',coordinates:[[-60.72,-31.655],[-60.71,-31.65],[-60.70,-31.64]]}}]})});});
  await abrirMapa(o);
  const rm=o.locator('#rm-raiz');
  await expect(rm).toBeVisible();await expect(rm.locator('.leaflet-container')).toBeVisible();await o.clock.runFor(400);
- await expect(rm.locator('.rm-pin')).toHaveCount(4);await expect(rm.locator('.rm-pin-deposito')).toHaveCount(1);
- await expect(rm.locator('.rm-pin-pendiente')).toHaveCount(3);await expect(rm.locator('.rm-pin-entregado')).toHaveCount(0);
+ await expect(rm.locator('.rm-pin')).toHaveCount(5);await expect(rm.locator('.rm-pin-deposito')).toHaveCount(1);
+ await expect(rm.locator('.rm-pin-pendiente')).toHaveCount(3);await expect(rm.locator('.rm-pin-entregado')).toHaveCount(1);
  expect(await rm.locator('#rm-mapa').evaluate(e=>e.getBoundingClientRect().height)).toBeGreaterThan(400);
- await expect(rm.locator('.rm-vacia')).toContainText('La ruta está vacía');
+ await expect(rm.locator('.rm-resumen')).toHaveText('Sin rutas en curso');
  // Si el mapa base sin íconos no responde, se usa OpenStreetMap.
  await expect.poll(()=>rm.locator('img.leaflet-tile').first().getAttribute('src')).toMatch(/tile\.openstreetmap\.org\/1[23]\//);
  const pin=nombre=>rm.locator(`.leaflet-marker-icon[title="${nombre}"]`);
- await pin('Cantina Sur').click();await pin('Almacén del Centro').click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Cantina Sur','Almacén del Centro']);
- await expect(pin('Cantina Sur')).toHaveText('1');await expect(pin('Almacén del Centro')).toHaveText('2');
- await o.clock.runFor(400);await expect(rm.locator('.rm-resumen')).toContainText('12,3 km');await expect(rm.locator('.rm-estimado strong')).toHaveText('≈ 35 min');
- expect(pedidosOsrm.at(-1)).toContain('/driving/-60.696985,-31.642243;-60.720000,-31.655000;-60.700000,-31.640000;-60.696985,-31.642243?');
- await rm.getByRole('spinbutton',{name:'Minutos por entrega'}).fill('10');await rm.getByRole('spinbutton',{name:'Minutos por entrega'}).blur();await expect(rm.locator('.rm-estimado strong')).toHaveText('≈ 45 min');
- await expect(rm.locator('.rm-regreso')).toContainText('Regreso a Distribuidora Marcial');
- await pin('Bar Norte').click();
- await expect(pin('Bar Norte')).toHaveText('3');
- await rm.getByRole('button',{name:'Subir Almacén del Centro'}).click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Almacén del Centro','Cantina Sur','Bar Norte']);
- await expect(pin('Almacén del Centro')).toHaveText('1');await expect(pin('Cantina Sur')).toHaveText('2');
- await o.clock.runFor(400);await expect.poll(()=>pedidosOsrm.length).toBe(2);expect(pedidosOsrm.at(-1)).toContain('-60.700000,-31.640000;-60.720000,-31.655000;-60.715000,-31.620000');
- // Arrastrar Bar Norte al principio con el asa.
- const asa=await rm.locator('.rm-parada').nth(2).locator('.rm-asa').boundingBox(),primero=await rm.locator('.rm-parada').nth(0).boundingBox();
- await o.mouse.move(asa.x+asa.width/2,asa.y+asa.height/2);await o.mouse.down();
- await o.mouse.move(asa.x+asa.width/2,primero.y+primero.height/2,{steps:8});await o.mouse.up();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Bar Norte','Almacén del Centro','Cantina Sur']);
- await expect(pin('Bar Norte')).toHaveText('1');
- await rm.getByRole('button',{name:'Quitar Cantina Sur de la ruta'}).click();
- await expect(rm.locator('.rm-parada')).toHaveCount(2);await expect(pin('Cantina Sur')).toHaveText('');
- await expect(rm.locator('.rm-estado')).toHaveText('Sin guardar');
- await o.clock.runFor(400);await expect(rm.locator('.rm-resumen')).toContainText('12,3 km');
- await rm.getByRole('button',{name:'Guardar ruta'}).click();
- await expect(rm.locator('.rm-estado')).toHaveText('Guardada por Oscar');
- expect(s.db.rutas_turno[0]).toMatchObject({fecha:'2026-11-16',paradas:[B,A],version:1,distancia_m:12345,duracion_s:1500});
- expect(s.writes.find(w=>w.name==='ruta_turno_guardar').args.p_version).toBe(0);
- // Al volver a abrir se carga el orden guardado.
+ // El orden se arma en Reparto; el Mapa lo muestra en vivo y sigue sus cambios.
+ s.db.mapa_vivo=[viaje([2,0])];await s.emit('reparto_pulso');await o.clock.runFor(200);
+ const paradas=rm.locator('.rm-lista button'),orden=nombre=>rm.locator(`.leaflet-marker-icon[title="${nombre}"] .rm-pin-orden`);
+ await expect(paradas).toHaveText(['1 · Cantina Sur','2 · Almacén del Centro']);await expect(rm.locator('.rm-resumen')).toHaveText('En ruta · 0/2');
+ await expect(orden('Cantina Sur')).toHaveText('1');await expect(orden('Almacén del Centro')).toHaveText('2');
+ await expect(rm.locator('path.rt-tramo')).toHaveCount(3);
+ await o.clock.runFor(500);await expect.poll(()=>decodeURIComponent(pedidosOsrm.at(-1)||'')).toContain('/driving/-60.696985,-31.642243;-60.72,-31.655;-60.7,-31.64;-60.696985,-31.642243?');
+ s.db.mapa_vivo=[viaje([1,0,2])];await s.emit('reparto_pulso');await o.clock.runFor(200);
+ await expect(paradas).toHaveText(['1 · Bar Norte','2 · Almacén del Centro','3 · Cantina Sur']);await expect(orden('Bar Norte')).toHaveText('1');
+ // Al volver a abrir muestra el último orden. Nada de esto escribe en la base.
  await rm.getByRole('button',{name:'Volver a Reparto'}).click();await expect(rm).toBeHidden();
- await abrirMapa(o);
- await expect(rm.locator('.rm-parada b')).toHaveText(['Bar Norte','Almacén del Centro']);
- // Otro compañero guardó antes: no se pisa su versión.
- s.db.rutas_turno[0].version=5;s.db.rutas_turno[0].paradas=[A];
- await pin('Cantina Sur').click();await rm.getByRole('button',{name:'Guardar ruta'}).click();
- await expect(rm.locator('.rm-msg-error')).toContainText('Otro compañero guardó');
- expect(s.db.rutas_turno[0].paradas).toEqual([A]);
- await rm.getByRole('button',{name:'Recargar ruta'}).click();
- await expect(rm.locator('.rm-parada b')).toHaveText(['Almacén del Centro']);
- // Sin conexión al guardar: el orden queda en el equipo y se reintenta.
- await pin('Bar Norte').click();s.failItem(true);
- await rm.getByRole('button',{name:'Guardar ruta'}).click();
- await expect(rm.locator('.rm-msg-error')).toContainText('Tus cambios quedan en este equipo');
- expect(await o.evaluate(()=>JSON.parse(localStorage.getItem('marcial.ruta.borrador.2026-11-16.manana')).paradas)).toEqual([A,B]);
- s.failItem(false);await rm.locator('.rm-msg-error').getByRole('button',{name:'Reintentar'}).click();
- await expect(rm.locator('.rm-estado')).toHaveText('Guardada por Oscar');
- expect(s.db.rutas_turno[0].paradas).toEqual([A,B]);
- expect(await o.evaluate(()=>localStorage.getItem('marcial.ruta.borrador.2026-11-16.manana'))).toBeNull();
- // Si OSRM no responde, se unen las paradas en línea recta.
- await o.unroute('https://router.project-osrm.org/**');
- await pin('Cantina Sur').click();await o.clock.runFor(400);
- await expect(rm.locator('.rm-resumen')).toContainText('en línea recta');
- await expect(rm.locator('path.leaflet-interactive, path[stroke-dasharray="8 8"]')).toHaveCount(1);
+ await abrirMapa(o);await expect(paradas).toHaveCount(3);
+ s.db.mapa_vivo=[];await s.emit('reparto_pulso');await o.clock.runFor(200);await expect(paradas).toHaveCount(0);await expect(rm.locator('path.rt-tramo')).toHaveCount(0);
+ expect(s.writes).toHaveLength(0);
  // Ubicar un cliente sin coordenadas tocando el mapa.
- await rm.locator('.rm-sin summary').click();
  await rm.locator('.rm-sin-lista li').filter({hasText:'Despensa Nueva'}).getByRole('button',{name:'Ubicar'}).click();
  const uc=o.locator('.uc-dialog');await expect(uc).toContainText('Despensa Nueva');
  const caja=await uc.locator('.uc-mapa').boundingBox();
  await o.mouse.click(caja.x+caja.width*0.3,caja.y+caja.height*0.7);
  await uc.getByRole('button',{name:'Confirmar ubicación'}).click();
- await expect(rm.locator('.rm-pin')).toHaveCount(4);
+ await expect(rm.locator('.rm-pin')).toHaveCount(6);await expect(pin('Despensa Nueva')).toHaveCount(1);
  const ubicar=s.writes.find(w=>w.name==='cliente_direccion_ubicar');
  expect(ubicar.args.p_id).toBe(D);expect(Number.isFinite(ubicar.args.p_latitud)&&Number.isFinite(ubicar.args.p_longitud)).toBe(true);
  await o.keyboard.press('Escape');await expect(rm).toBeHidden();
@@ -2918,7 +2787,7 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
  // Celular: mapa arriba y paradas abajo, sin desbordar.
  const m=await s.open('Joaquin',{width:390,height:844});
  await abrirMapa(m);
- const rmm=m.locator('#rm-raiz');await expect(rmm.locator('.rm-parada')).toHaveCount(2);
+ const rmm=m.locator('#rm-raiz');await expect(rmm.locator('.rm-pin-pendiente')).toHaveCount(3);
  const [mapaM,panelM]=await Promise.all([rmm.locator('#rm-mapa').boundingBox(),rmm.locator('.rm-panel').boundingBox()]);
  expect(mapaM.height).toBeGreaterThanOrEqual(220);expect(panelM.y).toBeGreaterThanOrEqual(mapaM.y+mapaM.height-1);
  expect(await m.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -2928,18 +2797,17 @@ test('ruta del día: orden manual en el mapa, recorrido, guardado, conflicto y u
 });
 
 
-test('ruta de carga: sin pin visible, diálogo centrado y entrega ya despachada',async({browser})=>{
+test('mapa: cliente sin pin visible, diálogo centrado y entrega ya despachada',async({browser})=>{
  const A='61000000-0000-0000-0000-00000000000a',B='61000000-0000-0000-0000-00000000000b',s=await setup(browser);
  s.db.clientes=[{id:A,nombre:'Almacén del Centro',direccion:'San Martín 3299',latitud:-31.64,longitud:-60.70,ubicacion_pendiente:true,eliminado_en:null},
    {id:B,nombre:'La Esquina',direccion:'Calle 200',latitud:null,longitud:null,eliminado_en:null}];
  s.db.pedidos=[pedido('p1','Almacén del Centro',{turno:'',estado:'Despachado'}),pedido('p2','La Esquina',{turno:''})];
- s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:1},{pedido_id:'p2',etapa:'listo',version:1}];s.db.rutas_turno=[];
+ s.db.prep_cola=[{pedido_id:'p1',etapa:'listo',version:1},{pedido_id:'p2',etapa:'listo',version:1}];s.db.rutas_turno=[{fecha:'2026-11-16',turno:'',paradas:[A],version:1}];
  const o=await s.open('Oscar',{width:1360,height:768});
- await o.evaluate(()=>goTab('reparto'));
- await o.locator('[data-rv="planificar"]').click();
+ await abrirMapa(o);
  const rm=o.locator('#rm-raiz');await rm.locator('[data-rm=turno]').selectOption('');
- await expect(rm.locator('.rm-gris')).toHaveCount(2);
- await rm.locator('.rm-gris').filter({hasText:'Almacén'}).getByText('Ubicar').click();
+ await expect(rm.locator('.rm-sin-lista li')).toHaveCount(2);await expect(rm.locator('.rm-pin:not(.rm-pin-deposito)')).toHaveCount(0);
+ await rm.locator('.rm-sin-lista li').filter({hasText:'Almacén'}).getByRole('button',{name:'Ubicar',exact:true}).click();
  const uc=o.locator('.uc-dialog');await expect(uc).toBeVisible();
  const box=await uc.boundingBox();expect(Math.abs(box.x+box.width/2-680)).toBeLessThan(2);expect(Math.abs(box.y+box.height/2-384)).toBeLessThan(2);
  const map=await uc.locator('.uc-mapa').boundingBox();
@@ -2948,74 +2816,53 @@ test('ruta de carga: sin pin visible, diálogo centrado y entrega ya despachada'
  await uc.getByLabel('Coordenadas o enlace de Google Maps').fill('https://www.google.com/maps/search/?api=1&query=-31.6321%2C-60.701');
  await uc.getByText('Ver punto').click();await uc.getByText('Confirmar ubicación').click();
  await expect.poll(()=>s.db.clientes[0].latitud).toBe(-31.6321);
- await rm.getByRole('button',{name:'Ordenar por tiempo'}).click();
- await expect(rm.locator('.rm-parada')).toHaveCount(2);
- await expect(rm.locator('.rm-parada.rm-sin-ubic')).toContainText('La Esquina');
- await rm.getByText('Guardar ruta para Mateo').click();await expect(rm.locator('.rm-estado')).toContainText('Guardada');
+ await expect(rm.locator('.leaflet-marker-icon[title="Almacén del Centro"] .rm-pin-entregado')).toHaveCount(1);
+ await expect(rm.locator('.rm-sin-lista li')).toHaveCount(1);await expect(rm.locator('.rm-sin-lista')).toContainText('La Esquina');
  const m=await s.open('Mateo',{width:360,height:760},{hasTouch:true});
- await m.getByRole('button',{name:'Mi ruta',exact:true}).tap();
+ await abrirMiRuta(m,'');
  await expect(m.locator('.rr [data-turno=""]')).toHaveAttribute('aria-pressed','true');
  await expect(m.locator('.rr-actual')).toContainText('Almacén del Centro');
  expect(s.errors).toEqual([]);await s.close();
 });
 
 
-test('ruta personalizada: agregar, realizar sin cobrar y limpiar solo al guardar',async({browser})=>{
- const s=await setup(browser);s.db.rutas_turno=[];s.db.clientes=[];s.db.pedidos=[];s.db.prep_cola=[];
- const p=await s.open('Oscar',{width:1360,height:768});await abrirMapa(p);
- const rm=p.locator('#rm-raiz');
- async function agregar(nombre,coord){
-  await rm.getByRole('button',{name:'+ Parada extra'}).click();
-  const d=p.locator('.uc-dialog');await d.getByLabel('¿Qué hay que hacer?').fill(nombre);
-  if(coord){await d.getByLabel('Coordenadas o enlace de Google Maps').fill(coord);await d.getByText('Ver punto').click()}
-  await d.getByText(coord?'Agregar parada':'Agregar sin pin',{exact:true}).click();
- }
- await agregar('Buscar cajas','-31.63,-60.70');await agregar('Retirar llaves');
- await expect(rm.locator('.rm-extra')).toHaveCount(2);
- await rm.getByText('Guardar ruta para Mateo').click();await expect(rm.locator('.rm-estado')).toContainText('Guardada');
- await rm.getByRole('button',{name:'Actualizar mapa'}).click();
- await expect(rm.locator('.rm-extra b')).toHaveText(['Buscar cajas','Retirar llaves']);
- const m=await s.open('Mateo',{width:390,height:844},{hasTouch:true});
- await m.getByRole('button',{name:'Mi ruta',exact:true}).tap();
+test('ruta personalizada: realizar una parada extra sin cobrar',async({browser})=>{
+ const s=await setup(browser);s.db.clientes=[];s.db.pedidos=[];s.db.prep_cola=[];
+ const X='62000000-0000-0000-0000-00000000000a',Y='62000000-0000-0000-0000-00000000000b';
+ s.db.rutas_turno=[{fecha:'2026-11-16',turno:'manana',version:1,paradas:[X,Y],extras:{[X]:{id:X,nombre:'Buscar cajas',latitud:-31.63,longitud:-60.70,hecha:false,revision:0},[Y]:{id:Y,nombre:'Retirar llaves',hecha:false,revision:0}}}];
+ const m=await s.open('Mateo',{width:390,height:844},{hasTouch:true});await abrirMiRuta(m);
  const rr=m.locator('.rr-actual');
  await expect(rr).toContainText('Buscar cajas');await expect(rr.locator('[data-rr=cobro]')).toHaveCount(0);
  await rr.getByText('Marcar como realizada').tap();await expect(rr).toContainText('Retirar llaves');
  expect(s.db.rutas_turno[0].extras[s.db.rutas_turno[0].paradas[0]].hecha).toBe(true);
- const vaciar=rm.getByRole('button',{name:'Limpiar ruta'});
- p.once('dialog',d=>d.dismiss());await vaciar.click();await expect(rm.locator('.rm-extra')).toHaveCount(2);
- p.once('dialog',d=>d.accept());await vaciar.click();await expect(rm.locator('.rm-extra')).toHaveCount(0);
- expect(s.db.rutas_turno[0].paradas).toHaveLength(2);
- await rm.getByText('Volver al orden anterior').click();await expect(rm.locator('.rm-extra')).toHaveCount(2);
- p.once('dialog',d=>d.accept());await vaciar.click();await rm.getByText('Guardar ruta para Mateo').click();
- await expect.poll(()=>s.db.rutas_turno[0].paradas.length).toBe(0);
  expect(s.db.clientes).toHaveLength(0);expect(s.db.pedidos).toHaveLength(0);
  expect(s.errors).toEqual([]);await s.close();
 });
 
-test('ruta sin saltos al quitar paradas y recalcular',async({browser})=>{
+test('ruta en vivo: la lista y el mapa no saltan al marcar entregas',async({browser})=>{
  const s=await setup(browser);
- s.db.clientes=Array.from({length:12},(_,i)=>({id:'61000000-0000-0000-0000-'+String(i+1).padStart(12,'0'),nombre:'Parada '+i,direccion:'Calle 123',latitud:-31.63+i*.001,longitud:-60.70,eliminado_en:null}));
- s.db.pedidos=s.db.clientes.map((c,i)=>pedido('p'+(i+1),c.nombre,{cliente_id:c.id}));
- s.db.rutas_turno=[{fecha:'2026-11-16',version:1,paradas:s.db.clientes.map(c=>c.id)}];
- prepararRuta(s);const o=await s.open('Oscar',{width:1360,height:768});
- await o.route('https://router.project-osrm.org/**',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({code:'Ok',routes:[{distance:5000,duration:600,geometry:{type:'LineString',coordinates:[[-60.72,-31.64],[-60.70,-31.64]]}}]})}));
- await abrirMapa(o);const rm=o.locator('#rm-raiz');await expect(rm.locator('.rm-parada')).toHaveCount(12);
- await o.clock.runFor(450);await expect(rm.locator('.rm-estimado')).toBeVisible();
- const b=rm.locator('.rm-quitar').nth(4);await b.evaluate(el=>el.scrollIntoView({block:'center'}));
- const y=(await b.boundingBox()).y;
- for(const n of [11,10]){
-  await b.click();await expect(rm.locator('.rm-parada')).toHaveCount(n);
-  expect(Math.abs((await b.boundingBox()).y-y)).toBeLessThan(2);
-  await o.clock.runFor(450);await expect(rm.locator('.rm-estimado')).toBeVisible();
-  expect(Math.abs((await b.boundingBox()).y-y)).toBeLessThan(2);
+ s.db.clientes=[];s.db.pedidos=[];s.db.prep_cola=[];
+ const paradas=Array.from({length:12},(_,i)=>({pos:i+1,cliente:'Parada '+i,geo:[-31.63+i*.001,-60.70],resultado:null}));
+ s.db.mapa_vivo=[{id:'v1',estado:'En ruta',fecha:'2026-11-16',paradas}];
+ const o=await s.open('Oscar',{width:1360,height:500});await abrirMapa(o);
+ const rm=o.locator('#rm-raiz'),fila=rm.locator('.rm-lista button').nth(8);
+ await expect(rm.locator('.rm-lista button')).toHaveCount(12);await o.clock.runFor(1000);
+ await fila.evaluate(el=>el.scrollIntoView({block:'center'}));
+ const y=(await fila.boundingBox()).y,vista=await rm.locator('.leaflet-map-pane').getAttribute('style');
+ for(const n of [1,2]){
+  paradas[n-1].resultado='Entregado';await s.emit('reparto_pulso');await o.clock.runFor(200);
+  await expect(rm.locator('.rm-resumen')).toHaveText('En ruta · '+n+'/12');
+  expect(Math.abs((await fila.boundingBox()).y-y)).toBeLessThan(2);
+  expect(await rm.locator('.leaflet-map-pane').getAttribute('style')).toBe(vista);
  }
+ await expect(rm.locator('.rm-lista button').first()).toHaveText('✓ · Parada 0 · Entregado');
  expect(s.errors).toEqual([]);await s.close();
 });
 
 test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async({browser})=>{
  const s=await setup(browser);
  s.db.clientes=['Almacén del Centro','La Esquina'].map((nombre,i)=>({id:'50000000-0000-0000-0000-00000000000'+(i?'b':'a'),nombre,direccion:'San Martín 123',latitud:-31.64-i*.01,longitud:-60.70-i*.02,eliminado_en:null}));
- s.db.rutas_turno=[];prepararRuta(s);
+ prepararRuta(s);
  const o=await s.open('Oscar',{width:1360,height:768});
  const mock=()=>{
   const rpc=sb.rpc.bind(sb);window.enviosGPS=[];
@@ -3025,17 +2872,15 @@ test('tránsito en Marcial: consulta explícita, GPS, regreso y respaldo',async(
   return {data:window.sinCupo?{estado:'sin_cupo'}:{hora:Date.now(),tiempos:[[0,100,10],[10,0,100],[100,10,0]],giros:[[140,'Doblá a la derecha']],linea:body.puntos,dur:600,dist:4000}};
  }}};
  await o.evaluate(mock);await abrirMapa(o);const rm=o.locator('#rm-raiz');
- await rm.getByText('Ordenar por tiempo').click();await expect(rm.locator('.rm-parada').first()).toContainText('La Esquina');
- await o.clock.runFor(500);await expect(rm.locator('.rm-vivo')).toContainText('TomTom');
- expect(await o.evaluate(()=>llamadas.map(x=>x.tipo))).toEqual(['matriz','ruta']);
- await o.route('https://router.project-osrm.org/**',r=>r.fulfill({json:{code:'Ok',routes:[{geometry:{coordinates:[[-60.7,-31.64],[-60.72,-31.65]]},distance:2000,duration:500}]}}));
- await o.evaluate(()=>window.sinCupo=true);await rm.getByText('Recalcular ruta').click();await o.clock.runFor(500);
- await expect(rm.locator('.rm-vivo')).toContainText('Sin tránsito en vivo');
- await expect(rm.locator('.rm-parada').first()).toContainText('La Esquina');
+// Abrir el Mapa no consulta tránsito: solo se pide de forma explícita y sin cupo no hay dato.
+ expect(await o.evaluate(()=>llamadas)).toEqual([]);
+ const pedir=()=>o.evaluate(ps=>RepartoMapa.transito('matriz',[RepartoMapa.origen,...ps]),s.db.clientes);
+ expect((await pedir()).tiempos).toHaveLength(3);expect(await o.evaluate(()=>llamadas.map(x=>x.tipo))).toEqual(['matriz']);
+ await o.evaluate(()=>window.sinCupo=true);expect(await pedir()).toBeNull();
  s.db.pedidos.forEach(p=>p.estado='Despachado');s.db.rutas_turno=[{fecha:'2026-11-16',turno:'manana',paradas:s.db.clientes.map(c=>c.id),version:1}];
  const m=await s.open('Mateo',{width:390,height:844});await m.evaluate(mock);
  await m.evaluate(()=>Object.defineProperty(navigator,'geolocation',{value:{watchPosition(ok){queueMicrotask(()=>ok({coords:{latitude:-31.635,longitude:-60.69}}));return 5},clearWatch(n){window.fin=n}}}));
- await m.getByRole('button',{name:'Mi ruta',exact:true}).click();const rr=m.locator('.rr');
+ await abrirMiRuta(m);const rr=m.locator('.rr');
  await expect(rr.locator('.rr-pin')).toHaveCount(2);
  await rr.getByText('Cómo llegar').click();
  await expect(rr.locator('.rr-mapa')).toBeVisible();

@@ -8,12 +8,12 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-marcial-pedidos-241226-v19';
+const CACHE = 'dm-marcial-pedidos-271226-v27';
 
 const SHELL = [
-  './reparto-cola.js?v=cola2212', './viajes.js?v=celu2412', './viajes.css?v=varios2312',
+  './reparto-cola.js?v=cola2212', './viajes.js?v=coma2712', './viajes.css?v=varios2312',
   './comprobantes-revisiones.js?v=1',
-  './comprobantes.js?v=tipos2412',
+  './comprobantes.js?v=calma2612',
   './comprobantes.css?v=3143163',
   './aviso-frente.js?v=1',
   './aviso-frente.css?v=1',
@@ -23,7 +23,7 @@ const SHELL = [
   './index.html',
   './puesto-pasillo.html',
   './puesto-pasillo.css?v=211',
-  './puesto-pasillo.js?v=223',
+  './puesto-pasillo.js?v=224',
   './puesto-pasillo-personal.js?v=205',
   './puesto-pasillo-acceso.js?v=208',
   './backend-publico.js',
@@ -72,10 +72,10 @@ const SHELL = [
   './bitacora.css?v=190',
   './stock-pantalla.js?v=203',
   './stock-pantalla.css?v=185',
-  './preparacion.js?v=207',
+  './preparacion.js?v=avisos2612',
   './preparacion.css',
-  './reparto-vivo.js?v=celu2412',
-  './reparto-mapa.js?v=canal2212',
+  './reparto-vivo.js?v=remito2812',
+  './reparto-mapa.js?v=memoria2612',
   './ubicacion-cliente.js?v=edicion2212',
   './ubicacion-cliente.css?v=242',
   './direcciones-pedido.js?v=edicion2212',
@@ -104,16 +104,16 @@ const SHELL = [
   './administracion-vista.css?v=tar271',
   './reparto-fotos.js?v=165',
   './reparto-fotos.css?v=165',
-  './armado-pedido.js?v=acceso2112',
+  './armado-pedido.js?v=memoria2612',
   './peso-fuentes.js?v=117',
   './balanza.js?v=117',
   './armado-pedido.css?v=165',
-  './reparto-control.js?v=sectores2212',
+  './reparto-control.js?v=avisos2612',
   './reparto-control.css?v=241',
   './cargar-pedido.css?v=174',
   './cargar-pedido.js?v=186',
   './pretoma-viva.css?v=2112p',
-  './pretoma-viva.js?v=2112p',
+  './pretoma-viva.js?v=calma2612',
   './calendario.css?v=211226r',
   './calendario.js?v=limpieza2112',
   './pantallas-compactas.css?v=211',
