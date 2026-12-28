@@ -17,6 +17,13 @@ const table=()=>sb.from('marcial_comprobantes'), bucket=()=>sb.storage.from('mar
 let timer,rows=[],selected,url,session=0,busy=false;
 function notice(s){$('.notice').textContent=s;$('.cp-modal-msg').textContent=s}
 let pendingFiles=0;
+// Mientras se lee un archivo se consulta seguido; si no, alcanza cada 30 segundos.
+const CADA=8000,CADA_CALMA=30000,SEGUIDO_MAX=300000;
+let consultado=0,pendCuenta=0,pendDesde=0;
+function tocaResumen(){
+ const analizando=pendCuenta>0&&Date.now()-pendDesde<SEGUIDO_MAX;
+ if(analizando||Date.now()-consultado>=CADA_CALMA-CADA/2)void refreshSummary();
+}
 function progress(n){
  pendingFiles=Number(n)||0;
  const root=$('.cp-progress');
@@ -515,6 +522,7 @@ async function refreshSummary(){
  if(busy||document.hidden||!d.children.length||$('.workspace').hidden)return;
  if(!permitido()){close();return}
  const v=session;
+ consultado=Date.now();
  try{
   const {data,error}=await sb.rpc('cp_resumen');
   if(v!==session||!d.children.length||busy||$('.workspace').hidden)return;
@@ -524,6 +532,7 @@ async function refreshSummary(){
   const parts=[];
   if(data.alerta)parts.push(data.alerta);
   progress(data.pendientes);
+  if(pendingFiles!==pendCuenta){pendCuenta=pendingFiles;pendDesde=Date.now()}
   if(data.errores)parts.push(data.errores+' con error de lectura');
   if(data.duplicados)parts.push(data.duplicados+' posibles duplicados en las últimas 24 h');
   box.textContent=parts.length?'WhatsApp · '+parts.join(' · '):'';
@@ -681,7 +690,7 @@ function edit(r){
  };
 }
 function close(){
- clearInterval(timer);session++;pendingFiles=0;release();filtered=[];rows=[];selected=null;d.replaceChildren();
+ clearInterval(timer);session++;pendingFiles=pendCuenta=0;release();filtered=[];rows=[];selected=null;d.replaceChildren();
 }
 function permitido(){
  return window.PuestosMarcial?.habilitado('comprobantes',!!window.GestionUI?.admin()) ?? !!window.GestionUI?.admin();
@@ -694,7 +703,7 @@ function start(){
  close();page=0;selected=id;
  d.innerHTML=`<header><div class="push"><small>TRANSFERENCIAS</small><h1>Comprobantes</h1></div><a href="https://docs.google.com/spreadsheets/d/1XK8IL6rVvCmJLD77AY9LsTtPyCCm_iuhcrQXhbRL6rQ/edit?usp=drivesdk" target="_blank" rel="noopener noreferrer">Planilla ↗</a><button id="cp-history" disabled>Historial de revisiones</button><button id="cp-refresh">Actualizar</button><button class="primary" id="cp-new" disabled>＋ Nuevo comprobante</button></header>
  <div class="workspace"><button id="cp-options" aria-label="Opciones de comprobantes" title="Opciones de comprobantes" aria-haspopup="dialog">•••</button><div class="stats"></div><div class="notice" role="status"></div><div id="cp-summary" role="status" style="overflow-wrap:anywhere"></div><div class="columns"><section><nav><input type="search" placeholder="Buscar cliente, chat o titular…" aria-label="Buscar comprobante"><input type="date" aria-label="Recibido el"><select aria-label="Estado"><option value="">Todos</option><option value="rev">Por revisar</option><option value="duda">Por identificar</option><option value="ok">Confirmados</option><option value="trash">Papelera</option></select></nav><div class="cp-progress" role="status"></div><div class="rows">Consultando…</div><div class="cp-pages" hidden></div></section><dialog class="cp-modal" aria-label="Detalle del comprobante"><div class="cp-top"><button type="button" id="cp-list" autofocus>← Volver</button><span class="push"></span><button type="button" id="cp-prev" aria-label="Comprobante anterior">‹</button><span class="cp-position"></span><button type="button" id="cp-next" aria-label="Comprobante siguiente">›</button></div><div class="cp-modal-msg" role="status"></div><article></article></dialog></div></div><dialog class="cp-options" aria-label="Opciones de comprobantes"><div class="cp-top"><h3 class="push">Opciones</h3><button type="button" id="cp-done">Cerrar</button></div><details id="cp-directorio" class="card" hidden><summary>Cuentas bancarias y totales</summary><div id="cp-banco-lista"></div></details><div id="cp-wa"></div></dialog><div class="editor" hidden></div>`;
- timer=setInterval(refreshSummary,8000);
+ timer=setInterval(tocaResumen,CADA);
  const options=$('.cp-options');
  $('#cp-options').hidden=!bancoOK();
  $('#cp-options').onclick=()=>{if(!bancoOK())return;options.showModal();void refreshWA(session)};
@@ -736,4 +745,5 @@ function check(){
 }
 new MutationObserver(check).observe(document.body,{attributes:true,attributeFilter:['class']});
 window.addEventListener('hashchange',check);check();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-consultado>=CADA)void refreshSummary()});
 })();
