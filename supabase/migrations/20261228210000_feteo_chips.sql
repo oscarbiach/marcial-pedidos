@@ -1,6 +1,6 @@
 -- Feteo: chips de panceta ahumada. Salen de la merma de todos los pedidos del día, por eso es un total por día.
 -- Va DESPUÉS de 20261228200000_feteo.sql y ANTES de publicar la pantalla. Se puede correr dos veces sin problema.
--- Solo agrega una tabla y suma ese dato a la lectura que Feteo ya hace: no toca los pedidos ni los pesos cargados.
+-- Solo agrega una tabla y suma ese dato a la lectura que Feteo ya hace: no toca los pedidos ni los pesos cargados, así que no hace falta respaldo.
 -- Para volver atrás alcanza con publicar la pantalla anterior: ignora este dato. docs/feteo-deshacer.sql también lo borra.
 begin;
 set local lock_timeout='3s'; -- si la base está ocupada no espera: falla entera y se prueba más tarde
