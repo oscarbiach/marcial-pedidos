@@ -261,7 +261,7 @@ const unidad=(u,n)=>{
  const base=Object.keys(formas).find(k=>k===u||formas[k]===u);
  return base?(Number(n)===1?base:formas[base]):u
 };
-const medida=(n,u)=>n+' '+unidad(u,n);
+const medida=(n,u)=>String(n).replace('.',',')+' '+unidad(u,n);
 const desc=t=>'<b>'+esc(medida(t.cantidad,t.medida))+'</b> · '+esc(t.producto)+' '+esc(t.detalle||'')+(t.sustituto_de?small('En lugar de '+t.sustituto_de):'')+(t.peso&&t.medida!=='kg'?small(t.peso+' kg'):'');
 const num=id=>{const s=ref(id).value.trim().replace(',','.');if(!/^\d+(\.\d{1,3})?$/.test(s))throw Error('Ingresá una cantidad válida.');return Number(s)};
 const especiales=['liberarRuta','sacarPedido','fechaLibre','sumarDemo'];
