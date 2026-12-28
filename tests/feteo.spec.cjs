@@ -11,7 +11,7 @@ const mock=`window.__canales={};window.supabase={createClient:()=>({
 const ADMIN={'menu.feteo':true,'feteo.tiempos':true,'puestos.administrar':true,'menu.notas':true},SOPORTE={'menu.feteo':true,'menu.notas':true};
 const ITEM='11111111-1111-4111-8111-111111111111',PED='22222222-2222-4222-8222-222222222222';
 async function abrir(browser,{who='Oscar',permisos=ADMIN,viewport={width:1440,height:900}}={}){
- const s={n:{},enviado:[],corte:0,faltantes:[],revFaltantes:1,revision:5,
+ const s={n:{},enviado:[],corte:0,chips:null,faltantes:[],revFaltantes:1,revision:5,
   pedidos:[{id:'p1',cliente:'Cliente ficticio',fecha:'2026-11-20',quien:'Oscar',estado:'Pendiente',pedido_items:[{id:1,producto:'Panceta ficticia',cantidad:3,fetear:true,sin_cuero:true,orden:0}]}],
   jornada:[{id:PED,version:1,cliente:'Cliente ficticio',fecha:'2026-11-20',nota:null,items:[{id:ITEM,producto:'Jamón ficticio',kg:2,sinCuero:false}],autor:'Oscar',eliminado:false}],feteos:[]};
  const page=await browser.newPage({serviceWorkers:'block',viewport});
@@ -23,9 +23,10 @@ async function abrir(browser,{who='Oscar',permisos=ADMIN,viewport={width:1440,he
   if(k==='productos')return {data:[{nombre:'Jamón ficticio',unidad:'kg',activo:true,se_fetea:true},{nombre:'Panceta ficticia',unidad:'kg',activo:true,se_fetea:true}]};
   if(k==='clientes')return {data:[{nombre:'Cliente ficticio',direccion:'Calle 1'}]};if(k==='pedidos')return {data:structuredClone(s.pedidos)};
   if(k==='feteo_faltantes_leer')return {data:{faltantes:s.faltantes,revision:s.revFaltantes}};
-  if(k==='feteo_jornada')return {data:q.args.p_revision===s.revision?{igual:true,revision:s.revision}:{dia:q.args.p_dia,revision:s.revision,tiempos:!!permisos['feteo.tiempos'],faltantes:[],paquetes:[],pedidos:s.jornada,feteos:s.feteos}};
-  if(['feteo_pedido','feteo_guardar'].includes(k)){
+  if(k==='feteo_jornada')return {data:q.args.p_revision===s.revision?{igual:true,revision:s.revision}:{dia:q.args.p_dia,revision:s.revision,tiempos:!!permisos['feteo.tiempos'],faltantes:[],paquetes:[],pedidos:s.jornada,feteos:s.feteos,chips:s.chips}};
+  if(['feteo_pedido','feteo_guardar','feteo_chips_guardar'].includes(k)){
    const p=q.args.p;s.enviado.push([k,p]);if(s.corte){s.corte--;throw Error('corte');}s.revision++;
+   if(k==='feteo_chips_guardar')return {data:{revision:s.revision,chips:s.chips={dia:p.dia,kg:p.kg,fotos:p.fotos,autor:who,version:(p.version||0)+1}}};
    if(k==='feteo_pedido')return {data:{revision:s.revision,pedido:{...p,version:1,autor:who,eliminado:false}}};
    return {data:{revision:s.revision,feteo:{...p,version:(p.version||0)+1,autor:who,cliente:'Cliente ficticio',pedido_producto:'Jamón ficticio',pedido_kg:2,dia:'2026-11-20',anulado:false}}};
   }
@@ -105,5 +106,34 @@ test('pesar: primero el peso antes y al terminar el peso después',async({browse
  await v.locator('[name=despues]').fill('3');await v.locator('.ft-ok-btn').click();await expect(v.locator('.ft-error')).not.toBeEmpty();expect(s.enviado.length).toBe(1);
  await v.locator('[name=despues]').fill('2');await v.locator('.ft-ok-btn').click();await expect.poll(()=>s.enviado.length).toBe(2);
  expect(s.enviado[1][1]).toMatchObject({id:s.enviado[0][1].id,despues:2,version:1});await page.clock.runFor(2000);await expect(page.locator('.ft-tabla')).toContainText('Listo');
+ expect(page.errores).toEqual([]);await page.close();
+});
+const peso=(id,antes,despues,x={})=>({id,version:1,producto:'Panceta ficticia',antes,despues,fotos:[],autor:'Oscar',dia:'2026-11-20',completo:true,anulado:false,...x});
+test('los chips salen de la merma de todos los pedidos y se cargan una sola vez',async({browser})=>{
+ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+  const {page,s,pulso,feteo}=await abrir(browser,{viewport});
+  s.feteos=[peso('a1',10,9),peso('a2',20,18.5,{cliente:'Otro cliente'}),peso('a3',5,null)];await feteo();
+  const barra=page.locator('#tab-feteo .ft-chips');await page.clock.runFor(1500);
+  await expect(page.locator('#tab-feteo [data-t=antes]')).toHaveText('30 kg');await expect(page.locator('#tab-feteo [data-t=kg]')).toHaveText('27,5 kg');await expect(barra).toContainText('2,5 kg');await expect(barra).toContainText('Cargar chips');
+  await barra.click();const h=page.locator('.ft-hoja');await expect(h.locator('.ft-suma')).toHaveText(/30 kg.*27,5 kg.*2,5 kg/);await expect(h).toContainText('Hay 1 feteo sin terminar');
+  // Con la ventana abierta, lo que termina otro compañero entra en la merma y no borra lo escrito.
+  await h.locator('[name=kg]').fill('1,5');s.feteos[2]=peso('a3',5,4.5);s.revision++;await pulso('feteo-vivo',{revision:s.revision,faltantes:1});await page.clock.runFor(1500);
+  await expect(h.locator('.ft-suma')).toHaveText(/35 kg.*32 kg.*3 kg/);await expect(h.locator('[name=kg]')).toHaveValue('1,5');await expect(h.locator('.ft-abiertos')).toBeHidden();await expect(h).toContainText('Se perdió 1,5 kg · los chips son el 50 % de la merma');
+  // Más chips que merma: frena una vez.
+  await h.locator('[name=kg]').fill('15');await h.locator('.ft-ok-btn').click();await expect(h.locator('.ft-error')).toContainText('más chips que merma');expect(s.enviado).toEqual([]);
+  // Sin respuesta: se reintenta igual.
+  await h.locator('[name=kg]').fill('1,5');s.corte=1;await h.locator('.ft-ok-btn').click();await expect(h.locator('.ft-error')).toContainText('no se va a duplicar');
+  await h.locator('.ft-ok-btn').click();await page.clock.runFor(1500);await expect(h).toHaveCount(0);expect(s.enviado.length).toBe(2);expect(s.enviado[0]).toEqual(s.enviado[1]);expect(s.enviado[1][1]).toMatchObject({dia:'2026-11-20',kg:1.5,fotos:[]});
+  await expect(barra).toContainText('Chips de panceta ahumada1,5 kgSe perdió 1,5 kg');
+  // Corregir manda la versión.
+  await barra.click();await expect(h.locator('[name=kg]')).toHaveValue('1,5');await h.locator('[name=kg]').fill('2');await h.locator('.ft-ok-btn').click();await page.clock.runFor(1500);expect(s.enviado[2][1]).toMatchObject({kg:2,version:1});await expect(barra).toContainText('Se perdió 1 kg');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(page.errores).toEqual([]);await page.close();
+ }
+});
+test('un envío de chips guardado sin respuesta se cierra solo, y la base vieja no rompe la pantalla',async({browser})=>{
+ const {page,s,feteo}=await abrir(browser);s.feteos=[peso('a1',10,9)];s.chips=undefined;await feteo();
+ const barra=page.locator('#tab-feteo .ft-chips'),h=page.locator('.ft-hoja');await barra.click();await h.locator('[name=kg]').fill('0,4');
+ s.corte=1;s.chips={dia:'2026-11-20',kg:.4,fotos:[],autor:'Oscar',version:1};s.revision++;await h.locator('.ft-ok-btn').click();await page.clock.runFor(1500);
+ await expect(h).toHaveCount(0);await expect(barra).toContainText('0,4 kg');await expect(page.locator('#tab-feteo .op-aviso')).toHaveCount(0);expect(s.enviado.length).toBe(1);
  expect(page.errores).toEqual([]);await page.close();
 });

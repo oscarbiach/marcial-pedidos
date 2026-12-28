@@ -1,7 +1,7 @@
-// Feteo (supabase/migrations/20261228200000_feteo.sql) sobre una base descartable con datos inventados.
+// Feteo (supabase/migrations/20261228200000_feteo.sql y 20261228210000_feteo_chips.sql) sobre una base descartable con datos inventados.
 const {PGlite}=require('@electric-sql/pglite');
 const fs=require('node:fs'),assert=require('node:assert/strict'),{randomUUID:U}=require('node:crypto');
-const leer=f=>fs.readFileSync(f,'utf8'),FETEO=leer('supabase/migrations/20261228200000_feteo.sql');
+const leer=f=>fs.readFileSync(f,'utf8'),FETEO=leer('supabase/migrations/20261228200000_feteo.sql'),CHIPS=leer('supabase/migrations/20261228210000_feteo_chips.sql');
 const PUESTOS={Oscar:'Administrador','Juan Marcos':'Soporte',Mateo:'Repartidor'};
 (async()=>{
  const db=new PGlite(),uno=async(s,p)=>(await db.query(s,p)).rows[0];
@@ -21,6 +21,7 @@ const PUESTOS={Oscar:'Administrador','Juan Marcos':'Soporte',Mateo:'Repartidor'}
  create table public.pedidos(id text primary key,cliente text);insert into public.pedidos values('p1','Cliente ficticio');`);
  const ids={};for(const [n,p] of Object.entries(PUESTOS)){ids[n]=U();await db.query('insert into marcial_roles.asignacion(usuario,nombre,puesto) values($1,$2,$3)',[ids[n],n,p]);}
  for(let i=0;i<2;i++)await db.exec(FETEO); // repetirlo no cambia nada
+ for(let i=0;i<2;i++)await db.exec(CHIPS);
 
  const como=(quien,sql,par=[],rol='authenticated')=>db.transaction(async t=>{
   await t.query("select set_config('test.uid',$1,true)",[ids[quien]||'']);await t.exec('set local role '+rol);return (await t.query(sql,par)).rows;});
@@ -32,8 +33,8 @@ const PUESTOS={Oscar:'Administrador','Juan Marcos':'Soporte',Mateo:'Repartidor'}
  const reglas=Object.fromEntries((await db.query('select nombre,reglas from marcial_roles.puesto')).rows.map(x=>[x.nombre,[x.reglas['menu.feteo'],x.reglas['feteo.tiempos']]]));
  assert.deepEqual(reglas,{Administrador:[true,true],Soporte:[true,false],Repartidor:[false,false],Ventas:[true,false]});
  assert.equal(+(await uno('select version v from marcial_roles.control')).v,9,'un panel abierto antes no puede pisar los permisos');
- for(const t of ['feteos','feteo_pedidos','feteo_paquetes','feteo_faltantes'])for(const q of ['Oscar',JM])await falla(como(q,'select * from '+t),/permission denied/);
- for(const f of ["feteo_jornada(op_hoy())","feteo_faltantes_leer()","feteo_guardar('{}')","feteo_pedido('{}')","feteo_paquete('{}')","feteo_faltante('film',true)"])await falla(como('',`select ${f}`,[],'anon'),/permission denied/);
+ for(const t of ['feteos','feteo_pedidos','feteo_paquetes','feteo_faltantes','feteo_chips'])for(const q of ['Oscar',JM])await falla(como(q,'select * from '+t),/permission denied/);
+ for(const f of ["feteo_jornada(op_hoy())","feteo_faltantes_leer()","feteo_guardar('{}')","feteo_pedido('{}')","feteo_paquete('{}')","feteo_chips_guardar('{}')","feteo_faltante('film',true)"])await falla(como('',`select ${f}`,[],'anon'),/permission denied/);
  await falla(como(JM,"select feteo_pedido_listo(gen_random_uuid())"),/permission denied/);
 
  // Feteo sin pedido
@@ -79,6 +80,17 @@ const PUESTOS={Oscar:'Administrador','Juan Marcos':'Soporte',Mateo:'Repartidor'}
  r=await rpc(JM,'feteo_paquete',pq);assert.deepEqual(r.paquetes,[pq]);assert.equal((await rpc(JM,'feteo_paquete',pq)).revision,r.revision,'repetir no duplica');assert.deepEqual(await pulso(),{r:pu.r+1,f:pu.f});
  await falla(rpc(JM,'feteo_paquete',{...pq,id:U(),kg:250}),/kilos/);await falla(rpc('Mateo','feteo_paquete',{...pq,id:U()}),/no permite/);
  for(let i=0;i<2;i++)assert.deepEqual((await rpc(JM,'feteo_paquete',{id:pq.id,quitar:true})).paquetes,[]);
+
+ // Chips de panceta ahumada: un total por día, dentro de la misma lectura. Repetir el script con datos no los toca.
+ const ch={id:U(),dia:hoy,kg:1.25,fotos:[`feteo/${U()}/${U()}.jpg`]},cg=(q,x)=>rpc(q,'feteo_chips_guardar',x),pc=await pulso();
+ assert.equal((await rpc(JM,'feteo_jornada',hoy,null)).chips,null);
+ r=await cg(JM,ch);assert.deepEqual(r.chips,{dia:hoy,kg:1.25,fotos:ch.fotos,autor:JM,version:1});assert.equal((await cg(JM,ch)).revision,r.revision,'repetir no cambia');assert.deepEqual(await pulso(),{r:pc.r+1,f:pc.f});
+ await falla(cg('Oscar',{...ch,kg:2}),/Otro compañero/);assert.equal((await cg('Oscar',{...ch,kg:2,version:1})).chips.version,2);await falla(cg(JM,{...ch,kg:3,version:1}),/Otro compañero/);
+ for(const [x,re] of [[{kg:-1},/kilos/],[{kg:null},/kilos/],[{dia:'2999-01-01'},/día/],[{fotos:['otra/x.jpg']},/foto/i]])await falla(cg(JM,{...ch,version:2,...x}),re);
+ await falla(cg('Mateo',ch),/no permite/);await falla(como(JM,'select feteo_chips_json(null)'),/permission denied/);
+ const cuantos=()=>uno('select (select count(*)::int from feteos) f,(select count(*)::int from feteo_pedidos) p,(select kg::float from feteo_chips) c'),antes=await cuantos();await db.exec(CHIPS);assert.deepEqual(await cuantos(),antes);
+ assert.equal((await rpc(JM,'feteo_jornada',hoy,null)).chips.kg,2);assert.equal((await rpc(JM,'feteo_jornada','2020-01-01',null)).chips,null);
+ assert.deepEqual((await uno('select historia h from feteo_chips')).h.map(x=>[x.kg,x.autor]),[[1.25,JM]]);
 
  // Faltantes: el aviso es solo de los administradores
  r=await rpc(JM,'feteo_faltante','guantes',true);assert.deepEqual(r.faltantes,['guantes']);assert.equal((await rpc(JM,'feteo_faltante','guantes',true)).revision,r.revision,'repetir no avisa');

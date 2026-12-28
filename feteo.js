@@ -65,7 +65,7 @@
   for(const p of [...paneles.values()])p.conciliar(s.feteos?.[p.b.id]);
   const md=modo(),c=cuentas(s);
   if(armado!==md||!r.querySelector('.ft')){armar(r,md);armado=md;primera=true;}
-  const q=k=>r.querySelector('[data-z='+k+']'),hoy=esHoy(s);
+  const q=k=>r.querySelector('[data-z='+k+']'),hoy=esHoy(s);hoja?.totales?.(s,c);
   poner(q('aviso'),O.avisoPendiente('feteo')+(m.error?'<div class="op-aviso" role="alert"><span>'+esc(m.error)+'</span>'+O.boton('actualizar','Reintentar')+'</div>':''));
   q('nuevo').hidden=!hoy;conciliarPedido(s);
   q('dia').textContent=hoy?'Hoy':fmtDate(diaVisto(s));q('sigue').disabled=hoy;
@@ -87,6 +87,8 @@
   if(s.listo)primera=false;
   if(md==='tablet'&&!abierto&&s.listo)descanso();
  }
+ // La merma suma todos los pedidos del día: de ahí salen los chips. Al tocarla se cargan.
+ const CHIPS='Chips de panceta ahumada',perdido=c=>Math.round((c.antes-c.despues)*1000)/1000;
  const NUEVO='<button type="button" class="ft-nuevo" data-op="nuevoPedido" data-z="nuevo">'+mIco('plus','ico-sm')+'Nuevo pedido</button>';
  function armar(r,md){
   r.innerHTML='<section class="ft ft-'+md+'"><div class="ft-col"><header class="ft-cab"><h2>Feteo</h2><div class="ft-nav"><button type="button" data-op="ayer" aria-label="Día anterior">'+mIco('chevron-left','ico-sm')+'</button><span data-z="dia"></span><button type="button" data-op="sigue" data-z="sigue" aria-label="Día siguiente">'+mIco('chevron-right','ico-sm')+'</button></div>'+(md==='pc'?NUEVO:'')+
@@ -108,9 +110,13 @@
  }
  function total(n,s,c,hoy){
   if(!n.firstChild)n.innerHTML='<div class="ft-grande"><span>Feteado</span><strong data-t="kg"></strong></div><div class="ft-aro" data-t="aro"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18"/><circle cx="22" cy="22" r="18" pathLength="100" data-t="arco"/></svg><b data-t="pct"></b></div>'+
-   '<dl><div class="ft-d-falta"><dt>Falta fetear</dt><dd data-t="falta"></dd></div><div class="ft-d-merma"><dt>Se perdió</dt><dd data-t="merma"></dd><small data-t="mermap"></small></div><div class="ft-d-ped"><dt>Pedidos</dt><dd data-t="ped"></dd></div><div class="ft-d-tiempo" data-t="tdiv"><dt>Tiempo</dt><dd data-t="tiempo"></dd><small data-t="tkg"></small></div></dl>';
+   '<dl><div class="ft-d-antes"><dt>Antes de fetear</dt><dd data-t="antes"></dd></div><div class="ft-d-falta"><dt>Falta fetear</dt><dd data-t="falta"></dd></div><div class="ft-d-ped"><dt>Pedidos</dt><dd data-t="ped"></dd></div><div class="ft-d-tiempo" data-t="tdiv"><dt>Tiempo</dt><dd data-t="tiempo"></dd><small data-t="tkg"></small></div></dl>'+
+   '<button type="button" class="ft-chips" data-op="chips" data-t="chips"><span><small>Merma de todos los pedidos</small><b data-t="merma"></b> <small data-t="mermap"></small></span><span data-t="chipst"></span>'+mIco('chevron-right','ico-sm')+'</button>';
   const t=k=>n.querySelector('[data-t='+k+']'),dec=v=>v.toLocaleString('es-AR',{minimumFractionDigits:v%1?1:0,maximumFractionDigits:2})+' kg';
-  contar(t('kg'),Math.round(c.despues*100)/100,dec);contar(t('merma'),Math.round((c.antes-c.despues)*100)/100,dec);t('mermap').textContent=c.antes?pct((c.antes-c.despues)/c.antes*100):'';
+  contar(t('kg'),Math.round(c.despues*100)/100,dec);contar(t('antes'),Math.round(c.antes*100)/100,dec);
+  const m=perdido(c),ch=s.chips;contar(t('merma'),Math.round(m*100)/100,dec);t('mermap').textContent=c.antes?pct(m/c.antes*100):'';
+  t('chips').disabled=!(m>0||ch);t('chips').classList.toggle('ft-con',!!ch);
+  poner(t('chipst'),ch?'<small>'+CHIPS+'</small><b>'+kg(+ch.kg)+'</b><small>Se perdió '+kg(Math.max(0,m-ch.kg))+'</small>':m>0?'<em>'+mIco('plus','ico-sm')+'Cargar chips</em>':'');
   t('aro').hidden=t('falta').parentNode.hidden=!hoy;contar(t('falta'),Math.round(c.falta[c.filtro]*100)/100,dec);
   t('arco').style.strokeDashoffset=100-c.avance*100;t('arco').classList.toggle('ft-cero',!c.avance);contar(t('pct'),Math.round(c.avance*100),v=>Math.round(v)+'%');
   t('ped').textContent=hoy?c.listos+' de '+c.vista.length:c.hechosPedidos+(c.hechosPedidos===1?' listo':' listos');
@@ -184,7 +190,7 @@
   const l=pancetaEnPedidos();if(!l.length)return state.pedidos?.length?'<p>No hay panceta feteada en Pedidos.</p>':'';
   return '<h4>Panceta feteada en Pedidos<strong>'+kg(suma(l,x=>x.kg))+'</strong></h4><ul>'+l.map(x=>'<li><b>'+esc(x.cliente)+'</b><strong>'+kg(x.kg)+'</strong><i'+(x.sinCuero?' class="ft-sin">Sin cuero':'>Con cuero')+'</i></li>').join('')+'</ul>';
  }
- window.addEventListener('marcial-pedidos',()=>hoja?.panceta());
+ window.addEventListener('marcial-pedidos',()=>hoja?.panceta?.());
  function hojaPedido(p){
   hoja?.cerrar(true);
   const edita=p.version!=null,hoy=hoyArg(),man=correr(hoy,1),v=edita?{...p,nota:p.nota||'',items:p.items.map(i=>({...i}))}:p;
@@ -250,6 +256,54 @@
   d.addEventListener('cancel',ev=>{ev.preventDefault();cerrarHoja()});d.addEventListener('click',ev=>{if(ev.target===d)cerrarHoja()});d.addEventListener('close',()=>d.remove());
   items();fechas();dir();if(!edita)poner(h('panceta'),resumenPanceta());document.body.append(d);d.showModal();hoja={d,cerrar:cerrarHoja,panceta(){poner(h('panceta'),resumenPanceta())}};
   if(!edita&&!v.cliente)e.cliente.focus();else d.querySelector('.ft-x').focus();
+ }
+
+ // ── Chips de panceta ahumada: un total por día, que sale de la merma de todos los pedidos ──
+ function hojaChips(){
+  hoja?.cerrar(true);
+  const s=S(),b=s.chips,dia=diaVisto(s),id=crypto.randomUUID();
+  const d=document.createElement('dialog');d.className='ft-ventana ft-v-'+(modo()==='celu'?'celu':'pc')+' ft-hoja';d.setAttribute('aria-label',CHIPS);
+  d.innerHTML='<form class="ft-p" novalidate autocomplete="off"><header><div><small>Todos los pedidos · '+(esHoy(s)?'Hoy':esc(fmtDate(dia)))+'</small><h3>Merma del día</h3></div><button type="button" class="ft-x" data-h="cerrar" aria-label="Cerrar">'+mIco('x')+'</button></header><div class="ft-p-cuerpo">'+
+   '<dl class="ft-suma"><div><dt>Antes de fetear</dt><dd data-h="antes"></dd></div><div><dt>Feteado</dt><dd data-h="despues"></dd></div><div><dt>Merma</dt><dd data-h="merma"></dd></div></dl><p class="ft-abiertos" data-h="abiertos"></p>'+
+   '<label class="ft-peso ft-activo"><span>'+CHIPS+'</span><input name="kg" inputmode="decimal" autocomplete="off" placeholder="0" value="'+escribir(b?.kg)+'"><i>kg</i></label><p class="ft-merma" data-h="queda" aria-live="polite"></p><div class="ft-extra ft-una"><div data-fotos></div></div></div>'+
+   '<footer><p class="ft-error" role="alert"></p><div><button type="submit" class="ft-ok-btn">'+(b?'Guardar corrección':'Guardar chips')+'</button></div></footer></form>';
+  const f=d.firstChild,e=f.elements,h=k=>d.querySelector('[data-h='+k+']'),error=t=>{f.querySelector('.ft-error').textContent=t||''};
+  const fo=O.fotos(d.querySelector('[data-fotos]'),'feteo',id,b?.fotos,{camara:true});
+  let ocupado=false,tocado=false,merma=0,avisado=null,enviado=null;
+  function totales(s,c){
+   if(diaVisto(s)!==dia)return;
+   merma=perdido(c);h('antes').textContent=kg(c.antes);h('despues').textContent=kg(c.despues);h('merma').textContent=kg(merma);
+   const n=lista(s).filter(x=>x.despues==null).length;h('abiertos').textContent=n?(n===1?'Hay 1 feteo sin terminar':'Hay '+n+' feteos sin terminar')+': la merma todavía puede cambiar.':'';
+   queda();
+   // Se cortó la respuesta, pero los chips quedaron guardados.
+   if(enviado&&!ocupado&&s.chips&&s.chips.version>(b?.version||0)&&+s.chips.kg===enviado.kg&&s.chips.fotos.join()===enviado.fotos.join()){O.olvidar('feteo');cerrarHoja(true);toast('Chips guardados');}
+  }
+  function queda(){const k=numero(e.kg.value),mal=k>merma+.0005;h('queda').className='ft-merma'+(mal?' ft-mal':'');h('queda').textContent=!(k>=0)||e.kg.value===''?'':mal?'Es más que la merma del día.':'Se perdió '+kg(merma-k)+(merma?' · los chips son el '+pct(k/merma*100)+' de la merma':'');}
+  function cerrarHoja(ya){
+   if(!ya&&(ocupado||tocado&&!confirm('¿Cerrar sin guardar los chips?')))return;
+   if(hoja?.d===d)hoja=null;d.inert=true;d.classList.add('ft-sale');setTimeout(()=>{d.close();d.remove()},quieto()?0:170);
+  }
+  f.addEventListener('input',()=>{tocado=true;error();queda()});
+  f.addEventListener('submit',async ev=>{
+   ev.preventDefault();if(ocupado)return;error();
+   const k=numero(e.kg.value);
+   if(k===null||!(k>=0&&k<=10000)){error('Cargá los kilos de chips.');e.kg.focus();return;}
+   // Freno para un número mal tipeado: se guarda si se toca de nuevo sin cambiarlo.
+   if(k>merma+.0005&&avisado!==k){avisado=k;error('Son más chips que merma. Si está bien, tocá de nuevo.');return;}
+   const ok=f.querySelector('.ft-ok-btn'),t=ok.textContent,bot=[...f.querySelectorAll('button,input')];
+   ocupado=true;bot.forEach(x=>x.disabled=true);ok.textContent='Guardando…';
+   try{
+    const p={id,dia,version:b?.version,kg:k,fotos:await fo.subir()};enviado=p;
+    const r=await O.guardar('feteo',CHIPS,'feteo_chips_guardar',{p});
+    ocupado=false;cerrarHoja(true);aplicar(r);toast('Chips guardados');
+   }catch(err){ocupado=false;bot.forEach(x=>x.disabled=false);ok.textContent=t;error(err.message||'No se pudo guardar.');if(err.incierto||err.code==='40001')O.cargar('feteo');}
+  });
+  f.addEventListener('click',ev=>{
+   if(ev.target.matches('.op-foto img')&&b?.fotos.length&&!ocupado)return O.verFotos(b.fotos,CHIPS,ev.target);
+   if(ev.target.closest('[data-h=cerrar]'))cerrarHoja();
+  });
+  d.addEventListener('cancel',ev=>{ev.preventDefault();cerrarHoja()});d.addEventListener('click',ev=>{if(ev.target===d)cerrarHoja()});d.addEventListener('close',()=>d.remove());
+  hoja={d,cerrar:cerrarHoja,totales};totales(s,cuentas(s));document.body.append(d);d.showModal();e.kg.focus();
  }
 
  // ── Paquetitos listos: producto y peso. Cada paquetito es una fila; acá se juntan los iguales ──
@@ -439,6 +493,7 @@
   if(f){if(f.anulado)delete s.feteos[f.id];else s.feteos[f.id]=f;}
   if(r.faltantes)s.faltantes=r.faltantes;
   if(r.paquetes)s.paquetes=r.paquetes;
+  if(r.chips?.dia===diaVisto(s))s.chips=r.chips;
   if(r.pedido){s.pedidos||={};if(r.pedido.eliminado)delete s.pedidos[r.pedido.id];else s.pedidos[r.pedido.id]=r.pedido;}
   // Si el número saltó más de uno, otro equipo también guardó algo: hay que leerlo.
   const salto=r.revision>s.revision+1;if(!salto)s.revision=Math.max(s.revision||0,r.revision);
@@ -483,11 +538,11 @@
   async leer(s){
    const dia=diaVisto(s),r=await O.rpc('feteo_jornada',{p_dia:dia,p_revision:s.leido===dia?s.revision:null});
    if(r.igual)return {};
-   return {feteos:Object.fromEntries(r.feteos.map(f=>[f.id,f])),faltantes:r.faltantes,paquetes:r.paquetes,pedidos:Object.fromEntries((r.pedidos||[]).map(p=>[p.id,p])),revision:r.revision,tiempos:r.tiempos,leido:dia};
+   return {feteos:Object.fromEntries(r.feteos.map(f=>[f.id,f])),faltantes:r.faltantes,paquetes:r.paquetes,chips:r.chips||null,pedidos:Object.fromEntries((r.pedidos||[]).map(p=>[p.id,p])),revision:r.revision,tiempos:r.tiempos,leido:dia};
   },
   dibujar,dejar,abrir:conectar,
   async accion(op,b){
-   const s=S(),ir=d=>{s.dia=d===hoyArg()?null:d;s.feteos=undefined;s.paquetes=[];s.pedidos={};s.listo=false;s.leido=null;O.pintar('feteo');O.cargar('feteo');};
+   const s=S(),ir=d=>{s.dia=d===hoyArg()?null:d;s.feteos=undefined;s.paquetes=[];s.chips=null;s.pedidos={};s.listo=false;s.leido=null;O.pintar('feteo');O.cargar('feteo');};
    if(op==='paqmas'||op==='paqmenos'){
     const li=b.closest('li'),x=grupos(s).find(x=>x.k===li.dataset.k);if(!x)return;li.querySelectorAll('button').forEach(y=>y.disabled=true);
     try{await paquete(x.k,op==='paqmas'?{producto:x.producto,kg:x.kg}:{id:x.ids.at(-1),quitar:true});}
@@ -496,6 +551,7 @@
    if(op==='abrir')abrir(b.dataset.abre);
    if(op==='libre')abrir('libre');
    if(op==='nuevoPedido')pedidoNuevo();
+   if(op==='chips')hojaChips();
    if(op==='editarPedido'){const p=s.pedidos[b.dataset.id];if(p)hojaPedido(p);}
    if(op==='filtro'){s.filtro=b.dataset.k;O.pintar('feteo');}
    if(op==='verListos'){s.verListos=!s.verListos;O.pintar('feteo');}
