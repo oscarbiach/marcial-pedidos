@@ -149,7 +149,9 @@
   if(a==='restaurar'&&E.config)return guardar(p,a,{},null);
   if(a==='eliminar'&&E.config)modal('Eliminar pago',`<p><b>${esc(p.proveedor)}</b> · ${dinero(p.importe)}</p><p>Podés recuperarlo desde Eliminados.</p>`,(_,m)=>guardar(p,a,{},m));
  });
- setInterval(()=>{if(!document.hidden&&activeTab==='pagos'&&permitido()&&!E.busy&&!$('pgv-modal'))cargar();},30000);
+ const refrescarVisible=()=>{if(!document.hidden&&activeTab==='pagos'&&permitido()&&!E.busy&&!$('pgv-modal'))cargar();};
+ setInterval(refrescarVisible,60000);
+ document.addEventListener('visibilitychange',refrescarVisible);
  window.addEventListener('online',()=>{if(activeTab==='pagos')cargar();});
  window.ProveedoresPagos={iniciar,actualizarPermisos(){
   iniciar();if(!permitido())return;
