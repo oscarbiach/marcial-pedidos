@@ -427,6 +427,6 @@
     abrirOperaciones: p => { abrir(null,p); S.paso = 'remitos'; pintar(); },
     fotoConTexto: conTexto,
     cerrar: (refrescar = true) => { cerrar(refrescar); if (window.ArmadoPedido) ArmadoPedido.cerrar(!refrescar); },
-    refrescar: () => { cargar(); if (window.ArmadoPedido) ArmadoPedido.refrescar(); }, _S: S
+    refrescar: (tabla, cambio) => { cargar(); if (window.ArmadoPedido) ArmadoPedido.refrescar(tabla, cambio); }, _S: S
   };
 })();
