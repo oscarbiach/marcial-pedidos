@@ -48,11 +48,23 @@
 .ft-aro b{font-size:16px;font-variant-numeric:tabular-nums}
 .ft-total dl{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;margin:0}
 .ft-celu .ft-total dl:has(.ft-d-tiempo:not([hidden])){grid-template-columns:1fr 1fr}
-.ft-total dl div{padding:10px 12px;border-radius:14px;background:#ffffff17}
-.ft-total dt{font-size:var(--m-t-xs);color:#D3E0F1}
+.ft-total dl div{display:flex;flex-direction:column;padding:10px 12px;border-radius:14px;background:#ffffff17}
+.ft-total dt{margin-bottom:auto;font-size:var(--m-t-xs);color:#D3E0F1}
 .ft-total dd{margin:2px 0 0;font-size:var(--m-t-xl);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ft-total small{font-size:var(--m-t-xs);color:#D3E0F1}
-.ft-d-falta dd{color:#A9CDFF}.ft-d-merma dd{color:#FFD27A}.ft-d-ped dd{color:#8AF0BC}.ft-d-tiempo dd{color:#D9C7FF}
+.ft-d-falta dd{color:#A9CDFF}.ft-d-ped dd{color:#8AF0BC}.ft-d-tiempo dd{color:#D9C7FF}
+/* Merma del día: se toca para cargar los chips. */
+.ft-chips{grid-column:1/-1;display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 12px 10px 14px;border:0;border-radius:16px;background:#ffd27a24;box-shadow:inset 0 0 0 1px #ffd27a66;text-align:left;transition:transform 140ms var(--ft-sale),background-color 160ms ease}
+.ft .ft-chips{color:#fff}.ft-chips>span{flex:1;min-width:0}.ft-chips>span+span{flex:1.3;text-align:right}.ft-chips small{line-height:1.3}.ft-chips small:first-child{display:block}
+.ft-chips b{font-size:var(--m-t-xl);font-weight:800;white-space:nowrap;color:#FFD27A;font-variant-numeric:tabular-nums}
+.ft-chips>span+span :is(b,small){display:block}.ft-chips>svg{flex:none;color:#D3E0F1}
+.ft-chips em{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px 0 10px;border-radius:var(--m-r-pill);background:#FFD27A;color:#2b1c00;font-style:normal;font-weight:800;font-size:var(--m-t-md);white-space:nowrap}
+.ft-chips:not(.ft-con)>svg{display:none}.ft-chips:disabled{cursor:default;background:#ffffff17;box-shadow:none}
+.ft-chips:not(:disabled):active{transform:scale(.985)}
+.ft-suma{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 12px}
+.ft-suma div{padding:10px 12px;border-radius:14px;background:var(--m-superficie-3)}.ft-suma div:last-child{background:var(--m-aviso-fondo);color:var(--m-aviso-tinta)}
+.ft-suma dt{font-size:var(--m-t-xs)}.ft-suma dd{margin:2px 0 0;font-size:var(--m-t-lg);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ft-abiertos{margin:0 0 12px;color:var(--m-aviso-tinta);font-size:var(--m-t-sm);font-weight:650}.ft-abiertos:empty{display:none}
 
 /* Lista */
 .ft-dias{display:flex;gap:8px;margin:16px 0 12px;overflow-x:auto;scrollbar-width:none}
