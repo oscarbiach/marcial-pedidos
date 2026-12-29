@@ -1,8 +1,8 @@
-/* Piezas compartidas por los módulos de Operación: Feteo y Tareas.
+/* Piezas compartidas por los módulos de Operación: Feteo, Compras y Tareas.
    Los permisos se controlan también en la base. */
 (()=>{
  'use strict';
- const TABS=['feteo','tareas'],MEDIDAS=['caja','unidad','kg','tira'],BALDE='marcial-operacion';
+ const TABS=['feteo','compras','tareas'],MEDIDAS=['caja','unidad','kg','tira'],BALDE='marcial-operacion';
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const clave=v=>String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
@@ -20,6 +20,13 @@
   return /^\d+(\.\d+)?$/.test(s)?Number(s):NaN;
  }
  const escribir=n=>n==null?'':String(Number(n)).replace('.',',');
+ // El año escrito con dos cifras («26» queda «0026») es de este siglo. Si la fecha es rara se avisa, pero nunca frena el guardado.
+ function cuidarFecha(input,atras,adelante){
+  const nota=document.createElement('small');nota.className='op-ojo';input.after(nota);
+  const ver=()=>{const v=input.value,dias=v?Math.round((new Date(v)-new Date(hoyArg()))/864e5):0;nota.textContent=dias<-atras||dias>adelante?'Ojo: es del '+fmtDate(v)+'. Si está bien, guardala igual.':'';};
+  input.addEventListener('change',()=>{if(/^00\d\d-/.test(input.value)){input.value='20'+input.value.slice(2);input.dispatchEvent(new Event('input',{bubbles:true}));}ver();});
+  ver();return ver;
+ }
  async function rpc(nombre,args={}){
   const r=await RepartoRed.pedir(sb.rpc(nombre,args));
   if(r.error)throw Object.assign(Error(r.error.message||'No se pudo completar'),{code:r.error.code});
@@ -113,6 +120,15 @@
   const r=await RepartoRed.pedir(sb.storage.from(BALDE).createSignedUrls(faltan,3600));if(r.error)throw r.error;
   for(const x of r.data||[])if(x.signedUrl){urls.set(x.path,x.signedUrl);setTimeout(()=>urls.delete(x.path),50*60e3);}
  }
+ // Baja la foto entera, una sola vez, para mirarla en detalle o leerla.
+ const bajadas=new Map();
+ function bajar(ruta){
+  if(!bajadas.has(ruta)){
+   const p=RepartoRed.pedir(sb.storage.from(BALDE).download(ruta),45000).then(r=>{if(r.error)throw r.error;if(!ruta.endsWith('.pdf'))urls.set(ruta,URL.createObjectURL(r.data));return r.data;});
+   bajadas.set(ruta,p);p.catch(()=>bajadas.delete(ruta));
+  }
+  return bajadas.get(ruta);
+ }
  async function verFotos(rutas,titulo,origen){
   try{
    await firmar(rutas);const pdf=rutas.filter(r=>r.endsWith('.pdf')),img=rutas.filter(r=>!r.endsWith('.pdf'));
@@ -121,17 +137,19 @@
   }catch(e){toast('No se pudo abrir la foto')}
  }
  // Maneja las fotos de un formulario. Se suben al guardar; reintentar usa las mismas rutas.
- function fotos(raiz,carpeta,id,previas=[],{pdf=false,camara=false,alAgregar}={}){
+ function fotos(raiz,carpeta,id,previas=[],{pdf=false,camara=false,alAgregar,alVer,traer=firmar,textos=()=>[camara?'Cargar foto':'Sacar foto','Elegir archivo']}={}){
   const lista=previas.map(path=>({path,subida:true}));
   // Guardar espera a las fotos que todavía se están achicando: si no, se perderían sin aviso.
   let carga=Promise.resolve(),cargando=0,fallos=0;
   raiz.className='op-fotos';
   const pintar=()=>{
-   raiz.innerHTML='<div class="op-tiras">'+lista.map((x,i)=>'<span class="op-foto">'+(x.path.endsWith('.pdf')?'<b>PDF</b>':x.ver||urls.get(x.path)?'<img alt="Foto '+(i+1)+'" src="'+esc(x.ver||urls.get(x.path))+'">':'<b>Foto</b>')+
+   const [sacar,elegir]=textos(lista.length);raiz.classList.toggle('con-fotos',lista.length>0);
+   raiz.innerHTML='<div class="op-tiras">'+lista.map((x,i)=>'<span class="op-foto">'+(alVer?'<button type="button" class="op-mirar" data-ver="'+i+'" aria-label="Ver hoja '+(i+1)+'">':'')+(x.path.endsWith('.pdf')?'<b>PDF</b>':x.ver||urls.get(x.path)?'<img alt="Foto '+(i+1)+'" src="'+esc(x.ver||urls.get(x.path))+'">':'<b>Foto</b>')+(alVer?'</button>':'')+
     '<button type="button" data-quitar="'+i+'" aria-label="Quitar foto '+(i+1)+'">'+mIco('x','ico-sm')+'</button></span>').join('')+(cargando?'<span class="op-foto"><b>Cargando…</b></span>':'')+'</div><div class="op-fila">'+
-    '<label class="op-btn">'+mIco(camara?'image':'smartphone','ico-sm')+(camara?'Cargar foto':'Sacar foto')+'<input type="file" accept="image/*" capture="environment" hidden></label>'+
-    (camara?'':'<label class="op-btn">'+mIco('image','ico-sm')+'Elegir archivo<input type="file" accept="image/*'+(pdf?',application/pdf':'')+'" multiple hidden></label>')+'</div>';
+    '<label class="op-btn">'+mIco(camara?'image':'smartphone','ico-sm')+sacar+'<input type="file" accept="image/*" capture="environment" hidden></label>'+
+    (camara?'':'<label class="op-btn">'+mIco('image','ico-sm')+elegir+'<input type="file" accept="image/*'+(pdf?',application/pdf':'')+'" multiple hidden></label>')+'</div>';
   };
+  if(alVer)raiz.addEventListener('click',e=>{const b=e.target.closest('[data-ver]');if(b)alVer(lista[b.dataset.ver],b);});
   raiz.addEventListener('click',e=>{const b=e.target.closest('[data-quitar]');if(b&&!b.disabled){lista.splice(+b.dataset.quitar,1);pintar();raiz.dispatchEvent(new Event('input',{bubbles:true}));}});
   raiz.addEventListener('change',e=>{
    if(e.target.type!=='file')return;e.stopPropagation();
@@ -151,13 +169,13 @@
    }
   }
   pintar();
-  if(previas.length)firmar(previas).then(pintar).catch(()=>{});
+  if(previas.length)traer(previas).then(pintar).catch(()=>{});
   return {lista,huellas:()=>lista.map(x=>x.huella).filter(Boolean),async subir(){
    const antes=fallos;await carga;if(fallos>antes)throw Error('No se pudo leer la foto. Cargala de nuevo o guardá sin foto.');
    for(const x of lista)if(!x.subida){
     const r=await RepartoRed.pedir(sb.storage.from(BALDE).upload(x.path,x.blob,{contentType:x.blob.type}),45000).catch(()=>({error:{message:'sin respuesta'}}));
     if(r.error&&!/already exists/i.test(r.error.message||''))throw Error('No se pudo subir la foto. Revisá la señal y reintentá.');
-    x.subida=true;
+    x.subida=true;if(x.ver)urls.set(x.path,x.ver); // para verla después no hace falta bajarla
    }
    return lista.map(x=>x.path);
   }};
@@ -173,7 +191,7 @@
    if(op==='actualizar')return cargar(tab);
    if(op==='reintentar'){
     const p=pendiente(tab);if(!p)return pintar(tab);b.disabled=true;
-    try{await guardar(tab,p.texto,p.fn,p.args);toast('Guardado');if(!['feteo','tareas'].includes(tab))reload();}catch(err){toast(err.message);}
+    try{await guardar(tab,p.texto,p.fn,p.args);toast('Guardado');if(!['feteo','compras','tareas'].includes(tab))reload();}catch(err){toast(err.message);}
     return cargar(tab);
    }
    try{await m.accion?.(op,b);}catch(err){toast(err.message)}
@@ -181,7 +199,8 @@
  }
  function pintar(tab){
   const m=modulos[tab],raiz=$('tab-'+tab);if(!m||activeTab!==tab)return;
-  if(m.dibujar)return m.dibujar(raiz,m.estado,m);
+  // Un módulo puede dibujar su propia pantalla; si contesta «false», va la de siempre.
+  if(m.dibujar&&m.dibujar(raiz,m.estado,m)!==false)return;
   raiz.innerHTML='<section class="op">'+avisoPendiente(tab)+(m.error?'<div class="op-aviso" role="alert"><span>'+esc(m.error)+'</span>'+boton('actualizar','Reintentar')+'</div>':'')+m.pintar(m.estado)+'</section>';
   m.despues?.(raiz,m.estado);
  }
@@ -197,11 +216,11 @@
  function dejar(){if(visto)modulos[visto].dejar?.();visto=null;}
  let usuario=null;
  window.addEventListener('marcial-permisos',()=>{
-  if(usuario===state.who)return;usuario=state.who;urls.clear();
+  if(usuario===state.who)return;usuario=state.who;urls.clear();bajadas.clear();
   document.querySelectorAll('dialog.op-dialogo').forEach(d=>d.close());
   for(const m of Object.values(modulos)){m.estado={};m.error='';m.turno=(m.turno||0)+1;}
  });
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&modulos[activeTab]&&!modulos[activeTab].enVivo?.()&&!document.querySelector('dialog.op-dialogo'))cargar(activeTab)});
- window.Operacion={TABS,estado:t=>modulos[t].estado,MEDIDAS,permitido,abrir,dejar,avisoPendiente,olvidar,cargar,pintar,registrar,rpc,guardar,formulario,buscador,buscaProducto,fotos,verFotos,esc,clave,numero,escribir,plata,cant,conMedida,hora,boton,cabeza,vacio,campo,medidas,medidaDe,productos,exacto};
+ window.Operacion={TABS,estado:t=>modulos[t].estado,fallo:t=>modulos[t].error,pendiente,cuidarFecha,bajar,enlace:r=>urls.get(r)||'',MEDIDAS,permitido,abrir,dejar,avisoPendiente,olvidar,cargar,pintar,registrar,rpc,guardar,formulario,buscador,buscaProducto,fotos,verFotos,esc,clave,numero,escribir,plata,cant,conMedida,hora,boton,cabeza,vacio,campo,medidas,medidaDe,productos,exacto};
 
 })();
