@@ -115,6 +115,7 @@ dialog.ptr-view.leaving::backdrop{animation:ptr-unshade .26s ease-in forwards}
 .ptr-view .pv-assign:disabled{opacity:1;cursor:default}
 .ptr-view article footer .pv-trash{display:grid;place-items:center;width:46px;background:#fff0ef;border:1px solid #ffcfc9;color:#cc302e;padding:0}
 .ptr-view article footer .pv-trash:hover{background:#d22d31;color:white}
+.ptr-view article footer .pv-trash:only-child{display:flex;align-items:center;justify-content:center;gap:8px;width:auto;min-height:44px;background:#fff0ef;color:#cc302e}
 .ptr-view .pv-link:not([hidden]){margin:14px 0 4px;background:#f2f7fa;border-radius:14px;display:grid;gap:9px;padding:13px}
 .ptr-view .pv-link label{display:grid;gap:7px;font-size:13px;font-weight:600}
 .ptr-view .pv-link input{font-size:16px;padding:10px 12px;width:100%;min-width:0;border-radius:10px;background:white;color:#173654;border:1px solid #cadbe3}

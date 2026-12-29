@@ -1224,6 +1224,77 @@ test('Lectura de pretomas en carga y en el perfil de reparto',async({browser})=>
  }
 });
 
+test('Pretoma: cada botón sigue el permiso del puesto',async({browser})=>{
+ const claves=k=>({'pedido.pretoma_cargar':false,'pedido.pretoma_borrar':false,'pedido.pretoma_restaurar':false,'pedido.pretoma_vaciar':false,'pedido.pretoma_ignorar':false,'pedido.pretoma_vincular':false,...k});
+ const todo=claves(Object.fromEntries(['cargar','borrar','restaurar','vaciar','ignorar','vincular'].map(k=>['pedido.pretoma_'+k,true])));
+ const preparar=(permisos,extra={})=>{
+  const s=setup(),original=s.request,ficha=(id,x)=>({id,nombre:'Cliente '+id,hora:'12:10',vence:Date.parse('2026-11-21T15:00:00Z'),lineas:[{producto:'Queso',cantidad:3,unidad:'kg'}],...extra,...x});
+  s.cartas=[ficha('uno'),ficha('dos'),ficha('usada',{ocupado:true})];s.pt=[];
+  s.request=q=>{
+   if(q.name==='marcial_mi_puesto'&&permisos)return {data:permisos};
+   if(q.name==='pt_bandeja')return {data:structuredClone(s.cartas)};
+   if(q.name==='pt_accion'){
+    s.pt.push(q.args.p_op+' '+q.args.p_id);const i=s.cartas.findIndex(x=>x.id===q.args.p_id);
+    if(q.args.p_op==='descartar'){if(permisos&&!permisos['pedido.pretoma_restaurar'])s.cartas.splice(i,1);else s.cartas[i].papelera=true}
+    if(q.args.p_op==='restaurar')s.cartas[i].papelera=false;
+    return {data:null};
+   }
+   if(q.name==='pt_chat_para_vincular')return {data:{id:'chat-'+q.args.p_id,numero:'5490000000000'}};
+   if(q.name==='pt_vincular'){s.pt.push('vincular '+q.args.p_contacto+' '+q.args.p_cliente);for(const x of s.cartas)if('chat-'+x.id===q.args.p_contacto){x.sinCliente=false;x.nombre=q.args.p_cliente}return {data:null}}
+   return original(q);
+  };
+  return s;
+ };
+ const entrar=async(s,who)=>{
+  const p=await abrir(browser,s,who,{width:1360,height:768});p.avisos=[];p.aceptar=true;
+  p.on('dialog',d=>{p.avisos.push(d.message());return p.aceptar?d.accept():d.dismiss()});
+  await abrirAcceso(p,'#pcNav [data-tab=cargar]');await expect(p.locator('.ptr-card')).toHaveCount(3);
+  return p;
+ };
+ const carta=(p,n)=>p.locator('.ptr-card',{hasText:'Cliente '+n}),pie=p=>p.locator('.ptr-view footer button');
+ const salir=async p=>{expect(p.errors).toEqual([]);await p.close()};
+
+ // Solo borrar.
+ let s=preparar(claves({'pedido.pretoma_borrar':true}),{soloLectura:true}),p=await entrar(s,'Juan Marcos');
+ await expect(carta(p,'uno')).not.toContainText('Solo lectura');await expect(p.locator('.ptr-bin')).toBeHidden();
+ await carta(p,'uno').press('Enter');await expect(pie(p)).toHaveText(['BORRAR']);await shot(p,'pretoma-soporte');
+ p.aceptar=false;await pie(p).click();expect(p.avisos).toHaveLength(1);expect(s.pt).toEqual([]);await expect(p.locator('.ptr-view')).toBeVisible();
+ p.aceptar=true;await pie(p).click();await expect(carta(p,'uno')).toHaveCount(0);expect(s.pt).toEqual(['descartar uno']);
+ await expect(p.locator('.ptr-card')).toHaveCount(2);await expect(p.locator('.ptr-bin')).toBeHidden();await expect(p.locator('.ptr-empty')).toBeHidden();
+ await carta(p,'usada').press('Enter');await expect(p.locator('.ptr-view')).toBeVisible();await expect(pie(p)).toHaveCount(0);
+ await p.keyboard.press('Escape');await expect(p.locator('.ptr-view')).toHaveCount(0);
+ await salir(p);
+
+ // Administrador, con la base nueva y con la que todavía no manda los permisos: igual que siempre.
+ for(const permisos of [todo,null]){
+  s=preparar(permisos);p=await entrar(s,'Oscar');
+  await expect(carta(p,'usada')).toBeDisabled();
+  await carta(p,'uno').press('Enter');await expect(pie(p)).toHaveText(['','APLICAR']);await shot(p,'pretoma-administrador'+(permisos?'':'-antes'));
+  await pie(p).first().click();await expect(p.locator('.ptr-card')).toHaveCount(2);expect(p.avisos).toEqual([]);expect(s.pt).toEqual(['descartar uno']);
+  await p.locator('.ptr-bin').press('Enter');await expect(p.locator('.ptr-card')).toHaveCount(1);await expect(p.locator('.ptr-empty')).toBeVisible();
+  await carta(p,'uno').press('Enter');await expect(p.locator('.ptr-card')).toHaveCount(3);expect(s.pt).toEqual(['descartar uno','restaurar uno']);
+  await salir(p);
+ }
+
+ // Con todo lo de la pretoma y sin el permiso general de WhatsApp: asigna el cliente desde la tarjeta.
+ for(const vincular of [true,false]){
+  s=preparar({...todo,'whatsapp.vincular':false,'pedido.pretoma_vincular':vincular});s.cartas[0].sinCliente=true;p=await entrar(s,'Juan Marcos');
+  await expect(carta(p,'uno')).toContainText('Asignar cliente');await carta(p,'uno').press('Enter');await expect(pie(p)).toHaveText(['','APLICAR']);
+  const asignar=p.locator('.ptr-view .pv-assign');
+  if(vincular){
+   await asignar.click();await shot(p,'pretoma-asignar');await p.locator('.pv-link input').fill('La Esquina');await p.locator('.pv-link button').click();
+   await expect(carta(p,'uno')).toHaveCount(0);await expect.poll(()=>s.pt).toEqual(['vincular chat-uno La Esquina']);
+  }else await expect(asignar).toBeDisabled();
+  await salir(p);
+ }
+
+ // Solo cargar: aplica, sin borrar ni papelera. Sin ningún permiso: solo lectura.
+ s=preparar(claves({'pedido.pretoma_cargar':true}));p=await entrar(s,'Juan Marcos');
+ await expect(p.locator('.ptr-bin')).toBeHidden();await carta(p,'uno').press('Enter');await expect(pie(p)).toHaveText(['APLICAR']);await salir(p);
+ s=preparar(claves({}),{soloLectura:true});p=await entrar(s,'Juan Marcos');
+ await carta(p,'uno').press('Enter');await expect(p.locator('.ptr-view')).toContainText('Solo lectura');await expect(pie(p)).toHaveCount(0);await salir(p);
+});
+
 test('Un cobro sin ID se confirma desde la ficha y avisa si se parece a otro',async({browser})=>{
  const page=await abrir(browser,setup(),'Oscar',{width:1360,height:768});
  await page.evaluate(()=>{
