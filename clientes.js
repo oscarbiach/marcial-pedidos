@@ -122,7 +122,9 @@ window.Clientes=(()=>{
   el._html=html;el.innerHTML=html;
   const f=clave&&el.querySelector(clave);if(f){f.focus({preventScroll:true});if(cursor!=null){if(k==='data-nota')f.value=texto;f.setSelectionRange(cursor,cursor);}}
  }
- const chip=(p,g=p.grupo)=>'<span class="cl-g g-'+G.GRUPOS[g][1]+'">'+(G.SING[g]||G.GRUPOS[g][0])+'</span>';
+ // Los de Proveedores y otros tienen su dibujo y un color suave cada uno; los fuertes quedan para el seguimiento.
+ const DIBUJO={proveedor:'package',vende:'tag',transporte:'truck',equipo:'users',personal:'user',noquiere:'ban'},dibujo=k=>'<i class="cl-dib">'+ico(DIBUJO[k]||'notebook-pen','ico-sm')+'</i>';
+ const chip=(p,g=p.grupo)=>'<span class="cl-g g-'+G.GRUPOS[g][1]+(DIBUJO[g]?' ap-'+g:'')+'">'+(G.SING[g]||G.GRUPOS[g][0])+'</span>';
  const botonWa=(p,directo)=>directo?p.tel?'<a class="cl-wa" href="https://wa.me/'+p.tel+'" target="_blank" rel="noopener" aria-label="'+esc('Abrir WhatsApp con '+nombre(p))+'">'+ico('message-circle')+'</a>':'':'<button type="button" class="cl-wa" data-op="escribir" data-id="'+esc(p.id)+'"'+(ocupados.has(p.id)?' disabled':'')+' aria-label="'+esc('Escribirle a '+nombre(p)+' por WhatsApp')+'">'+ico('message-circle')+'</button>';
  const nada=t=>'<p class="cl-nada">'+t+'</p>',mas=(k,n,t)=>n>0?'<button type="button" class="cl-mas" data-op="mas" data-k="'+k+'">'+(t||'Ver '+n+' más')+'</button>':'';
  // «Hoy», «Mañana», «Jueves 31», «14 de enero».
@@ -166,7 +168,7 @@ window.Clientes=(()=>{
   if(E.grupo==null)E.grupo=['paso','dejo','atr','hab','nr'].find(k=>A.grupos[k].length)||'';
   const de=k=>A.grupos[k].filter(p=>X.pasa(p,E.f,'')),baldosa=k=>{const l=de(k),n=l.filter(p=>G.cambioHoy(p,A.hoy)).length;return '<button type="button" class="cl-gb g-'+G.GRUPOS[k][1]+'" data-op="grupo" data-k="'+k+'" aria-pressed="'+(k===E.grupo)+'"><strong>'+l.length+'</strong><em>'+(n?'+'+n+' hoy':'')+'</em>'+G.GRUPOS[k][0]+'</button>';};
   const fam=G.FAMILIAS.filter(([k])=>k!=='sin'||conWa()).map(([k,t,gs])=>'<section class="cl-fam cl-f-'+k+'"><h2>'+t+'<span>'+gs.reduce((n,g)=>n+de(g).length,0)+'</span></h2><div>'+gs.map(baldosa).join('')+'</div></section>').join('');
-  const ap=G.AGENDA.filter(k=>A.grupos[k].length),aparte=conWa()&&ap.length?'<section class="cl-fam cl-ap"><h2>Aparte<span>'+ap.reduce((n,k)=>n+A.grupos[k].length,0)+'</span></h2><ul>'+ap.map(k=>'<li><button type="button" data-op="aparte" data-k="'+k+'">'+G.GRUPOS[k][0]+'<b>'+A.grupos[k].length+'</b></button></li>').join('')+'</ul></section>':'';
+  const ap=G.AGENDA.filter(k=>A.grupos[k].length),aparte=conWa()&&ap.length?'<section class="cl-fam cl-ap"><h2>Aparte<span>'+ap.reduce((n,k)=>n+A.grupos[k].length,0)+'</span></h2><ul>'+ap.map(k=>'<li class="ap-'+k+'"><button type="button" data-op="aparte" data-k="'+k+'">'+ico(DIBUJO[k],'ico-sm')+'<span>'+G.GRUPOS[k][0]+'</span>'+'<b>'+A.grupos[k].length+'</b></button></li>').join('')+'</ul></section>':'';
   const g=E.grupo,l=(g?de(g):VENDE.flatMap(de)).sort(porProxima),tope=E.ver['g:'+g]||40,clientes=l.filter(p=>p.c);
   return '<div class="cl-rec">'+fam+aparte+'</div><section class="cl-lis"><header><h2>'+(g?G.GRUPOS[g][0]:'Todas las personas')+'</h2>'+(g?'<details class="cl-info"><summary aria-label="Qué quiere decir">'+ico('info')+'</summary><p>'+G.GRUPOS[g][3]+'</p></details>':'')+puestos()+'<b class="cl-son">'+l.length+'</b>'+
    (g&&clientes.length&&SegUI.puede().agendar?'<button type="button" class="cl-btn cl-fuerte" data-op="elegir">'+ico('message-circle','ico-sm')+'Elegir para WhatsApp</button>':'')+'</header>'+
@@ -185,11 +187,11 @@ window.Clientes=(()=>{
  const elegirTipo=p=>'<select data-tipo="'+esc(p.id)+'" aria-label="'+esc('Cambiar de grupo a '+nombre(p))+'"'+(ocupados.has(p.id)?' disabled':'')+'><option value="" selected disabled>Cambiar grupo</option>'+ES.filter(([k])=>k!==p.grupo).map(([k,t])=>'<option value="'+k+'">'+t+'</option>').join('')+'</select>';
  function agenda(){
   const g=E.agenda,todos=G.AGENDA.flatMap(k=>A.grupos[k]),l=(g==='todos'?todos:A.grupos[g]||[]).slice().sort((a,b)=>(b.entrante||b.ultimo||'').localeCompare(a.entrante||a.ultimo||'')),tope=E.ver['a:'+g]||40;
-  const lado=[['todos','Todos',todos.length],...G.AGENDA.map(k=>[k,G.GRUPOS[k][0],A.grupos[k].length])].map(([k,t,n])=>'<li><button type="button" data-op="agenda" data-k="'+k+'" aria-pressed="'+(k===g)+'">'+t+'<b>'+n+'</b></button></li>').join('');
+  const lado=[['todos','Todos',todos.length],...G.AGENDA.map(k=>[k,G.GRUPOS[k][0],A.grupos[k].length])].map(([k,t,n])=>'<li class="ap-'+k+'"><button type="button" data-op="agenda" data-k="'+k+'" aria-pressed="'+(k===g)+'">'+dibujo(k)+'<span>'+t+'</span><b>'+n+'</b></button></li>').join('');
   const fila=p=>{const a=p.chat,que=p.c?p.c.manual?.nota||'':a.ofrece||a.nota||(a.sin_leer?'Todavía sin leer':a.resumen)||'',u=p.entrante||p.ultimo;
-   return '<li class="cl-ag" data-id="'+esc(p.id)+'">'+abre(p,'<span class="cl-quien"><b>'+esc(nombre(p))+'</b>'+(p.nombre?'<small>'+esc(G.telefono(p.tel))+'</small>':'')+'</span><span class="cl-que">'+esc(que)+'</span>'+(g==='todos'?chip(p):'')+'<span class="cl-prox">'+(u?G.May(F.cuando(u,A.hoy).replace(/^el (?=\d)/,'')):'')+'</span>')+
+   return '<li class="cl-ag ap-'+p.grupo+'" data-id="'+esc(p.id)+'">'+dibujo(p.grupo)+abre(p,'<span class="cl-quien"><b>'+esc(nombre(p))+'</b>'+(p.nombre?'<small>'+esc(G.telefono(p.tel))+'</small>':'')+'</span><span class="cl-que">'+esc(que)+'</span>'+(g==='todos'?chip(p):'')+'<span class="cl-prox">'+(u?G.May(F.cuando(u,A.hoy).replace(/^el (?=\d)/,'')):'')+'</span>')+
     (p.grupo==='noquiere'?'<button type="button" class="cl-btn" data-op="volver-a-escribir" data-id="'+esc(p.id)+'"'+(ocupados.has(p.id)?' disabled':'')+'>Volver a escribirle</button>':elegirTipo(p))+botonWa(p,true)+'</li>';};
-  return '<div class="cl-dos"><ul class="cl-lado">'+lado+'</ul><section class="cl-lis"><header><h2>'+(g==='todos'?'Proveedores y otros':G.GRUPOS[g][0])+'</h2><span class="cl-suave">No aparecen en el seguimiento.</span></header>'+(l.length?'<ul>'+l.slice(0,tope).map(fila).join('')+'</ul>'+mas('a:'+g,l.length-tope):nada('Todavía no hay nadie acá.'))+'</section></div>'+
+  return '<div class="cl-dos"><ul class="cl-lado">'+lado+'</ul><section class="cl-lis cl-agl ap-'+g+'"><header>'+dibujo(g)+'<h2>'+(g==='todos'?'Proveedores y otros':G.GRUPOS[g][0])+'</h2><span class="cl-suave">No aparecen en el seguimiento.</span></header>'+(l.length?'<ul>'+l.slice(0,tope).map(fila).join('')+'</ul>'+mas('a:'+g,l.length-tope):nada('Todavía no hay nadie acá.'))+'</section></div>'+
    (W.puede_configurar?'<p class="cl-pie"><button type="button" class="cl-lnk" data-op="excluidos">Chats que no se guardan</button></p>':'');
  }
 
