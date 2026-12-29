@@ -135,7 +135,7 @@
 
  // ── Leer el papel. Solo propone: siempre se revisa contra la foto. ──
  // Primero el lector del servidor, que transcribe también los productos. Si no está, el gratuito de este aparato, que solo encuentra los datos de arriba.
- let motor,sinLector=true; // El lector del servidor todavía no está publicado: cuando esté, va en «false».
+ let motor,sinLector=false;
  async function transcribir(id,fotos,avance){
   if(!sinLector)try{
    const {data,error}=await sb.functions.invoke('compra-lectura',{body:{id,fotos:fotos.map(x=>x.path)},signal:AbortSignal.timeout(60000)});

@@ -9,3 +9,7 @@ verify_jwt = true
 # Lee fotos de facturas de proveedor para Stock (solo stock_acceso). Usa ANTHROPIC_API_KEY.
 [functions.stock-factura]
 verify_jwt = true
+
+# Transcribe las fotos de una compra. La base exige compras.controlar. Usa OPENAI_API_KEY o ANTHROPIC_API_KEY.
+[functions.compra-lectura]
+verify_jwt = true
