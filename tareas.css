@@ -1,0 +1,54 @@
+/* Tareas. Letra grande y un botón por tarjeta. Usa los valores de marca/tokens.css. */
+.op.ta{max-width:1352px}.ta *{box-sizing:border-box}.ta [hidden],.ta-campos [hidden]{display:none!important}
+.ta-cab{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;margin:6px 0 20px}
+.ta .ta-cab h2{margin:0 auto 0 0;font-size:34px;font-weight:800;letter-spacing:-.6px}
+.ta-btn{min-height:48px;padding-inline:24px;border-radius:12px;font-size:17px;font-weight:700;white-space:nowrap}
+.ta-vistas{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--m-superficie-3)}
+.ta-vistas .op-btn{min-height:44px;border-color:transparent;background:transparent;font-size:16px;white-space:nowrap}
+.ta-vistas [aria-pressed=true]{background:var(--m-superficie);box-shadow:var(--m-sombra-1)}
+.ta-dos{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:20px;align-items:start}
+.ta-carga{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}.ta-lado{display:grid;gap:20px}
+.ta-p{padding:20px;border-radius:18px;background:#DFE7F1}.ta-p.ta-ok{background:#E0F0E7}.ta-p.ta-siempre{background:var(--m-superficie);box-shadow:var(--m-sombra-1)}
+.ta .ta-p h3{display:flex;align-items:baseline;justify-content:space-between;margin:0 4px 16px;font-size:24px;font-weight:800}.ta-p h3 b{font-size:30px;font-variant-numeric:tabular-nums}
+.ta-p ul{display:grid;gap:12px;margin:0;padding:0;list-style:none}.ta-p b{overflow-wrap:anywhere}
+.ta-hacer li{display:flex;align-items:center;gap:20px;min-height:98px;padding:16px 20px;border-radius:14px;background:var(--m-superficie);box-shadow:var(--m-sombra-1)}
+.ta-hacer div{flex:1;min-width:0}.ta-hacer li b{display:block;font-size:20px;font-weight:750;line-height:1.3}
+.ta-hacer small{display:block;margin-top:5px;color:var(--m-tinta-2);font-size:16px;font-weight:600}.ta-hacer .ta-tarde{color:var(--m-error);font-weight:750}
+.ta-hacer li>.op-cerrar{margin-right:-10px}.ta-cortas li{min-height:0;padding-block:12px}
+.ta-hechas li{display:flex;align-items:flex-start;gap:12px;padding:15px 16px;border-radius:14px;background:var(--m-superficie)}
+.ta-hechas svg{flex:none;width:24px;height:24px;color:var(--m-ok)}.ta-hechas div{flex:1;min-width:0}.ta-hechas li b{display:block;font-size:17px;font-weight:650;line-height:1.35}
+.ta-hechas small{color:var(--m-tinta-2);font-size:15px;font-weight:600}.ta-hechas .op-cerrar{margin:-8px -10px -8px 0}.ta-hechas .op-cerrar svg{width:20px;height:20px;color:var(--m-tinta-3)}
+.ta .ta-puesto{gap:0}.ta-puesto li{padding:13px 4px;font-size:17px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}.ta-puesto li+li{border-top:1px solid var(--m-linea)}
+.ta-nada{margin:0 4px;color:var(--m-tinta-2);font-size:17px;font-weight:600;line-height:1.4}
+.ta-mas{margin-top:14px}.ta-mas>summary{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 4px;font-size:17px;font-weight:700;cursor:pointer;list-style:none}
+.ta-mas>summary::-webkit-details-marker{display:none}.ta-mas>summary::before{content:'';flex:none;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 2px}
+.ta-mas[open]>summary::before{transform:rotate(45deg)}.ta-mas[open]>summary{margin-bottom:6px}.ta-mas>summary b{margin-left:auto}
+.ta-mas>summary:focus-visible{outline:3px solid var(--m-azul-300);outline-offset:2px;border-radius:8px}
+.ta-mas+.ta-mas{margin-top:0}
+.ta-plegados{margin-top:18px}.ta-plegados .ta-mas{margin:0;border-top:1px solid #C3D0E0}.ta-plegados .ta-mas[open]{padding-bottom:16px}
+.ta-mas h4{margin:12px 4px 6px;font-size:16px}.ta-mas .ta-antes{gap:6px}.ta-antes li{display:flex;gap:8px;padding:0 4px;font-size:16px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.ta-antes svg{flex:none;margin-top:3px;color:var(--m-ok)}.ta-antes .ta-no,.ta-antes .ta-no svg{color:var(--m-error-tinta)}
+/* Su renglón en la campanita */
+.g-bell-popover .g-a-tarea{border-color:#C3D0E0}.g-a-tarea>i{background:#DFE7F1;color:#102842}.g-a-tarea small{color:#102842}
+/* Dar una tarea */
+.ta-form{padding:28px;border-radius:18px;background:var(--m-superficie);box-shadow:var(--m-sombra-1)}.ta .ta-form h3{margin:0 0 22px;font-size:26px;font-weight:800}
+.ta-que{display:block;margin:0 0 24px}.ta-que>span,.ta-grupo legend{display:block;margin:0 0 9px;padding:0;font-size:17px;font-weight:750}
+.ta-que :is(textarea,input){display:block;width:100%;min-height:52px;padding:14px 16px;border:1.5px solid var(--m-linea-2);border-radius:12px;background:var(--m-superficie);color:var(--m-tinta);font:500 19px/1.35 var(--m-fuente)}.ta-que textarea{height:92px;resize:vertical}
+.ta-que :is(textarea,input):focus-visible{outline:3px solid var(--m-azul-300);outline-offset:1px}
+.ta-grupo{min-width:0;margin:0 0 24px;padding:0;border:0}.ta-grupo>div{display:flex;gap:10px;flex-wrap:wrap}
+.ta-chip{position:relative;cursor:pointer}.ta-chip input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.ta-chip span{display:flex;align-items:center;gap:8px;min-height:50px;padding:0 18px;border:1.5px solid var(--m-linea-2);border-radius:12px;font-size:17px;font-weight:700}
+.ta-chip svg{display:none;width:20px;height:20px}.ta-chip :checked+span svg{display:block}.ta-chip :checked+span{padding:0 17.5px;border:2px solid var(--m-marino-800);background:#DFE7F1}
+.ta-chip :focus-visible+span{outline:3px solid var(--m-azul-300);outline-offset:2px}.ta-chip :disabled+span{opacity:.5}
+.ta-nota{margin:-8px 0 24px;color:var(--m-tinta-2);font-size:16px;font-weight:500;line-height:1.45}
+.ta-form>.op-error{font-size:16px}.ta-form>.ta-btn{width:100%;min-height:56px;font-size:19px}
+.ta .ta-sub{margin:22px 4px 12px;font-size:19px;font-weight:800}.ta-chica .ta-hacer li{gap:14px;min-height:0;padding:12px 18px}.ta-chica .ta-hacer li b{font-size:18px}.ta-chica .ta-hacer small{flex:0 1 auto;max-width:45%;margin:0;text-align:right}
+.ta-campos>.op-suave{margin:-6px 0 0 -12px}
+@media(max-width:767.98px){
+ .ta-dos{grid-template-columns:minmax(0,1fr);gap:16px}.ta-lado{gap:16px}.ta .ta-cab h2{font-size:27px}.ta-cab{margin:2px 0 14px}.ta-cab .ta-btn{min-height:46px;padding-inline:16px;font-size:16px}
+ .ta-vistas{order:3;flex:1 0 100%}.ta-vistas .op-btn{flex:1}
+ .ta-p{padding:14px;border-radius:16px}.ta .ta-p h3{margin-bottom:12px;font-size:21px}.ta-p h3 b{font-size:25px}.ta-form{padding:20px 16px;border-radius:16px}.ta .ta-form h3{margin-bottom:16px;font-size:23px}
+ .ta-hacer li{gap:12px;min-height:0;padding:14px}.ta-hacer li b{font-size:18px}.ta-hacer small{font-size:15px}.ta-hacer .ta-btn{padding-inline:18px}
+ .ta-chica .ta-hacer li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:12px 14px}.ta-chica .ta-hacer small{grid-row:2;max-width:none;text-align:left}.ta-chica .ta-hacer li>.op-cerrar{grid-column:2;grid-row:1/span 2}
+ .ta-chip span{min-height:48px;padding:0 14px;font-size:16px}.ta-chip :checked+span{padding:0 13.5px}.ta-grupo>div{gap:8px}
+}

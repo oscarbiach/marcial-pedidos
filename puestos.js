@@ -99,6 +99,7 @@ document.head.append(estilo);
 function aplicarControles(){
  const css=[];
  for(const [clave,selector] of Object.entries(controles)){
+   if(clave==='notas.avisos'&&reglas['menu.tareas']===true)continue; // la campanita también avisa las tareas
    if(reglas[clave]===false)css.push('html body :is('+selector+'){display:none!important}');
  }
  estilo.textContent=css.join('\n');
@@ -307,6 +308,7 @@ function aplicarControles(){
     ['Clientes','users','menu.clientes seguimiento clientes'],
     ['Comprobantes','file-text','menu.comprobantes comprobantes'],
     ['Feteo','scissors','menu.feteo feteo'],
+    ['Tareas','clipboard-list','menu.tareas tareas'],
     ['Llegadas','calendar-days','menu.llegadas llegadas'],
     ['Pagos','wallet','menu.pagos pagos'],
     ['Bitácora','clock','menu.bitacora bitacora'],
@@ -324,7 +326,7 @@ function aplicarControles(){
    'mapa.quitar':'mapa.ruta','mapa.orden':'mapa.ruta','mapa.descartar':'mapa.ruta',
    'comprobantes.revisar':'comprobantes.historial','comprobantes.restaurar':'comprobantes.papelera',
    'reparto.entregar':'reparto.ruta','reparto.deshacer':'reparto.ruta','reparto.cobrar':'reparto.ruta',
-   'feteo.tiempos':'menu.feteo','precios.editar':'admin.precios','precios.historial':'admin.precios','admin.pin':'admin.pasillo',
+   'feteo.tiempos':'menu.feteo','tareas.dar':'menu.tareas','precios.editar':'admin.precios','precios.historial':'admin.precios','admin.pin':'admin.pasillo',
    'admin.historial_editar':'admin.historial','clientes.bonif':'admin.bonificaciones',
    'pedido.fijo_crear':'pedido.fijos','pedido.fijo_editar':'pedido.fijos','pedido.fijo_quitar':'pedido.fijos'
   };
@@ -525,7 +527,7 @@ function aplicarControles(){
       if(k==='menu.mapa'||k==='menu.pagos')return ['Oscar','Joaquin','Thiago'].includes(quien);
       if(k==='menu.llegadas'||k==='menu.notas')return ['Oscar','Joaquin','Thiago','PASILLO'].includes(quien);
       if(k==='menu.bitacora')return ['Oscar','Joaquin','Juan Marcos'].includes(quien);
-      if(k==='menu.feteo')return false;
+      if(k==='menu.feteo'||k==='menu.tareas')return false;
       if(k==='menu.reparto')return quien!=='Juan Marcos';
       if(k==='menu.stock')return ['Oscar','Joaquin','Juan Marcos','PASILLO'].includes(quien);
       if(['menu.clientes','menu.whatsapp'].includes(k))return ['Oscar','Joaquin','Juan Marcos','Charly','PASILLO','Thiago'].includes(quien)&&!(k==='menu.whatsapp'&&quien==='Thiago');
