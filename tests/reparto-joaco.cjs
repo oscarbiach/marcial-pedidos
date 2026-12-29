@@ -132,5 +132,22 @@ end$$;
  const quitar={k:'B',archivo:foto,quitar:'si',op:randomUUID(),detalle:'no'},antesFoto=await version();
  await act('foto',quitar,antesFoto);await act('foto',quitar,antesFoto);
  check(await fotoB(),null);check(await version(),antesFoto+1);
+ // Finalizar desde la PC: mismo paso y mismos permisos que en el celular. Queda anotado de dónde vino.
+ const denegar=k=>db.query("select set_config('test.denied',$1,false)",[k]),fin=()=>one("select finalizado_en is not null from reparto_v2.viaje where id=$1",[v]);
+ await fail(act('finalizar',{desde:'pc'}),/fuera de etapa/);
+ await db.exec("alter table reparto_v2.parada add column if not exists efectivo_cobrado numeric;update reparto_v2.viaje set estado='Regreso'");
+ await fail(act('finalizar',{desde:'pc'}),/paradas pendientes/);
+ await db.exec("update reparto_v2.parada set resultado='Entregado',pago='Transferencia por verificar'");
+ await fail(act('rendir',{efectivo:0}),/todavía no finalizó/);
+ for(const k of ['reparto.ruta','reparto.volver']){await denegar(k);await fail(act('finalizar',{desde:'pc'}),/Sin permiso/)}
+ await denegar('');check(await fin(),false);
+ const finPC={desde:'pc',op:randomUUID()},antesFin=await version();
+ await act('finalizar',finPC,antesFin);await act('finalizar',finPC,antesFin);
+ check(await fin(),true);check(await version(),antesFin+1);check(await one("select datos->>'desde' from reparto_v2.evento where id=$1",[finPC.op]),'pc');
+ await fail(act('finalizar'),/Reparto finalizado/);
+ await fail(act('rendir',{efectivo:0}),/transferencias por verificar/);
+ await act('reabrir');check(await fin(),false);await act('finalizar',{desde:'pc'});
+ for(const k of await ids())await act('verificar',{k});
+ await act('rendir',{efectivo:0});check(await one("select estado from reparto_v2.viaje where id=$1",[v]),'Rendido');
  console.log('Reparto Joaco: '+checks+' verificaciones OK');await db.close()
 })().catch(e=>{console.error(e);process.exit(1)});
