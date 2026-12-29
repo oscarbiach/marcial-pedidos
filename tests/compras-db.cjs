@@ -91,9 +91,23 @@ const sql=leer('supabase/migrations/20261229190000_compras.sql');
  await permiso('Mateo',{'menu.compras':true});assert.equal((await mandar('Mateo')).r.autor,'Mateo');await permiso(JM,{'compras.controlar':true});assert.ok((await rpc(JM,'compras_leer',null,null)).compras.length);await permiso(JM,{});
  await db.query("update marcial_roles.puesto set reglas=reglas||'{\"menu.compras\":false}' where nombre='Soporte'");await correr(sql);await falla(mias(JM),/no permite/);assert.equal((await lista()).compras.length,30,'no se pierde nada');
 
+ // ── El lector: lo ya leído vuelve sin pagarlo de nuevo, solo a quien controla, y se mide contra lo corregido ──
+ await db.exec("create role service_role bypassrls;create table marcial_comprobantes(archivos text[],revisar boolean,eliminado_en timestamptz,importe numeric,fecha date,transaccion text,ordenante text,destinatario text);insert into marcial_comprobantes values('{f.jpg}',false,null,10,'2026-12-28','A1','Uno','Dos')");
+ const lector=['20261229230000_lecturas_ia.sql','20261229230100_compra_lectura.sql'].map(f=>leer('supabase/migrations/'+f));await falla(correr(lector[1]),/Primero van/);for(let n=0;n<2;n++)for(const x of lector)await correr(x);
+ const servicio=(q,par=[])=>db.transaction(async t=>{await t.exec('set local role service_role');return (await t.query(q,par)).rows;}),pasos=JSON.stringify([{nivel:'economico',uso:{modelo:'modelo-a',usd:.0003}}]),anotar=(m,ref,h,l)=>servicio('insert into lecturas_ia(modulo,referencia,huella,lectura,pasos,usd) values($1,$2,$3,$4,$5,.0003)',[m,ref,h,JSON.stringify(l),pasos]);
+ for(const q of ['select * from lecturas_ia','select lecturas_ia_resumen()','select compra_lectura_aciertos()',"insert into lecturas_ia(modulo,referencia) values('compras','x')"])await falla(como(OS,q),/permission denied/);await falla(servicio('delete from lecturas_ia'),/permission denied/);
+ const li=U(),lectura={proveedor:'Leída',items:[{texto:'PAN X 6',cantidad:2,unidad:'caja',precio:10,vence:null},{texto:'SAL X 1',cantidad:1,unidad:'caja',precio:5,vence:null}]};await anotar('compras',li,'h1',lectura);await falla(anotar('compras',li,'h1',lectura),/duplicate key/);
+ const previa=(q,h)=>rpc(q,'compra_lectura_previa',li,h);assert.deepEqual([await previa(OS,'h1'),await previa(OS,'h2')],[{lectura,puede:true},{lectura:null,puede:true}]);for(const q of [JM,'PASILLO','Mateo'])await falla(previa(q,'h1'),/no permite/);
+ await g(nueva({id:li,version:0,proveedor:'Leída',numero:'77-1',items:[{...linea('PAN X 6',2,10,null,'unidad'),texto:'PAN X 6'}]}));
+ assert.deepEqual((await servicio('select compra_lectura_aciertos() r'))[0].r,[{proveedor:'Leída',modelo:'modelo-a',renglones:2,sacados:1,cantidad:1,unidad:0,precio:1,vence:1}]);
+ await anotar('comprobantes','f.jpg','',{importe:'10.00',fecha:'2026-12-28',transaccion:'a1',ordenante:'Uno',destinatario:'Otro'});
+ r=(await servicio('select lecturas_ia_resumen() r'))[0].r;assert.deepEqual(r.uso.map(x=>[x.modulo,x.lecturas,x.usd]),[['compras',1,.0003],['comprobantes',1,.0003]]);assert.deepEqual(r.comprobantes,[{modelo:'modelo-a',revisados:1,importe:1,fecha:1,transaccion:1,ordenante:1,destinatario:0}]);
+ await db.query("insert into lecturas_ia(modulo,referencia) select 'compras',i::text from generate_series(1,200) i");assert.equal((await previa(OS,'h2')).puede,false,'tope por día');assert.deepEqual((await previa(OS,'h1')).lectura,lectura);
+ await correr(leer('docs/lector-deshacer.sql'));assert.equal((await uno("select to_regclass('public.lecturas_ia') t")).t,null);assert.ok((await lista()).compras.length,'Compras sigue');
+
  // ── Se deshace del todo: no quedan permisos ni funciones, y Feteo sigue abriendo sus fotos ──
  await correr(leer('docs/compras-deshacer.sql'));assert.equal((await uno("select to_regclass('public.compras') t")).t,null);
  assert.equal((await db.query("select 1 from marcial_roles.puesto where reglas ?| array['menu.compras','compras.controlar'] union all select 1 from marcial_roles.asignacion where excepciones ?| array['menu.compras','compras.controlar'] union all select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and proname like 'compra%'")).rows.length,0);
  assert.deepEqual([await ve(OS,foto(U(),'feteo')),await ve(OS,foto(U()))],[true,false]);await rpc(OS,'feteo_jornada',hoy,null);await correr(sql);assert.equal((await mias(OS)).length,0,'y se puede volver a poner');
- console.log('OK · Compras: quién manda la foto y quién controla, fotos de cada uno, repetidas, precios con y sin IVA, remitos con su factura y vuelta atrás.');process.exit();
+ console.log('OK · Compras: quién manda la foto y quién controla, fotos de cada uno, repetidas, precios con y sin IVA, remitos con su factura, registro del lector y vuelta atrás.');process.exit();
 })().catch(e=>{console.error(e);process.exit(1)});
