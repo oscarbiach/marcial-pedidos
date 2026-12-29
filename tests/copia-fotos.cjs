@@ -128,7 +128,7 @@ async function principal(){
 
  let r=await correr('instalar');const huella=r.valor;assert.match(huella,/^[a-f0-9]{64}$/);assert.equal(sha(JSON.parse(r.props.CLAVE)),huella);
  assert.equal((await correr('instalar')).valor,huella,'instalar de nuevo conserva la clave');
- r=await correr();assert.deepEqual(r.turnos.map(t=>[t.f,t.atHour,t.everyDays]),[['copiar',1,1]]);
+ r=await correr();assert.deepEqual(r.turnos,[],'instalar no copia nada solo');await correr('prender');r=await correr('prender');assert.deepEqual(r.turnos.map(t=>[t.f,t.atHour,t.everyDays]),[['copiar',1,1]]);
  r=await correr('copiar');assert.match(r.error,/lista de fotos \(401\)/);assert.equal(r.drive.length,0);
  publicar(huella);
 

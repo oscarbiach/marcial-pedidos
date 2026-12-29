@@ -1,5 +1,5 @@
 // Copia de noche las fotos nuevas de Marcial al Drive de esta cuenta. Solo agrega: nunca borra ni cambia la app.
-// Pasos: instalar() una vez, publicar «copia-fotos» con la huella que muestra, probar() y listo.
+// Pasos: instalar(), publicar «copia-fotos» con la huella que muestra, probar(), mirar las tres fotos y prender().
 const SERVICIO='https://deavfpkpibvwccycszku.supabase.co/functions/v1/copia-fotos';
 const RAIZ='Fotos de Marcial', ZONA='America/Argentina/Buenos_Aires';
 const MESES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
@@ -20,12 +20,12 @@ function instalar(){
   clave=hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,Array.from({length:8},()=>Utilities.getUuid()).join('')));
   guardar_('CLAVE',clave);
  }
- quitar_(['copiar','seguir']);
- ScriptApp.newTrigger('copiar').timeBased().atHour(1).everyDays(1).inTimezone(ZONA).create();
  const huella=hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,clave));
  console.log('Huella para publicar copia-fotos: '+huella);
  return huella;
 }
+// Desde esta noche, a la 1. Hasta que se corre, no se copia nada solo.
+function prender(){quitar_(['copiar','seguir']);ScriptApp.newTrigger('copiar').timeBased().atHour(1).everyDays(1).inTimezone(ZONA).create();}
 // Copia solo tres, para mirar cómo quedan antes de la primera noche.
 function probar(){const {nombres}=trabajar_(3);console.log(nombres.join('\n')||'No hay fotos nuevas');return nombres;}
 function copiar(){guardar_('VUELTA',0);seguir();}

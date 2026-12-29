@@ -24,7 +24,8 @@ Una noche sin fotos nuevas: una consulta. Con fotos: una lista y hasta seis pedi
 2. Aplicar la migración.
 3. Correr `instalar` y aceptar el permiso. Muestra la huella de la clave; la clave no sale de Google.
 4. Publicar `copia-fotos` con esa huella en lugar de `__SHA256_CLAVE__` (la huella no se guarda en el repositorio).
-5. Correr `probar`: copia tres fotos. La primera copia completa sigue sola esa noche, en hasta diez vueltas de cuatro minutos.
+5. Correr `probar`: copia tres fotos para mirar cómo quedan.
+6. Correr `prender`. La primera copia completa sale sola esa noche, en hasta diez vueltas de cuatro minutos.
 
 Si algo falla, reintenta a los diez minutos y Google avisa por correo al dueño de la cuenta. Una foto que falla tres noches se anota en la propiedad `SALTEADAS` y se sigue con las demás.
 
