@@ -8,11 +8,11 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-marcial-pedidos-291226-v35';
+const CACHE = 'dm-marcial-pedidos-291226-v36';
 
 const SHELL = [
   './reparto-cola.js?v=cola2912', './viajes.js?v=carga2912', './viajes.css?v=varios2312',
-  './operacion.js?v=tareas2912', './operacion.css?v=tareas2912', './feteo.js?v=chips2812', './feteo.css?v=chips2812', './feteo-avisos.js?v=feteo2812', './tareas.js?v=tareas2912', './tareas.css?v=tareas2912',
+  './operacion.js?v=compras2912', './operacion.css?v=compras2912', './feteo.js?v=chips2812', './feteo.css?v=chips2812', './feteo-avisos.js?v=feteo2812', './compras.js?v=compras2912', './tareas.js?v=tareas2912', './tareas.css?v=tareas2912',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=calma2612',
   './comprobantes.css?v=3143163',
@@ -92,8 +92,8 @@ const SHELL = [
   './gestion.js?v=tareas2912',
   './gestion.css?v=250',
   './bonificaciones-cliente.js?v=calma2812',
-  './puestos.js?v=tareas2912',
-  './inicio-equipo.css?v=1','./inicio-equipo.js?v=tareas2912',
+  './puestos.js?v=compras2912',
+  './inicio-equipo.css?v=1','./inicio-equipo.js?v=compras2912',
   './asistente.js?v=18145',
   './admin.js?v=tar272',
   './precios-editor.js?v=265',
@@ -118,7 +118,7 @@ const SHELL = [
   './calendario.css?v=211226r',
   './calendario.js?v=limpieza2112',
   './pantallas-compactas.css?v=211',
-  './navegacion.js?v=tareas2912',
+  './navegacion.js?v=compras2912',
   './marca/iconos.svg?v=170',
   './pedidos-fijos.js?v=170'
 ];

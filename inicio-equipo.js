@@ -46,6 +46,7 @@
   ['mapa','Mapa','Ubicaciones y rutas','map-pin'],
   ['tareas','Tareas','Lo que hay que hacer','clipboard-list'],
   ['feteo','Feteo','Pedidos de feteo y pesos','scissors'],
+  ['compras','Compras','Facturas y remitos con foto','receipt-text'],
   ['tarifas','Precios','Lista y bonificaciones','tag'],
   ['whatsapp','Consultar precios','Productos y mensajes','tag'],
   ['stock','Stock','Productos y existencias','boxes'],
