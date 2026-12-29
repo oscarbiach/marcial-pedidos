@@ -29,10 +29,10 @@
   const V2_VACIO = { instalado: false, yo: null, etiquetas: [], usuarios: [], clientes: [] };
   const E = {
     filtro: leerFiltro(),
-    q: '', sel: null, fichaAbierta: false, origen: null, ritmo: new Set(), historial: null, cargando: false, error: false, ts: 0, calc: null, huella: '', ag: null,
+    sel: null, fichaAbierta: false, origen: null, ritmo: new Set(), historial: null, cargando: false, error: false, ts: 0, calc: null, huella: '', ag: null,
     datos: { estado: 'pendiente', decisiones: [], reglas: [], agenda: [], agendaOk: false, agendaMensaje: '', v2: V2_VACIO, ts: 0, ultimoOk: 0, cargando: false, error: false, mensaje: '' },
-    vista: 'hoy', filtroEt: '', cq: '', cf: { tipo: '', senal: '', etiqueta: '', vendedor: '', seguimiento: '' }, cLimite: 100, semana: 0, pq: '',   // Seguimiento v2: vista actual, filtro por etiqueta y filtros de la lista de clientes
-    alertasTodas: new Set(), contactos: new Map(), ops: new Map(), guardandoMeta: new Set(),
+    filtroEt: '', semana: 0,   // filtro por etiqueta y semana de la agenda
+    contactos: new Map(), ops: new Map(), guardandoMeta: new Set(),
     agendaMapa: new Map(),   // clave del cliente → { fecha, ciclo, escrito } (lo guardado, más lo que se acaba de cambiar y se está guardando)
     sobre: { pausar: new Map(), cerrar: new Set(), meta: new Map() },   // `meta`: vendedor / etiquetas / último contacto recién cambiados (clave del cliente → parcial)   // decisiones que se ven aplicadas antes de que la base conteste (pausar / retomar)
     ver: 0,                  // sube con cada cambio de lo que se ve antes de que la base conteste (para recalcular)
@@ -141,19 +141,14 @@
   }
   function abrir() {
     if (!$('sc-raiz') || !aplicarAcceso()) return;
-    E.q = ''; E.sel = null; E.fichaAbierta = false; E.aviso = null; E.vista = 'hoy'; E.filtroEt = ''; E.semana = 0; E.pq = '';   // al entrar siempre se ve el panel de Hoy, no una búsqueda ni una ficha vieja
-    // Salvo que se llegue desde WhatsApp con «Ver ficha completa»: entonces se abre la ficha de ese cliente.
-    if (E.abrirCon) { E.sel = E.abrirCon; E.fichaAbierta = true; E.abrirCon = null; }
+    E.sel = null; E.fichaAbierta = false; E.aviso = null; E.filtroEt = ''; E.semana = 0;   // al entrar no queda una ficha vieja (salvo que se llegue con «Ver ficha completa»: la abre render)
+    Clientes.entrar();
     if (!E.historial || Date.now() - E.ts > VIEJO_MS) pedirHistorial(); else render();
     cargarDatos();
     if (window.WhatsAppUI && WhatsAppUI.cargarVinculos) WhatsAppUI.cargarVinculos();   // para «Le escribimos …»
   }
-  // Cuando llegan los datos de WhatsApp se agrega o quita la pastilla de la ficha («Le escribimos …»), sin redibujar la pestaña (no corta un arrastre ni mueve el foco).
-  document.addEventListener('wa:vinculos', () => {
-    if (pestana() !== 'clientes' || !E.calc) return;
-    const slot = document.querySelector('#sc-ficha .sc-wa-slot'), c = E.sel && E.calc.clientes.find(x => x.clave === E.sel);
-    if (slot && c) slot.innerHTML = contactadoPill(c);
-  });
+  // Cuando llegan los datos de WhatsApp se sabe a quién se le escribió y su número: se vuelve a dibujar (render no corta un arrastre).
+  document.addEventListener('wa:vinculos', () => { if (pestana() === 'clientes' && E.calc) render(); });
 
   // ── Decisiones, reglas y agenda ──
   let almacen = null;
@@ -203,6 +198,19 @@
   function asegurar() {
     if (!E.cargando && (!E.historial ? !E.error : Date.now() - E.ts > VIEJO_MS)) pedirHistorial();
     if (E.datos.estado === 'pendiente' && !E.datos.cargando) cargarDatos(true);
+  }
+  // Nombre de un pedido o de un chat → clave del cliente (los nombres unificados comparten la misma).
+  function aliasClave(nombre) {
+    if (E.aliasDe !== E.calc) {
+      E.aliasDe = E.calc; const de = new Map(); E.calc.clientes.forEach(c => c.pedidoIds.forEach(id => de.set(String(id), c.clave)));
+      E.alias = new Map(); mezclar().forEach(p => { const c = de.get(String(p.id)); if (c) E.alias.set(S.norm(p.cliente), c); });
+    }
+    const k = S.norm(nombre); return E.alias.get(k) || k;
+  }
+  // Los pedidos de un cliente, del más nuevo al más viejo.
+  function pedidosDe(k) {
+    const c = clienteDe(k), ids = c && new Set(c.pedidoIds);   // sin `c`: lo sigue otra persona, pero está esperando respuesta
+    return mezclar().filter(p => ids ? ids.has(String(p.id)) : S.norm(p.cliente) === k).sort((a, b) => String(b.fechaPedido || b.fecha).localeCompare(String(a.fechaPedido || a.fecha)));
   }
   function buscarCliente(nombre) {
     const calc = recalcular(), k = S.norm(nombre);
@@ -293,13 +301,10 @@
   }
 
   // ── Tarjeta ──
-  // Qué es cada tipo de cliente, en una frase (ficha y detalle de la tarjeta)
-  const TIPO_FRASE = { habitual: 'Compra siempre: le toca escribirle', unica: 'Una sola compra: seguimiento para que vuelva', recupero: 'Dejó de comprar: seguimiento para recuperarlo' };
   // El detalle que ya no se ve en la tarjeta, en una frase (tooltip y nombre accesible)
   function detalleTarjeta(t) {
     const c = t.c, cada = Math.max(1, Math.round(c.intervalo)), d = [c.nombre];
     d.push(motivoAgenda(t));
-    d.push(TIPO_FRASE[t.tipo]);
     if (c.dejoDeTodos.length) d.push(`Dejó de llevar ${c.dejoDeTodos.length === 1 ? 'un producto' : c.dejoDeTodos.length + ' productos'}`);
     if (t.estado !== 'pidio' && t.movido) d.push(`Movido a mano (su día calculado es el ${F.fechaLarga(t.calculado)})`);
     if (t.recurrente) d.push('Aparece cada semana este día por su etiqueta, aunque ya se le haya hablado');
@@ -321,7 +326,6 @@
 
   // ═══ Seguimiento v3: Panel principal / Agenda semanal / Clientes (estructura y proporciones de la referencia marcial_seguimiento) ═══
   const hoyEf = () => (F.diaSemana(hoy()) === 0 ? F.sumarDias(hoy(), 1) : hoy());   // un domingo no hay columna: lo de hoy se ve el lunes
-  const VISTAS = [['hoy', 'Panel principal', 'layout-dashboard'], ['agenda', 'Agenda semanal', 'calendar-days'], ['clientes', 'Clientes', 'users']];
   const RES = {
     tiene_stock: ['Tiene stock', 'package', 'Ya tiene: elegí cuándo volver a escribirle'],
     no_interesa: ['No le interesa por ahora', 'clock', 'Elegí cuándo volver a intentarlo'],
@@ -330,8 +334,6 @@
   };
   const quienSoy = () => { const st = estadoApp(); return (v2Activo() && v2().yo.nombre) || (st && st.who) || ''; };
   const sp = (cls, txt) => `<span class="sv-pill ${cls}">${esc(txt)}</span>`;
-  const TIPO_PILL = { habitual: ['green', 'Habitual'], unica: ['amber', 'Única compra'], recupero: ['red', 'Dejó de comprar'] };
-  const pillTipo = tipo => sp(TIPO_PILL[tipo][0], TIPO_PILL[tipo][1]);
   // Acción sugerida, prioridad y «señal» de cada cliente (los textos de la referencia: «Consultar reposición», «Alta», «Sin compras»…)
   const accionDe = t => (t.reescribir && t.estado === 'pendiente' ? 'Volver a escribir' : t.tipo === 'recupero' ? 'Recuperar' : t.tipo === 'unica' ? 'Segunda compra' : 'Le toca escribirle');
   const prioDe = t => (t.estado === 'escribi' ? ['En espera', 'low', 'gray'] : t.reescribir || t.atrasado || t.tipo === 'recupero' ? ['Alta', 'high', 'red'] : t.tipo === 'unica' ? ['Media', 'mid', 'amber'] : ['Normal', 'low', 'gray']);
@@ -353,7 +355,6 @@
     if (c.n === 1) return `Una sola compra · hace ${c.dias} días`;
     return `${c.dias} días sin pedir · suele pedir ${ritmo}`;
   }
-  const SENALES = { reescribir: 'Volver a escribir', dejo: 'Dejó de comprar', unica: 'Una compra', productos: 'Dejó de llevar', menos: 'Pidió menos variedad', ninguna: 'Sin alertas' };
   function senal(c, t) {
     if (t && t.reescribir && t.estado === 'pendiente') return ['amber', 'Volver a escribir', 'reescribir'];
     if (c.n === 1) return ['amber', 'Una compra', 'unica'];
@@ -362,8 +363,6 @@
     if (c.compraMenos) return ['amber', 'Pidió menos variedad', 'menos'];
     return ['gray', 'Sin alertas', 'ninguna'];
   }
-  const ESTADOS = { pendiente: ['blue', 'Pendiente'], atrasado: ['red', 'Atrasado'], esperando: ['amber', 'Esperando'], pidio: ['green', 'Pidió'], pausa: ['gray', 'Sin seguimiento'], inactivo: ['gray', 'Inactivo'] };
-  const estadoPill = k => sp(ESTADOS[k][0], ESTADOS[k][1]);
   function estadoClave(c, ag) {
     if (c.manual && c.manual.tipo === 'pausa') return 'pausa';
     if (c.bloque === 'notocar' && c.motivo === 'inactivo') return 'inactivo';
@@ -380,11 +379,7 @@
     if (t.fuera) return diaTxt(t.dia);
     return t.dia === hoyEf() ? 'Hoy' : diaTxt(t.dia);
   }
-  const dirCorta = c => { const d = direccionDe(c); return d ? (d.length > 38 ? d.slice(0, 37) + '…' : d) : ''; };
-  const nombreCelda = c => `<button type="button" class="sv-linkname" data-sc="fila" data-k="${at(c.clave)}"${E.sel === c.clave ? ' aria-current="true"' : ''}>${esc(c.nombre)}</button>${dirCorta(c) ? `<div class="sv-sub sv-dir">${ico('map-pin', 'ico-sm')}${esc(dirCorta(c))}</div>` : ''}`;
 
-  // Navegación secundaria (chips) + buscador de clientes a la derecha
-  const navSecundaria = () => `<div class="sv-nav"><div class="sv-nav-c" role="group" aria-label="Secciones">${VISTAS.map(([v, t, i]) => `<button type="button" class="sv-chip" data-sc="vista" data-v="${v}" aria-pressed="${E.vista === v}">${ico(i, 'ico-sm')}${t}</button>`).join('')}</div>${buscador()}<a class="sc-guia" href="guia-seguimiento.html" target="_blank" rel="noopener">ⓘ Guía rápida</a></div>`;
   const cabecera = (icono, titulo, sub, derecha) => `<div class="sv-head"><div><h1>${icono ? ico(icono) : ''}${esc(titulo)}</h1><p>${sub}</p></div>${derecha || ''}</div>`;
   const etiquetasEnUso = calc => { const m = new Map(); calc.clientes.forEach(c => (c.etiquetas || []).forEach(e => m.set(e.id, e))); return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); };
   // «Filtrar:» Todos · Hablarles · Seguimiento · Atrasados · una por etiqueta
@@ -392,25 +387,14 @@
     const b = (v, txt) => `<button type="button" class="sv-chip" data-sc="filtro" data-f="${v}" aria-pressed="${E.filtro === v}">${txt}</button>`;
     return `<div class="sv-toolbar" role="group" aria-label="Qué clientes mostrar"><span class="sv-muted">${etiqueta}</span>${b('todos', 'Todos')}${b('habitual', 'Hablarles')}${b('seguimiento', 'Seguimiento')}${b('atrasados', 'Atrasados')}${etiquetasEnUso(calc).map(e => `<button type="button" class="sv-chip" data-sc="filtro-et" data-e="${at(e.id)}" aria-pressed="${E.filtroEt === e.id}">${ico('tag', 'ico-sm')}${esc(e.nombre)}</button>`).join('')}</div>`;
   }
-  const kpi = (tono, icono, titulo, n) => `<li class="sv-card sv-kpi"><span class="sv-ico ${tono}">${icono.length > 2 ? ico(icono) : icono}</span><div><div class="sv-muted">${titulo}</div><div class="sv-number">${n}</div></div></li>`;
   const estadoSinClientes = () => `<div class="sc-estado" role="status"><b>No tenés clientes asignados todavía.</b><p>Cuando te asignen clientes, vas a ver acá a quién escribirle cada día. Si esperabas verlos, avisale a quien administra la app.</p></div>`;
 
-  // Alertas (filas con cuadrado de color, nombre, detalle, pill de señal y chevron: abre la ficha)
-  const ALERTA_UI = { reescribir: ['amber', '!'], esperando: ['blue', 'clock'], dejo: ['red', '!'], unica: ['amber', '!'], productos: ['amber', 'trending-down'], menos: ['amber', 'trending-down'] };
-  const ALERTA_TXT = { reescribir: 'Volver a escribir', esperando: 'Esperando', dejo: 'Dejó de comprar', unica: 'Una compra', productos: 'Dejó de llevar', menos: 'Pidió menos variedad' };
-  function filasAlertas(calc, ag, max) {
-    const al = S.alertas(calc, ag, { hoy: hoy() }), todas = E.alertasTodas.has('all'), ver = todas ? al : al.slice(0, max);
-    if (!al.length) return { n: 0, html: `<p class="sv-vacio">${ico('circle-check')}Sin alertas por ahora. Todo lo que se mide está en orden.</p>` };
-    const fila = a => { const [tono, ic] = ALERTA_UI[a.tipo];
-      return `<li><button type="button" class="sv-alert" data-sc="fila" data-k="${at(a.clave)}" aria-label="${at(`${a.nombre}: ${a.detalle}. Abrir ficha`)}"><span class="sv-aic ${tono}">${ic.length > 2 ? ico(ic) : ic}</span><span class="sv-alert-t"><span class="sv-name">${esc(a.nombre)}</span><span class="sv-sub">${esc(a.detalle)}</span></span>${sp(tono, ALERTA_TXT[a.tipo])}<span class="sv-arrow">${ico('chevron-right')}</span></button></li>`; };
-    return { n: al.length, html: `<ul class="sv-list">${ver.map(fila).join('')}</ul>${al.length > max ? `<button type="button" class="sv-btn small sv-mas" data-sc="alertas-mas" data-t="all" aria-expanded="${todas}">${todas ? 'Ver menos' : `Ver las ${al.length - max} restantes`}</button>` : ''}` };
-  }
 
   // ── Panel principal ──
-  function prepararSeguimiento() {
+  // `deQuienes()` da la lista del momento ([{clave, nombre, atrasado}]): los de hoy o, con `titulo`, los del grupo que se está viendo en Personas.
+  function prepararSeguimiento(deQuienes, titulo) {
     const fecha = hoy(), usuario = estadoApp()?.who;
-    const pendientes = () => (E.ag?.dias.find(d => d.fecha === fecha)?.tarjetas || [])
-      .filter(t => t.estado === 'pendiente' && pasa(t) && !E.guardando.has(t.clave));
+    const pendientes = () => deQuienes().filter(t => !E.guardando.has(t.clave));
     const lista = [...new Map(pendientes().map(t => [t.clave, t])).values()];
     const mensajes = [
       'Buen día! Todo en orden? Te anoto algo para esta semana?',
@@ -420,10 +404,10 @@
     ];
     const dlg = document.createElement('dialog');
     dlg.setAttribute('aria-labelledby', 'sg-titulo');
-    dlg.style.cssText = 'width:min(500px,94vw);max-height:90dvh;box-sizing:border-box;padding:20px;border:0;border-radius:18px;color:#102842;background:white;box-shadow:0 16px 60px #10284244;font:15px/1.4 system-ui';
+    dlg.style.cssText = 'margin:auto;width:min(500px,94vw);max-height:90dvh;box-sizing:border-box;padding:20px;border:0;border-radius:18px;color:#102842;background:white;box-shadow:0 16px 60px #10284244;font:15px/1.4 system-ui';
     dlg.innerHTML = `<form method="dialog" style="display:grid;gap:12px">
       <div style="display:flex;align-items:center;justify-content:space-between">
-        <strong id="sg-titulo" style="font-size:19px">Seguimiento de hoy</strong>
+        <strong id="sg-titulo" style="font-size:19px">${esc(titulo || 'Seguimiento de hoy')}</strong>
         <button class="sv-btn small" type="submit">Cerrar</button>
       </div>
       <div>Elegí a quiénes escribirles. Copiar la lista no envía mensajes ni marca contactos.</div>
@@ -475,7 +459,7 @@
         aviso.textContent = 'La agenda cambió o está desactualizada. Cerrá y actualizá antes de copiar.';
         return;
       }
-      const pedido = '@Seguimiento Marcial\nRevisá estos destinatarios de hoy y pedime confirmación antes de enviar por WhatsApp.\n' +
+      const pedido = '@Seguimiento Marcial\nRevisá estos destinatarios' + (titulo ? '' : ' de hoy') + ' y pedime confirmación antes de enviar por WhatsApp.\n' +
         JSON.stringify({fecha, clientes:elegidos.map(t => t.nombre), mensaje:msg.value.trim()}, null, 2);
       try {
         await navigator.clipboard.writeText(pedido);
@@ -489,52 +473,6 @@
     document.body.appendChild(dlg); actualizar(); dlg.showModal();
   }
 
-  function filaTarea(t) {
-    const c = t.c, k = at(c.clave), esp = t.estado === 'escribi', ocup = E.guardando.has(c.clave), nv = veTodo() ? '' : ' sv-task--nv';
-    const chk = puedeAgendar() ? `<input type="checkbox" class="sv-chk" data-sc="escribi" data-k="${k}"${esp ? ' checked' : ''}${ocup ? ' disabled aria-busy="true"' : ''} aria-label="${at((esp ? 'Desmarcar «Le escribí»: ' : 'Marcar «Le escribí»: ') + c.nombre)}">` : '<span></span>';
-    const pills = pillTipo(t.tipo) + (esp ? sp('amber', 'Esperando') : '') + (t.atrasado && !esp ? sp('red', 'Atrasado') : '') + (t.reescribir && !esp ? sp('amber', 'Volver a escribir') : '') + (t.recurrente ? sp('gray', 'Cada semana') : '') + (c.etiquetas || []).slice(0, 2).map(e => sp('tag', e.nombre)).join('');
-    const sub = motivoAgenda(t);
-    const btn = esp && puedeAgendar() ? `<button type="button" class="sv-btn small" data-sc="resultado" data-k="${k}" aria-haspopup="dialog"${ocup ? ' disabled' : ''}>Anotar respuesta</button>` : `<button type="button" class="sv-btn small" data-sc="fila" data-k="${k}" aria-label="${at('Ver ' + c.nombre)}">Ver ficha</button>`;
-    return `<li class="sv-task${nv}" data-k="${k}">${chk}<div class="sv-task-n"><div><span class="sv-name">${esc(c.nombre)}</span> ${pills}</div><div class="sv-sub">${esc(sub)}</div></div>${prioHtml(t)}${veTodo() ? `<span class="sv-resp">${ico('user', 'ico-sm')}${esc(c.vendedor || 'Atención general')}</span>` : ''}${btn}</li>`;
-  }
-  // Los clientes con contacto esta semana, pendientes primero (una fila por cliente)
-  function filasContactar(calc, ag) {
-    const orden = t => (t.estado === 'pendiente' ? (t.atrasado ? 0 : 1) : t.estado === 'escribi' ? 2 : 3), m = new Map();
-    ag.dias.filter(d => d.semana === 0).forEach(d => d.tarjetas.forEach(t => { if (!pasa(t)) return; const p = m.get(t.clave); if (!p || orden(t) < orden(p)) m.set(t.clave, t); }));
-    const q = S.norm(E.pq);
-    return [...m.values()].filter(t => !q || S.norm(t.nombre).includes(q)).sort((a, b) => orden(a) - orden(b) || a.dia.localeCompare(b.dia) || a.nombre.localeCompare(b.nombre, 'es'));
-  }
-  function tablaContactar(calc, ag) {
-    const l = filasContactar(calc, ag), vt = veTodo(), ver = l.slice(0, 15);
-    if (!l.length) return `<p class="sv-vacio">${ico('search')}No hay clientes con contacto esta semana${E.pq ? ' que coincidan' : ''}.</p>`;
-    const fila = t => { const c = t.c, [sc, st] = senal(c, t), ek = t.estado === 'pidio' ? 'pidio' : t.estado === 'escribi' ? 'esperando' : t.atrasado ? 'atrasado' : 'pendiente';
-      return `<tr><td>${nombreCelda(c)}</td><td>${pillTipo(t.tipo)}</td><td>Hace ${esc(diasN(c.dias))}</td><td>${sp(sc, st)}</td>${vt ? `<td>${esc(c.vendedor || 'Atención general')}</td>` : ''}<td>${esc(proximoTxt(c, ag))}</td><td>${estadoPill(ek)}</td><td><button type="button" class="sv-btn small" data-sc="fila" data-k="${at(c.clave)}" aria-label="${at('Gestionar ' + c.nombre)}">Gestionar</button></td></tr>`; };
-    return `<div class="sv-tablewrap"><table class="sv-table"><thead><tr><th>Cliente</th><th>Segmento</th><th>Último pedido</th><th>Señal</th>${vt ? '<th>Responsable</th>' : ''}<th>Próximo contacto</th><th>Estado</th><th><span class="sc-sr">Acciones</span></th></tr></thead><tbody>${ver.map(fila).join('')}</tbody></table></div>${l.length > ver.length ? `<p class="sv-sub sv-pie">Se muestran ${ver.length} de ${l.length}. Los demás están en «Ver todos».</p>` : ''}`;
-  }
-  function refrescarPanelTabla() { const r = $('sv-contactar'); if (r && E.calc && E.ag) r.innerHTML = tablaContactar(E.calc, E.ag); }
-  function vistaPanel(calc, ag) {
-    const dia = ag.dias.find(d => d.fecha === hoyEf()) || { tarjetas: [] };
-    const pend = dia.tarjetas.filter(t => t.estado === 'pendiente'), espM = new Map();
-    ag.dias.forEach(d => d.tarjetas.forEach(t => { if (t.estado === 'escribi' && !t.recurrente && !espM.has(t.clave)) espM.set(t.clave, t); }));
-    const esp = [...espM.values()].sort((a, b) => String(a.escrito).localeCompare(String(b.escrito)) || a.nombre.localeCompare(b.nombre, 'es'));
-    const hechos = new Set(); dia.tarjetas.forEach(t => { if (t.estado === 'pidio' && !t.recurrente) hechos.add(t.clave); }); ag.dias.forEach(d => d.tarjetas.forEach(t => { if (t.escrito === hoy() && !t.recurrente) hechos.add(t.clave); }));
-    const dejaron = calc.clientes.filter(c => { const t = ag.porCliente.get(c.clave); return t && t.tipo === 'recupero'; }).length;
-    const tareas = pend.concat(esp).filter(pasa), al = filasAlertas(calc, ag, 6);
-    const porHablar = tareas.filter(t => t.estado === 'pendiente').sort((a,b) => Number(b.reescribir || b.atrasado || b.tipo === 'recupero') - Number(a.reescribir || a.atrasado || a.tipo === 'recupero') || a.nombre.localeCompare(b.nombre,'es'));
-    const esperando = tareas.filter(t => t.estado === 'escribi');
-    const grupo = (lista,titulo,clase) => lista.length ? `<li class="sv-agenda-grupo ${clase}"><h3>${titulo}</h3><span>${lista.length}</span></li>${lista.map(filaTarea).join('')}` : '';
-    return `${cabecera('', 'Seguimiento comercial', 'Todo lo importante del día, sin perder clientes ni contactos.')}
-      ${filtros(calc, 'Filtrar:')}
-      <ul class="sv-kpis" aria-label="Resumen de hoy">${kpi('red', 'clock', 'Atrasados', pend.filter(t => t.atrasado).length)}${kpi('amber', 'trending-down', 'Dejaron de comprar', dejaron)}${kpi('blue', 'message-circle', 'Esperando respuesta', esp.length)}${kpi('green', 'check', 'Contactados / pidieron hoy', hechos.size)}</ul>
-      <div class="sv-two">
-        <section class="sv-card sv-sec" aria-labelledby="sv-hoy-t"><div class="sv-ch"><h2 id="sv-hoy-t">${ico('calendar-days')}Agenda de hoy</h2><span class="sv-actions">${pend.length ? `<button type="button" class="sv-linkbtn" data-sc="copiar" data-b="hoy">${ico('copy', 'ico-sm')}Copiar lista</button>` : ''}<span class="sv-count">${tareas.length} ${tareas.length === 1 ? 'tarea' : 'tareas'}</span></span></div>
-          ${porHablar.length && puedeAgendar() && hoyEf() === hoy() ? `<button type="button" class="sv-btn" style="margin:10px 0" data-sc="sg-preparar">${ico("message-circle","ico-sm")}Elegir para WhatsApp</button>` : ""}
-          ${tareas.length ? `<ul class="sv-list sv-list--tareas">${grupo(porHablar,'Para hablar hoy','sv-agenda-hablar')}${grupo(esperando,'Ya contactados · en espera','sv-agenda-espera')}</ul>` : `<p class="sv-vacio">${ico('circle-check')}${pend.length ? 'Ningún pendiente coincide con el filtro.' : 'No hay nadie para escribirle hoy. Buen momento para repasar la agenda semanal.'}</p>`}</section>
-        <section class="sv-card sv-sec" aria-labelledby="sv-al-t"><div class="sv-ch"><h2 id="sv-al-t">${ico('triangle-alert')}Alertas comerciales</h2><span class="sv-count">${al.n} ${al.n === 1 ? 'alerta' : 'alertas'}</span></div>${al.html}</section>
-      </div>
-      <section class="sv-card sv-sec" aria-labelledby="sv-cc-t"><div class="sv-ch"><h2 id="sv-cc-t">${ico('users')}Clientes a contactar</h2><div class="sv-tools"><label class="sv-search">${ico('search', 'ico-sm')}<input type="search" id="sv-pq" class="sv-field" placeholder="Buscar cliente…" aria-label="Buscar entre los clientes a contactar" autocomplete="off" value="${at(E.pq)}"></label><button type="button" class="sv-btn small" data-sc="vista" data-v="clientes">Ver todos</button></div></div>
-        <div id="sv-contactar">${tablaContactar(calc, ag)}</div></section>`;
-  }
 
   // ── Agenda semanal: 6 tarjetas por día (3 × 2), resumen y próximas tareas ──
   const rangoSemana = dias => { const a = F.aFecha(dias[0].fecha), b = F.aFecha(dias[dias.length - 1].fecha), m = i => MESES_L[i];
@@ -544,7 +482,7 @@
     const ek = t.estado === 'pidio' ? ['green', 'Pidió'] : t.estado === 'escribi' ? ['amber', 'Esperando'] : t.reescribir ? ['red', 'Volver a escribir'] : t.atrasado ? ['red', 'Atrasado'] : ['blue', 'Pendiente'];
     const sub = motivoAgenda(t);
     return `<li class="sc-it"><button type="button" class="daytask${t.estado === 'pidio' ? ' daytask--hecha' : ''}${t.recurrente ? ' daytask--rec' : ''}${E.guardando.has(t.clave) ? ' daytask--guardando' : ''}" data-sc="fila" data-k="${at(t.clave)}" data-est="${t.estado}" data-tipo="${t.tipo}" title="${at(det)}" aria-label="${at(det)}"${t.recurrente ? ' data-rec="1"' : ''}${arr ? ' data-arr="1"' : ''}${E.sel === t.clave ? ' aria-current="true"' : ''}${ocup ? ' aria-busy="true"' : ''}>
-      <span class="dt-main"><span class="dt-top"><span class="sv-name">${esc(c.nombre)}</span>${pillTipo(t.tipo)}${t.recurrente ? sp('gray', 'Cada semana') : ''}</span><span class="sv-sub">${esc(sub)}</span><span class="sv-sub dt-pr">${prioHtml(t)}${veTodo() ? ` · ${esc(c.vendedor || 'Atención general')}` : ''}${(c.etiquetas || []).length ? ` · ${esc(c.etiquetas.map(e => e.nombre).join(', '))}` : ''}</span></span>${sp(ek[0], ek[1])}</button></li>`;
+      <span class="dt-main"><span class="dt-top"><span class="sv-name">${esc(c.nombre)}</span>${Clientes.grupo(t.clave)}${t.recurrente ? sp('gray', 'Cada semana') : ''}</span><span class="sv-sub">${esc(sub)}</span><span class="sv-sub dt-pr">${prioHtml(t)}${veTodo() ? ` · ${esc(c.vendedor || 'Atención general')}` : ''}${(c.etiquetas || []).length ? ` · ${esc(c.etiquetas.map(e => e.nombre).join(', '))}` : ''}</span></span>${sp(ek[0], ek[1])}</button></li>`;
   }
   function diaTarjeta(d) {
     const ts = filtrar(d.tarjetas), n = ts.length, f = F.aFecha(d.fecha), zona = !d.pasado && puedeAgendar() ? ` data-zona="dia" data-fecha="${d.fecha}"` : ` data-fecha="${d.fecha}"`;
@@ -582,58 +520,7 @@
   window.addEventListener('resize', () => marcarMas());
 
   // ── Clientes ──
-  function filtrarClientes(calc, ag) {
-    const f = E.cf, q = S.norm(E.cq);
-    return calc.clientes.filter(c => {
-      if (q && !S.norm(c.nombre).includes(q) && !S.norm(direccionDe(c)).includes(q)) return false;
-      if (f.seguimiento === 'pausa' && estadoClave(c, ag) !== 'pausa') return false;
-      if (f.seguimiento === 'activo' && ['pausa','inactivo'].includes(estadoClave(c, ag))) return false;
-      if (f.tipo && S.tipoDe(c) !== f.tipo) return false;
-      if (f.senal && senal(c, ag.porCliente.get(c.clave))[2] !== f.senal) return false;
-      if (f.etiqueta && !(c.etiquetas || []).some(e => e.id === f.etiqueta)) return false;
-      if (f.vendedor && veTodo()) { if (f.vendedor === '__ninguno' ? !!c.vendedor : S.norm(c.vendedor || '') !== S.norm(f.vendedor)) return false; }
-      return true;
-    }).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  }
-  function tablaClientes(calc, ag) {
-    const l = filtrarClientes(calc, ag), ver = l.slice(0, E.cLimite), vt = veTodo();
-    if (!l.length) return `<p class="sv-vacio">${ico('search')}Ningún cliente coincide con los filtros.</p>`;
-    const fila = c => { const t = ag.porCliente.get(c.clave), [sc, st] = senal(c, t), tp = S.tipoDe(c);
-      return `<tr class="${c.manual && c.manual.tipo === 'pausa' ? 'sv-tr--pausa' : ''}"><td>${nombreCelda(c)}</td><td>${pillTipo(tp)}</td><td>${c.dias === 0 ? 'Hoy' : 'Hace ' + esc(diasN(c.dias))}</td><td>${sp(sc, st)}</td>${vt ? `<td>${esc(c.vendedor || 'Atención general')}</td>` : ''}<td>${estadoPill(estadoClave(c, ag))}</td></tr>`; };
-    return `<div class="sv-tablewrap"><table class="sv-table"><thead><tr><th>Cliente</th><th>Tipo</th><th>Último pedido</th><th>Señal</th>${vt ? '<th>Responsable</th>' : ''}<th>Estado</th></tr></thead><tbody>${ver.map(fila).join('')}</tbody></table></div>
-      ${l.length > ver.length ? `<div class="sv-pie"><button type="button" class="sv-btn small" data-sc="clientes-mas">Mostrar más (${l.length - ver.length} restantes)</button></div>` : ''}`;
-  }
-  const resumenClientes = (calc, ag) => { const n = filtrarClientes(calc, ag).length; return `${n} ${n === 1 ? 'cliente' : 'clientes'}`; };
-  function vistaClientes(calc, ag) {
-    const f = E.cf, ets = v2Activo() ? v2().etiquetas : [], vt = veTodo();
-    const enSeg = calc.clientes.filter(c => !['pausa', 'inactivo'].includes(estadoClave(c, ag)));
-    const sel = (campo, etiqueta, opciones) => `<label class="sv-sel"><span class="sv-muted">${etiqueta}</span><select class="sv-field" data-cf="${campo}">${opciones.map(([v, t]) => `<option value="${at(v)}"${f[campo] === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
-    const vendedores = [...new Set(calc.clientes.map(c => c.vendedor).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), al = filasAlertas(calc, ag, 8);
-    return `${cabecera('users', 'Clientes', 'Seguimiento comercial, recompra y alertas por negocio.', abreEtiquetas() ? `<button type="button" class="sv-btn primary" data-sc="etiquetas" aria-haspopup="dialog">${ico('tag', 'ico-sm')}Etiquetas</button>` : '')}
-      <ul class="sv-kpis" aria-label="Resumen de clientes">${kpi('blue', 'users', 'Total clientes', calc.clientes.length)}${kpi('green', 'check', 'En seguimiento', enSeg.length)}${kpi('red', '!', 'Dejaron de comprar', enSeg.filter(c => S.tipoDe(c) === 'recupero').length)}${kpi('blue', 'plus', 'Única compra', calc.clientes.filter(c => c.n === 1).length)}</ul>
-      <section class="sv-card sv-sec sv-filtros" aria-label="Filtros"><div class="sv-tools"><label class="sv-search sv-search--cli">${ico('search', 'ico-sm')}<input type="search" id="sc-cq" class="sv-field" placeholder="Buscar cliente…" aria-label="Buscar en la lista de clientes" autocomplete="off" value="${at(E.cq)}"></label>
-        ${sel('tipo', 'Tipo', [['', 'Todos'], ['habitual', 'Habitual'], ['unica', 'Única compra'], ['recupero', 'Dejó de comprar']])}
-        ${sel('seguimiento', 'Seguimiento', [['', 'Todos'], ['activo', 'En seguimiento'], ['pausa', 'Sin seguimiento']])}
-        ${sel('senal', 'Señal', [['', 'Todas'], ...Object.entries(SENALES)])}
-        ${ets.length ? sel('etiqueta', 'Etiqueta', [['', 'Todas'], ...ets.map(e => [e.id, e.nombre])]) : ''}
-        ${vt ? sel('vendedor', 'Vendedor', [['', 'Todos'], ['__ninguno', 'Atención general'], ...vendedores.map(v => [v, v])]) : ''}
-        <button type="button" class="sv-btn small" data-sc="limpiar-filtros">Limpiar filtros</button></div></section>
-      <div class="sv-two sv-two--cli">
-        <section class="sv-card sv-sec" aria-labelledby="sv-cli-t"><div class="sv-ch"><h2 id="sv-cli-t">Listado de clientes</h2><span class="sv-count" id="sv-cli-n" aria-live="polite">${esc(resumenClientes(calc, ag))}</span></div><div id="sv-cli-res">${tablaClientes(calc, ag)}</div></section>
-        <section class="sv-card sv-sec" aria-labelledby="sv-alc-t"><div class="sv-ch"><h2 id="sv-alc-t">${ico('triangle-alert')}Alertas destacadas</h2></div>${al.html}</section>
-      </div>`;
-  }
-  // Al escribir o elegir un filtro solo se redibuja la lista: el campo y el teclado no se tocan.
-  function refrescarClientes() {
-    const r = $('sv-cli-res'); if (!r || !E.calc || !E.ag) return render();
-    r.innerHTML = tablaClientes(E.calc, E.ag); const n = $('sv-cli-n'); if (n) n.textContent = resumenClientes(E.calc, E.ag);
-  }
 
-  function cuerpo(calc, ag) {
-    if (bloqueado()) return estadoDatos();
-    if (sinAsignar() || (v2Activo() && !calc.clientes.length && calc.ocultos > 0)) return estadoSinClientes();
-    return E.vista === 'clientes' ? vistaClientes(calc, ag) : E.vista === 'agenda' ? vistaAgenda(calc, ag) : vistaPanel(calc, ag);
-  }
 
 
   // ── Ficha ──
@@ -781,12 +668,6 @@
     if (t.estado !== 'escribi' && !t.movido) partes.push(`Próximo contacto: <b>${esc(diaLargo(t.dia))}</b>.`);
     return partes.join(' ');
   }
-  // De qué tipo es el cliente (se le habla o se le hace seguimiento), con su etiqueta y una frase
-  function tipoFicha(c) {
-    const t = S.tipoDe(c);
-    const et = t === 'unica' ? ['unica', 'user-plus', 'Única compra'] : t === 'recupero' ? ['dejo', 'trending-down', 'Dejó de comprar'] : ['neutro', 'circle-check', 'Habitual'];
-    return `<p class="sc-acc-tipo"><span class="sc-pill sc-t-${et[0]}">${ico(et[1], 'ico-sm')}${et[2]}</span> <span>${esc(TIPO_FRASE[t])}</span></p>`;
-  }
   // Acciones de arriba de la ficha: «Le escribí» (alterna), «Mover a…» y «Sin seguimiento» / «Retomar». Solo con permiso de editar y con la base lista.
   function accionesFicha(c) {
     const k = at(c.clave), pausado = !!(c.manual && c.manual.tipo === 'pausa'), t = E.ag && E.ag.porCliente.get(c.clave), dis = E.guardando.has(c.clave) ? ' disabled' : '';
@@ -797,8 +678,7 @@
       b.push(`<button type="button" class="sc-btn" data-sc="mover" data-k="${k}" aria-haspopup="dialog"${dis}>${ico('calendar-days', 'ico-sm')}Mover a…</button>`);
     }
     if (puedeEditar()) b.push(pausado ? `<button type="button" class="sc-btn sc-btn--prim" data-sc="retomar" data-k="${k}"${dis}>${ico('play', 'ico-sm')}Volver a seguimiento</button>` : `<button type="button" class="sc-btn" data-sc="sinseg" data-k="${k}" aria-haspopup="dialog"${dis}>${ico('pause', 'ico-sm')}Sacar de seguimiento</button>`);
-    const tipo = pausado ? '' : tipoFicha(c);
-    return `<section class="sc-acc" aria-label="Seguimiento de este cliente">${tipo}<p class="sc-acc-l">${lineaAgenda(c)}</p>${b.length ? `<div class="sc-btns">${b.join('')}</div>` : ''}</section>`;
+    return `<section class="sc-acc" aria-label="Seguimiento de este cliente"><p class="sc-acc-l">${lineaAgenda(c)}</p>${b.length ? `<div class="sc-btns">${b.join('')}</div>` : ''}</section>`;
   }
   // Decisión manual vigente (Atender, Recuperación o sin seguimiento): el detalle de quién y cuándo. Las acciones están arriba (accionesFicha).
   function panelSeguimiento(c) {
@@ -834,13 +714,13 @@
       <div class="modal-header"><h3 class="sc-f-nom" id="sc-f-nom">${esc(c.nombre)}</h3><button type="button" class="close-btn" data-sc="cerrar-ficha" aria-label="Cerrar">${ico('x')}</button></div>
       <div class="sc-f sc-t-${tono(c)}">
       ${E.aviso ? bannerAviso() : ''}
-      <div class="sc-f-cab">${pill(c)}<span class="sc-wa-slot">${contactadoPill(c)}</span></div>
+      <div class="sc-f-cab">${Clientes.grupo(c.clave)}<span class="sc-wa-slot">${contactadoPill(c)}</span></div>
       ${factsFicha(c, dir)}<button type="button" class="dp-elegir" data-dp-cliente="${esc(c.nombre).replace(/"/g,'&quot;')}">Direcciones de entrega</button>
       ${minisFicha(c)}
       ${obs ? `<p class="sc-f-obs sc-muted">${ico('info', 'ico-sm')}<span>${esc(obs)}</span></p>` : ''}
       ${accionesFicha(c)}
-      ${contextoComercial(c)}
       ${metaFicha(c)}
+      ${contextoComercial(c)}
       ${dejoSec(c)}
       ${panelSeguimiento(c)}
       ${document.querySelector('[data-solo-precios]')?'':`<button type="button" class="sc-wa-link" data-wa-client="${esc(c.nombre)}">WhatsApp e historial de contacto</button>`}
@@ -882,7 +762,7 @@
     }
   }
   // La ventana «Todos los clientes» pasó a ser la vista «Clientes» (lista completa con filtros, «Sacar de seguimiento» y «Volver»).
-  const cerrarVentanas = () => { cerrarFicha(); };
+  const cerrarVentanas = () => { cerrarFicha(); window.Clientes?.cerrar(); };
 
   function cerrarFicha() { const ov = $('scModal'); if (ov) ov.classList.remove('open'); }
   // Cierre desde cualquier lado (X, Escape, tocar el fondo —que lo hace el código general de los .overlay—): el foco vuelve a la tarjeta de donde se abrió.
@@ -897,7 +777,6 @@
     let el = null;
     if (o && o.tipo === 'card') el = document.querySelector(`#sc-raiz .daytask[data-k="${CSS.escape(o.k)}"][data-est="${o.est}"]`) || document.querySelector(`#sc-raiz .daytask[data-k="${CSS.escape(o.k)}"]`);
     else if (o && o.tipo === 'vista') el = document.querySelector(`#sc-raiz [data-sc="fila"][data-k="${CSS.escape(o.k)}"]`);
-    if (!el) el = $('sc-q');
     if (el) el.focus({ preventScroll: true });
   }
   (function vigilarFicha() {
@@ -921,49 +800,38 @@
     const sinPermiso = E.datos.estado === 'sinPermiso';
     return `<div class="sc-estado" role="alert"><b>${sinPermiso ? 'Tu usuario todavía no tiene permiso para el seguimiento.' : 'No se pudieron cargar las pausas y los movimientos.'}</b><p>${sinPermiso ? 'Avisale a quien administra la app. Mientras tanto no se muestra el calendario.' : 'Sin eso, el calendario podría incluir a clientes que están sin seguimiento. Revisá la conexión y probá de nuevo.'}${E.datos.mensaje ? ` <span class="sc-muted">(${esc(E.datos.mensaje)})</span>` : ''}</p><button type="button" class="sc-accion" data-sc="reintentar-datos">Reintentar</button></div>`;
   }
-  const buscador = () => `<div class="sc-bus"><label class="sc-buscar">${ico('search', 'ico-sm')}<input type="search" id="sc-q" placeholder="Buscar un cliente" aria-label="Buscar un cliente" aria-controls="sc-bus-l" autocomplete="off" value="${at(E.q)}"></label><div id="sc-bus-l" class="sc-bus-l" aria-live="polite">${resultadosBusqueda()}</div></div>`;
   function render() {
     const raiz = $('sc-raiz'); if (!raiz) return;
     if (E.arr && E.arr.activo) { E.renderPendiente = true; return; }   // no se redibuja a mitad de un arrastre
-    if ((E.cargando && !E.historial) || (E.datos.estado === 'pendiente' && almacenActual())) { raiz.className = 'sc'; raiz.innerHTML = esqueleto(); return; }
+    // Mientras no están todos los pedidos no se muestra a nadie: el módulo Clientes (clientes.js) dice qué pasa.
+    const decir = (estadoC, html) => { raiz.className = 'sc'; raiz.innerHTML = Clientes.semana() ? html || esqueleto() : ''; Clientes.recibir(estadoC, Clientes.semana() ? '' : html && `<div class="sc">${html}</div>`); };
+    if ((E.cargando && !E.historial) || (E.datos.estado === 'pendiente' && almacenActual())) return decir('cargando');
     if (E.error && !E.historial) {
       // Sin el historial completo no se muestra ninguna clasificación: con una parte de los pedidos saldría un ritmo falso.
-      raiz.className = 'sc';
-      raiz.innerHTML = `<div class="sc-estado" role="alert"><b>No se pudo traer el historial de pedidos.</b><p>Sin el historial no se puede ver cada cuánto pide cada cliente. Revisá la conexión y probá de nuevo.</p><button type="button" class="sc-accion" data-sc="reintentar">Reintentar</button></div>`;
-      return;
+      return decir('mal', `<div class="sc-estado" role="alert"><b>No se pudo traer el historial de pedidos.</b><p>Sin el historial no se puede ver cada cuánto pide cada cliente. Revisá la conexión y probá de nuevo.</p><button type="button" class="sc-accion" data-sc="reintentar">Reintentar</button></div>`);
     }
     const calc = recalcular();
     if (E.filtroEt && !(v2Activo() && v2().etiquetas.some(e => e.id === E.filtroEt))) E.filtroEt = '';
-    if (!calc.clientes.length && !calc.ocultos && !sinAsignar()) { raiz.className = 'sc'; raiz.innerHTML = `<div class="sc-estado"><b>Todavía no hay pedidos para analizar.</b><p>Cuando se carguen pedidos, acá aparece a quién escribirle cada día.</p></div>`; return; }
-    E.ag = S.agenda(calc, { hoy: hoy(), agenda: E.agendaMapa, pedidos: mezclar() });
+    if (!calc.clientes.length && !calc.ocultos && !sinAsignar() && !Clientes.sinSeguimiento()) return decir('mal', `<div class="sc-estado"><b>Todavía no hay pedidos para analizar.</b><p>Cuando se carguen pedidos, acá aparece a quién escribirle cada día.</p></div>`);
+    // Los grupos y el día de cada uno los decide clientes-grupos.js: Hoy, Personas y Semana dicen lo mismo.
+    const proximas = Clientes.armar(calc, { hoy: hoy(), agenda: E.agendaMapa, alias: aliasClave });
+    E.ag = S.agenda(calc, { hoy: hoy(), agenda: E.agendaMapa, pedidos: mezclar(), insistir: ClientesGrupos.REGLAS.entre, proximas });
     const aviso = E.cargando ? '<p class="sc-aviso">Actualizando historial…</p>'
       : E.error ? `<p class="sc-aviso sc-aviso--error" role="alert">No se pudo actualizar el historial. Lo que ves es de las ${esc(hora(E.ts))} y puede estar desactualizado. <button type="button" class="sc-link" data-sc="reintentar">Reintentar</button></p>` : '';
     pintarFicha(calc);   // antes de armar los avisos: si el cliente abierto ya no figura, se cierra y se avisa
-    const foco = document.activeElement && document.activeElement.id === 'sc-q' ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
+    if (bloqueado()) return decir('mal', estadoDatos());
+    const sinClientes = sinAsignar() || (v2Activo() && !calc.clientes.length && calc.ocultos > 0);
+    if (sinClientes && !Clientes.sinSeguimiento()) return decir('mal', estadoSinClientes());
     raiz.className = 'sc';
-    const sinVista = bloqueado() || sinAsignar();
-    raiz.innerHTML = `${sinVista ? '' : navSecundaria()}${aviso}${avisos()}
-      <div id="sc-cuerpo">${cuerpo(calc, E.ag)}</div>`;
+    raiz.innerHTML = Clientes.semana() ? aviso + avisos() + `<div id="sc-cuerpo">${sinClientes ? estadoSinClientes() : vistaAgenda(calc, E.ag)}</div>` : '';
     marcarMas();
-    if (foco) { const q = $('sc-q'); if (q) { q.focus({ preventScroll: true }); try { q.setSelectionRange(foco.a, foco.b); } catch (e) { /* tipo search sin selección */ } } }
+    const av = Clientes.semana() ? '' : aviso + avisos();
+    Clientes.recibir('ok', '', av && `<div class="sc">${av}</div>`);
+    if (E.abrirCon) { const k = E.abrirCon; E.abrirCon = null; Clientes.verFicha(k); }
     restaurarFoco();
     if (calc.cierresPendientes.length && !E.dlg && !(E.arr && E.arr.activo)) setTimeout(() => cerrarAutomaticos(calc.cierresPendientes), 0);
   }
 
-  // ── Buscador: abre la ficha de un cliente aunque no esté en el calendario (sin seguimiento, inactivo o con el día más adelante) ──
-  function resultadosBusqueda() {
-    const q = S.norm(E.q); if (!q || !E.calc) return '';
-    const res = E.calc.clientes.filter(c => S.norm(c.nombre).includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-    if (!res.length) return '<p class="sc-bus-nada">Ningún cliente coincide.</p>';
-    const dondeEsta = c => {
-      if (c.manual && c.manual.tipo === 'pausa') return 'Sin seguimiento';
-      const t = E.ag && E.ag.porCliente.get(c.clave);
-      return !t ? (c.bloque === 'notocar' && c.motivo === 'inactivo' ? 'Inactivo' : 'Pidió esta semana') : t.atrasado ? 'Atrasado' : t.fuera ? 'Más adelante' : diaTxt(t.dia);
-    };
-    return `<ul class="sc-bus-ul" aria-label="Resultados">${res.slice(0, 8).map(c => `<li><button type="button" class="sc-bus-it" data-sc="fila" data-k="${at(c.clave)}"><span class="sc-nom">${esc(c.nombre)}</span><span class="sc-muted">${esc(dondeEsta(c))}</span></button></li>`).join('')}</ul>${res.length > 8 ? `<p class="sc-bus-nada">y ${res.length - 8} más: escribí un poco más del nombre.</p>` : ''}`;
-  }
-  // Al escribir en el buscador solo se cambian los resultados: el campo y el teclado no se tocan.
-  function renderBusqueda() { const l = $('sc-bus-l'); if (!l || !E.calc) return render(); l.innerHTML = resultadosBusqueda(); }
   function esqueleto() {
     return `<div class="sc" aria-busy="true"><div class="sv-head"><div><h1>Seguimiento comercial</h1><p>Cargando el historial de pedidos…</p></div></div>${'<div class="sc-esq"><i></i><i></i></div>'.repeat(6)}</div>`;
   }
@@ -973,8 +841,7 @@
   function seleccionar(k, boton) {
     const c = E.calc && E.calc.clientes.find(x => x.clave === k); if (!c) return;
     E.sel = k; E.fichaAbierta = true;
-    E.origen = !boton ? { tipo: 'bus', k } : boton.classList.contains('daytask') ? { tipo: 'card', k, est: boton.dataset.est } : boton.classList.contains('sc-bus-it') ? { tipo: 'bus', k } : { tipo: 'vista', k };
-    if (E.q) { E.q = ''; const q = $('sc-q'); if (q) q.value = ''; renderBusqueda(); }
+    E.origen = !boton ? { tipo: 'bus', k } : boton.classList.contains('daytask') ? { tipo: 'card', k, est: boton.dataset.est } : { tipo: 'vista', k };
     document.querySelectorAll('#sc-raiz [aria-current]').forEach(x => x.removeAttribute('aria-current'));
     document.querySelectorAll(`#sc-raiz .daytask[data-k="${CSS.escape(k)}"]`).forEach(x => x.setAttribute('aria-current', 'true'));
     pintarFicha(E.calc);
@@ -1009,7 +876,7 @@
       E.foco = null; if (el) el.focus({ preventScroll: true });
       return;
     }
-    if (f.etq) { E.foco = null; const b = document.querySelector('#sc-raiz [data-sc="etiquetas"]'); if (b) b.focus({ preventScroll: true }); return; }
+    if (f.etq) { E.foco = null; const b = document.querySelector('#cl-raiz [data-op="etiquetas"]'); if (b) b.focus({ preventScroll: true }); return; }
     if (f.acc && !E.fichaAbierta && f.acc !== 'resultado' && f.acc !== 'escribi') { E.foco = null; return; }   // el botón era de la ficha y la ficha ya se cerró
     const btn = f.acc && document.querySelector(`#sc-ficha [data-sc="${f.acc}"][data-k="${CSS.escape(f.k)}"]`);
     if (btn && btn.disabled) return;   // se está guardando: el botón se habilita al terminar y recién ahí recibe el foco
@@ -1058,7 +925,7 @@
     E.aviso = { tono: 'error', html: esc(`No se pudo guardar${r && r.error ? ' (' + r.error + ')' : ''}. ${c.nombre} sigue donde estaba.`) }; render();
     return false;
   }
-  const toastCorto = txt => { E.aviso = { tono: 'ok', html: esc(txt) }; render(); };
+  const toastCorto = txt => { if (!Clientes.semana() && typeof toast === 'function') return toast(txt); E.aviso = { tono: 'ok', html: esc(txt) }; render(); };
   const filaDe = k => E.agendaMapa.get(k) || { fecha: null, ciclo: null, escrito: null };
   // Mueve a un día de la ventana (fecha) o lo vuelve a su día calculado (fecha null, solo mediante «Volver a su día»).
   function moverA(k, fecha) {
@@ -1075,6 +942,12 @@
     E.foco = { k, acc: 'escribi' };
     return agendaCambio(c, { fecha: fila.fecha, ciclo: fila.ciclo, escrito: f }, () => almacenActual().escribi({ clave: k, fecha: f }),
       f ? `Le escribiste a ${c.nombre}.` : `${c.nombre}: se desmarcó «Le escribí».`, { tipo: 'escribi' });
+  }
+  // Se le abrió WhatsApp desde su ficha o su tarjeta: queda «le escribí hoy». Si ya estaba marcado, no se toca.
+  async function escribio(k) {
+    const c = clienteDe(k), fila = filaDe(k); if (!c || !puedeAgendar() || E.guardando.has(k)) return false;
+    if (fila.escrito === hoy()) return true;
+    return agendaCambio(c, { fecha: fila.fecha, ciclo: fila.ciclo, escrito: hoy() }, () => almacenActual().escribi({ clave: k, fecha: hoy() }), `Anotado: le escribiste a ${c.nombre}.`, { tipo: 'escribi' });
   }
   async function deshacerAgenda(d) {
     const c = clienteDe(d.k); if (!c || !puedeAgendar() || E.guardando.has(d.k)) return;
@@ -1106,18 +979,20 @@
       <p class="sc-dlg-s">Sale del calendario y no se le marca día para escribirle hasta que lo retomes (en «Todos los clientes» o en su ficha). <b>Sus pedidos se siguen cargando y despachando con normalidad.</b></p>
       <div class="sc-dlg-pie"><button type="button" class="sc-btn" data-d="cerrar">Cancelar</button><button type="button" class="sc-accion" data-d="pausar-ok">${ico('pause', 'ico-sm')}Sin seguimiento</button></div></div>`, '[data-d="cerrar"]');
   }
-  async function pausar(k) {
-    const c = clienteDe(k); if (!c || !puedeEditar() || E.guardando.has(k)) return;
+  // `nota` y `revision` (día en que vuelve) son optativas. Devuelve si quedó guardado.
+  async function pausar(k, { nota = '', revision = '' } = {}) {
+    const c = clienteDe(k); if (!c || !puedeEditar() || E.guardando.has(k)) return false;
     const previo = c.manual, st = estadoApp();
     E.guardando.add(k); cerrarDlg();
-    E.sobre.pausar.set(k, { id: 'tmp-' + k, clave: k, nombre: c.nombre, tipo: 'pausa', motivo: 'otro', nota: '', revision: '', desde: hoy(), pedidosConocidos: c.pedidoIds, autor: (st && st.who) || '', creado: new Date().toISOString(), version: 1, vigente: true });
+    E.sobre.pausar.set(k, { id: 'tmp-' + k, clave: k, nombre: c.nombre, tipo: 'pausa', motivo: 'otro', nota, revision, desde: hoy(), pedidosConocidos: c.pedidoIds, autor: (st && st.who) || '', creado: new Date().toISOString(), version: 1, vigente: true });
     E.ver++; E.huella = ''; render();
-    let r; try { r = await almacenActual().decidir({ clave: k, nombre: c.nombre, tipo: 'pausa', motivo: 'otro', nota: '', revision: '', conocidos: c.pedidoIds, espera: previo ? previo.id : null }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    let r; try { r = await almacenActual().decidir({ clave: k, nombre: c.nombre, tipo: 'pausa', motivo: 'otro', nota, revision, conocidos: c.pedidoIds, espera: previo ? previo.id : null }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     E.guardando.delete(k);
-    if (r.ok) { await recargar(); E.sobre.pausar.delete(k); E.ver++; E.huella = ''; render(); avisoAccion(`${c.nombre}: quedó sin seguimiento.`, { k, nombre: c.nombre, nuevoId: r.id, previo }); return; }
+    if (r.ok) { await recargar(); E.sobre.pausar.delete(k); E.ver++; E.huella = ''; render(); avisoAccion(`${c.nombre}: ${revision ? 'en pausa hasta ' + diaLargo(revision) : nota ? 'no se le escribe más' : 'quedó sin seguimiento'}.`, { k, nombre: c.nombre, nuevoId: r.id, previo }); return true; }
     E.sobre.pausar.delete(k); E.ver++; E.huella = '';
-    if (r.conflicto) { await conflicto(c, r); return; }
+    if (r.conflicto) { await conflicto(c, r); return false; }
     E.aviso = { tono: 'error', html: esc(`No se pudo guardar${r.error ? ' (' + r.error + ')' : ''}. ${c.nombre} sigue donde estaba.`) }; render();
+    return false;
   }
   // «Retomar» (cierra la pausa) y «Volver a automático» (cierra Atender o Recuperación).
   async function cerrarDecision(k, cierre) {
@@ -1152,11 +1027,12 @@
   function cerrarToast() { const t = $('sc-toast'); if (t) t.hidden = true; E.deshacer = null; clearTimeout(temporizador); }
   async function deshacer() {
     const d = E.deshacer; if (!d || E.ocupado) return; cerrarToast();
+    if (d.fn) { try { await d.fn(); } catch (e) { toastCorto(e.message || 'No se pudo deshacer.'); } return; }
     if (d.agenda) return deshacerAgenda(d.agenda);
     const al = almacenActual(), c = clienteDe(d.k); E.ocupado = true; let r;
     if (d.regla) {   // se acaba de crear una regla de producto: se deshace sin pedir confirmación (se hizo hace segundos)
       r = await al.cerrarRegla(d.regla); E.ocupado = false;
-      if (r.ok) { await recargar(); E.aviso = { tono: 'ok', html: 'El aviso se volvió a calcular con el historial.' }; render(); }
+      if (r.ok) { await recargar(); render(); toastCorto('El aviso se volvió a calcular con el historial.'); }
       else { E.aviso = { tono: 'error', html: esc(`No se pudo deshacer${r.error ? ' (' + r.error + ')' : ''}.`) }; render(); }
       return;
     }
@@ -1166,7 +1042,7 @@
       r = await al.decidir({ clave: d.k, nombre: d.nombre, tipo: p.tipo, motivo: p.motivo || 'otro', nota: p.nota, revision: p.revision, conocidos: p.conocidos, espera: d.nuevoId });
     }
     E.ocupado = false;
-    if (r.ok) { await recargar(); E.aviso = { tono: 'ok', html: esc(`${d.nombre}: volvió a como estaba.`) }; render(); }
+    if (r.ok) { await recargar(); render(); toastCorto(`${d.nombre}: volvió a como estaba.`); }
     else if (r.conflicto) await conflicto(c || { nombre: d.nombre }, r);
     else { E.aviso = { tono: 'error', html: esc(`No se pudo deshacer${r.error ? ' (' + r.error + ')' : ''}.`) }; render(); }
   }
@@ -1232,15 +1108,16 @@
   }
   // Se ve enseguida (sale de «Esperando» y, con día, aparece ese día); si la base no lo guarda, vuelve atrás con un mensaje. La operación lleva un id que se reutiliza en los reintentos.
   async function registrarResultado(k, resultado, volver, nota) {
-    const c = clienteDe(k), t = E.ag && E.ag.porCliente.get(k); if (!c || !t || !puedeAgendar() || E.guardando.has(k)) return;
+    const c = clienteDe(k); if (!c || !puedeAgendar() || E.guardando.has(k)) return false;
     const id = opId('contacto:' + k, [resultado, volver || '', nota || ''].join('|')), fila = filaDe(k);
     const nueva = resultado === 'no_contesto' ? { fecha: fila.fecha, ciclo: fila.ciclo, escrito: null } : volver ? { fecha: volver, ciclo: c.ultimo, escrito: null } : fila;
     const previoMeta = E.sobre.meta.get(k);
     E.sobre.meta.set(k, Object.assign({}, previoMeta || {}, { contacto: { resultado, volver_el: volver || null, nota: nota || null, autor: quienSoy(), creado_en: new Date().toISOString() } }));
-    const texto = `${c.nombre}: ${RES[resultado][0].toLowerCase()}${volver ? `; le escribimos ${diaLargo(volver)}` : resultado === 'no_contesto' ? '; vuelve a pendiente' : ''}.`;
+    const texto = `${c.nombre}: ${(resultado === 'otro' && nota ? nota : RES[resultado][0]).toLowerCase()}${volver ? `; le escribimos ${diaLargo(volver)}` : resultado === 'no_contesto' ? '; vuelve a pendiente' : ''}.`;
     const ok = await agendaCambio(c, nueva, () => almacenActual().contactoRegistrar({ id, clave: k, resultado, volver_el: volver, nota, ciclo: c.ultimo }), texto, null);
-    if (ok) { E.ops.delete('contacto:' + k); await recargar(); cargarContactos(k, true); E.ver++; E.huella = ''; render(); }
+    if (ok) { E.ops.delete('contacto:' + k); await recargar(); if (E.fichaAbierta && E.sel === k) cargarContactos(k, true); else E.contactos.delete(k); E.ver++; E.huella = ''; render(); }
     else { if (previoMeta) E.sobre.meta.set(k, previoMeta); else E.sobre.meta.delete(k); E.ver++; E.huella = ''; render(); }
+    return ok;
   }
 
   // Historial de contactos de la ficha (últimos 30, desde seg_contactos)
@@ -1252,6 +1129,7 @@
     let r; try { r = await conPlazo(almacenActual().contactosLeer(k)); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     E.contactos.set(k, r && r.ok ? { estado: 'ok', lista: r.lista, ts: Date.now() } : { estado: 'error', lista: [], mensaje: (r && r.error) || '', ts: 0 });
     if (E.fichaAbierta && E.sel === k && E.calc) pintarFicha(E.calc);
+    return E.contactos.get(k).lista;
   }
   function historialContactos(c) {
     if (!v2Activo()) return '';
@@ -1422,7 +1300,7 @@
     errorDlg(''); ocupar(true);
     const r = await almacenActual().cerrarRegla(id);
     ocupar(false);
-    if (r.ok) { ocupar(true); await recargar(); ocupar(false); cerrarDlg(); E.aviso = { tono: 'ok', html: 'El aviso se volvió a calcular con el historial.' }; render(); }
+    if (r.ok) { ocupar(true); await recargar(); ocupar(false); cerrarDlg(); render(); toastCorto('El aviso se volvió a calcular con el historial.'); }
     else errorDlg(`No se pudo reactivar${r.error ? ': ' + r.error : ''}.`);
   }
 
@@ -1521,26 +1399,19 @@
     }
     const t = ev.target.closest && ev.target.closest('#sc-toast [data-sc]');
     if (t) { if (t.dataset.sc === 'deshacer') deshacer(); else cerrarToast(); return; }
-    const b = ev.target.closest && ev.target.closest('#sc-raiz [data-sc], #sc-ficha [data-sc]');
+    const b = ev.target.closest && ev.target.closest('#sc-raiz [data-sc], #sc-ficha [data-sc], #cl-raiz [data-sc], #cl-ficha [data-sc]');
     if (!b) return;
     const a = b.dataset.sc, k = b.dataset.k;
-    if (a === 'fila') { if (!E.sinClick) seleccionar(k, b); }
+    if (a === 'fila') { if (!E.sinClick) Clientes.verFicha(k); }
     else if (a === 'cerrar-ficha') cerrarFicha();
     else if (a === 'sacar') { E.foco = { k, tl: 1 }; confirmarPausa(k); }
     else if (a === 'volver-seg') { E.foco = { k, tl: 1 }; cerrarDecision(k, 'retomado'); }
     else if (a === 'filtro') { if (FILTROS.includes(b.dataset.f) && E.filtro !== b.dataset.f) { E.filtro = b.dataset.f; guardarFiltro(E.filtro); render(); const x = document.querySelector(`#sc-raiz .sc-fil-b[data-f="${b.dataset.f}"]`); if (x) x.focus({ preventScroll: true }); } }
     else if (a === 'filtro-et') { E.filtroEt = E.filtroEt === b.dataset.e ? '' : b.dataset.e; render(); const x = document.querySelector(`#sc-raiz .sc-fil-b--et[data-e="${CSS.escape(b.dataset.e)}"]`); if (x) x.focus({ preventScroll: true }); }
-    else if (a === 'vista') { if (E.vista !== b.dataset.v) { E.vista = b.dataset.v; E.cLimite = 100; render(); } const x = document.querySelector(`#sc-raiz .sc-vista[data-v="${b.dataset.v}"]`); if (x) x.focus({ preventScroll: true }); }
-    else if (a === 'alertas-mas') { const t = b.dataset.t; if (E.alertasTodas.has(t)) E.alertasTodas.delete(t); else E.alertasTodas.add(t); render(); const x = document.querySelector(`#sc-raiz [data-sc="alertas-mas"][data-t="${t}"]`); if (x) x.focus({ preventScroll: true }); }
-    else if (a === 'clientes-mas') { E.cLimite += 100; refrescarClientes(); }
     else if (a === 'semana') { E.semana = Number(b.dataset.s); repintarGrilla(); }
-    else if (a === 'limpiar-filtros') { E.cf = { tipo: '', senal: '', etiqueta: '', vendedor: '', seguimiento: '' }; E.cq = ''; E.cLimite = 100; render(); }
     else if (a === 'resultado') { E.foco = { k, acc: 'resultado' }; abrirResultado(k); }
-    else if (a === 'etiquetas') abrirEtiquetas();
     else if (a === 'et-toggle') cambiarEtiqueta(k, b.dataset.e);
     else if (a === 'contactos-reintentar') cargarContactos(k, true);
-    else if (a === 'sg-preparar') prepararSeguimiento();
-    else if (a === 'copiar') copiar();
     else if (a === 'reintentar') pedirHistorial();
     else if (a === 'reintentar-datos') cargarDatos();
     else if (a === 'cerrar-aviso') { E.aviso = null; render(); }
@@ -1561,7 +1432,6 @@
     const f = ev.target.closest && ev.target.closest('#sc-dlg form[data-d="form-aviso"]'); if (f && ev.target.name === 'regla') sincronizarAviso(f);
     const t = ev.target;
     if (t && t.matches && t.matches('select[data-sc="vendedor-sel"]')) cambiarVendedor(t.dataset.k, t.value);
-    else if (t && t.matches && t.matches('#sc-raiz select[data-cf]')) { E.cf[t.dataset.cf] = t.value; E.cLimite = 100; refrescarClientes(); }
   });
   // Teclado: flechas arriba/abajo pasan de una tarjeta a otra (sin abrirla: abrir es Enter o Espacio); Escape cancela un arrastre, vacía el buscador o vuelve
   // Escape cierra la ficha (ventana emergente). Enter en el buscador abre el primer resultado.
@@ -1579,17 +1449,11 @@
       }
     }
     const raiz = $('sc-raiz'); if (!raiz || !raiz.contains(ev.target)) return;
-    if (ev.target.id === 'sc-q') {
-      if (ev.key === 'Enter') { const p = raiz.querySelector('.sc-bus-it'); if (p) { ev.preventDefault(); seleccionar(p.dataset.k, null); } }
-      else if (ev.key === 'ArrowDown') { const p = raiz.querySelector('.sc-bus-it'); if (p) { ev.preventDefault(); p.focus(); } }
-      else if (ev.key === 'Escape' && E.q) { ev.preventDefault(); E.q = ''; ev.target.value = ''; renderBusqueda(); }
-      return;
-    }
     const cl = ev.target.classList; if (!cl) return;
-    const sel = cl.contains('sc-bus-it') ? '.sc-bus-it' : cl.contains('daytask') ? '.daytask' : '';
+    const sel = cl.contains('daytask') ? '.daytask' : '';
     if (!sel || (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp')) return;
     const filas = [...raiz.querySelectorAll(sel)].filter(x => x.offsetParent !== null), i = filas.indexOf(ev.target), j = i + (ev.key === 'ArrowDown' ? 1 : -1);
-    if (filas[j]) { ev.preventDefault(); filas[j].focus(); } else if (sel === '.sc-bus-it' && j < 0) { ev.preventDefault(); $('sc-q').focus(); }
+    if (filas[j]) { ev.preventDefault(); filas[j].focus(); }
   });
   // Recuerda qué días (celular) y qué "Ver historial y cálculo" están abiertos, aunque la pantalla se vuelva a dibujar
   document.addEventListener('toggle', ev => {
@@ -1598,12 +1462,13 @@
     else if (d.matches('#sc-ficha details.sc-hist')) { if (d.open) E.ritmo.add(d.dataset.k); else E.ritmo.delete(d.dataset.k); }
     else if (d.matches('#sc-ficha details.sc-cambios')) E.cambiosAbierto = d.open;
   }, true);
-  document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'sc-q') { E.q = ev.target.value; renderBusqueda(); } });
-  document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'sv-pq') { E.pq = ev.target.value; refrescarPanelTabla(); } });
-  document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'sc-cq') { E.cq = ev.target.value; E.cLimite = 100; refrescarClientes(); } });
 
   window.SegUI = {
     abrir, render, aplicarAcceso, puedeVer, puedeCelular, cerrarFicha, cerrarVentanas, pedirHistorial, cargarDatos, contexto, verCliente, asegurar,
+    // Para el módulo Clientes (clientes.js y clientes-ficha.js). Las que guardan devuelven si quedó guardado.
+    recargar, escribio, pausar, retomar: k => cerrarDecision(k, 'retomado'), registrar: registrarResultado, pedidosDe, preparar: prepararSeguimiento, abrirEtiquetas,
+    contactos: k => cargarContactos(k), masDatos: k => seleccionar(k, null), avisoDeshacer: (texto, fn) => avisoAccion(texto, { fn }),
+    puede: () => ({ editar: puedeEditar(), agendar: puedeAgendar(), etiquetas: !!abreEtiquetas() }),
     // Administración cambió pedidos o clientes: se descarta el cálculo guardado para rehacerlo con los datos nuevos.
     invalidar() { E.huella = ''; E.calc = null; },
     alRefrescar() {

@@ -521,7 +521,8 @@ test('celular 390px: pantalla completa, lista y ficha de a una',async({browser})
 });
 
 test('Clientes: observación visible en la ficha del seguimiento y fusión con vista previa, error y reintento',async({browser})=>{
- const s=setup({fusion:true}),page=await abrir(browser,s,'Oscar');
+ const s=setup({fusion:true}),base=s.request;s.request=async q=>q.name==='seg_es_editor'?{data:true}:q.name==='seg_yo'?{error:{code:'PGRST202',message:'Could not find the function public.seg_yo'}}:base(q); // la ficha se abre solo a quien puede usar el seguimiento
+ const page=await abrir(browser,s,'Oscar');
  await abrirAcceso(page,'#adminBtn');await page.locator('#adm-tab-clientes').click();
  // Observación: se guarda, se ve en la ficha del seguimiento (solo lectura) y se puede borrar
  await page.locator('#adm-cli-q').fill('almacén');await expect(page.locator('#adm-cli-lista .adm-fila')).toHaveCount(1);await page.locator('#adm-cli-lista .adm-fila').click();
@@ -532,7 +533,7 @@ test('Clientes: observación visible en la ficha del seguimiento y fusión con v
  await page.locator('[data-adm="cerrar"]').click();
  await page.evaluate(()=>goTab('clientes'));await expect(page.locator('#tab-clientes')).toHaveClass(/active/);
  await page.evaluate(()=>{SegUI.invalidar();SegUI.render();SegUI.verCliente('Almacén del Centro');});
- await expect(page.locator('#sc-ficha .sc-f-obs')).toContainText('Cierra los lunes');
+ await expect(page.locator('#cl-ficha .cl-nota')).toContainText('Cierra los lunes');
  await shot(page,'fusion-ficha-observacion');
  await page.evaluate(()=>SegUI.cerrarVentanas());
  // Fusión

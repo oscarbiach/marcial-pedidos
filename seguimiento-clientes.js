@@ -356,7 +356,7 @@
         ciclosAnteriores: [...new Set(x.ciclosAnteriores.filter(d => d >= ultimo))],
         hoyEsSuDia: diasHab.includes(diaSemana(hoy)), lleva, dejoDe, dejoDeTodos, cambiosProductos, productos, observacion,
         auto, manual, volvioSolo, pedidoIds: x.pedidos.map(p => String(p.id)),
-        diaUltimo: fechaLarga(ultimo), primer: x.fechas[0],
+        diaUltimo: fechaLarga(ultimo), primer: x.fechas[0], fechas: x.fechas,
         // Solo para mostrar (no cambian ningún bloque): razón del bloque, confianza del ritmo y datos de la ficha
         razon, refTipo, ultimoDespacho: despachoDe.has(ultimo), fechasRecientes, nFechas: x.fechas.length, nIntervalos: x.gaps.length,
         pedidosVentana: enVentana.length, porDia, plazo, ultimaCarga, ultimaEntrega, compraMenos,
@@ -395,7 +395,7 @@
     const noTocar = { inactivo: 0, semana: 0, ciclo: 0 }; bloques.notocar.forEach(c => { noTocar[c.motivo]++; });
     const pausa = { total: bloques.pausa.length, revisar: bloques.pausa.filter(c => c.manual.revisar).length };
     const sinCliente = [...decs.keys()].filter(k => !clavesTodas.has(k));   // decisiones de clientes que ya no figuran (no se pierden: solo no se muestran)
-    return { hoy, lunes, medianaCartera, bloques, clientes, ocultos: todosN - clientes.length, excluidos, noTocar, pausa, cierresPendientes, reglas: { validas: R.lista, invalidas: R.invalidas }, decisionesSinCliente: sinCliente };
+    return { hoy, lunes, medianaCartera, bloques, clientes, ocultos: todosN - clientes.length, ocultas: new Set([...clavesTodas].filter(k => !clavesVisibles.has(k))), excluidos, noTocar, pausa, cierresPendientes, reglas: { validas: R.lista, invalidas: R.invalidas }, decisionesSinCliente: sinCliente };
   }
 
   // ── Calendario de 2 semanas (pedido del usuario, 18/11/2026) ──
@@ -428,9 +428,11 @@
   //     porCliente: Map(clave → su tarjeta del ciclo actual, incluso la que cae fuera de la ventana), pidieron: Map(clave → día en que cargó su pedido de esta semana) }
   //   Tarjeta: { clave, nombre, c, estado: 'pendiente' | 'escribi' (le escribió y espera: «Esperando») | 'pidio' (hecho), reescribir (le escribió, pasaron los días hábiles y no pidió: vuelve a pendiente), vuelveEl (cuándo vuelve), dia, calculado, movido, escrito, atraso (días de atraso), atrasado (pasaron 2 días o más de su día, o es recuperación: va a hoy, primero), recuperacion, fuera }.
   //   La clave del cliente es la del motor (nombre normalizado), no el id de la base: seguimiento-datos.js traduce.
+  //   Opciones del módulo Clientes (sin ellas, todo igual que siempre): `insistir` (días corridos: a quien se le escribió vuelve a aparecer recién a los N días) y
+  //   `proximas` (Map clave → día que le toca según clientes-grupos.js: así Semana y Hoy dicen lo mismo, y el atraso viejo va entrando de a poco).
   function agenda(calc, opciones) {
     const o = opciones || {}, hoy = o.hoy || calc.hoy, lunes = lunesDe(hoy), ultimoDia = sumarDias(lunes, 12);   // la ventana termina el sábado de la semana que viene
-    const reDias = o.reescribirDias != null ? o.reescribirDias : CONFIG.reescribirDias;
+    const reDias = o.reescribirDias != null ? o.reescribirDias : CONFIG.reescribirDias, insistir = o.insistir || 0, proximas = o.proximas || new Map();
     const hoyEf = sinDomingo(hoy);   // un domingo «hoy» no tiene columna: lo de hoy se ve el lunes
     const ag = o.agenda instanceof Map ? o.agenda : new Map(Object.entries(o.agenda || {}));
     const dia10 = v => (v ? String(v).slice(0, 10) : '');
@@ -449,20 +451,24 @@
       if (pausa) { pausados.push(c); return; }
       const tipo = tipoDe(c);
       if (pidio.has(c.clave)) { const d = pidio.get(c.clave); tarjetas.push({ clave: c.clave, nombre: c.nombre, c, estado: 'pidio', tipo, dia: diaSemana(d) === 0 ? sumarDias(d, -1) : d, calculado: '', movido: false, escrito: '', atraso: 0, atrasado: false, recuperacion: tipo === 'recupero', fuera: false }); }
-      if (c.bloque === 'notocar' && c.motivo === 'inactivo') return;   // más de 150 días sin pedir: no se ofrece (se sigue encontrando en el buscador)
+      if (c.bloque === 'notocar' && c.motivo === 'inactivo' && !proximas.has(c.clave)) return;   // más de 150 días sin pedir: no se ofrece (se sigue encontrando en el buscador)
       const fila = ag.get(c.clave) || null, calculado = diaCalculado(c);
       const movido = !!(fila && dia10(fila.fecha) && (dia10(fila.ciclo) === c.ultimo || (c.ciclosAnteriores || []).includes(dia10(fila.ciclo)))), base = movido ? sinDomingo(dia10(fila.fecha)) : calculado;   // conserva movimientos del ciclo anterior; un pedido comercial posterior los invalida
       // «Le escribí»: vale mientras el cliente no haya vuelto a pedir. Pasados `reescribirDias` días hábiles (el domingo no cuenta) sin pedido vuelve a pendiente («volver a escribir»).
       const escribi = !!(fila && dia10(fila.escrito) && dia10(fila.escrito) >= c.ultimo), escritoF = escribi ? dia10(fila.escrito) : '';
-      const vuelveEl = escribi ? habilMas(escritoF, reDias) : '', espera = escribi && hoyEf < vuelveEl, reescribir = escribi && !espera;
+      const vuelveEl = !escribi ? '' : insistir ? sinDomingo(sumarDias(escritoF, insistir)) : habilMas(escritoF, reDias), espera = escribi && hoyEf < vuelveEl, reescribir = escribi && !espera;
       const atraso = base < hoy ? diffDias(hoy, base) : 0;
       // Resultado «No contestó» (seg_contactos): la base ya le sacó la espera; como no hay «Le escribí» vigente la app lo recuerda con «Volver a escribir» hasta que pida o se le escriba de nuevo.
       const ct = c.contacto || null, noContesto = !escribi && !!ct && ct.resultado === 'no_contesto' && dia10(ct.creado_en) >= c.ultimo;
       let dia = base, atrasado = false;
-      if (espera) dia = base >= lunes ? base : hoyEf;                              // esperando: la tarjeta se queda donde estaba
+      // Escrito esta semana: queda en el día que se le escribió. Escrito antes: ya figura el día que le vuelve a tocar.
+      const quieta = espera && insistir > 0, enSemana = quieta && escritoF >= lunes;
+      if (quieta) dia = enSemana ? (diaSemana(escritoF) === 0 ? sumarDias(escritoF, -1) : escritoF) : vuelveEl;
+      else if (espera) dia = base >= lunes ? base : hoyEf;                              // esperando: la tarjeta se queda donde estaba
       else if (reescribir || noContesto) dia = movido && base >= hoyEf ? base : hoyEf;                              // no pidió en los días que se esperaba (o no contestó): vuelve a hoy
       else if (base < hoyEf) { dia = hoyEf; atrasado = !movido && atraso >= 2 && tipo === 'habitual'; }   // vencido: se corre a hoy; «atrasado» solo un habitual con 2 días o más pasados de su día
-      const t = { clave: c.clave, nombre: c.nombre, c, estado: espera ? 'escribi' : 'pendiente', reescribir: reescribir || noContesto, noContesto, contacto: ct, tipo, dia, calculado, movido, escrito: escritoF, vuelveEl, atraso, atrasado, recuperacion: tipo === 'recupero', fuera: dia > ultimoDia };
+      if (!enSemana && proximas.has(c.clave)) { const d = sinDomingo(proximas.get(c.clave)); dia = d < hoyEf ? hoyEf : d; atrasado = atrasado && dia === hoyEf; }
+      const t = { clave: c.clave, nombre: c.nombre, c, estado: espera && (!quieta || enSemana) ? 'escribi' : 'pendiente', reescribir: reescribir || noContesto, noContesto, contacto: ct, tipo, dia, calculado, movido, escrito: escritoF, vuelveEl, atraso, atrasado, recuperacion: tipo === 'recupero', fuera: dia > ultimoDia };
       porCliente.set(c.clave, t);
       if (t.fuera) masAdelante++; else tarjetas.push(t);
     });

@@ -107,5 +107,5 @@
   $('wa-precios').addEventListener('click',e=>{const add=e.target.closest('[data-pm-add]'),remove=e.target.closest('[data-pm-remove]');if(add)agregar(decodeURIComponent(add.dataset.pmAdd));if(remove){S.elegidos.delete(decodeURIComponent(remove.dataset.pmRemove));S.aviso='';guardar();pintar();}});
   sesion();$('pm-intro').value=S.intro;pintar();
  }
- window.PreciosMensaje={montar,boton,actualizar,sesion};
+ window.PreciosMensaje={montar,boton,actualizar,sesion,palabras,parecida:distanciaUno,saludo:introDefault};
 })();
