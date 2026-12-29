@@ -1769,17 +1769,18 @@ function tocarCarga(b){
   const p=h.paradas.find(q=>q.pedido===k);
   if(!p||!esTablet()||a2!=='marcar')return;
   if(!puedePreparar('cargaParcial'))return status('Sin permiso para cargar.');
+  if(cola?.trabado(k))return verPendientes();
   marcar(p,i);
   const m=marcas(p,'cargas'),base=h,e=epoch;
   const x={a:'cargaParcial',k,items:p.items,marcas:Object.fromEntries(p.items.filter(t=>m[t.id]).map(t=>[t.id,true]))};
   const tarea=(async()=>{
    const q=await diario();
-   const local=await q.agregar(base,x);
+   const local=await q.agregar(base,x,null,{[i]:!!x.marcas[i]});
    if(e===epoch&&base===h&&cargaEnCurso===tarea){
     h=local;borrador=null;
-    if(!navigator.onLine)status('Marcas pendientes de sincronización.')
+    if(!navigator.onLine)status(avisoSinRed)
    }
-  })().catch(err=>{if(e===epoch)status(err.message)}).finally(()=>{if(cargaEnCurso===tarea)cargaEnCurso=null});
+  })().catch(err=>{if(e===epoch)err.revisar?verPendientes():status(err.message)}).finally(()=>{if(cargaEnCurso===tarea)cargaEnCurso=null});
   cargaEnCurso=tarea;return
  }
  const lote=cargaEnCurso;
@@ -1799,7 +1800,7 @@ function tocarCarga(b){
 }
 function dejarLocal(p){
  cargaLocal={base:h,k:p.pedido,m:{...marcas(p,'cargas')}};
- status('Marcas pendientes en esta pestaña. Mantené la ruta abierta hasta sincronizar.')
+ status('Marcas pendientes en esta pestaña. Mantené la ruta abierta hasta que vuelva la conexión.')
 }
 function guardarMarcas(p){
  const k=p.pedido;
@@ -1815,7 +1816,7 @@ function guardarMarcas(p){
     if(!navigator.onLine){
      if(base!==h)throw Error('Se interrumpió la conexión. Revisá las últimas marcas al volver.');
      dejarLocal(p);
-     throw Error('Marcas pendientes en esta pestaña. Mantené la ruta abierta hasta sincronizar.')
+     throw Error('Marcas pendientes en esta pestaña. Mantené la ruta abierta hasta que vuelva la conexión.')
     }
     const loteId=actual.cambios;
     const marcasActuales=Object.fromEntries(p.items.filter(t=>actual.m[t.id]).map(t=>[t.id,true]));
@@ -2168,7 +2169,12 @@ function pintar(keep=false){
 const abierto=()=>document.querySelector('dialog[open],#ap-raiz:not([hidden]),#rc-raiz:not([hidden])');
 let cobroPrevio=null;
 async function detalle(v,keep=false,dato=null,externo=false){
- const remoto=dato||await rpc({a:'detalle',v});
+ let remoto=dato;
+ for(let i=0;!dato&&i<3;i++){
+  const n=cola?.confirmadas()??0;
+  remoto=await rpc({a:'detalle',v});
+  if(!cola?.atrasada(remoto,n))break
+ }
  const next=cola&&!dato?cola.vista(remoto):remoto;
  if(!next||next.libre&&!next.paradas.length||next.estado==='Cancelado')return listado();
  if(cargaLocal&&cargaLocal.base.id!==v)cargaLocal=null;
@@ -2372,16 +2378,20 @@ function prepararSinRed(x,archivoLocal){
  };
  d.append(dlg);dlg.showModal()
 }
+const avisoSinRed='Sin conexión. Marcas pendientes: se guardan solas cuando vuelva.';
 let cola,abriendo,pendientesLocales=0;
+const cuantas=n=>n+(n===1?' pendiente':' pendientes');
+// Pedidos que cambiaron en otro equipo y la persona tiene que mirar.
+const porRevisar=filas=>[...new Map(filas.filter(q=>q.conflicto).map(q=>[q.x.k,q.base?.cliente||'un pedido']))];
 function dibujarCola(filas,error,guardando){
- const boton=ref('cola'),conflictos=filas.filter(q=>q.conflicto).length;
+ const boton=ref('cola'),revisar=porRevisar(filas);
  pendientesLocales=filas.length+guardando;
- if(!pendientesLocales&&ref('aviso').textContent==='Marcas pendientes de sincronización.')status('');
+ if(!pendientesLocales&&ref('aviso').textContent===avisoSinRed)status('');
  boton.hidden=false;
  boton.classList.toggle('espera-local',!!(filas.length||error||guardando));
- boton.textContent=guardando?'Guardando en el equipo…':conflictos?filas.length+' pendientes · Revisar '+conflictos:
-  error?error+(filas.length?' · '+filas.length+' pendientes':''):
-  filas.length?filas.length+' pendientes'+(navigator.onLine?' · Sincronizando':' · Sin conexión'):
+ boton.textContent=guardando?'Guardando en el equipo…':revisar.length?'Revisar '+(revisar.length>1?revisar.length+' pedidos':'el pedido de '+revisar[0][1]):
+  error?error+(filas.length?' · '+cuantas(filas.length):''):
+  filas.length?cuantas(filas.length)+(navigator.onLine?' · Guardando…':' · Sin conexión'):
   navigator.onLine?'Sin pendientes':'Sin conexión';
 }
 async function iniciarCola(){
@@ -2430,17 +2440,24 @@ async function diario(){
  if(!q||q!==cola)throw Error('No se pudo guardar en el equipo. Revisá la sesión y el almacenamiento.');
  return q
 }
+function nombrePendiente({x,base:b,toques}){
+ const t=b?.producto||'';
+ return x.a==='pesada'?'Foto de '+t:x.a==='pesoManual'?'Peso de '+t+': '+String(x.peso).replace('.',',')+' kg':
+  x.a==='separar'?'Armado de '+t:x.a==='controlPedido'?'Control del pedido':x.a==='cargaPedido'?'Carga completa del pedido':
+  'Marca de carga: '+(x.items||[]).filter(i=>toques?i.id in toques:x.marcas?.[i.id]).map(i=>i.producto).join(', ')
+}
 function verPendientes(){
- const filas=cola?.pendientes()||[];
- const dlg=panel('Sincronización',filas.map(r=>{
-  const x=r.x;
-  return '<section><strong>'+esc(pasosLocales[x.a]||'Marcas de carga')+' · '+esc(r.base.cliente)+'</strong>'+
-   line(esc([r.base.producto,x.peso!=null?x.peso+' kg':'',x.cantidad,x.marcas?Object.keys(x.marcas).join(', '):''].filter(Boolean).join(' · ')))+
-   small(r.conflicto||'Pendiente de confirmación')+
-   (x.archivo&&allowed('reparto.ver_foto')?B('verPendiente','Ver foto pendiente',r.id):'')+
-   (r.conflicto?B('descartarPendiente','Descartar tras revisar',r.id,'','roja'):'')+'</section>'
- }).join('')+(!filas.length?small('No hay operaciones en espera en esta cuenta.'):'')+B('sincronizarAhora','Volver a sincronizar'));
- return dlg
+ const filas=cola?.pendientes()||[],revisar=porRevisar(filas);
+ const fila=r=>line(esc(nombrePendiente(r))+(r.x.archivo&&allowed('reparto.ver_foto')?B('verPendiente','Ver foto',r.id):''));
+ if(revisar.length)return panel(revisar.length>1?'Revisá estos pedidos':'Revisá este pedido',revisar.map(([k,cliente])=>{
+  const suyas=cola.afectadas(k);
+  return '<section class="vj-revisar"><strong>'+esc(cliente)+'</strong><p>'+esc([...new Set(suyas.map(r=>r.conflicto).filter(Boolean))].join(' '))+'</p>'+
+   small('Esto no se guardó:')+suyas.map(fila).join('')+
+   '<p>Fijate cómo quedó el pedido y volvé a marcar lo que falte. Lo demás no se toca.</p>'+
+   act('descartarPendiente','Entendido, lo reviso','check',k)+'</section>'
+ }).join(''));
+ return panel('Por guardar',filas.map(r=>'<section><strong>'+esc(r.base?.cliente||'')+'</strong>'+fila(r)+'</section>').join('')+
+  small(filas.length?'Se guarda solo. No hace falta repetirlo.':'Está todo guardado.')+(filas.length?B('sincronizarAhora','Guardar ahora'):''))
 }
 function local(x){return h&&!h.prueba&&h.estado==='Preparando'&&ColaPreparacion.tipos.has(x.a)}
 async function guardarLocal(x,blob){
@@ -2456,7 +2473,10 @@ async function guardarLocal(x,blob){
 
 async function enviar(x){
  if(local(x))return guardarLocal(x);
- if(pendientesLocales&&['editarProductos','quitarFoto','salir','finalizar','rendir','documentar','ordenar','incorporar','cancelar','reiniciar','revisar','reabrirProducto','corregirPaso','ajustar'].includes(x.a))throw Error('Sincronizá los cambios pendientes antes de continuar.');
+ if(pendientesLocales&&['editarProductos','quitarFoto','salir','finalizar','rendir','documentar','ordenar','incorporar','cancelar','reiniciar','revisar','reabrirProducto','corregirPaso','ajustar'].includes(x.a)){
+  if(cola&&porRevisar(cola.pendientes()).length)throw Object.assign(Error('Primero revisá el pedido que cambió.'),{revisar:true});
+  throw Error(navigator.onLine?'Todavía se está guardando lo último que marcaste. Esperá un momento y volvé a tocar.':'Sin conexión: falta guardar lo último que marcaste. Volvé a tocar cuando haya señal.')
+ }
  if(!navigator.onLine&&!x.archivo)return prepararSinRed(x);
  if(['crear','ordenar','incorporar'].includes(x.a)){
  if(!seleccion().some(t=>!t.extra))throw Error('Elegí al menos un pedido.');
@@ -2496,7 +2516,9 @@ async function accion(b){
  if(a==='inciertaRevisar'){clearTimeout(relojIncierta);await confirmarIncierta();invalidar();return}
  if(a==='sincronizarAhora'){cerrarPanel();(await diario()).reanudar();invalidar();return}
  if(a==='descartarPendiente'){
-  if(confirm('¿Ya revisaste el pedido? Se descartará solo este cambio local.')){await cola.quitar(k);verPendientes()}
+  await cola.descartar(k);limpiarMarcas();cerrarPanel();
+  if(h&&modo==='viaje')await detalle(h.id,true);
+  if(porRevisar(cola.pendientes()).length)verPendientes();
   return
  }
  if(a==='verPendiente'&&allowed('reparto.ver_foto')){
@@ -2630,7 +2652,7 @@ async function accion(b){
  if(i==='cargas'&&!h.prueba&&cargaEnCurso)await cargaEnCurso;
  if(i==='cargas'&&h.prueba&&(cargaLocal||!navigator.onLine)){
   invalidar();
-  throw Error('Esperá la sincronización de las marcas antes de confirmar la carga.')
+  throw Error('Esperá a que se guarden las marcas antes de confirmar la carga.')
  }
  const tipo=i==='controles'?'controlPedido':i==='cargas'?'cargaPedido':'bajaPedido';
  if((tipo==='bajaPedido'?!cel():!esTablet())||ref('bultos').dataset.tipo!==i)throw Error('Revisá la etapa');
@@ -2852,7 +2874,7 @@ async function run(fn,espera='Guardando…'){
  const e=epoch;busy=true;d.setAttribute('aria-busy','true');status('');
  const demora=setTimeout(()=>{if(e===epoch&&busy)status(espera)},650);
  try{await fn();if(d&&epoch===e){ultimo=Date.now();fallos=0;proximo=0;status('')}}
- catch(err){if(d&&epoch===e){const msg=mensajeError(err,espera!=='Guardando…');if(msg==='Reconectando…')demorarLectura();if(/viaje cambió/i.test(msg)&&h){try{await detalle(h.id,true,null,true)}catch{}status('La ruta cambió. Revisá y volvé a confirmar.')}else status(msg);invalidar()}}
+ catch(err){if(d&&epoch===e&&err.revisar)verPendientes();else if(d&&epoch===e){const msg=mensajeError(err,espera!=='Guardando…');if(msg==='Reconectando…')demorarLectura();if(/viaje cambió/i.test(msg)&&h){try{await detalle(h.id,true,null,true)}catch{}status('La ruta cambió. Revisá y volvé a confirmar.')}else status(msg);invalidar()}}
  finally{clearTimeout(demora);if(e===epoch){busy=false;d?.removeAttribute('aria-busy')}}
 }
 function montar(panel){
@@ -2946,13 +2968,13 @@ async function sincronizar(){
  if(proximo>Date.now()){invalidar();return}
  if(consultando||busy||cargaEnCurso||arrastre||abierto()){temporizador=setTimeout(sincronizar,360);return}
  pendiente=false;consultando=true;ultimaAuto=Date.now();
- const prev=h,sesion=epoch;
+ const prev=h,sesion=epoch,guardadas=cola?.confirmadas()??0;
  try{
  if(prev){
  const [remoto,bandeja]=await Promise.all([rpc({a:'detalle',v:prev.id}),
   esOficina()&&!prev.libre&&prev.estado==='Preparando'&&(!emergencia()||editando)?rpc({a:'lista',fecha:prev.fecha}):null]);
  const now=cola?cola.vista(remoto):remoto;
- if(busy||cargaEnCurso||arrastre||abierto())pendiente=true;
+ if(busy||cargaEnCurso||arrastre||abierto()||cola?.atrasada(remoto,guardadas))pendiente=true;
  else if(prev===h&&(modo==='viaje'||editando)){
   if(bandeja)lista=bandeja;
   const revisarLocal=!!cargaLocal;

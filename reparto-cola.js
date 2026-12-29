@@ -32,16 +32,57 @@ window.ColaPreparacion=(()=>{
    case 'cargaParcial':return !completo(p,'cargas')&&iguales(p.items,x.items)&&iguales(p.cargas?._parcial||{},x.marcas)
   }
  }
- function compatible(v,r){
-  const antes=r.base,ahora=huella(v,r.x);
-  if(!antes||!ahora||v.estado!=='Preparando'||v.prueba)return false;
-  if(iguales(antes,ahora))return true;
-  // Un resultado idéntico es compatible sólo para el mismo producto y revisión.
-  if(!aplicado(v,r.x))return false;
-  const campos={separar:['hecho'],pesoManual:['peso'],controlPedido:['controles'],cargaParcial:['cargas'],cargaPedido:['cargas'],pesada:['imagenes','subfotos']};
-  const filtrar=o=>Object.fromEntries(Object.entries(o).filter(([k])=>!campos[r.x.a].includes(k)));
-  return iguales(filtrar(antes),filtrar(ahora))
+ // Las confirmadas más las que se van marcando en la pantalla.
+ const cargadas=p=>{const {_parcial,...hechas}=p?.cargas||{};return {...hechas,..._parcial}};
+ // Qué hacer con una marca si el pedido ya no está como cuando la persona la tocó.
+ // hecho: ya quedó así. x: se guarda sin pisar lo de nadie. motivo: tiene que mirarlo la persona.
+ function resolver(v,r){
+  const {base:antes,x}=r,p=parada(v,x.k),ahora=huella(v,x);
+  if(!p)return {motivo:'Este pedido ya no está disponible para preparar.'};
+  if(!antes||!ahora||v.prueba)return {motivo:'Cambiaron los productos de este pedido.'};
+  if(aplicado(v,x))return {hecho:true};
+  const igual=(...campos)=>campos.every(c=>iguales(antes[c],ahora[c]));
+  const carga=x.a==='cargaParcial'||x.a==='cargaPedido',vistas=cargadas(antes),marcas=cargadas(p);
+  if(x.a==='cargaParcial'&&completo(p,'cargas')&&iguales(p.items,x.items)){
+   const saco=x.items.some(t=>r.toques?.[t.id]===false||vistas[t.id]&&!x.marcas[t.id]);
+   return saco?{motivo:'La carga de este pedido ya se confirmó desde otro equipo.'}:{hecho:true}
+  }
+  if(v.estado!=='Preparando')return {motivo:'La ruta ya salió.'};
+  if(!igual('revision'))return {motivo:'Este pedido se volvió a abrir para revisarlo.'};
+  if(!igual('incidencia'))return {motivo:ahora.incidencia?'Este pedido tiene un problema anotado.':'Se resolvió el problema que tenía este pedido.'};
+  if(!igual('cliente'))return {motivo:'Cambió el cliente de este pedido.'};
+  if(!igual('remito'))return {motivo:'Cambió el remito de este pedido.'};
+  if(carga||x.a==='controlPedido'){
+   if(!igual('items'))return {motivo:'Cambiaron los productos de este pedido.'};
+   if(!carga)return {x};
+   if(!igual('controles'))return {motivo:'Cambió el control de este pedido.'};
+   // El orden de carga entre paradas lo comprueba el servidor al guardar.
+   if(x.a==='cargaPedido'){
+    const faltan=x.items.filter(t=>vistas[t.id]&&!marcas[t.id]);
+    return faltan.length?{motivo:'Desde otro equipo sacaron la marca de: '+faltan.map(t=>t.producto).join(', ')+'.'}:{x}
+   }
+   // Cada uno conserva lo suyo: sólo se aplica lo que esta persona tocó.
+   for(const {id} of x.items){
+    const quiere=r.toques?.[id]??(!!x.marcas[id]!==!!vistas[id]?!!x.marcas[id]:null);
+    if(quiere===true)marcas[id]=true;else if(quiere===false)delete marcas[id]
+   }
+   return iguales(marcas,cargadas(p))?{hecho:true}:{x:{...x,marcas}}
+  }
+  if(!igual('producto','cantidad','medida','enviado','sustituto','cantSub','sub','detalle'))return {motivo:'Cambió este producto del pedido.'};
+  if(!igual('hecho'))return {motivo:ahora.hecho?'Este producto ya se había dado por armado.':'Este producto se volvió a abrir.'};
+  // Una foto se suma a las que haya: no reemplaza ninguna.
+  if(x.a==='pesada')return {x};
+  if(!igual('peso'))return {motivo:ahora.peso==null?'Borraron el peso de este producto.':'Ya habían anotado otro peso: '+String(ahora.peso).replace('.',',')+' kg.'};
+  if(x.a==='separar'&&['imagenes','subfotos'].some(c=>antes[c].some(f=>!ahora[c].includes(f))))return {motivo:'Sacaron una foto de este producto.'};
+  return {x}
  }
+ // Al descartar se va lo que no se pudo guardar y lo que dependía de eso. Lo demás sigue su curso.
+ const afectadas=(datos,k)=>{
+  const malas=datos.filter(r=>r.x.k===k&&r.conflicto);
+  return datos.filter(r=>r.x.k===k&&malas.some(m=>m.x.i==null||String(m.x.i)===String(r.x.i)))
+ };
+ // Un error interno de la base no le sirve a quien reparte.
+ const explicar=e=>/violates|denied|duplicate|invalid|null value|row-level/i.test(e.message)?'La app no pudo guardar esta marca. Avisá a oficina.':e.message;
  function proyectar(v,x){
   const p=parada(v,x.k),t=tarea(p,x.i);
   if(!p||aplicado(v,x))return;
@@ -67,7 +108,9 @@ window.ColaPreparacion=(()=>{
   return conexion
  }
  async function iniciar({cuenta,activo,consultar,subir,cambio,refrescar}){
-  let filas=[],timer,procesando=false,fallos=0,detenido=false,error='',guardando=0;
+  let filas=[],timer,procesando=false,fallos=0,detenido=false,error='',guardando=0,confirmadas=0;
+  // Versión de cada ruta que ya incluye lo guardado desde este equipo.
+  const guardadas=new Map();
   const canal=typeof BroadcastChannel==='function'?new BroadcastChannel('marcial-preparacion-v1'):null;
   const vigente=()=>!detenido&&activo();
   const exigir=()=>{if(!vigente())throw Error('La sesión cambió')};
@@ -104,20 +147,20 @@ window.ColaPreparacion=(()=>{
    clearTimeout(timer);
    if(vigente()&&filas.length&&navigator.onLine)timer=setTimeout(procesar,ms)
   }
-  async function agregar(v,x,blob){
+  async function agregar(v,x,blob,toques){
    exigir();
    const base=huella(v,x);
    if(!tipos.has(x.a)||!base||v.prueba||v.estado!=='Preparando')throw Error('Revisá la etapa del pedido.');
-   const r={id:crypto.randomUUID(),v:v.id,base,x};
+   const r={id:crypto.randomUUID(),v:v.id,base,x,...(toques?{toques}:{})};
    guardando++;aviso();
    try{
     await transaccion((datos,fotos)=>{
-     if(datos.some(q=>q.x.k===x.k&&q.conflicto))throw Error('Resolvé el conflicto antes de seguir.');
+     if(datos.some(q=>q.x.k===x.k&&q.conflicto))throw Object.assign(Error('Este pedido cambió. Revisá cómo quedó antes de seguir.'),{revisar:true});
      const ult=datos[datos.length-1];
      if(ult&&!ult.req&&x.a==='cargaParcial'&&ult.x.a===x.a&&ult.v===v.id&&ult.x.k===x.k&&
        iguales({...ult.base,cargas:null},{...base,cargas:null})&&
        (iguales(ult.base.cargas,base.cargas)||iguales(ult.x.marcas,base.cargas?._parcial||{}))){
-      r.base=ult.base;datos.pop()
+      r.base=ult.base;r.toques={...ult.toques,...toques};datos.pop()
      }
      if(blob)fotos.put(blob,clave(r.id));
      datos.push(r)
@@ -126,7 +169,8 @@ window.ColaPreparacion=(()=>{
     const copia=JSON.parse(JSON.stringify(v));
     proyectar(copia,x);return copia
    }catch(e){
-    error=e.message?.includes('conflicto')?e.message:'No se guardó el cambio. Revisá el espacio del dispositivo y repetilo.';
+    if(e.revisar)throw e;
+    error='No se guardó el cambio. Revisá el espacio del dispositivo y repetilo.';
     throw Error(error)
    }finally{guardando--;aviso()}
   }
@@ -137,19 +181,30 @@ window.ColaPreparacion=(()=>{
    if(!relevantes.length)return v;
    const copia=JSON.parse(JSON.stringify(v)),omitidos=new Set();
    for(const r of relevantes){
-    if(!r.conflicto&&aplicado(copia,r.x))continue;
-    if(omitidos.has(r.x.k)||r.conflicto||!compatible(copia,r)){omitidos.add(r.x.k);continue}
-    proyectar(copia,r.x)
+    if(omitidos.has(r.x.k))continue;
+    const q=r.conflicto?{motivo:r.conflicto}:resolver(copia,r);
+    if(q.motivo)omitidos.add(r.x.k);else if(q.x)proyectar(copia,q.x)
    }
    return copia
   }
-  async function quitar(id,manual=false){
+  // Una lectura que salió antes de guardar una marca puede volver después y no traerla.
+  // La marca ya no está en la cola para completarla: esa lectura no sirve y hay que repetirla.
+  function atrasada(v,n){return !!v&&(v.id==='sin-ruta'?n!==confirmadas:Number(v.version)<(guardadas.get(v.id)||0))}
+  async function quitar({id,v},version){
+   confirmadas++;
+   if(v!=='sin-ruta')guardadas.set(v,Math.max(guardadas.get(v)||0,Number(version)||0));
    await transaccion((datos,fotos)=>{
     const i=datos.findIndex(r=>r.id===id);
-    if(i<0||manual&&!datos[i].conflicto)return;
+    if(i<0)return;
     fotos.delete(clave(id));datos.splice(i,1)
    });
-   refrescar();if(manual)programar()
+   refrescar()
+  }
+  async function descartar(k){
+   await transaccion((datos,fotos)=>{
+    for(const r of afectadas(datos,k)){fotos.delete(clave(r.id));datos.splice(datos.indexOf(r),1)}
+   });
+   error='';refrescar();programar()
   }
   const conflicto=async(r,motivo)=>{
    await transaccion(datos=>{
@@ -168,16 +223,19 @@ window.ColaPreparacion=(()=>{
    }finally{clearTimeout(reloj)}
   }
   async function enviar(r,ultimo){
-   const {x,v,id}=r,previo=v==='sin-ruta';
+   const {v,id}=r,previo=v==='sin-ruta';
+   let x=r.x;
    if(!tipos.has(x.a)||r.req&&(r.req.a!==x.a||r.req.op!==id||r.req.k!==x.k))
-    return conflicto(r,'La solicitud local no es válida. No se envió.');
+    return conflicto(r,'La app no pudo guardar esta marca. Avisá a oficina.');
    let req=r.req;
    if(!req){
     const actual=!previo&&ultimo?.id===v?ultimo:await consultar(previo?{a:'detalle',v:null,previo:'si',ids:[x.k]}:{a:'detalle',v});
     exigir();
-    if(!actual||actual.id!==v||!compatible(actual,r))
-     return conflicto(r,'Cambió el pedido, el orden o la etapa. Revisá las marcas antes de seguir.');
-    if(aplicado(actual,x))return quitar(id);
+    if(!actual||actual.id!==v)return conflicto(r,'Esta ruta ya no está disponible.');
+    const q=resolver(actual,r);
+    if(q.motivo)return conflicto(r,q.motivo);
+    if(q.hecho)return quitar(r,actual.version);
+    x=q.x;
     const p=parada(actual,x.k);
     req={...x,v,version:actual.version,op:id,detalle:!previo&&filas.some(q=>q.id!==id&&q.v===v&&!q.conflicto)?'si':'no'};
     if(previo)Object.assign(req,{v:null,previo:'si',ids:[x.k],sello:p.sello,tareasPrevias:p.tareas});
@@ -190,14 +248,14 @@ window.ColaPreparacion=(()=>{
    }
    if(x.a==='pesada'&&!r.subida){
     const blob=await foto(id);exigir();
-    if(!blob)return conflicto(r,'Falta la imagen local. Revisá la foto.');
+    if(!blob)return conflicto(r,'No se encontró la foto en este equipo.');
     await acotado(subir(x.archivo,blob));
     await transaccion(datos=>{const q=datos.find(a=>a.id===id);if(q)q.subida=true})
    }
    exigir();
    const resp=await acotado(consultar(req));
    if(!resp||!Object.prototype.hasOwnProperty.call(resp,'v')||!previo&&resp.v!==v)throw Error('Sin confirmación');
-   await quitar(id);return resp.detalle
+   await quitar(r,req.version+1);return resp.detalle
   }
   async function ciclo(){
    await transaccion();
@@ -210,15 +268,20 @@ window.ColaPreparacion=(()=>{
     catch(e){
      ultimo=null;
      if(!vigente())return;
-     if(e.code==='P0001'&&/viaje cambió|cambió el pedido|nueva ruta asignada/i.test(e.message)&&r.intentos!==2){
+     // «El viaje cambió» sólo dice que alguien guardó otra cosa en el medio: se vuelve a mirar
+     // el pedido y se decide por lo que cambió. Con mucho movimiento se espera un poco, sin frenar a nadie.
+     const cruce=e.code==='P0001'&&/viaje cambió/i.test(e.message);
+     if(cruce||e.code==='P0001'&&/cambió el pedido|nueva ruta asignada/i.test(e.message)&&r.intentos!==2){
+      const espera=cruce&&r.intentos>=2;
       await transaccion(datos=>{
        const q=datos.find(a=>a.id===r.id);
-       if(q){delete q.req;q.intentos=(q.intentos||0)+1}
+       if(q){delete q.req;q.intentos=espera?0:(q.intentos||0)+1}
       });
+      if(espera)throw e;
       continue
      }
      if(['P0001','42501','23505','23503','22023','23514'].includes(e.code)){
-      await conflicto(r,e.message);continue
+      await conflicto(r,explicar(e));continue
      }
      throw e
     }
@@ -246,7 +309,8 @@ window.ColaPreparacion=(()=>{
   }
   if(canal)canal.onmessage=e=>{if(e.data===cuenta)recargar()};
   await transaccion();programar();
-  return {agregar,vista,foto,tipos,cuenta,pendientes:()=>filas,quitar:id=>quitar(id,true),reanudar:()=>{aviso();programar()},
+  return {agregar,vista,foto,tipos,cuenta,pendientes:()=>filas,atrasada,confirmadas:()=>confirmadas,
+   trabado:k=>filas.some(r=>r.x.k===k&&r.conflicto),afectadas:k=>afectadas(filas,k),descartar,reanudar:()=>{aviso();programar()},
    cerrar(){detenido=true;clearTimeout(timer);canal?.close()}}
  }
  return {iniciar,tipos}

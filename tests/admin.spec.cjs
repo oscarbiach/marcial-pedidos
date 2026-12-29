@@ -1484,7 +1484,7 @@ for(const dispositivo of ['PC','iPad'])test('Sincronización de viajes · '+disp
  }finally{await p.close();}
 });
 
-for(const caso of ['ráfaga','sin red','conflicto'])test('Carga iPad · '+caso,async({browser})=>{
+for(const caso of ['ráfaga','sin red','dos equipos'])test('Carga iPad · '+caso,async({browser})=>{
  const s=setup({reparto:true}),base=s.request,envios=[];
  const viaje={id:'v1',version:1,estado:'Preparando',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
  const items=['a','b','c'].map(id=>({id,cantidad:1,producto:'Producto '+id,medida:'un'}));
@@ -1522,19 +1522,190 @@ for(const caso of ['ráfaga','sin red','conflicto'])test('Carga iPad · '+caso,a
   if(caso!=='ráfaga'){
    await expect(p.locator('#vj-aviso')).toContainText('pendientes');
    expect(envios).toHaveLength(0);
-   if(caso==='conflicto'){viaje.version++;parada.cargas={_parcial:{b:true}}}
+   if(caso==='dos equipos'){viaje.version++;parada.cargas={_parcial:{b:true}}}
    await p.context().setOffline(false);
   }
-  if(caso==='conflicto'){
-   await expect(p.locator('#vj-cola')).toContainText('Revisar');
-   await expect(p.locator('#vj-bultos .hecho')).toHaveCount(1);
-   expect(envios).toHaveLength(0);
-  }else{
-   await expect.poll(()=>envios.length).toBe(1);
-   await expect(p.locator('#vj')).not.toHaveAttribute('aria-busy','true');
-   expect(envios.map(x=>[x.a,x.marcas])).toEqual([['cargaParcial',{a:true,b:true,c:true}]]);
-  }
+  // Lo que marcó otra persona se suma: no frena ni se pierde.
+  await expect.poll(()=>envios.length).toBe(1);
+  await expect(p.locator('#vj')).not.toHaveAttribute('aria-busy','true');
+  await expect(p.locator('#vj-cola')).toContainText('Sin pendientes');
+  await expect(p.locator('#vj-bultos .hecho')).toHaveCount(3);
+  expect(envios.map(x=>[x.a,x.marcas])).toEqual([['cargaParcial',{a:true,b:true,c:true}]]);
   expect(p.errors).toEqual([]);
+ }finally{await p.close()}
+});
+
+// 29/12: un solo iPad cargó cuatro productos seguidos y la app dijo que el pedido había cambiado.
+// La lectura de la pantalla salió mientras se guardaba la última marca y volvió sin ella.
+for(const caso of ['carga','armado'])test('Una lectura vieja no deshace lo recién guardado · '+caso,async({browser})=>{
+ const s=setup({reparto:true}),base=s.request,envios=[];
+ const viaje={id:'v1',version:1,estado:'Preparando',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
+ const items=['a','b'].map(id=>({id,cantidad:1,producto:'Producto '+id,medida:'un'}));
+ const armado=caso==='armado',todo={a:true,b:true};
+ const parada={pos:1,pedido:'p1',cliente:'Prueba',direccion:'Calle',etapa:armado?'preparando':'listo',vigente:!armado,remito:!armado,items,
+  tareas:items.map(t=>({...t,zona:'Secos',hecho:!armado,imagenes:[]})),controles:armado?{}:todo,cargas:{},bajas:{}};
+ const espera=ms=>new Promise(ok=>setTimeout(ok,ms));
+ let p,guardando=null,viejas=0;
+ s.request=async q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'reparto.separar':true,'reparto.foto':true,'reparto.listo':true,'reparto.cargar':true}};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(x.a==='estados')return {data:{}};
+   if(x.a==='detalle'){
+    const foto=structuredClone({...viaje,separados:[],paradas:[parada]});
+    if(guardando){viejas++;await guardando;await espera(25)}
+    return {data:foto}
+   }
+   const ultima=armado?x.a==='pesada':Object.keys(x.marcas||{}).length===2;
+   let listo;
+   if(ultima){
+    guardando=new Promise(ok=>listo=ok);
+    const antes=viejas;
+    for(let i=0;i<40&&viejas===antes;i++){await p.evaluate(()=>ViajesMarcial.invalidar());await espera(80)}
+   }
+   if(x.version!==viaje.version)return {error:{code:'P0001',message:'El viaje cambió'}};
+   envios.push(x.a);viaje.version++;
+   if(x.a==='cargaParcial')parada.cargas={_parcial:x.marcas};
+   if(x.a==='cargaPedido')parada.cargas=todo;
+   if(x.a==='pesada')parada.tareas.find(t=>t.id===x.i).imagenes.push(x.archivo);
+   if(x.a==='separar')parada.tareas.find(t=>t.id===x.i).hecho=true;
+   if(listo)setTimeout(()=>{guardando=null;listo()},0);
+   return {data:{v:viaje.id}}
+  }
+  return base(q)
+ };
+ p=await abrir(browser,s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{
+   sb.auth.getSession=async()=>({data:{session:{user:{id:'operador'}}}});
+   sb.storage.from=()=>({upload:async()=>({error:null})});
+   await PuestosMarcial.actualizar();goTab('reparto')
+  });
+  const main=p.locator('#vj-main'),cola=p.locator('#vj-cola');
+  if(armado){
+   await main.locator('[data-a2=iniciarPedido]').click();
+   const png=await p.locator('#vj-titulo').screenshot();
+   await main.locator('input[data-f=pesada]').first().setInputFiles({name:'foto.png',mimeType:'image/png',buffer:png});
+  }else{
+   await expect(main.locator('.bulto')).toHaveCount(2);
+   for(const f of await main.locator('.bulto').all())await f.click()
+  }
+  await expect.poll(()=>envios.includes(armado?'pesada':'cargaParcial')).toBe(true);
+  await expect(cola).toContainText('Sin pendientes');
+  await p.waitForTimeout(250);
+  expect(viejas).toBeGreaterThan(0);
+  const paso=main.locator(armado?'[data-a2=separar]':'[data-a2=continuar]');
+  expect(await paso.isVisible()).toBe(true);await paso.click();
+  await expect.poll(()=>envios.at(-1)).toBe(armado?'separar':'cargaPedido');
+  await expect(cola).toContainText('Sin pendientes');
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Dos personas en el mismo pedido · se guarda lo seguro y nunca se pisa lo del otro',async({browser})=>{
+ const p=await abrir(browser,setup(),'Oscar');
+ try{
+  const res=await p.evaluate(async()=>{
+   const items=['a','b','c'].map(id=>({id,producto:id.toUpperCase(),cantidad:1})),todo={a:true,b:true,c:true};
+   const parcial=(...ids)=>({_parcial:Object.fromEntries(ids.map(i=>[i,true]))});
+   const nueva=(cargas,extra)=>({id:'v1',version:1,estado:'Preparando',paradas:[{pedido:'p',cliente:'Uno',remito:true,items,controles:todo,cargas,
+    tareas:[{id:'a',producto:'A',cantidad:1,hecho:false,peso:null,imagenes:[],...extra}]},{pedido:'q',cliente:'Dos',items,controles:todo,cargas:{},tareas:[]}]});
+   const marcas=(...ids)=>({a:'cargaParcial',k:'p',items,marcas:parcial(...ids)._parcial}),carga={a:'cargaPedido',k:'p',items};
+   const pesada={a:'pesada',k:'p',i:'a',archivo:'mia.jpg'},separar={a:'separar',k:'p',i:'a',cantidad:1};
+   let cuenta=0;
+   // Se toca con «antes» en pantalla; cuando llega el envío, el servidor ya tiene «despues».
+   async function caso(antes,x,cambiar,toques,cruces=0){
+    const h=nueva(antes.cargas||{},antes.tarea),envios=[];
+    const vista=structuredClone(h);cambiar(h.paradas[0],h);h.version++;
+    let q;
+    q=await ColaPreparacion.iniciar({cuenta:'caso-'+(++cuenta),activo:()=>true,cambio(){},refrescar(){},subir:async()=>{},
+     async consultar(y){
+      if(y.a==='detalle')return structuredClone(h);
+      if(cruces-->0)throw Object.assign(Error('El viaje cambió. Actualizá antes de continuar.'),{code:'P0001'});
+      envios.push(y.marcas?Object.keys(y.marcas).sort().join(''):y.a);h.version++;return {v:h.id}
+     }});
+    await q.agregar(vista,x,x.archivo?new Blob(['x']):null,toques);
+    for(let i=0;i<120&&q.pendientes().some(r=>!r.conflicto);i++)await new Promise(ok=>setTimeout(ok,50));
+    const r=q.pendientes()[0];q.cerrar();
+    return r?r.conflicto||'sin resolver':envios.join()||'ya estaba'
+   }
+   const c=caso,nada=()=>{};
+   return {
+    sumaAmbos:await c({cargas:parcial('a')},marcas('a','c'),p=>p.cargas=parcial('a','b'),{c:true}),
+    respetaLoQueOtroSaco:await c({cargas:parcial('a','b')},marcas('a','b','c'),p=>p.cargas=parcial('a'),{c:true}),
+    sacaLaPropia:await c({cargas:{}},marcas(),p=>p.cargas=parcial('a','b'),{a:false}),
+    ordenDeLaRuta:await c({cargas:parcial('a')},marcas('a','b'),(p,h)=>h.paradas.reverse(),{b:true}),
+    completaConMarcasNuevas:await c({cargas:parcial('a','b')},carga,p=>p.cargas=parcial('a','b','c')),
+    completaPeroOtroSaco:await c({cargas:parcial('a','b','c')},carga,p=>p.cargas=parcial('a','c')),
+    otroYaCompleto:await c({cargas:parcial('a')},marcas('a','b'),p=>p.cargas={a:true,b:true,c:true},{b:true}),
+    otroCompletoYoSaque:await c({cargas:parcial('a')},marcas(),p=>p.cargas={a:true,b:true,c:true},{a:false}),
+    rutaSalioCompleta:await c({cargas:parcial('a','b','c')},carga,(p,h)=>{p.cargas={a:true,b:true,c:true};h.estado='En la calle'}),
+    cambiaronProductos:await c({cargas:{}},marcas('a'),p=>p.items=[{id:'a',producto:'A',cantidad:9}],{a:true}),
+    fotoSeSuma:await c({},pesada,p=>p.tareas[0].imagenes=['otra.jpg']),
+    fotoSacada:await c({tarea:{imagenes:['f1']}},separar,p=>p.tareas[0].imagenes=[]),
+    otroPeso:await c({},{a:'pesoManual',k:'p',i:'a',peso:4},p=>p.tareas[0].peso=8.5),
+    pedidoSacado:await c({cargas:{}},marcas('a'),(p,h)=>h.paradas.shift(),{a:true}),
+    muchoMovimiento:await c({cargas:{}},marcas('a'),nada,{a:true},4)
+   }
+  });
+  expect(res).toEqual({
+   sumaAmbos:'abc',respetaLoQueOtroSaco:'ac',sacaLaPropia:'b',ordenDeLaRuta:'ab',completaConMarcasNuevas:'cargaPedido',
+   completaPeroOtroSaco:'Desde otro equipo sacaron la marca de: B.',otroYaCompleto:'ya estaba',
+   otroCompletoYoSaque:'La carga de este pedido ya se confirmó desde otro equipo.',rutaSalioCompleta:'ya estaba',
+   cambiaronProductos:'Cambiaron los productos de este pedido.',fotoSeSuma:'pesada',fotoSacada:'Sacaron una foto de este producto.',
+   otroPeso:'Ya habían anotado otro peso: 8,5 kg.',pedidoSacado:'Este pedido ya no está disponible para preparar.',muchoMovimiento:'a'
+  });
+  expect(p.errors).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Si el pedido cambió de verdad, se explica simple y con un toque se sigue',async({browser})=>{
+ const s=setup({reparto:true}),base=s.request,envios=[];
+ const viaje={id:'v1',version:1,estado:'Preparando',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
+ const items=['a','b'].map(id=>({id,cantidad:1,producto:'Producto '+id,medida:'un'}));
+ const parada={pos:1,pedido:'p1',cliente:'Almacén Prueba',direccion:'Calle',etapa:'listo',vigente:true,remito:true,items,
+  tareas:items.map(t=>({...t,hecho:true})),controles:{a:true,b:true},cargas:{},bajas:{}};
+ s.request=q=>{
+  if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'reparto.cargar':true}};
+  if(q.name==='marcial_viajes'){
+   const x=q.args.x;
+   if(x.a==='lista')return {data:{hoy:viaje.fecha,viajes:[viaje],libres:[]}};
+   if(x.a==='detalle')return {data:structuredClone({...viaje,paradas:[parada]})};
+   if(x.a==='estados')return {data:{}};
+   if(x.version!==viaje.version)return {error:{code:'P0001',message:'El viaje cambió'}};
+   envios.push(x.a);viaje.version++;parada.cargas=x.a==='cargaPedido'?{a:true,b:true}:{_parcial:x.marcas};
+   return {data:{v:viaje.id}}
+  }
+  return base(q)
+ };
+ const p=await abrir(browser,s,'Oscar',{width:1024,height:768},{userAgent:'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)',hasTouch:true});
+ try{
+  await p.evaluate(async()=>{sb.auth.getSession=async()=>({data:{session:{user:{id:'operador'}}}});await PuestosMarcial.actualizar();goTab('reparto')});
+  const filas=p.locator('#vj-bultos .bulto'),cola=p.locator('#vj-cola'),panel=p.locator('#vj-panel'),sigue=p.locator('[data-a2=continuar]');
+  await expect(filas).toHaveCount(2);
+  for(const f of await filas.all())await f.click();
+  await expect.poll(()=>Object.keys(parada.cargas._parcial||{}).length).toBe(2);
+  await expect(cola).toContainText('Sin pendientes');
+  await p.context().setOffline(true);await sigue.click();
+  await expect(cola).toContainText('1 pendiente · Sin conexión');
+  parada.cargas={_parcial:{a:true}};viaje.version++;const previos=envios.length;
+  await p.context().setOffline(false);
+  await expect(cola).toHaveText('Revisar el pedido de Almacén Prueba');
+  await expect(filas.nth(1)).toHaveAttribute('aria-pressed','false',{timeout:4000});
+  await filas.nth(1).click();
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('Desde otro equipo sacaron la marca de: Producto b.');
+  await expect(panel).toContainText('Carga completa del pedido');
+  expect(await panel.innerText()).not.toMatch(/conflicto|sincroniz|descartar|operaci/i);
+  await shot(p,'pedido-cambio');
+  expect(envios.length).toBe(previos);
+  await panel.locator('[data-a2=descartarPendiente]').click();
+  await expect(panel).toHaveCount(0);await expect(cola).toHaveText('Sin pendientes');
+  await expect(filas.nth(0)).toHaveAttribute('aria-pressed','true');
+  await filas.nth(1).click();await expect(cola).toHaveText('Sin pendientes');await sigue.click();
+  await expect.poll(()=>parada.cargas).toEqual({a:true,b:true});
+  expect(p.errors).toEqual([])
  }finally{await p.close()}
 });
 
@@ -1653,7 +1824,7 @@ test('Diario de preparación · sin red, control y carga, reapertura, confirmaci
   await expect(p.locator('#vj-cola')).toContainText('3 pendientes');
   await expect(p.locator('#vj-main')).toContainText('Pedidos cargados');
   await p.locator('[data-a2=salir]').click();
-  await expect(p.locator('#vj-aviso')).toContainText('Sincronizá');
+  await expect(p.locator('#vj-aviso')).toContainText('falta guardar lo último');
   expect(envios).toEqual([]);
   await p.context().setOffline(false);
   await expect.poll(()=>envios.length).toBe(1);

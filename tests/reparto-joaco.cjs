@@ -73,6 +73,16 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{randomUUID}=re
  check(await one("select count(*)::int from reparto_v2.evento where id=$1",[control.op]),1);
  await fail(act('controlPedido',{...control,items:[]},antesControl),/viaje cambió/i);
  check(Object.keys((await ficha()).controles).sort(),['1','2','3','4','5','6']);
+ // La app junta sola las marcas de dos equipos: el orden de carga lo sigue cuidando la base.
+ const de=async k=>(await one('select reparto_v2.ficha($1)',[k])),carga=async(a,k,mas={})=>act(a,{k,items:(await de(k)).items,...mas});
+ await fail(carga('cargaParcial','A',{marcas:{1:true}}),/desde la última parada/);
+ for(const k of ['B','C','D'])await carga('controlPedido',k);
+ await fail(carga('cargaParcial','A',{marcas:{1:true}}),/desde la última parada/);
+ for(const k of ['D','C','B'])await carga('cargaPedido',k);
+ await carga('cargaParcial','A',{marcas:{1:true}});await carga('cargaParcial','A',{marcas:{1:true,3:true}});
+ check((await de('A')).cargas,{_parcial:{1:true,3:true}});
+ await carga('cargaPedido','A');check(Object.keys((await de('A')).cargas).sort(),['1','2','3','4','5','6']);
+ await db.exec("update reparto_v2.parada set cargas='{}';update reparto_v2.parada set controles='{}',lineas=null,firma=null where pedido<>'A'");
  await db.exec("update reparto_v2.viaje set estado='En la calle',salida=now();update reparto_v2.parada set resultado='Entregado' where pedido='A';update reparto_v2.parada set llegada=now() where pedido='B'");
  const ids=()=>one("select array_agg(pedido order by pos) from reparto_v2.parada");
  await fail(act('ordenarCalle',{ids:['A','B','D','C']}),/Confirmá/);
