@@ -107,6 +107,86 @@ begin
  select coalesce(array_agg(id),array[]::uuid[]) into retiradas from cerradas;
  return retiradas;
 end $function$;
+CREATE OR REPLACE FUNCTION public.pt_chat_para_vincular(p_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+ if not pt.permiso() or not coalesce(public.marcial_puede('whatsapp.vincular'),false) or not exists(select from public.whatsapp_access where user_id=auth.uid() and can_manage) then return null;end if;
+ return (select jsonb_build_object('id',w.contact_key,'numero',w.phone_number)
+ from pt.fichas f join public.whatsapp_contacts w on w.phone_number_id||':'||w.phone_number=f.contacto
+ where f.id=p_id and not f.papelera and not f.cerrada and f.pedido is null and f.conciliado is null and f.cliente is null and w.linked_client_name is null and not pt.excluido(f.contacto) and coalesce(f.limite,now())<=now() and pt.fin_revision(coalesce(f.reabierta,f.inicio))>now());
+end $function$;
+CREATE OR REPLACE FUNCTION public.pt_vincular(p_contacto text, p_cliente text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare t text; cid uuid;
+begin
+ if not pt.permiso() then raise insufficient_privilege;end if;
+ perform public.wa_require_manager();
+ perform public.marcial_exigir('whatsapp.vincular');
+ select phone_number_id||':'||phone_number into strict t from public.whatsapp_contacts where contact_key=p_contacto and linked_client_name is null for update;
+ select id into strict cid from public.clientes where nombre=p_cliente and eliminado_en is null and fusionado_en is null;
+ perform 1 from pt.fichas where contacto=t and not cerrada for update;
+ if exists(select from pt.fichas where contacto=t and limite>now() and pedido is null) then raise exception 'ocupado';end if;
+ perform public.wa_review_client_link(p_cliente,p_contacto);
+ if pt.cliente(t) is distinct from cid then raise exception 'ambiguo';end if;
+ update pt.fichas set cliente=cid,asignado=null,libre=null,limite=null,reserva=null,operador=null where contacto=t and cliente is null and pedido is null and not cerrada and greatest(inicio+interval '48 hours',pt.fin_revision(coalesce(reabierta,inicio))+interval '24 hours',limite)>now();
+end $function$;
+CREATE OR REPLACE FUNCTION public.wa_review_client_link(p_client text, p_contact text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare current_link text;
+begin
+ perform public.marcial_exigir('whatsapp.vincular'); 
+ perform wa_require_manager();
+ perform pg_advisory_xact_lock(hashtext('wa-client:'||coalesce(p_client,'')));
+ if not exists(select 1 from wa_client_order_activity where nombre=p_client)
+ or (select count(*) from clientes where nombre=p_client)<>1 then
+  raise exception 'Customer missing or ambiguous';
+ end if;
+ select linked_client_name into current_link from whatsapp_contacts where contact_key=p_contact for update;
+ if not found then raise exception 'Contact missing'; end if;
+ if current_link is not null and current_link<>p_client then
+  raise exception 'This number is already linked to another customer' using errcode='40001';
+ end if;
+ if current_link is distinct from p_client then
+  update whatsapp_contacts set linked_client_name=p_client,updated_at=now() where contact_key=p_contact;
+  insert into whatsapp_link_log(contact_key,client_name,action,done_by) values(p_contact,p_client,'vincular',auth.uid());
+ end if;
+ -- Ya vinculado: deja de estar «pospuesto» (si alguna vez se le quitan todos los números, vuelve a la revisión normal).
+ update whatsapp_client_review set deferred=false where client_name=p_client and deferred;
+end $function$;
+CREATE OR REPLACE FUNCTION public.wa_require_manager()
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+ if auth.uid() is null or not coalesce((select can_manage from whatsapp_access where user_id=auth.uid()),false) then
+  raise exception 'Management permission required' using errcode='42501';
+ end if;
+end $function$;
+CREATE OR REPLACE FUNCTION public.marcial_exigir(k text)
+ RETURNS void
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+ if auth.uid() is not null and not public.marcial_puede(k) then
+  raise insufficient_privilege using message='Tu puesto no permite esta acción · '||coalesce((select titulo from marcial_roles.catalogo where clave=k),k);
+ end if;
+end $function$;
 CREATE OR REPLACE FUNCTION marcial_roles.requisitos()
  RETURNS jsonb
  LANGUAGE sql

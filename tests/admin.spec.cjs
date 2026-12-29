@@ -1225,8 +1225,8 @@ test('Lectura de pretomas en carga y en el perfil de reparto',async({browser})=>
 });
 
 test('Pretoma: cada botón sigue el permiso del puesto',async({browser})=>{
- const claves=k=>({'pedido.pretoma_cargar':false,'pedido.pretoma_borrar':false,'pedido.pretoma_restaurar':false,'pedido.pretoma_vaciar':false,'pedido.pretoma_ignorar':false,...k});
- const todo=claves(Object.fromEntries(['cargar','borrar','restaurar','vaciar','ignorar'].map(k=>['pedido.pretoma_'+k,true])));
+ const claves=k=>({'pedido.pretoma_cargar':false,'pedido.pretoma_borrar':false,'pedido.pretoma_restaurar':false,'pedido.pretoma_vaciar':false,'pedido.pretoma_ignorar':false,'pedido.pretoma_vincular':false,...k});
+ const todo=claves(Object.fromEntries(['cargar','borrar','restaurar','vaciar','ignorar','vincular'].map(k=>['pedido.pretoma_'+k,true])));
  const preparar=(permisos,extra={})=>{
   const s=setup(),original=s.request,ficha=(id,x)=>({id,nombre:'Cliente '+id,hora:'12:10',vence:Date.parse('2026-11-21T15:00:00Z'),lineas:[{producto:'Queso',cantidad:3,unidad:'kg'}],...extra,...x});
   s.cartas=[ficha('uno'),ficha('dos'),ficha('usada',{ocupado:true})];s.pt=[];
@@ -1239,6 +1239,8 @@ test('Pretoma: cada botón sigue el permiso del puesto',async({browser})=>{
     if(q.args.p_op==='restaurar')s.cartas[i].papelera=false;
     return {data:null};
    }
+   if(q.name==='pt_chat_para_vincular')return {data:{id:'chat-'+q.args.p_id,numero:'5490000000000'}};
+   if(q.name==='pt_vincular'){s.pt.push('vincular '+q.args.p_contacto+' '+q.args.p_cliente);for(const x of s.cartas)if('chat-'+x.id===q.args.p_contacto){x.sinCliente=false;x.nombre=q.args.p_cliente}return {data:null}}
    return original(q);
   };
   return s;
@@ -1252,7 +1254,7 @@ test('Pretoma: cada botón sigue el permiso del puesto',async({browser})=>{
  const carta=(p,n)=>p.locator('.ptr-card',{hasText:'Cliente '+n}),pie=p=>p.locator('.ptr-view footer button');
  const salir=async p=>{expect(p.errors).toEqual([]);await p.close()};
 
- // Soporte: solo borrar.
+ // Solo borrar.
  let s=preparar(claves({'pedido.pretoma_borrar':true}),{soloLectura:true}),p=await entrar(s,'Juan Marcos');
  await expect(carta(p,'uno')).not.toContainText('Solo lectura');await expect(p.locator('.ptr-bin')).toBeHidden();
  await carta(p,'uno').press('Enter');await expect(pie(p)).toHaveText(['BORRAR']);await shot(p,'pretoma-soporte');
@@ -1271,6 +1273,18 @@ test('Pretoma: cada botón sigue el permiso del puesto',async({browser})=>{
   await pie(p).first().click();await expect(p.locator('.ptr-card')).toHaveCount(2);expect(p.avisos).toEqual([]);expect(s.pt).toEqual(['descartar uno']);
   await p.locator('.ptr-bin').press('Enter');await expect(p.locator('.ptr-card')).toHaveCount(1);await expect(p.locator('.ptr-empty')).toBeVisible();
   await carta(p,'uno').press('Enter');await expect(p.locator('.ptr-card')).toHaveCount(3);expect(s.pt).toEqual(['descartar uno','restaurar uno']);
+  await salir(p);
+ }
+
+ // Con todo lo de la pretoma y sin el permiso general de WhatsApp: asigna el cliente desde la tarjeta.
+ for(const vincular of [true,false]){
+  s=preparar({...todo,'whatsapp.vincular':false,'pedido.pretoma_vincular':vincular});s.cartas[0].sinCliente=true;p=await entrar(s,'Juan Marcos');
+  await expect(carta(p,'uno')).toContainText('Asignar cliente');await carta(p,'uno').press('Enter');await expect(pie(p)).toHaveText(['','APLICAR']);
+  const asignar=p.locator('.ptr-view .pv-assign');
+  if(vincular){
+   await asignar.click();await shot(p,'pretoma-asignar');await p.locator('.pv-link input').fill('La Esquina');await p.locator('.pv-link button').click();
+   await expect(carta(p,'uno')).toHaveCount(0);await expect.poll(()=>s.pt).toEqual(['vincular chat-uno La Esquina']);
+  }else await expect(asignar).toBeDisabled();
   await salir(p);
  }
 

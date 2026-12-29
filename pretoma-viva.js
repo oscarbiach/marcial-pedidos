@@ -13,7 +13,7 @@ let cards=[],chosen=null,owner=null,tick=0,phase=.085,speed=1,prevTime=0,pointer
 const puedeLeer=()=>state.pin==='ok'&&window.PuestosMarcial?.permite('pedido.pretoma_ver')!==false&&window.PuestosMarcial?.permite('pedido.crear')!==false&&window.PuestosMarcial?.visibleTab('cargar')!==false
 // Cada acción tiene su permiso en Puestos. Si la base todavía no los manda, vale la marca «solo lectura» de la bandeja.
 const puede=(k,x)=>window.PuestosMarcial?.valor('pedido.pretoma_'+k)??!x.soloLectura
-const soloVer=x=>!['cargar','borrar','restaurar','ignorar'].some(k=>puede(k,x))
+const soloVer=x=>!['cargar','borrar','restaurar','ignorar','vincular'].some(k=>puede(k,x))
 const visible=()=>activeTab==='cargar'&&!document.hidden&&puedeLeer()
 const api=async(name,args={})=>{const {data,error}=await sb.rpc(name,args);if(error)throw error;return data}
 // El perfil de reparto no tiene formulario de carga. Consulta sin tomar el pedido.
@@ -473,7 +473,7 @@ function inspectOrder(x,btn){
  }).join('')
  d.className='ptr-view';d.setAttribute('aria-labelledby','ptr-name')
  const names=[x.agenda&&x.agenda!==x.nombre?'Agenda · '+x.agenda:'',x.perfil&&x.perfil!==x.nombre&&x.perfil!==x.agenda?'Perfil · '+x.perfil:''].filter(Boolean)
- const status=soloVer(x)?'<small>Solo lectura</small>':x.sinCliente&&puede('cargar',x)?'<button type="button" class="pv-assign" disabled>Asignar cliente</button>':'<small>'+esc(btn.querySelector('em')?.textContent)+'</small>'
+ const status=soloVer(x)?'<small>Solo lectura</small>':x.sinCliente&&(puede('cargar',x)||puede('vincular',x))?'<button type="button" class="pv-assign" disabled>Asignar cliente</button>':'<small>'+esc(btn.querySelector('em')?.textContent)+'</small>'
  d.innerHTML='<article><header><div class="pv-meta">'+status+'<time>'+esc(x.hora)+'</time></div><h2 id="ptr-name">'+esc(x.nombre)+'</h2>'+names.map(n=>'<div style="font-size:12px;color:#526980;margin-top:4px">'+esc(n)+'</div>').join('')+'<button class="pv-close" type="button" aria-label="Cerrar" autofocus>×</button></header><section><div class="pv-link" hidden></div><ul>'+lines+'</ul>'+(info.length?'<p>'+info.map(esc).join(' · ')+'</p>':'')+'</section><footer><button type="button" class="pv-trash" title="Mover a la papelera" aria-label="Mover pretoma a la papelera"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg></button><button type="button">APLICAR</button></footer></article>'
  const close=d.querySelector('.pv-close'),[remove,apply]=d.querySelectorAll('footer button'),sheet=d.firstElementChild
  if(!puede('cargar',x))apply.remove()
@@ -512,7 +512,7 @@ function inspectOrder(x,btn){
  d.onclose=finish
  const assign=d.querySelector('.pv-assign'),box=d.querySelector('.pv-link')
  const current=()=>preview===finish&&!ending&&visible()&&state.who===who
- if(assign&&!chosen&&window.PuestosMarcial?.permite('whatsapp.vincular')!==false){
+ if(assign&&!chosen&&(window.PuestosMarcial?.valor('pedido.pretoma_vincular')??window.PuestosMarcial?.permite('whatsapp.vincular')!==false)){
   api('pt_chat_para_vincular',{p_id:x.id}).then(chat=>{
    if(!current()||!chat)return
    assign.disabled=false
