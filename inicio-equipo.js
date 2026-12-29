@@ -44,6 +44,7 @@
   ['reparto','Reparto','Preparación y entregas','truck'],
   ['clientes','Clientes','Cartera y seguimiento','users'],
   ['mapa','Mapa','Ubicaciones y rutas','map-pin'],
+  ['tareas','Tareas','Lo que hay que hacer','clipboard-list'],
   ['feteo','Feteo','Pedidos de feteo y pesos','scissors'],
   ['tarifas','Precios','Lista y bonificaciones','tag'],
   ['whatsapp','Consultar precios','Productos y mensajes','tag'],

@@ -1,8 +1,8 @@
-/* Piezas compartidas por los módulos de Operación. Por ahora, solo Feteo.
+/* Piezas compartidas por los módulos de Operación: Feteo y Tareas.
    Los permisos se controlan también en la base. */
 (()=>{
  'use strict';
- const TABS=['feteo'],MEDIDAS=['caja','unidad','kg','tira'],BALDE='marcial-operacion';
+ const TABS=['feteo','tareas'],MEDIDAS=['caja','unidad','kg','tira'],BALDE='marcial-operacion';
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const clave=v=>String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
@@ -173,7 +173,7 @@
    if(op==='actualizar')return cargar(tab);
    if(op==='reintentar'){
     const p=pendiente(tab);if(!p)return pintar(tab);b.disabled=true;
-    try{await guardar(tab,p.texto,p.fn,p.args);toast('Guardado');if(tab!=='feteo')reload();}catch(err){toast(err.message);}
+    try{await guardar(tab,p.texto,p.fn,p.args);toast('Guardado');if(!['feteo','tareas'].includes(tab))reload();}catch(err){toast(err.message);}
     return cargar(tab);
    }
    try{await m.accion?.(op,b);}catch(err){toast(err.message)}
@@ -201,7 +201,7 @@
   document.querySelectorAll('dialog.op-dialogo').forEach(d=>d.close());
   for(const m of Object.values(modulos)){m.estado={};m.error='';m.turno=(m.turno||0)+1;}
  });
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&modulos[activeTab]&&!document.querySelector('dialog.op-dialogo'))cargar(activeTab)});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&modulos[activeTab]&&!modulos[activeTab].enVivo?.()&&!document.querySelector('dialog.op-dialogo'))cargar(activeTab)});
  window.Operacion={TABS,estado:t=>modulos[t].estado,MEDIDAS,permitido,abrir,dejar,avisoPendiente,olvidar,cargar,pintar,registrar,rpc,guardar,formulario,buscador,buscaProducto,fotos,verFotos,esc,clave,numero,escribir,plata,cant,conMedida,hora,boton,cabeza,vacio,campo,medidas,medidaDe,productos,exacto};
 
 })();

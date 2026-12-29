@@ -1711,6 +1711,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
       <button data-tab="pagos" onclick="goTab('pagos')">Pagos</button>
       <button data-tab="notas" onclick="goTab('notas')">Notas</button>
       <button data-tab="feteo" onclick="goTab('feteo')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-scissors"/></svg>Feteo</button>
+      <button data-tab="tareas" onclick="goTab('tareas')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-clipboard-list"/></svg>Tareas</button>
       <!-- Fijos, Muestras y Visitar ocultos hasta nuevo
            aviso (para reactivar alguno, descomentar acá, en el bottomNav
            y en su panel tab-* / modal correspondiente más abajo):
@@ -1863,6 +1864,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     <div id="tab-comprobantes" class="tab-panel"><div class="cp" id="cp-panel"></div></div>
     <div id="tab-pagos" class="tab-panel"><div id="pgv-raiz"></div></div>
     <div id="tab-feteo" class="tab-panel"></div>
+    <div id="tab-tareas" class="tab-panel"></div>
     <div id="tab-notas" class="tab-panel"><div id="gestion-notas" class="gestion"></div></div>
 
   </main>
@@ -1883,6 +1885,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     <button data-tab="pagos" class="bn-item" onclick="goTab('pagos')"><span>$</span>Pagos</button>
     <button data-tab="notas" class="bn-item" onclick="goTab('notas')"><span>☷</span>Notas</button>
     <button data-tab="feteo" class="bn-item" onclick="goTab('feteo')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-scissors"/></svg></span>Feteo</button>
+    <button data-tab="tareas" class="bn-item" onclick="goTab('tareas')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-clipboard-list"/></svg></span>Tareas</button>
     <!-- Fijos, Muestras y Visitar ocultos hasta nuevo aviso:
     <button data-tab="fijos" class="bn-item" onclick="goTab('fijos')"><span>📌</span>Fijos</button>
     <button data-tab="muestras" class="bn-item" onclick="goTab('muestras')"><span>🎁</span>Muestras</button>
@@ -3384,7 +3387,7 @@ window.addEventListener('online', () => { proximoAutomatico = 0; refrescarSiCorr
 // ═══════════════════════════════════════════════════════════════
 //  TABS
 // ═══════════════════════════════════════════════════════════════
-const TAB_TITLES = { inicio:'Inicio', feteo:'Feteo', tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Tesorería', pagos:'Tesorería', llegadas:'Llegadas de proveedores' };
+const TAB_TITLES = { inicio:'Inicio', feteo:'Feteo', tareas:'Tareas', tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Tesorería', pagos:'Tesorería', llegadas:'Llegadas de proveedores' };
 
 function setTab(tab) {
   window.cerrarMenuSecciones?.();
@@ -6621,12 +6624,12 @@ function abrirInstalar() {
 <script src="balanza.js?v=117"></script>
 <script src="reparto-red.js?v=117"></script>
 <script src="turnos.js?v=170"></script>
-<script src="gestion.js?v=feteo2812"></script>
+<script src="gestion.js?v=tareas2912"></script>
 <script src="auditoria.js?v=239"></script>
 <script src="bonificaciones-cliente.js?v=calma2812"></script>
 <script src="precios-editor.js?v=265"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=feteo2812"></script><script defer src="asistente.js?v=18145"></script>
+<script src="puestos.js?v=tareas2912"></script><script defer src="asistente.js?v=18145"></script>
 <script src="admin.js?v=tar272"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=calma2612"></script>
@@ -6640,15 +6643,17 @@ function abrirInstalar() {
 <script src="ruta-repartidor.js?v=252"></script>
 <link rel="stylesheet" href="viajes.css?v=varios2312">
 <script src="reparto-cola.js?v=cola2912"></script>
-<link rel="stylesheet" href="operacion.css?v=feteo2812">
+<link rel="stylesheet" href="operacion.css?v=tareas2912">
 <link rel="stylesheet" href="feteo.css?v=chips2812">
-<script src="operacion.js?v=feteo2812"></script>
+<script src="operacion.js?v=tareas2912"></script>
 <script src="feteo.js?v=chips2812"></script>
 <script src="feteo-avisos.js?v=feteo2812"></script>
+<link rel="stylesheet" href="tareas.css?v=tareas2912">
+<script src="tareas.js?v=tareas2912"></script>
 <script src="viajes.js?v=carga2912"></script>
 <script src="reparto-vivo.js?v=remito2812"></script>
-<script src="navegacion.js?v=feteo2812"></script>
+<script src="navegacion.js?v=tareas2912"></script>
 <script src="aviso-frente.js?v=1"></script>
-<script src="inicio-equipo.js?v=feteo2812"></script>
+<script src="inicio-equipo.js?v=tareas2912"></script>
 </body>
 </html>
