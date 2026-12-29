@@ -3,6 +3,8 @@
 const SERVICIO='https://deavfpkpibvwccycszku.supabase.co/functions/v1/copia-fotos';
 const RAIZ='Fotos de Marcial', ZONA='America/Argentina/Buenos_Aires';
 const MESES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+// Las fotos sueltas de los chats no se copian (pedido del 29/12/2026). Los comprobantes que llegan por WhatsApp sí: la app los guarda en Comprobantes.
+const AFUERA=['WhatsApp'];
 const TIPOS={'image/jpeg':'jpg','image/jpg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic','image/gif':'gif','application/pdf':'pdf'};
 // Lado más corto de la foto copiada. Los papeles y capturas van más grandes para que se lea la letra chica.
 const CORTO={Pedidos:750,Feteo:750}, CORTO_PAPEL=900, CALIDAD=50;
@@ -49,7 +51,7 @@ function trabajar_(tope){
    const lote=lista_(Math.min(POR_LOTE,tope-nombres.length));
    for(const foto of lote.fotos){
     if(Date.now()>fin)return {nombres,quedan:true};
-    const nombre=una_(foto,sesion);
+    const nombre=AFUERA.includes(foto.tipo)?null:una_(foto,sesion);
     guardar_('HASTA',{desde:foto.creado,id:foto.id});
     if(nombre)nombres.push(nombre);
    }

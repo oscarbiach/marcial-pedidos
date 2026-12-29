@@ -2,11 +2,11 @@
 
 Cada noche, entre la 1 y las 2, copia las fotos nuevas de la app a la carpeta privada `Fotos de Marcial` del Drive de la cuenta donde está el script. Solo agrega: si una foto se borra en la app, la copia queda.
 
-- Carpetas: `Pedidos`, `Comprobantes`, `WhatsApp`, `Reparto`, `Feteo` y `Otras`, y adentro una por mes (`2026-12 Diciembre`).
+- Carpetas: `Pedidos`, `Comprobantes`, `Reparto`, `Feteo` y `Otras`, y adentro una por mes (`2026-12 Diciembre`).
 - Nombre: `28-12-2026 14.35 hs - Kiosco Inventado - Jamón cocido 4,350 kg.jpg`. Los datos son los que tenía la app al momento de copiar.
-- Tamaño: el lado más corto queda en 750 puntos (pedidos y Feteo) o 900 (papeles, comprobantes y WhatsApp), con calidad 50. La foto de la app no se toca. Los PDF, PNG y las fotos que no se pueden achicar se guardan como están.
+- Tamaño: el lado más corto queda en 750 puntos (pedidos y Feteo) o 900 (papeles y comprobantes), con calidad 50. La foto de la app no se toca. Los PDF, PNG y las fotos que no se pueden achicar se guardan como están.
 - En la descripción de cada archivo queda la ruta original, por si hay que volver a ponerlo en la app.
-- No copia audios, videos ni stickers.
+- No copia las fotos sueltas de los chats de WhatsApp, ni audios, videos o stickers. Los comprobantes que llegan por WhatsApp sí, porque la app los guarda en Comprobantes. Se cambia en `AFUERA`, en `Copia.gs`.
 
 ## Partes
 

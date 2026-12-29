@@ -145,32 +145,36 @@ async function principal(){
   P+'Pedidos/2026-12 Diciembre/28-12-2026 14.40 hs - Sin identificar.jpg',
   P+'Comprobantes/2026-12 Diciembre/28-12-2026 14.41 hs - Cliente de prueba - $ 1.234.567,80.jpg',
   P+'Comprobantes/2026-12 Diciembre/28-12-2026 14.42 hs - Ordenante Inventado - Pago a Proveedor Ficticio - US$ 500.pdf',
-  P+'WhatsApp/2026-11 Noviembre/30-11-2026 23.30 hs - Contacto Inventado - Recibida por WhatsApp.jpg',
   P+'Reparto/2026-12 Diciembre/28-12-2026 14.46 hs - Kiosco Inventado - Entrega.jpg',
   P+'Reparto/2026-12 Diciembre/28-12-2026 14.47 hs - Kiosco Inventado - Comprobante del reparto.jpg',
   P+'Reparto/2026-12 Diciembre/28-12-2026 14.48 hs - Sin identificar - Foto del reparto.jpg',
   P+'Feteo/2026-12 Diciembre/28-12-2026 14.49 hs - Cliente de feteo - Feteo de Panceta.jpg']);
- assert.equal(new Set(copias(r).map(f=>f.appProperties.foto)).size,13,'ninguna repetida; sin audios, stickers ni lo recién subido');
+ assert.equal(new Set(copias(r).map(f=>f.appProperties.foto)).size,12,'ninguna repetida; sin chats de WhatsApp ni lo recién subido');
+ assert.ok(!r.drive.some(f=>f.name==='WhatsApp'),'las fotos sueltas de los chats no se copian');assert.equal(bajadas,12,'ni se bajan');
  assert.equal(r.drive.filter(f=>f.name==='Fotos de Marcial').length,1);
  const kilos=copias(r).find(f=>f.name.includes('4,350'));assert.ok(kilos.bytes.length<foto.length/3);assert.equal(kilos.modifiedTime,'2026-12-28T17:35:00.123Z');assert.ok(kilos.description.endsWith('preparacion/pedido-p1/11-1-aa.jpg'));
  assert.equal(Buffer.from(copias(r).find(f=>f.name.endsWith('.pdf')).bytes).toString(),'%PDF inventado');
  assert.deepEqual(r.turnos.map(t=>t.f),['copiar'],'al día: no queda ninguna vuelta pendiente');
 
  // Una noche sin fotos nuevas: una sola consulta y nada más
- registro.length=0;bajadas=0;r=await correr('copiar',{dias:1});assert.deepEqual(registro.map(x=>x[0]),['/rest/v1/rpc/copia_fotos_lista']);assert.equal(bajadas,0);assert.equal(copias(r).length,13);
+ registro.length=0;bajadas=0;r=await correr('copiar',{dias:1});assert.deepEqual(registro.map(x=>x[0]),['/rest/v1/rpc/copia_fotos_lista']);assert.equal(bajadas,0);assert.equal(copias(r).length,12);
+
+ // Si lo único nuevo es una foto de un chat, no se baja nada y no se vuelve a mirar
+ await subir('whatsapp-media','1/otra','image/jpeg','2026-12-28T19:00:00Z');
+ r=await correr('copiar',{dias:1});assert.equal(r.error,undefined);assert.equal(bajadas,0);assert.equal(copias(r).length,12);assert.equal(JSON.parse(r.props.HASTA).id,ids['1/otra']);
 
  // Si el almacenamiento está caído no se saltea nada; si una foto falla tres noches, sigue con las demás
  for(const [ruta,dia] of [['pedido-p1/11-5-g.jpg','2026-12-28T20:00:00Z'],['pedido-p1/11-6-h.jpg','2026-12-28T20:01:00Z'],['pedido-p1/11-7-i.jpg','2026-12-28T20:02:00Z']])await subir('preparacion',ruta,'image/jpeg',dia);
  archivos.delete('preparacion/pedido-p1/11-5-g.jpg'); // se borró de la app mientras tanto
  caido=true;for(let i=0;i<4;i++)assert.match((await correr(i?'seguir':'copiar')).error,/no se pudo bajar \(503\)/);caido=false;
  const mala=ids['pedido-p1/11-6-h.jpg'];
- r=await correr('copiar',{dias:1,fallar:mala});assert.match(r.error,/Drive no responde/);assert.equal(copias(r).length,13);
- r=await correr('copiar',{dias:1});assert.equal(r.error,undefined);assert.equal(copias(r).length,14);assert.deepEqual(JSON.parse(r.props.SALTEADAS),[mala]);
+ r=await correr('copiar',{dias:1,fallar:mala});assert.match(r.error,/Drive no responde/);assert.equal(copias(r).length,12);
+ r=await correr('copiar',{dias:1});assert.equal(r.error,undefined);assert.equal(copias(r).length,13);assert.deepEqual(JSON.parse(r.props.SALTEADAS),[mala]);
 
  // Si borran la carpeta en Drive, se arma otra
  await subir('preparacion','pedido-p1/11-8-j.jpg','image/jpeg','2026-12-28T21:00:00Z');
  r=await correr('copiar',{borrar:'Pedidos'});assert.equal(r.error,undefined);assert.equal(r.drive.filter(f=>f.name==='Pedidos').length,2);assert.ok(!r.drive.find(f=>f.id===copias(r).at(-1).parents[0]).trashed);
- r=await correr('copiar',{ocupado:true});assert.equal(copias(r).length,15);
+ r=await correr('copiar',{ocupado:true});assert.equal(copias(r).length,14);
  await w.terminate();port1.close();
  console.log(`Copia de fotos: bien. Foto de prueba de ${Math.round(foto.length/1024)} KB, copia de ${Math.round(kilos.bytes.length/1024)} KB.`);process.exit(0);
 }
