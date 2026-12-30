@@ -423,6 +423,7 @@ test('Costo con IVA y Precio con IVA se destacan de las otras columnas',async({p
   expect(costo).toEqual(venta);expect(costo.peso).toBeGreaterThan(comun.peso);expect(costo.alto).toBeGreaterThan(comun.alto);
   expect(comun.marco).toBe('');expect(costo.marco).toBe(ancho===1440?'2px 2px':'');
  }
+ for(const t of ['Costo con IVA','Precio con IVA']){await page.setViewportSize({width:1440,height:900});await expect(page.getByRole('columnheader',{name:t,exact:true})).toHaveCSS('background-color','rgb(24, 97, 81)');}
  // El marco no tapa los casilleros, y mientras se edita se sigue viendo en verde lo que se movió.
  await page.setViewportSize({width:1440,height:900});
  await lapiz(page,'Picada').click();await page.getByLabel('Costo con IVA · Picada').click();await page.getByLabel('Costo con IVA · Picada').fill('9000');
