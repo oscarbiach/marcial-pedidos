@@ -1589,7 +1589,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="marca/tokens.css">
 <link rel="stylesheet" href="marca/marcial.css">
 <link rel="stylesheet" href="marca/pedidos.css?v=220">
-<link rel="stylesheet" href="seguimiento-clientes.css?v=155">
+<link rel="stylesheet" href="seguimiento-clientes.css?v=clientes3012d">
 <link rel="stylesheet" href="whatsapp-inbox.css?v=195">
 <link rel="stylesheet" href="precios-mensaje.css?v=197">
 <link rel="stylesheet" href="stock.css">
@@ -1634,7 +1634,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="calendario.css?v=211226r">
 <script src="calendario.js?v=limpieza2112"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=211">
-<link rel="stylesheet" href="hoy.css?v=186">
+<link rel="stylesheet" href="hoy.css?v=clientes3012">
 <link rel="stylesheet" href="administracion-vista.css?v=tar271">
 <link rel="stylesheet" href="pretoma-viva.css?v=permisos2912">
 <script defer src="pretoma-viva.js?v=permisos2912"></script>
@@ -1837,10 +1837,8 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 
     </div>
 
-    <!-- CLIENTES (seguimiento): cada cuánto pide cada cliente, qué días, qué productos y qué observaciones. Solo lectura. Ver seguimiento-clientes-ui.js?v=limpieza2112 -->
-    <div id="tab-clientes" class="tab-panel">
-      <div id="sc-raiz" class="sc"></div>
-    </div>
+    <!-- CLIENTES: quien compra, quien compraba y quien recién escribe por WhatsApp. Lo dibuja clientes.js -->
+    <div id="tab-clientes" class="tab-panel"><div id="cl-raiz"></div></div>
     <div id="tab-whatsapp" class="tab-panel"><div id="wa-raiz" class="wa pr-pagina"><section id="wa-precios" class="wa-precios pr-independiente" data-solo-precios aria-label="Consulta de precios"></section></div></div>
 
     <!-- STOCK: recuento, stock actual y movimientos. Solo Oscar y Joaquín (stock.js) -->
@@ -1933,9 +1931,9 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
   </div>
 </div>
 
-<!-- ── MODAL: ficha del cliente de Clientes (seguimiento). El contenido lo arma seguimiento-clientes-ui.js?v=limpieza2112 (pintarFicha) ── -->
-<div class="overlay" id="scModal">
-  <div class="modal" id="sc-ficha" role="dialog" aria-modal="true" aria-labelledby="sc-f-nom"></div>
+<!-- ── MODAL: la ficha de una persona en Clientes (clientes-ficha.js). ── -->
+<div class="overlay" id="clModal">
+  <div class="modal" id="cl-ficha" role="dialog" aria-modal="true" aria-labelledby="cl-f-t" tabindex="-1"></div>
 </div>
 
 <!-- ── MODAL: Pedido fijo semanal (alta y edición; lógica en pedidos-fijos.js) ── -->
@@ -2167,10 +2165,10 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="seguimiento-clientes.js?v=208"></script>
+<script src="seguimiento-clientes.js?v=clientes2912"></script>
 <script src="seguimiento-datos.js"></script>
 <script src="seguimiento-contexto.js?v=155"></script>
-<script src="seguimiento-clientes-ui.js?v=limpieza2112"></script>
+<script src="seguimiento-clientes-ui.js?v=clientes3012d"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════
 //  API — habla con Supabase
@@ -3619,6 +3617,7 @@ async function submitCargarPedido() {
   if (inp) inp.focus();
   window.scrollTo(0, 0);
   mostrarReciboCarga(nuevo);
+  document.dispatchEvent(new CustomEvent('marcial:pedido-cargado'));   // la ventana de whatsapp-carga.js se cierra recién acá
 }
 
 // En celular los productos se cargan con el selector a pantalla completa;
@@ -6612,13 +6611,13 @@ function abrirInstalar() {
 </script>
 <script src="whatsapp-temas.js"></script>
 <script src="whatsapp-agenda.js"></script>
-<script src="whatsapp-inbox.js?v=limpieza2112"></script>
+<script src="whatsapp-inbox.js?v=clientes2912"></script>
 <script src="whatsapp-client-review.js"></script>
-<script src="whatsapp-carga.js"></script>
+<script src="whatsapp-carga.js?v=clientes2912"></script>
 <script src="whatsapp-fotos.js"></script>
 <script src="whatsapp-oportunidades.js"></script>
-<script src="whatsapp-precios.js?v=196"></script>
-<script src="precios-mensaje.js?v=197"></script>
+<script src="whatsapp-precios.js?v=clientes2912"></script>
+<script src="precios-mensaje.js?v=clientes2912"></script>
 <script src="stock.js?v=admin2212"></script>
 <script src="bitacora-asistencia.js?v=190"></script>
 <script src="bitacora.js?v=calma2812"></script>
@@ -6665,6 +6664,15 @@ function abrirInstalar() {
 <script src="alertas.js?v=vencimientos3012"></script>
 <link rel="stylesheet" href="tareas.css?v=tareas2912">
 <script src="tareas.js?v=tareas2912"></script>
+<link rel="stylesheet" href="clientes.css?v=clientes3012d">
+<script src="mensajes-pedido.js?v=clientes2912"></script>
+<script src="clientes-grupos.js?v=clientes3012d"></script>
+<script src="clientes-filtros.js?v=clientes3012b"></script>
+<script src="clientes-mes.js?v=clientes2912"></script>
+<script src="clientes-ordenar.js?v=clientes2912"></script>
+<script src="clientes-ficha.js?v=clientes3012d"></script>
+<script src="clientes-semana.js?v=clientes3012b"></script>
+<script src="clientes.js?v=clientes3012b"></script>
 <script src="viajes.js?v=ruta3012"></script>
 <script src="reparto-vivo.js?v=remito2812"></script>
 <script src="navegacion.js?v=vencimientos3012"></script>

@@ -11,7 +11,7 @@
   const ico = (n, c) => (window.mIco ? mIco(n, c || 'ico-sm') : '');
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const form = () => document.querySelector('#wa-carga-form .form-card') || document.querySelector('#tab-cargar .form-card');
-  let abierta = false, clienteAntes = '';
+  let abierta = false, alGuardar = null;
 
   function crear() {
     if ($('wa-carga')) return $('wa-carga');
@@ -36,13 +36,12 @@
       const b = e.target.closest('[data-prod]'); if (!b || b.disabled) return;
       sumarProducto(b.dataset.prod); b.disabled = true; b.classList.add('hecho'); b.querySelector('.ico').outerHTML = ico('check');
     });
-    // Guardar: corre el submitCargarPedido de siempre (onclick del botón). Si se guardó, el formulario queda vacío y se cierra la ventana.
-    const btn = $('cargarSubmitBtn');
-    btn.addEventListener('click', () => { clienteAntes = abierta ? $('n_cliente').value.trim() : ''; }, true);
-    btn.addEventListener('click', () => {
-      if (!abierta || !clienteAntes || $('n_cliente').value.trim()) return;
+    // Guardar: corre el submitCargarPedido de siempre (onclick del botón), que avisa cuando el pedido ya entró en la cola. Recién ahí se cierra la ventana.
+    document.addEventListener('marcial:pedido-cargado', () => {
+      if (!abierta) return;
       abierta = false; devolver(); o.classList.remove('open');
-      setTimeout(() => window.WhatsAppUI && WhatsAppUI.refresh(), 300);
+      if (alGuardar) alGuardar();
+      else setTimeout(() => window.WhatsAppUI && WhatsAppUI.refresh(), 300);
     });
     return o;
   }
@@ -60,23 +59,29 @@
     const tab = $('tab-cargar'); tab.insertBefore(f, tab.firstChild);
   }
 
-  function abrir({ cliente, productos }) {
+  // Desde Mensajes vienen además los renglones ya armados, la entrega y la observación (todo se puede corregir antes de guardar), y qué hacer al guardar.
+  function abrir({ cliente, productos, titulo = 'Nuevo pedido', renglones = [], fecha, turno, notas, alGuardar: avisar = null }) {
     const o = crear(), f = form(); if (!f || !cliente) return;
     if (hayAMedias() && !confirm('En «Cargar Pedido» hay un pedido a medio cargar. ¿Descartarlo y empezar uno para ' + cliente + '?')) return;
     if (typeof resetCargarForm === 'function') resetCargarForm();
+    alGuardar = avisar;
     $('wa-carga-form').appendChild(f);
     // Mismo autocompletado que al elegir un cliente de la lista: dirección guardada (editable) e historial.
     const inp = $('n_cliente'); inp.value = cliente;
     const c = ((typeof state !== 'undefined' && state.clientes) || []).find(x => String(x.n).toLowerCase() === cliente.toLowerCase());
     const dir = $('n_direccion'); if (c && c.d && dir) { dir.value = c.d; dir.dataset.auto = '1'; }
     if (typeof actualizarHistCliente === 'function') actualizarHistCliente();
-    $('wa-carga-t').querySelector('span').textContent = 'Nuevo pedido · ' + cliente;
+    if (renglones.length) { filas().forEach(r => r.remove()); renglones.forEach(it => addItemRowWith('cargar', it)); }
+    if (fecha) { $('n_fecha').value = fecha; $('n_fecha').dispatchEvent(new Event('change', { bubbles: true })); }
+    if (turno) $('n_turno').value = turno;
+    if (notas) { $('n_notas').value = notas; setExtrasOpen('n', true); }
+    $('wa-carga-t').querySelector('span').textContent = titulo + ' · ' + cliente;
     $('wa-carga-chat').innerHTML = productos && productos.length
       ? `<div class="wa-carga-sug"><p>${ico('message-circle')}<b>Nombró en el chat</b> <span>· tocá para sumarlo al pedido</span></p>
          <div class="wa-carga-chips">${productos.map(p => `<button type="button" class="wa-carga-chip" data-prod="${esc(p.prod)}" title="${esc('«' + p.frase + '»')}">${ico('plus')}${esc(p.prod)}</button>`).join('')}</div></div>`
       : '';
     o.classList.add('open'); abierta = true;
-    const primero = o.querySelector('.wa-carga-chip') || o.querySelector('#cargarItemRows .ac-input') || o.querySelector('.add-item-btn');
+    const primero = renglones.length ? $('cargarSubmitBtn') : o.querySelector('.wa-carga-chip') || o.querySelector('#cargarItemRows .ac-input') || o.querySelector('.add-item-btn');
     if (primero) primero.focus();
   }
   function cerrar() {

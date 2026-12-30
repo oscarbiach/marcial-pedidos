@@ -201,7 +201,7 @@
       return r.data || { ok: true };
     }
     return {
-      modo: 'base',
+      modo: 'base', claveDe,
       async cargar() {
         try {
           const es = await sb.rpc('seg_es_editor');
@@ -220,9 +220,9 @@
           // La agenda del calendario va aparte: si su tabla todavía no existe (o falla), lo demás sigue andando y el calendario solo muestra los días calculados.
           let agenda = [], agendaOk = true, agendaMensaje = '';
           try {
-            const ar = await sb.from('seg_agenda').select('cliente_id,fecha,ciclo,escrito_en');
+            const ar = await sb.from('seg_agenda').select('cliente_id,fecha,ciclo,escrito_en,actualizado_por');
             if (ar.error) { agendaOk = false; agendaMensaje = noInstalada(ar.error) ? '' : err(ar.error); }
-            else agenda = (ar.data || []).map(x => ({ clave: claveDe(x.cliente_id), fecha: x.fecha || null, ciclo: x.ciclo || null, escrito: x.escrito_en || null })).filter(x => x.clave);
+            else agenda = (ar.data || []).map(x => ({ clave: claveDe(x.cliente_id), fecha: x.fecha || null, ciclo: x.ciclo || null, escrito: x.escrito_en || null, por: x.actualizado_por || '' })).filter(x => x.clave);
           } catch (e) { agendaOk = false; agendaMensaje = noInstalada(e) ? '' : err(e); }
           // Seguimiento v2 (vendedor, etiquetas, resultado de contacto). Sin la migración (funciones inexistentes) la app se ve como antes; un error de conexión sí frena
           // (sin saber quién es el usuario no se puede decidir qué clientes mostrar).

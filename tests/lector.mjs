@@ -24,9 +24,9 @@ r=await pedir({previa:{lectura:l,puede:true}});assert.deepEqual([r.status,r.llam
 for(const [mas,status] of [[{previa:null},403],[{previa:{lectura:null,puede:false}},429],[{bajar:async()=>null},404],[{pedido:null},400],[{pedido:{id,fotos:[]}},400],[{pedido:{id,fotos:[foto.replace(id,'33333333-3333-4333-8333-333333333333')]}},400],[{pedido:{id,fotos:Array(9).fill(foto)}},400]]){r=await pedir(mas);assert.deepEqual([r.status,r.llamadas.length,r.guardado.length],[status,0,0])}
 // Si la IA no contesta, la pantalla sigue con el lector gratuito y no queda nada guardado
 r=await pedir({cola:[resp(500,{}),resp(500,{})]});assert.deepEqual([r.status,r.guardado.length],[502,0])
-// Sin crédito en OpenAI sigue solo con Claude, y con LECTOR_IA=claude va primero
-r=await pedir({env:{OPENAI_API_KEY:'o',ANTHROPIC_API_KEY:'c'},cola:[resp(429,{error:{code:'insufficient_quota'}}),claude(factura)]});assert.deepEqual([r.body.lectura.total,r.llamadas.map(x=>x[0])],[2420,['api.openai.com','api.anthropic.com']])
-r=await pedir({env:{OPENAI_API_KEY:'o',ANTHROPIC_API_KEY:'c',LECTOR_IA:'claude'},cola:[claude(factura)]});assert.deepEqual(r.llamadas,[['api.anthropic.com','claude-haiku-5-5']])
+// Lee Claude; si no puede, sigue OpenAI, y con LECTOR_IA=openai va primero
+r=await pedir({env:{OPENAI_API_KEY:'o',ANTHROPIC_API_KEY:'c'},cola:[claude(factura)]});assert.deepEqual([r.body.lectura.total,r.llamadas],[2420,[['api.anthropic.com','claude-haiku-5-5']]])
+r=await pedir({env:{OPENAI_API_KEY:'o',ANTHROPIC_API_KEY:'c',LECTOR_IA:'openai'},cola:[resp(429,{error:{code:'insufficient_quota'}}),claude(factura)]});assert.deepEqual([r.body.lectura.total,r.llamadas.map(x=>x[0])],[2420,['api.openai.com','api.anthropic.com']])
 
 // El modelo preciso entra solo si la cuenta no cierra, y lo que sigue sin cerrar queda marcado
 const mal={...factura,renglones:[renglon({texto:'PAN X 6',cantidad:'7',unidad:'CJ',precio:'1.000,00',importe:'2.000,00'})]},con=async(...cola)=>{const n=[];return {...await leerRemito([],{},{hoy,consultar:async p=>{n.push(p.nivel);const datos=cola.shift();return {estado:datos?'ok':'servicio',datos,uso:{usd:0}}}}),n}}
@@ -40,4 +40,4 @@ const otro={...remito,renglones:[renglon({texto:'QUESO BARRA',cantidad:'8',unida
 const esperas=[];await leerRemito([],{},{hoy,espera:27000,plazo:200,consultar:async(p,e,o)=>{esperas.push(o.espera);await new Promise(s=>setTimeout(s,60));return {estado:'servicio',datos:null,uso:{usd:0}}}});assert.ok(esperas.length===2&&esperas.every(e=>e===1000),'nunca pasa del plazo')
 // Por kilo: la cantidad son los kilos y los bultos van aparte
 const kilos=interpretar({...factura,renglones:[renglon({texto:'JAMON COCIDO',bultos:'4',kilos:'20,500',precio:'100,00',importe:'2.050,00'})],pie:[{concepto:'Neto',importe:'2.050,00'}],total:'2.050,00'},{hoy}).lectura.items[0];assert.deepEqual([kilos.cantidad,kilos.unidad,kilos.bultos,kilos.kilos],[20.5,'kg',4,null])
-console.log('OK · Lector de Compras: lee, comprueba las cuentas, no paga dos veces, respeta permisos y tope, y pasa solo a Claude.')
+console.log('OK · Lector de Compras: lee, comprueba las cuentas, no paga dos veces, respeta permisos y tope, y lee Claude primero.')

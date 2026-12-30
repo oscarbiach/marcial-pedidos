@@ -1,12 +1,12 @@
 // Una sola puerta a la IA. El pedido y la respuesta tienen la misma forma con OpenAI y con Claude:
-// cambiar de proveedor es cambiar el secreto LECTOR_IA ('openai' o 'claude'), sin tocar a quien la usa.
+// lee Claude, salvo que el secreto LECTOR_IA diga 'openai', sin tocar a quien la usa.
 // Si el elegido se queda sin crédito o no contesta, se sigue con el otro cuando su clave está cargada.
 // Precios en dólares por millón de tokens: entrada, entrada repetida (caché) y salida.
 export const MODELOS={
  openai:{economico:{modelo:'gpt-6-luna',precio:[.1,.01,.5]},preciso:{modelo:'gpt-6.2-sol',precio:[2,.1,10]}},
  claude:{economico:{modelo:'claude-haiku-5-5',precio:[.1,.01,.5]},preciso:{modelo:'claude-sonnet-5-6',precio:[2,.1,10]}}
 }
-export const proveedorDe=env=>env.LECTOR_IA==='claude'?'claude':'openai'
+export const proveedorDe=env=>env.LECTOR_IA==='openai'?'openai':'claude'
 
 const base64=bytes=>{
  const partes=[]

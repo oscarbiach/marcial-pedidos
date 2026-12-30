@@ -46,6 +46,7 @@ body:is(.con-alertas,.con-tareas) #notas-bell{display:inline-flex!important}
 .op-opciones button:hover{background:var(--m-azul-50)}
 .op-opciones small{display:block;color:var(--m-tinta-3)}
 .op-dialogo{margin:auto;width:min(560px,100vw);max-width:none;max-height:min(92dvh,900px);padding:0;border:0;border-radius:var(--m-r-xl);background:var(--m-superficie);color:var(--m-tinta);font-family:var(--m-fuente)}
+.op-dialogo [hidden]{display:none!important}
 .op-dialogo::backdrop{background:#081629a6}
 .op-dialogo form{display:flex;flex-direction:column;max-height:inherit}
 .op-dialogo header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 10px 10px 18px;border-bottom:1px solid var(--m-linea)}

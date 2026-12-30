@@ -151,5 +151,11 @@
   setInterval(() => {
     if (S.listo && !document.hidden && $('wa-precios')?.getClientRects().length) cargar(false);
   }, 60000);
-  window.WhatsAppPrecios = { mostrar, actualizar: () => cargar(true), _leer: leer, _texto: texto };
+  // Para la ficha de Mensajes: la misma lista, leída como mucho una vez por minuto.
+  async function traer() {
+    if (!S.lista) { const g = guardada(); if (g && !prueba()) { S.lista = g.lista; S.cuando = g.cuando; } }
+    await cargar(false);
+    return S.lista || [];
+  }
+  window.WhatsAppPrecios = { traer, mostrar, actualizar: () => cargar(true), _leer: leer, _texto: texto };
 })();

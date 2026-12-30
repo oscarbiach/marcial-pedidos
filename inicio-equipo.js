@@ -42,7 +42,7 @@
   ['cargar','Cargar pedido','Nuevo pedido','plus'],
   ['pedidos','Pedidos','Buscar y organizar','shopping-cart'],
   ['reparto','Reparto','Preparación y entregas','truck'],
-  ['clientes','Clientes','Cartera y seguimiento','users'],
+  ['clientes','Clientes','A quién escribirle y quién espera respuesta','users'],
   ['mapa','Mapa','Ubicaciones y rutas','map-pin'],
   ['tareas','Tareas','Lo que hay que hacer','clipboard-list'],
   ['feteo','Feteo','Pedidos de feteo y pesos','scissors'],
