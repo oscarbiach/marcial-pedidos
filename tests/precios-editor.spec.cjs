@@ -414,3 +414,18 @@ test('el último cambio muestra el nombre y no el correo de la cuenta',async({pa
  await page.evaluate(()=>{sb.auth.getSession=async()=>({data:{session:{access_token:'a',user:{id:'oscar',email:'oscar.prueba@ejemplo.com'}}}});state.who='Oscar';PreciosEditor.cerrar();PreciosEditor.abrir();});
  await expect(page.locator('.pe-row-status')).toHaveText(['Hoy 11:00 · Oscar','Hoy 11:00 · otra.persona','Hoy 11:00 · Joaquin']);
 });
+test('Costo con IVA y Precio con IVA se destacan de las otras columnas',async({page})=>{
+ await open(page,{base:true,products:[picada(),{...picada(),identidad:{codigo:'B2',nombre:'Nalga',rubro:'Carnes'},version:'B2'}]});
+ const estilo=l=>page.getByLabel(l+' · Picada',{exact:true}).evaluate(i=>{const c=getComputedStyle(i),m=getComputedStyle(i.closest('td'),'::after');return {alto:parseFloat(c.fontSize),peso:Number(c.fontWeight),color:c.color,marco:m.content==='none'?'':m.borderLeftWidth+' '+m.borderRightWidth};});
+ for(const ancho of [1440,820,390]){
+  await page.setViewportSize({width:ancho,height:900});
+  const [costo,venta,comun]=await Promise.all(['Costo con IVA','Precio con IVA','Precio sin IVA'].map(estilo));
+  expect(costo).toEqual(venta);expect(costo.peso).toBeGreaterThan(comun.peso);expect(costo.alto).toBeGreaterThan(comun.alto);
+  expect(comun.marco).toBe('');expect(costo.marco).toBe(ancho===1440?'2px 2px':'');
+ }
+ for(const t of ['Costo con IVA','Precio con IVA']){await page.setViewportSize({width:1440,height:900});await expect(page.getByRole('columnheader',{name:t,exact:true})).toHaveCSS('background-color','rgb(24, 97, 81)');}
+ // El marco no tapa los casilleros, y mientras se edita se sigue viendo en verde lo que se movió.
+ await page.setViewportSize({width:1440,height:900});
+ await lapiz(page,'Picada').click();await page.getByLabel('Costo con IVA · Picada').click();await page.getByLabel('Costo con IVA · Picada').fill('9000');
+ await expect(page.locator('td:has([data-pe-field=conVenta]) .pe-calculado')).toHaveCSS('background-color','rgb(227, 245, 232)');
+});
