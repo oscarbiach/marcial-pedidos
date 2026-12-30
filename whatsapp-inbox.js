@@ -622,7 +622,7 @@ async function cargarVinculos(forzar){
       if(a.error || b.error)return;   // sin acceso a WhatsApp: no se muestra nada, sin error
       const m=new Map(), clave=new Map();
       (a.data||[]).forEach(x=>{const k=normN(x.linked_client_name);clave.set(x.contact_key,k);
-        const v=m.get(k)||{out:null,in:null};if(x.last_outbound_at && (!v.out || x.last_outbound_at>v.out))v.out=x.last_outbound_at;
+        const v=m.get(k)||{out:null,in:null},tel=String(x.contact_key||'').split(':').pop().replace(/\D/g,'');if(tel.length>=8&&(!v.tel||String(x.last_inbound_at||'')>String(v.in||'')))v.tel=tel;if(x.last_outbound_at && (!v.out || x.last_outbound_at>v.out))v.out=x.last_outbound_at;
         if(x.last_inbound_at && (!v.in || x.last_inbound_at>v.in))v.in=x.last_inbound_at;m.set(k,v);});
       V.porNombre=m;
       V.recs=(b.data||[]).filter(x=>clave.has(x.contact_key) && String(x.body).startsWith(PREFIJO_PROXIMO))
@@ -636,6 +636,8 @@ async function cargarVinculos(forzar){
 }
 // Fecha del último mensaje que le mandamos, si fue después de su último pedido (ultimo = 'AAAA-MM-DD').
 function contactado(nombre,ultimo){const v=V.porNombre.get(normN(nombre));return v && v.out && dia(v.out)>String(ultimo||'')?v.out:null;}
+// Su número, el del chat por el que habló último.
+function telefono(nombre){return V.porNombre.get(normN(nombre))?.tel||'';}
 // Lo guardado «para el próximo pedido» que todavía no quedó en ningún pedido cargado desde ese día.
 function recordatoriosDe(nombre){
   const k=normN(nombre);if(!k)return [];
@@ -884,5 +886,5 @@ async function abrirContacto(key,telefono){
   if(E.contacts.some(c=>c.contact_key===key))await selectContact(key);
   else status('No encontré ese chat en la lista.',true);
 }
-window.WhatsAppUI={abrirContacto:(k,t)=>abrirContacto(k,t).catch(handleError),cargarVinculos,contactado,recordatoriosDe,refresh:()=>refresh().catch(handleError),open:()=>{const client=E.pendingClient || null;E.pendingClient=null;return open(client).catch(handleError);}};
+window.WhatsAppUI={abrirContacto:(k,t)=>abrirContacto(k,t).catch(handleError),cargarVinculos,contactado,telefono,recordatoriosDe,refresh:()=>refresh().catch(handleError),open:()=>{const client=E.pendingClient || null;E.pendingClient=null;return open(client).catch(handleError);}};
 })();
