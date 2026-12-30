@@ -227,3 +227,16 @@
  #adm-precios.pe-base .pe-list tr:not(.pe-abierto) .pe-number :is(select,[data-pe-field=recargo]){padding-left:0}
  .pe-base .pe-list tr:not(.pe-abierto) td[data-label]:before{margin-bottom:0}
 }
+
+/* Costo con IVA y Precio con IVA son los dos importes que se miran primero: franja propia y número más grande.
+   Azul para no confundirse con el verde de lo que se mueve; con cambios sin guardar, ámbar como su renglón. */
+.pe-base .pe-list tbody tr{--franja:rgb(47 99 163/.1)}
+.pe-base .pe-list tbody tr.pe-modified{--franja:rgb(224 165 38/.2)}
+.pe-base .pe-list thead th:nth-child(n+2):is(:nth-child(4),:nth-child(7)){background:var(--m-azul-200);color:var(--m-marino-800);font-weight:800}
+.pe-base .pe-list tbody td:is(:nth-child(4),:nth-child(7)){background:var(--franja)}
+#adm-precios.pe-base .pe-list tbody .pe-number :is([data-pe-field=conCosto],[data-pe-field=conVenta]){color:var(--m-marino-800);font-weight:800;font-size:15.5px}
+#adm-precios.pe-base .pe-list tbody tr .pe-number :is([data-pe-field=sinCosto],[data-pe-field=iva],[data-pe-field=recargo],[data-pe-field=sinVenta]){font-weight:500}
+@container(max-width:1080px){
+ .pe-base .pe-list tbody td:is(:nth-child(4),:nth-child(7)){border-radius:3px;box-shadow:0 0 0 4px var(--franja)}
+ .pe-base .pe-list tbody td:is(:nth-child(4),:nth-child(7)):before{color:var(--m-marino-800);font-weight:700}
+}

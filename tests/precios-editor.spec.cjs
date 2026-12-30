@@ -414,3 +414,15 @@ test('el último cambio muestra el nombre y no el correo de la cuenta',async({pa
  await page.evaluate(()=>{sb.auth.getSession=async()=>({data:{session:{access_token:'a',user:{id:'oscar',email:'oscar.prueba@ejemplo.com'}}}});state.who='Oscar';PreciosEditor.cerrar();PreciosEditor.abrir();});
  await expect(page.locator('.pe-row-status')).toHaveText(['Hoy 11:00 · Oscar','Hoy 11:00 · otra.persona','Hoy 11:00 · Joaquin']);
 });
+test('Costo con IVA y Precio con IVA se destacan de las otras columnas',async({page})=>{
+ await open(page,{base:true,products:[picada()]});
+ const estilo=l=>page.getByLabel(l+' · Picada',{exact:true}).evaluate(i=>{const c=getComputedStyle(i),td=getComputedStyle(i.closest('td'));return {alto:parseFloat(c.fontSize),peso:Number(c.fontWeight),fondo:td.backgroundColor};});
+ for(const ancho of [1440,820,390]){
+  await page.setViewportSize({width:ancho,height:900});
+  const [costo,venta,comun]=await Promise.all(['Costo con IVA','Precio con IVA','Precio sin IVA'].map(estilo));
+  expect(costo).toEqual(venta);expect(costo.peso).toBeGreaterThan(comun.peso);expect(costo.alto).toBeGreaterThan(comun.alto);expect(costo.fondo).not.toBe(comun.fondo);
+ }
+ // Mientras se edita se sigue viendo en verde lo que se movió.
+ await editar(page,'Picada');await page.getByLabel('Costo con IVA · Picada').fill('9000');
+ await expect(page.locator('td:has([data-pe-field=conVenta]) .pe-calculado')).toHaveCSS('background-color','rgb(227, 245, 232)');
+});
