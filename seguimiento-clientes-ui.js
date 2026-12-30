@@ -174,7 +174,7 @@
     const previo = E.datos;
     if (r.estado === 'ok') {
       E.datos = { estado: 'ok', decisiones: r.decisiones, reglas: r.reglas, agenda: r.agenda || [], agendaOk: !!r.agendaOk, agendaMensaje: r.agendaMensaje || '', v2: r.v2 || V2_VACIO, aliases: r.aliases || [], ts: Date.now(), ultimoOk: Date.now(), cargando: false, error: false, mensaje: '' };
-      E.agendaMapa = new Map((r.agenda || []).map(x => [x.clave, { fecha: x.fecha || null, ciclo: x.ciclo || null, escrito: x.escrito || null }]));
+      E.agendaMapa = new Map((r.agenda || []).map(x => [x.clave, { fecha: x.fecha || null, ciclo: x.ciclo || null, escrito: x.escrito || null, por: x.por || '' }]));
     } else if (r.estado === 'error' && previo.ultimoOk) E.datos = Object.assign({}, previo, { cargando: false, error: true, mensaje: r.mensaje || '' });
     else { E.datos = { estado: r.estado, decisiones: [], reglas: [], agenda: [], agendaOk: false, agendaMensaje: '', v2: V2_VACIO, ts: Date.now(), ultimoOk: 0, cargando: false, error: false, mensaje: r.mensaje || '' }; E.agendaMapa = new Map(); }
     E.huella = ''; E.sobre.meta.clear();   // lo guardado ya llegó: las marcas provisorias sobran
@@ -203,6 +203,8 @@
     const c = clienteDe(k), ids = c && new Set(c.pedidoIds);   // sin `c`: lo sigue otra persona, pero está esperando respuesta
     return mezclar().filter(p => ids ? ids.has(String(p.id)) : S.norm(p.cliente) === k).sort((a, b) => String(b.fechaPedido || b.fecha).localeCompare(String(a.fechaPedido || a.fecha)));
   }
+  // Los días de los pedidos que se le cancelaron: no cuentan para ninguna cuenta, pero quedan en su historia.
+  const cancelados = k => [...new Set(mezclar().filter(p => p.estado === 'Cancelado' && !p.eliminado_en && p.cliente && p.fecha && aliasClave(p.cliente) === k).map(p => String(p.fecha).slice(0, 10)))];
   function buscarCliente(nombre) {
     const calc = recalcular(), k = S.norm(nombre);
     let c = calc.clientes.find(x => x.clave === k);
@@ -820,7 +822,7 @@
     const c = clienteDe(k), t = E.ag && E.ag.porCliente.get(k); if (!c || !t || !puedeAgendar() || E.guardando.has(k)) return false;
     const vuelve = fecha === null;
     if (vuelve ? !t.movido : (t.dia === fecha || !(fecha >= hoy() && fecha <= E.ag.hasta))) return false;
-    const f = vuelve ? null : fecha, nueva = { fecha: f, ciclo: c.ultimo, escrito: filaDe(k).escrito };
+    const f = vuelve ? null : fecha, nueva = { ...filaDe(k), fecha: f, ciclo: c.ultimo };
     const texto = vuelve ? `${c.nombre}: vuelve a su día (${F.fechaLarga(t.calculado)}).` : `${c.nombre}: ahora le toca ${diaLargo(fecha)}.`;
     return agendaCambio(c, nueva, () => almacenActual().agendar({ clave: k, fecha: f, ciclo: c.ultimo }), texto, { tipo: 'mover' });
   }
@@ -828,20 +830,33 @@
     const c = clienteDe(k), t = E.ag && E.ag.porCliente.get(k); if (!c || !t || !puedeAgendar() || E.guardando.has(k)) return false;
     const f = t.estado === 'escribi' ? null : hoy(), fila = filaDe(k);
     E.foco = { k, acc: 'escribi' };
-    return agendaCambio(c, { fecha: fila.fecha, ciclo: fila.ciclo, escrito: f }, () => almacenActual().escribi({ clave: k, fecha: f }),
+    return agendaCambio(c, { ...fila, escrito: f, por: quienSoy() }, () => almacenActual().escribi({ clave: k, fecha: f }),
       f ? `Le escribiste a ${c.nombre}.` : `${c.nombre}: se desmarcó «Le escribí».`, { tipo: 'escribi' });
   }
   // Se le abrió WhatsApp desde su ficha o su tarjeta: queda «le escribí hoy». Si ya estaba marcado, no se toca.
   async function escribio(k) {
     const c = clienteDe(k), fila = filaDe(k); if (!c || !puedeAgendar() || E.guardando.has(k)) return false;
     if (fila.escrito === hoy()) return true;
-    return agendaCambio(c, { fecha: fila.fecha, ciclo: fila.ciclo, escrito: hoy() }, () => almacenActual().escribi({ clave: k, fecha: hoy() }), `Anotado: le escribiste a ${c.nombre}.`, { tipo: 'escribi' });
+    return agendaCambio(c, { ...fila, escrito: hoy(), por: quienSoy() }, () => almacenActual().escribi({ clave: k, fecha: hoy() }), `Anotado: le escribiste a ${c.nombre}.`, { tipo: 'escribi' });
+  }
+  // Otro día para escribirle, hasta cuatro meses adelante. Si hoy se le escribió y no se anotó qué contestó, queda anotado que se le escribió y para cuándo vuelve.
+  async function otroDia(k, fecha) {
+    const c = clienteDe(k), fila = filaDe(k); if (!c || !puedeAgendar() || E.guardando.has(k) || !(fecha > hoy()) || fecha > F.sumarDias(hoy(), 120)) return false;
+    if (fila.escrito && fila.escrito >= c.ultimo) return registrarResultado(k, 'otro', fecha, 'Le escribimos');
+    return agendaCambio(c, { ...fila, fecha, ciclo: c.ultimo }, () => almacenActual().agendar({ clave: k, fecha, ciclo: c.ultimo }), `${c.nombre}: le escribimos ${diaLargo(fecha)}.`, { tipo: 'mover' });
+  }
+  // Lo que acaba de anotar otra persona, tal como llega en el aviso en vivo: no consulta nada.
+  function agendaEnVivo(x) {
+    const al = almacenActual(), k = al && al.claveDe && al.claveDe(x.cliente); if (!k || E.datos.estado !== 'ok' || E.guardando.has(k)) return;
+    E.agendaMapa.set(k, { fecha: x.fecha || null, ciclo: x.ciclo || null, escrito: x.escrito || null, por: x.por || '' });
+    if (x.contacto) { E.sobre.meta.set(k, Object.assign({}, E.sobre.meta.get(k) || {}, { contacto: x.contacto })); E.contactos.delete(k); }
+    E.ver++; E.huella = ''; if (pestana() === 'clientes') render();
   }
   async function deshacerAgenda(d) {
     const c = clienteDe(d.k); if (!c || !puedeAgendar() || E.guardando.has(d.k)) return;
     const ahora = filaDe(d.k), p = d.previa || { fecha: null, ciclo: null, escrito: null }, al = almacenActual();
-    if (d.tipo === 'mover') await agendaCambio(c, { fecha: p.fecha, ciclo: p.ciclo, escrito: ahora.escrito }, () => al.agendar({ clave: d.k, fecha: p.fecha, ciclo: p.ciclo || c.ultimo }), `${c.nombre}: volvió a como estaba.`);
-    else await agendaCambio(c, { fecha: ahora.fecha, ciclo: ahora.ciclo, escrito: p.escrito }, () => al.escribi({ clave: d.k, fecha: p.escrito }), `${c.nombre}: volvió a como estaba.`);
+    if (d.tipo === 'mover') await agendaCambio(c, { ...ahora, fecha: p.fecha, ciclo: p.ciclo }, () => al.agendar({ clave: d.k, fecha: p.fecha, ciclo: p.ciclo || c.ultimo }), `${c.nombre}: volvió a como estaba.`);
+    else await agendaCambio(c, { ...ahora, escrito: p.escrito, por: p.por }, () => al.escribi({ clave: d.k, fecha: p.escrito }), `${c.nombre}: volvió a como estaba.`);
   }
 
   // «Mover a…»: los días de la ventana desde hoy (los que ya pasaron no se ofrecen) y, si lo movieron, «Volver a su día».
@@ -998,7 +1013,7 @@
   async function registrarResultado(k, resultado, volver, nota) {
     const c = clienteDe(k); if (!c || !puedeAgendar() || E.guardando.has(k)) return false;
     const id = opId('contacto:' + k, [resultado, volver || '', nota || ''].join('|')), fila = filaDe(k);
-    const nueva = resultado === 'no_contesto' ? { fecha: fila.fecha, ciclo: fila.ciclo, escrito: null } : volver ? { fecha: volver, ciclo: c.ultimo, escrito: null } : fila;
+    const nueva = resultado === 'no_contesto' ? { fecha: fila.fecha, ciclo: fila.ciclo, escrito: null } : volver ? { fecha: volver, ciclo: c.ultimo, escrito: null, por: quienSoy() } : fila;
     const previoMeta = E.sobre.meta.get(k);
     E.sobre.meta.set(k, Object.assign({}, previoMeta || {}, { contacto: { resultado, volver_el: volver || null, nota: nota || null, autor: quienSoy(), creado_en: new Date().toISOString() } }));
     const texto = `${c.nombre}: ${(resultado === 'otro' && nota ? nota : RES[resultado][0]).toLowerCase()}${volver ? `; le escribimos ${diaLargo(volver)}` : resultado === 'no_contesto' ? '; vuelve a pendiente' : ''}.`;
@@ -1345,7 +1360,7 @@
   window.SegUI = {
     abrir, render, aplicarAcceso, puedeVer, puedeCelular, cerrarFicha, cerrarVentanas, pedirHistorial, cargarDatos, contexto, verCliente, asegurar,
     // Para el módulo Clientes (clientes.js y clientes-ficha.js). Las que guardan devuelven si quedó guardado.
-    recargar, escribio, pausar, retomar: k => cerrarDecision(k, 'retomado'), registrar: registrarResultado, pedidosDe, preparar: prepararSeguimiento, abrirEtiquetas,
+    recargar, escribio, otroDia, agendaEnVivo, pausar, retomar: k => cerrarDecision(k, 'retomado'), registrar: registrarResultado, pedidosDe, cancelados, preparar: prepararSeguimiento, abrirEtiquetas,
     contactos: k => cargarContactos(k), masDatos: k => seleccionar(k), avisoDeshacer: (texto, fn) => avisoAccion(texto, { fn }),
     puede: () => ({ editar: puedeEditar(), agendar: puedeAgendar(), etiquetas: !!abreEtiquetas() }),
     // Administración cambió pedidos o clientes: se descarta el cálculo guardado para rehacerlo con los datos nuevos.

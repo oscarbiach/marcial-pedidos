@@ -144,7 +144,7 @@ test('Joaquin ve a todos: Hoy por columnas, Personas por grupo con filtros y Sem
  expect(await nombres(page,'toca')).toEqual(['Almacén Norte','Cliente sin dueño','Kiosco Sur','Sauce Mercado']);
  expect(await nombres(page,'segunda')).toEqual(['Única Compra Vieja']);
  expect(await nombres(page,'recuperar')).toEqual(['Dejó Hace Rato']);
- await expect(page.locator('#cl-raiz .cl-avance')).toHaveText('0 de 6 listos');
+ await expect(page.locator('#cl-raiz .cl-avance')).toHaveText('0 de 6 gestionados hoy');
  await expect(tarjeta(page,'Sauce Mercado')).toContainText('4 días tarde');
  await shot(page,'hoy',{fullPage:true});
  await tarjeta(page,'Única Compra Vieja').locator('.cl-abre').click();
@@ -209,7 +209,7 @@ test('Juan Marcos agrega y quita etiquetas sin recibir gestión de vendedores ni
 test('Thiago ve solo sus clientes en Hoy, Personas y Semana, sin cambiar vendedor ni administrar etiquetas',async({browser})=>{
  const s=setup();const page=await entrar(browser,s,'Thiago');
  expect(await nombres(page)).toEqual(['Almacén Norte','Kiosco Sur','Única Compra Vieja']);
- await expect(page.locator('#cl-raiz .cl-avance')).toHaveText('0 de 3 listos');
+ await expect(page.locator('#cl-raiz .cl-avance')).toHaveText('0 de 3 gestionados hoy');
  await ir(page,'personas');expect(await grupos(page)).toEqual({una:1,hab:1,atr:1,vol:0,dejo:0,paso:0});
  await expect(page.locator('#cl-raiz [data-op="etiquetas"]')).toHaveCount(0);
  await ir(page,'semana');
@@ -230,7 +230,7 @@ test('Escribirle abre WhatsApp y lo anota; «Tiene stock» lo pasa a su día; la
  await tarjeta(page,'Kiosco Sur').locator('[data-op="escribir"]').click();
  await expect(page.locator('#sc-toast')).toContainText('le escribiste a Kiosco Sur');
  expect(await page.evaluate(()=>abiertas)).toEqual([expect.stringMatching(/^https:\/\/wa\.me\/\d*\?text=Hola/)]);
- await expect(tarjeta(page,'Kiosco Sur')).toHaveCount(0);await expect(page.locator('#cl-raiz .cl-avance')).toHaveText('1 de 6 listos');
+ await expect(tarjeta(page,'Kiosco Sur')).toHaveCount(0);await expect(page.locator('#cl-raiz .cl-avance')).toHaveText('1 de 6 gestionados hoy');
  expect(s.db.llamadas.filter(l=>l.f==='seg_escribi').map(l=>l.p_fecha)).toEqual([HOY]);
  // deshacer lo devuelve a su lugar
  await page.locator('#sc-toast [data-sc="deshacer"]').click();
@@ -493,11 +493,10 @@ test('Quien no contestó, tenía stock o ya fue contactado está en su lugar, si
  await expect(tarjeta(page,'Almacén Norte')).toBeVisible();
  await expect(tarjeta(page,'Sauce Mercado')).toHaveCount(0);await expect(page.locator('#cl-raiz .cl-avance')).toContainText('1 de');   // ya se le escribió hoy
  await ir(page,'semana');
- await expect(page.locator('.daytask[data-k="almacen norte"]').first()).toContainText('Dijo que hoy');
- await expect(page.locator('.daytask[data-k="kiosco sur"]')).toHaveCount(0);await page.locator('#cl-raiz [data-sc="semana"][data-s="1"]').click();   // no contestó ayer: se insiste a los 9 días
- await expect(page.locator('.cs-dia[data-fecha="2026-12-02"] .daytask[data-k="kiosco sur"]')).toBeVisible();
+ await expect(page.locator('.daytask[data-k="almacen norte"]').first()).toContainText('Tenía stock');
+ await expect(page.locator('.cs-hoy .daytask[data-k="kiosco sur"]')).toContainText('No contestó');   // es habitual: no contestó ayer, se le vuelve a escribir hoy
  await page.locator('.daytask[data-k="kiosco sur"]').first().click();
- await expect(page.locator('#cl-f-t')).toHaveText('Kiosco Sur');await expect(ficha(page)).not.toContainText('Invalid Date');
+ await expect(page.locator('#cl-f-t')).toHaveText('Kiosco Sur');await expect(ficha(page)).not.toContainText('Invalid Date');await expect(ficha(page).locator('.cl-linea')).toContainText('Juan Marcos');   // último contacto: cuándo y quién
  expect(s.db.llamadas).toEqual([]);sinErrores(page);await page.context().close();
 });
 

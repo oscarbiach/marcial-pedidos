@@ -25,6 +25,7 @@ revoke all on schema crm from public,anon,authenticated;
 -- charlas: cada vez que habló, [{d: desde, h: hasta, c: si le contestamos, p: qué pidió}]. Si hacía 15 días que no escribía, empieza otra.
 -- datos: lo que sirve para filtrar, {llego, zona, categorias, productos, volumen, frecuencia, pidio_precio, no_hay}. fijos: los que corrigió una persona; la lectura no los toca. no_insistir: pidió que no le escribamos más.
 -- ofrece: qué vende o qué hace, para la agenda de proveedores y otros. vuelve: el día en que dijo que vuelve. duda: la lectura no está segura, así que se pregunta en Ordenar ('vende': ¿proveedor o cliente?; 'personal': ¿cliente o personal?).
+-- cierre: lo último que una persona dio por cerrado a mano, {que, por, en, y cómo estaba antes}, para poder volver a dejarlo pendiente. tipo_antes: qué era antes de unirlo con un cliente, por si hay que separarlo.
 -- desde: primer mensaje. espera_desde: primer mensaje sin contestar. leer_desde: llegó algo que falta leer. turno y vence: quién lo está leyendo, para no leerlo dos veces.
 create table if not exists crm.chats(
  id uuid primary key default gen_random_uuid(), contacto text not null unique, nombre text,
@@ -33,7 +34,7 @@ create table if not exists crm.chats(
  necesita text, rubro text, localidad text, resumen text, precios_en timestamptz,
  reclamo jsonb, pedido jsonb, resuelto_en timestamptz,
  charlas jsonb not null default '[]', datos jsonb not null default '{}', fijos text[] not null default '{}', no_insistir boolean not null default false,
- nombre_fijo text, ofrece text, nota text, vuelve date, duda text check(duda in ('vende','personal')),
+ cierre jsonb, tipo_antes text, nombre_fijo text, ofrece text, nota text, vuelve date, duda text check(duda in ('vende','personal')),
  desde timestamptz, entrante_en timestamptz, saliente_en timestamptz, espera_desde timestamptz,
  leer_desde timestamptz, leido_en timestamptz, turno uuid, vence timestamptz, intentos smallint not null default 0,
  version integer not null default 1, creado_en timestamptz not null default now(), actualizado_en timestamptz not null default now());
@@ -71,7 +72,8 @@ create table if not exists crm.config(id boolean primary key default true check(
  recuperar jsonb not null default '{"por_dia":10,"entre":9,"dejo":45,"veces":3,"primera":7,"volvio":30,"tarde":14,"espera":15,"compra":30,"tope":30,"esperas":{"Compró en otro lado":30,"No trabajamos el producto":90},"particulares":true,"fuera_de_zona":true}');
 insert into crm.config(id) values(true) on conflict (id) do nothing;
 -- Aviso en vivo: viaja con los totales y qué chats cambiaron, sin nombres ni textos. La campanita no consulta y la pantalla pide solo esos.
-create table if not exists public.crm_pulso(id smallint primary key check(id=1), revision bigint not null, chats jsonb not null default '[]', resumen jsonb not null default '{}');
+-- agenda: a qué cliente se le acaba de escribir o de cambiar el día, y quién fue. Llega a las demás pantallas sin otra consulta, para que dos personas no le escriban a la vez.
+create table if not exists public.crm_pulso(id smallint primary key check(id=1), revision bigint not null, chats jsonb not null default '[]', resumen jsonb not null default '{}', agenda jsonb);
 insert into public.crm_pulso(id,revision) values(1,1) on conflict (id) do nothing;
 
 do $$ declare t text; begin
@@ -153,24 +155,28 @@ create or replace function crm.compras(p_cliente text,p_desde timestamptz) retur
 create or replace function crm.personas(p_ids uuid[] default null) returns jsonb language sql stable set search_path='' as $$
  with a as materialized (select c,c.id,case when not x.ap then v.cliente_nombre end cli,x.ap,v.cliente is not null or c.tipo is not distinct from 'cliente' es from crm.chats c left join crm.vinculados() v using(contacto) cross join lateral (select crm.aparte(c,v.cliente is not null) ap) x
    where (p_ids is null or c.id=any(p_ids)) and c.entrante_en is not null and (c.tipo is not null or c.espera_desde is not null or c.leer_desde is not null or c.charlas<>'[]' or v.cliente is not null) order by c.entrante_en desc limit 6000),
- r as (select r.chat,jsonb_build_object('n',count(enviado_en),'ultimo',max(enviado_en),'contesto',max(contesto_en),'abierto',(array_agg(r.id) filter(where enviado_en is null))[1],'abierto_en',max(creado_en) filter(where enviado_en is null)) j from crm.recuperos r where chat in (select id from a) group by 1)
+ r as (select r.chat,jsonb_build_object('n',count(enviado_en),'ultimo',max(enviado_en),'contesto',max(contesto_en),'por',(array_agg(r.autor order by creado_en desc))[1],'abierto',(array_agg(r.id) filter(where enviado_en is null))[1],'abierto_en',max(creado_en) filter(where enviado_en is null)) j from crm.recuperos r where chat in (select id from a) group by 1),
+ k as (select distinct on (e.chat) e.chat,jsonb_build_object('que',e.valor,'por',e.autor,'en',e.creado_en) j from crm.eventos e where e.que='contesto' and e.chat in (select id from a) order by e.chat,e.id desc)
  select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',a.id,'version',(a.c).version,'nombre',coalesce(cli,crm.nombre_de(a.c)),'telefono',crm.telefono_de(a.c),'cliente',cli,'tipo',(a.c).tipo,'fijo',nullif((a.c).tipo_fijo,false),'duda',(a.c).duda,'nota',(a.c).nota,'ofrece',(a.c).ofrece,
    'resumen',(a.c).resumen,'desde',(a.c).desde,'entrante_en',(a.c).entrante_en,'saliente_en',(a.c).saliente_en,'no_insistir',nullif((a.c).no_insistir,false),'sin_leer',nullif((a.c).leido_en is null,false)))
   ||case when ap then '{}' else jsonb_strip_nulls(jsonb_build_object('etapa',case when not es then crm.etapa_de(a.c) end,'motivo_perdida',(a.c).motivo_perdida,'contestada_en',case when (a.c).etapa='en_charla' then (a.c).etapa_desde end,'necesita',(a.c).necesita,'rubro',(a.c).rubro,'localidad',(a.c).localidad,'precios',nullif((a.c).precios_en is not null,false),
-    'espera_desde',(a.c).espera_desde,'vuelve',(a.c).vuelve,'recupero',r.j,'reclamo',case when es then (a.c).reclamo end,'pedido',(a.c).pedido,'dice',case when (a.c).espera_desde is not null or (a.c).reclamo is not null or (a.c).pedido is not null then crm.dice(a.id) end))
-    ||jsonb_build_object('charlas',(a.c).charlas,'datos',(a.c).datos) end order by (a.c).entrante_en desc),'[]') from a left join r on r.chat=a.id $$;
+    'espera_desde',(a.c).espera_desde,'vuelve',(a.c).vuelve,'contacto',k.j,'cierre',case when (a.c).cierre is not null then jsonb_build_object('que',(a.c).cierre->'que','por',(a.c).cierre->'por','en',(a.c).cierre->'en') end,'recupero',r.j,'reclamo',case when es then (a.c).reclamo end,'pedido',(a.c).pedido,'dice',case when (a.c).espera_desde is not null or (a.c).reclamo is not null or (a.c).pedido is not null then crm.dice(a.id) end))
+    ||jsonb_build_object('charlas',(a.c).charlas,'datos',(a.c).datos) end order by (a.c).entrante_en desc),'[]') from a left join r on r.chat=a.id left join k on k.chat=a.id $$;
 
--- Lo de la campanita: quién espera y los reclamos. Quien nunca compró y espera hace más de quince días ya no apura: está en Recuperar.
+-- Lo de la campanita: cuántas personas hay para contestar (las mismas que la columna Contestar de Clientes: una por cliente, aunque escriba desde dos números), desde cuándo esperan y los reclamos.
+-- Quien nunca compró y espera hace más de quince días ya no apura: está en Recuperar.
 create or replace function crm.resumir() returns jsonb language sql stable set search_path='' as $$
- with a as (select c.espera_desde,x.cli and c.reclamo is not null reclamo,x.cli or c.espera_desde>now()-interval '15 days' apura
+ with a as (select coalesce(lower(btrim(v.cliente_nombre)),c.id::text) quien,c.pedido is not null pedido,x.cli and c.reclamo is not null reclamo,
+    case when x.cli or c.no_insistir or public.op_hoy()-(c.espera_desde at time zone 'America/Argentina/Buenos_Aires')::date<=(select (recuperar->>'espera')::integer from crm.config) then c.espera_desde end espera
    from crm.chats c left join crm.vinculados() v using(contacto) cross join lateral (select v.cliente is not null or c.tipo is not distinct from 'cliente' cli) x
-   where c.entrante_en is not null and (c.espera_desde is not null or c.reclamo is not null) and not crm.aparte(c,v.cliente is not null))
- select jsonb_build_object('reclamos',count(*) filter(where reclamo),
+   where c.entrante_en is not null and (c.espera_desde is not null or c.reclamo is not null or c.pedido is not null) and not crm.aparte(c,v.cliente is not null)),
+ q as (select min(espera) espera,bool_or(reclamo) reclamo from a where reclamo or pedido or espera is not null group by quien)
+ select jsonb_build_object('contestar',count(*),'reclamos',count(*) filter(where reclamo),
   -- Desde cuándo espera cada uno (hasta 60): cada equipo saca la cuenta solo, sin volver a preguntar.
-  'esperan',coalesce((select jsonb_agg(e order by e) from (select extract(epoch from espera_desde)::bigint e from a where apura and espera_desde is not null order by 1 limit 60) x),'[]'),
-  'minutos',(select minutos from crm.config),'horario',(select horario from crm.config)) from a $$;
+  'esperan',coalesce((select jsonb_agg(e order by e) from (select extract(epoch from espera)::bigint e from q where espera is not null order by 1 limit 60) x),'[]'),
+  'minutos',(select minutos from crm.config),'horario',(select horario from crm.config)) from q $$;
 create or replace function crm.avisar(p_ids uuid[]) returns void language sql set search_path='' as $$
- update public.crm_pulso set revision=revision+1,chats=to_jsonb(p_ids),resumen=crm.resumir() where id=1 $$;
+ update public.crm_pulso set revision=revision+1,chats=to_jsonb(p_ids),resumen=crm.resumir(),agenda=null where id=1 $$;
 create or replace function crm.anotar_evento(p_chat uuid,p_que text,p_valor text,p_autor text) returns void language sql set search_path='' as $$
  insert into crm.eventos(chat,que,valor,autor) values(p_chat,p_que,p_valor,p_autor) $$;
 
@@ -242,6 +248,7 @@ begin
   -- De toda persona que nos habló queda la ficha chica, sin sus mensajes. Se borra solo quien nunca dijo nada y no tiene nada anotado.
   delete from crm.chats where greatest(entrante_en,saliente_en,creado_en-interval '7 days')<now()-make_interval(days=>cfg.dias) and charlas='[]' and not tipo_fijo and nota is null and ofrece is null and nombre_fijo is null;
   update crm.chats set resumen=null,reclamo=null,pedido=null,leer_desde=null where greatest(entrante_en,saliente_en)<now()-make_interval(days=>cfg.dias) and (resumen is not null or reclamo is not null or pedido is not null or leer_desde is not null);
+  update crm.chats set cierre=null where (cierre->>'en')::timestamptz<now()-make_interval(days=>cfg.dias);
   -- Quince días sin contestar: pasa sola a Perdida, para que En charla muestre solo lo que está vivo. Si vuelve a escribir, se reabre.
   with q as (update crm.chats c set etapa='perdida',etapa_desde=now(),motivo_perdida='No contestó',version=version+1,actualizado_en=now() where etapa='en_charla' and tipo in ('consulta','cliente') and espera_desde is null and pedido is null and greatest(entrante_en,saliente_en)<now()-interval '15 days'
     and not exists(select from crm.vinculados() v cross join lateral crm.compras(lower(btrim(v.cliente_nombre)),c.desde) k where v.contacto=c.contacto and k.n>0) returning id),
@@ -306,7 +313,7 @@ begin
   if per is not null and not es and c.etapa='en_charla' and not c.no_perdida then c.etapa:='perdida';c.etapa_desde:=now();c.motivo_perdida:=per;c.espera_desde:=case when nuevo then c.espera_desde end;c.pedido:=null;perform crm.anotar_evento(c.id,'etapa','perdida',quien);
   elsif per is null and c.etapa='perdida' and espera then c.etapa:='en_charla';c.etapa_desde:=now();c.motivo_perdida:=null;perform crm.anotar_evento(c.id,'etapa','en_charla',quien); end if;
  end if;
- update crm.chats set tipo=c.tipo,duda=c.duda,ofrece=c.ofrece,no_insistir=c.no_insistir,etapa=c.etapa,etapa_desde=c.etapa_desde,motivo_perdida=c.motivo_perdida,necesita=c.necesita,rubro=c.rubro,localidad=c.localidad,resumen=c.resumen,charlas=c.charlas,datos=c.datos,reclamo=c.reclamo,pedido=c.pedido,espera_desde=c.espera_desde,
+ update crm.chats set tipo=c.tipo,cierre=case when c.tipo<>'personal' then cierre end,duda=c.duda,ofrece=c.ofrece,no_insistir=c.no_insistir,etapa=c.etapa,etapa_desde=c.etapa_desde,motivo_perdida=c.motivo_perdida,necesita=c.necesita,rubro=c.rubro,localidad=c.localidad,resumen=c.resumen,charlas=c.charlas,datos=c.datos,reclamo=c.reclamo,pedido=c.pedido,espera_desde=c.espera_desde,
   leer_desde=c.leer_desde,leido_en=c.leido_en,turno=null,vence=null,intentos=0,version=version+1,actualizado_en=now() where id=c.id;
  perform crm.avisar(array[c.id]);
  return true;
@@ -350,7 +357,7 @@ begin
  c.tipo:=t;c.tipo_fijo:=true;c.duda:=null;c.no_insistir:=false;
  if t<>'consulta' then c.etapa:=null;c.etapa_desde:=null;c.motivo_perdida:=null; elsif c.etapa is null then c.etapa:=crm.etapa_de(c);c.etapa_desde:=now(); end if;
  if t<>'cliente' then c.reclamo:=null; end if;if t not in ('cliente','consulta') then c.pedido:=null; end if;
- if t='personal' then c.resumen:=null;c.necesita:=null;c.ofrece:=null;c.datos:='{}'; end if;
+ if t='personal' then c.resumen:=null;c.necesita:=null;c.ofrece:=null;c.datos:='{}';c.cierre:=null; end if;
  return c;
 end $$;
 -- Escribe en la tabla lo que cambió y deja anotado quién fue.
@@ -365,7 +372,7 @@ begin
   if 'no_insistir'<>all(c.fijos) then c.fijos:=c.fijos||'no_insistir'::text; end if;
   perform crm.anotar_evento(c.id,'no_insistir',c.no_insistir::text,quien);
  end if;
- update crm.chats set tipo=c.tipo,tipo_fijo=c.tipo_fijo,duda=c.duda,etapa=c.etapa,etapa_desde=c.etapa_desde,motivo_perdida=c.motivo_perdida,no_perdida=c.no_perdida,necesita=c.necesita,resumen=c.resumen,reclamo=c.reclamo,pedido=c.pedido,resuelto_en=c.resuelto_en,espera_desde=c.espera_desde,
+ update crm.chats set tipo=c.tipo,tipo_fijo=c.tipo_fijo,cierre=c.cierre,tipo_antes=c.tipo_antes,duda=c.duda,etapa=c.etapa,etapa_desde=c.etapa_desde,motivo_perdida=c.motivo_perdida,no_perdida=c.no_perdida,necesita=c.necesita,resumen=c.resumen,reclamo=c.reclamo,pedido=c.pedido,resuelto_en=c.resuelto_en,espera_desde=c.espera_desde,
   rubro=c.rubro,localidad=c.localidad,datos=c.datos,charlas=c.charlas,fijos=c.fijos,no_insistir=c.no_insistir,nombre_fijo=c.nombre_fijo,ofrece=c.ofrece,nota=c.nota,vuelve=c.vuelve,version=a.version+1,actualizado_en=now() where id=c.id;
 end $$;
 -- Los cambios de una persona sobre un chat. Repetir el mismo no hace nada; si otro lo cambió antes, avisa.
@@ -389,19 +396,31 @@ begin
  elsif p_op='listo' then
   if p->>'que'='reclamo' then c.reclamo:=null; elsif p->>'que'='pedido' then c.pedido:=null; else raise exception 'Acción inválida'; end if;
   if c.reclamo is null and c.pedido is null then c.espera_desde:=null; end if;
-  if c is distinct from a then c.resuelto_en:=now(); end if;
+  if c is distinct from a then c.resuelto_en:=now();c.cierre:=jsonb_build_object('que',p->>'que','reclamo',a.reclamo,'pedido',a.pedido,'resuelto',a.resuelto_en); end if;
  -- No hace falta contestarle: lo resolvieron por teléfono, o cerró la charla. Esa charla cuenta como contestada.
- elsif p_op='sin_espera' then c.espera_desde:=null;if c.charlas<>'[]' then c.charlas:=jsonb_set(c.charlas,'{-1,c}','true'); end if;
+ elsif p_op='sin_espera' then if a.espera_desde is not null then c.espera_desde:=null;c.cierre:='{"que":"espera"}';if c.charlas<>'[]' then c.charlas:=jsonb_set(c.charlas,'{-1,c}','true'); end if; end if;
+ -- Se cerró por error: vuelve a quedar como estaba, aunque hayan pasado días. Si después ya se le contestó, no queda esperando de nuevo.
+ elsif p_op='pendiente' then
+  if c.cierre is not null then
+   if c.cierre->>'que'='espera' and c.saliente_en>(c.cierre->>'en')::timestamptz then raise exception 'Después ya le contestaron. Si hace falta, escribile de nuevo.'; end if;
+   if c.espera_desde is null and c.cierre->>'espera' is not null and coalesce(c.saliente_en,'-infinity')<=(c.cierre->>'en')::timestamptz then
+    c.espera_desde:=(c.cierre->>'espera')::timestamptz;if c.charlas<>'[]' then c.charlas:=jsonb_set(c.charlas,'{-1,c}',coalesce(c.cierre->'c','false')); end if;
+   end if;
+   if c.cierre->>'que'='reclamo' then c.reclamo:=coalesce(c.reclamo,nullif(c.cierre->'reclamo','null')); elsif c.cierre->>'que'='pedido' then c.pedido:=coalesce(c.pedido,nullif(c.cierre->'pedido','null')); end if;
+   if c.cierre->>'que'<>'espera' then c.resuelto_en:=(c.cierre->>'resuelto')::timestamptz; end if;
+   c.cierre:=null;
+  end if;
  elsif p_op='no_insistir' then c.no_insistir:=coalesce((p->>'si')::boolean,true);
  -- Qué contestó. Cualquiera de estas cierra la espera; las que dicen un día lo dejan en pausa hasta entonces, sin cambiarlo de grupo.
  elsif p_op='contesto' then
   k:=coalesce(p->>'que','');
-  if k in ('stock','vuelve') then if dia is null or dia<=public.op_hoy() or dia>public.op_hoy()+366 then raise exception 'Elegí un día, desde mañana'; end if;c.vuelve:=dia;
-  elsif k='no_contesto' then c.vuelve:=public.op_hoy()+(select (recuperar->>'entre')::integer from crm.config);
-  elsif k='otro_lado' then c.vuelve:=public.op_hoy()+(select coalesce((recuperar->'esperas'->>'Compró en otro lado')::integer,30) from crm.config);
-   if c.etapa is distinct from 'perdida' then c.etapa:='perdida';c.etapa_desde:=now(); end if;c.motivo_perdida:='Compró en otro lado';c.pedido:=null;
-  elsif k='no_quiere' then c.no_insistir:=true;c.pedido:=null;
-  else raise exception 'Elegí qué contestó'; end if;
+  if k not in ('stock','vuelve','no_contesto','otro_lado','no_quiere') then raise exception 'Elegí qué contestó'; end if;
+  if k='no_quiere' then c.no_insistir:=true;c.pedido:=null;
+  else -- El día que se ve en la pantalla. Si no viene, el de las reglas.
+   select coalesce(dia,case k when 'no_contesto' then public.op_hoy()+(recuperar->>'entre')::integer when 'otro_lado' then public.op_hoy()+coalesce((recuperar->'esperas'->>'Compró en otro lado')::integer,30) end) into dia from (select recuperar from crm.config) g;
+   if dia is null or dia<=public.op_hoy() or dia>public.op_hoy()+366 then raise exception 'Elegí un día, desde mañana'; end if;c.vuelve:=dia;
+  end if;
+  if k='otro_lado' then if c.etapa is distinct from 'perdida' then c.etapa:='perdida';c.etapa_desde:=now(); end if;c.motivo_perdida:='Compró en otro lado';c.pedido:=null; end if;
   c.tipo:=coalesce(c.tipo,'consulta');c.espera_desde:=null;if c.charlas<>'[]' then c.charlas:=jsonb_set(c.charlas,'{-1,c}','true'); end if;
   if c.etapa='nueva' then c.etapa:='en_charla';c.etapa_desde:=now(); end if;
  -- El nombre, qué ofrece y la nota, escritos a mano.
@@ -424,7 +443,10 @@ begin
  if c is not distinct from a then return crm.respuesta(p_id,false); end if;
  -- Lo que se perdió en el camino y se repite llega igual a lo ya guardado: por eso la versión se mira recién acá.
  if a.version is distinct from p_version then raise exception 'Otro compañero cambió este chat recién. Cerralo y abrilo de nuevo.' using errcode='40001'; end if;
- if p_op='listo' then perform crm.anotar_evento(p_id,'listo',p->>'que',quien); elsif p_op='contesto' then perform crm.anotar_evento(p_id,'contesto',k,quien); end if;
+ if p_op in ('listo','sin_espera') then c.cierre:=c.cierre||jsonb_build_object('por',quien,'en',now(),'espera',a.espera_desde,'c',a.charlas->-1->'c'); end if;
+ if p_op='listo' then perform crm.anotar_evento(p_id,'listo',p->>'que',quien); elsif p_op='sin_espera' then perform crm.anotar_evento(p_id,'listo','espera',quien); elsif p_op='pendiente' then perform crm.anotar_evento(p_id,'pendiente',a.cierre->>'que',quien);
+ -- Cambiar el día no es otro contacto: queda anotado una vez.
+ elsif p_op='contesto' and not exists(select from crm.eventos where chat=p_id and que='contesto' and valor=k and autor=quien and (creado_en at time zone 'America/Argentina/Buenos_Aires')::date=public.op_hoy()) then perform crm.anotar_evento(p_id,'contesto',k,quien); end if;
  perform crm.guardar(a,c,quien);
  perform crm.avisar(array[p_id]);
  return crm.respuesta(p_id,true);
@@ -445,6 +467,9 @@ begin
   if c.no_insistir then raise exception 'Pidió que no le escribamos más'; end if;
   if (ult at time zone 'America/Argentina/Buenos_Aires')::date>public.op_hoy()-(r->>'entre')::integer then raise exception 'Ya le escribieron el %. Conviene esperar.',to_char(ult at time zone 'America/Argentina/Buenos_Aires','DD/MM'); end if;
   if (select count(*) from crm.recuperos where creado_en>=hoy and chat is distinct from p_chat)>=(r->>'tope')::integer then raise exception 'Hoy ya les escribieron a %. Seguí mañana, para que WhatsApp no bloquee el número.',r->>'tope'; end if;
+  -- Dos personas tocaron «Escribirle» al mismo tiempo: la segunda se entera antes de mandarlo.
+  if exists(select from crm.recuperos where chat=p_chat and enviado_en is null and autor<>public.auditoria_usuario(auth.uid()) and creado_en>now()-interval '10 minutes') then
+   raise exception '% le está escribiendo en este momento.',(select autor from crm.recuperos where chat=p_chat and enviado_en is null order by creado_en desc limit 1); end if;
   delete from crm.recuperos where chat=p_chat and enviado_en is null;
   insert into crm.recuperos(id,chat,motivo,autor) values(p_id,p_chat,case when c.espera_desde is null then 'no_siguio' else 'sin_respuesta' end,public.auditoria_usuario(auth.uid()));
  elsif p_op='enviado' then update crm.recuperos set enviado_en=now() where id=p_id and chat=p_chat and enviado_en is null;if not found then return crm.respuesta(p_chat,false); end if;
@@ -476,7 +501,7 @@ begin
  -- Una consulta que se une antes de leerse también empieza su recorrido. Quien ya compraba antes de escribir no es un cliente nuevo.
  if (select k.antes from crm.compras(lower(n),c.desde) k) then c.etapa:=null;
  elsif c.etapa is null and coalesce(c.tipo,'consulta')='consulta' then c.etapa:=crm.etapa_de(c);perform crm.anotar_evento(c.id,'etapa','nueva',quien);if c.etapa<>'nueva' then perform crm.anotar_evento(c.id,'etapa',c.etapa,quien); end if; end if;
- update crm.chats set tipo='cliente',tipo_fijo=false,duda=null,etapa=c.etapa,etapa_desde=case when c.etapa is not null then coalesce(etapa_desde,now()) end,version=version+1,actualizado_en=now() where id=c.id;
+ update crm.chats set tipo='cliente',tipo_fijo=false,tipo_antes=case when c.tipo is distinct from 'cliente' then coalesce(c.tipo,'consulta') else tipo_antes end,duda=null,etapa=c.etapa,etapa_desde=case when c.etapa is not null then coalesce(etapa_desde,now()) end,version=version+1,actualizado_en=now() where id=c.id;
  perform crm.anotar_evento(c.id,'cliente',n,quien);
  return coalesce(w.contact_key,c.contacto);
 end $$;
@@ -489,6 +514,29 @@ begin
  if exists(select from crm.vinculados() v where v.contacto=c.contacto and lower(btrim(v.cliente_nombre))=lower(public.op_texto(p_cliente,120))) then return crm.respuesta(p_id,false); end if;
  if c.version is distinct from p_version then raise exception 'Otro compañero cambió este chat recién. Cerralo y abrilo de nuevo.' using errcode='40001'; end if;
  perform crm.vincular(c,p_cliente,p_nuevo,public.auditoria_usuario(auth.uid()));
+ perform crm.avisar(array[p_id]);
+ return crm.respuesta(p_id,true);
+end $$;
+
+-- Se unió por error: el número deja de ser de ese cliente y vuelve a lo que era. Si no se sabe, queda en «Falta unir» para elegir bien. Los pedidos y la ficha del cliente no se tocan.
+create or replace function public.crm_separar(p_id uuid,p_version integer) returns jsonb language plpgsql security definer set search_path='' as $$
+declare a crm.chats; c crm.chats; w record; era text; quien text:=public.auditoria_usuario(auth.uid());
+begin
+ perform crm.exigir();perform public.marcial_exigir('whatsapp.vincular');
+ select * into a from crm.chats where id=p_id for update;
+ if not found then raise exception 'Ese chat ya no está guardado'; end if;
+ if not exists(select from public.whatsapp_contacts where public.wa_ar_clave(case when phone_number is null then contact_key else phone_number_id||':'||phone_number end)=a.contacto and nullif(btrim(linked_client_name),'') is not null) then return crm.respuesta(p_id,false); end if;
+ if a.version is distinct from p_version then raise exception 'Otro compañero cambió este chat recién. Cerralo y abrilo de nuevo.' using errcode='40001'; end if;
+ for w in select contact_key,linked_client_name from public.whatsapp_contacts where public.wa_ar_clave(case when phone_number is null then contact_key else phone_number_id||':'||phone_number end)=a.contacto and nullif(btrim(linked_client_name),'') is not null for update loop
+  era:=w.linked_client_name;
+  update public.whatsapp_contacts set linked_client_name=null,updated_at=now() where contact_key=w.contact_key;
+  insert into public.whatsapp_link_log(contact_key,client_name,action,done_by) values(w.contact_key,w.linked_client_name,'desvincular',auth.uid());
+ end loop;
+ c:=a;
+ if coalesce(a.tipo,'cliente')='cliente' then c:=crm.con_tipo(a,coalesce(a.tipo_antes,'cliente'));c.tipo_fijo:=false;c.no_insistir:=a.no_insistir; end if;
+ c.tipo_antes:=null;
+ perform crm.anotar_evento(p_id,'separar',era,quien);
+ perform crm.guardar(a,c,quien);
  perform crm.avisar(array[p_id]);
  return crm.respuesta(p_id,true);
 end $$;
@@ -580,6 +628,18 @@ exception when others then raise warning 'recuperar: %',sqlerrm;return null;
 end $$;
 drop trigger if exists crm_escribir on public.seg_agenda;
 create trigger crm_escribir after insert or update of escrito_en on public.seg_agenda for each row execute function crm.al_escribir();
+-- Lo que se anota de un cliente (se le escribió, no contestó, se lo pasó de día) llega en el momento a las demás pantallas abiertas. La nota viaja solo si es una de las que pone la app. Nunca frena el seguimiento.
+create or replace function crm.al_agendar() returns trigger language plpgsql security definer set search_path='' set lock_timeout='2s' as $$
+begin
+ if tg_op='UPDATE' and (new.fecha,new.ciclo,new.escrito_en) is not distinct from (old.fecha,old.ciclo,old.escrito_en) then return null; end if;
+ update public.crm_pulso set revision=revision+1,chats='[]',agenda=jsonb_build_object('cliente',new.cliente_id,'fecha',new.fecha,'ciclo',new.ciclo,'escrito',new.escrito_en,'por',new.actualizado_por,
+  'contacto',(select jsonb_build_object('resultado',k.resultado,'volver_el',k.volver_el,'nota',case when k.nota in ('No contestó','Pidió tiempo','Compra en otro lado','Le escribimos') then k.nota end,'autor',k.autor,'creado_en',k.creado_en)
+   from public.seg_contactos k where k.cliente_id=new.cliente_id and k.creado_en=now() limit 1)) where id=1;
+ return null;
+exception when others then raise warning 'agenda: %',sqlerrm;return null;
+end $$;
+drop trigger if exists crm_agendar on public.seg_agenda;
+create trigger crm_agendar after insert or update on public.seg_agenda for each row execute function crm.al_agendar();
 
 -- Al cargar un pedido de ese cliente se cierra lo que había pedido por WhatsApp; una reposición cierra el reclamo.
 -- Nunca frena un pedido: si algo falla, o la base está ocupada más de dos segundos, el pedido se guarda igual.

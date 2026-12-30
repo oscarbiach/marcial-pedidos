@@ -4,7 +4,7 @@
    · Cada persona está en un solo grupo. «Espera respuesta», «reclamo» y «en pausa» son marcas, no grupos.
    · Dejar de comprar es pasar 45 días sin pedir o 3 veces su ritmo, lo que sea más. Antes de eso sigue siendo habitual, aunque esté atrasado.
    · Si para esa fecha nadie le había escrito, es «Se nos pasó»; al escribirle pasa a «Dejó de comprar».
-   · Se insiste cada 9 días, sin tope. Quien avisa que vuelve tal día queda en pausa hasta ese día, sin cambiar de grupo.
+   · Se insiste cada 9 días, sin tope. Al anotar «No contestó», a un habitual se le propone mañana (30/12/2026). Quien avisa que vuelve tal día queda en pausa hasta ese día, sin cambiar de grupo.
    · Recuperar: 10 por día, mitad gente a la que nunca se le escribió y mitad para insistir. */
 (raiz=>{
  'use strict';
@@ -33,6 +33,8 @@
  function cuando(f,hoy){const n=dif(f,hoy);return {'0':'hoy','-1':'ayer','1':'mañana'}[n]||(Math.abs(n)<7?'el '+SEMANA[semana(f)]:'el '+larga(f));}
  const larga=f=>+f.slice(8)+' de '+MESES[+f.slice(5,7)-1];
  const May=t=>t?t[0].toUpperCase()+t.slice(1):'';
+ // «mañana, jueves 31», «el lunes 5», «el 14 de enero».
+ const conDia=(f,hoy)=>{const n=dif(f,hoy),t=SEMANA[semana(f)]+' '+ +f.slice(8);return n===0?'hoy':n===1?'mañana, '+t:n>1&&n<7?'el '+t:'el '+larga(f);};
  // Un nombre de producto como se dice: sin marca entre paréntesis ni el peso de la caja.
  function producto(n){let t=String(n||'').replace(/\([^)]*\)/g,' ').replace(/\bx?\s*\d+([.,]\d+)?\s*(kgs?|kilos?|grs?|g|un|u|lts?|l|cc|ml)\b\.?/gi,' ').replace(/\s+/g,' ').trim()||String(n||'');if(t===t.toUpperCase())t=t.toLowerCase();return t.length>30?t.slice(0,t.lastIndexOf(' ',30)>12?t.lastIndexOf(' ',30):30):t;}
  const minus=t=>/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ ]/.test(t)?t[0].toLowerCase()+t.slice(1):t;
@@ -45,39 +47,46 @@
   const vence=t=>Date.parse(t)>x.ahora-2*DIA,abierto=l.find(c=>c.recupero?.abierto&&vence(c.recupero.abierto_en));
   return {chats:l,chat:a||null,espera:l.filter(c=>c.espera_desde).map(c=>c.espera_desde).sort()[0]||'',reclamo:l.find(c=>c.reclamo)||null,pedido:l.find(c=>c.pedido)||null,
    entrante:mayor(l.map(c=>c.entrante_en&&diaDe(c.entrante_en))),saliente:mayor(l.map(c=>c.saliente_en&&diaDe(c.saliente_en))),
-   recupero:mayor([...l.map(c=>c.recupero?.ultimo&&diaDe(c.recupero.ultimo)),abierto&&diaDe(abierto.recupero.abierto_en)]),abierto,
-   contesto:l.some(c=>c.saliente_en&&diaDe(c.saliente_en)===hoy&&c.charlas?.at(-1)?.c&&c.entrante_en&&dif(hoy,diaDe(c.entrante_en))<3)};
+   recupero:mayor([...l.map(c=>c.recupero?.ultimo&&diaDe(c.recupero.ultimo)),abierto&&diaDe(abierto.recupero.abierto_en)]),abierto,anotado:l.map(c=>c.contacto).filter(Boolean).sort((a,b)=>b.en.localeCompare(a.en))[0]||null,
+   // «No hace falta contestarle» cuenta como contestado mientras no vuelva a escribir: no pasa a Recuperar enseguida.
+   cerrado:l.filter(c=>c.cierre&&!c.espera_desde&&!(c.entrante_en>c.cierre.en)).map(c=>[diaDe(c.cierre.en),c.cierre.por]).sort((a,b)=>b[0].localeCompare(a[0]))[0]||null,
+   contesto:l.some(c=>c.saliente_en&&diaDe(c.saliente_en)===hoy&&c.charlas?.at(-1)?.c&&c.entrante_en&&dif(hoy,diaDe(c.entrante_en))<3||c.cierre&&!c.espera_desde&&!c.reclamo&&!c.pedido&&diaDe(c.cierre.en)===hoy)};
  }
+
+ // Quién lo contactó ese día. Lo que se contestó desde el celular no dice quién fue.
+ const quien=(d,l)=>d&&l.find(([f,q])=>f===d&&q)?.[1]||'',deRecupero=w=>w.chats.map(c=>[mayor([c.recupero?.ultimo,c.recupero?.abierto_en].map(t=>t&&diaDe(t))),c.recupero?.por]);
 
  function deCliente(c,chats,x){
   const {hoy,R}=x,w=deChat(chats,x),fechas=c.fechas,ult=c.ultimo,gaps=fechas.slice(1).map((d,i)=>dif(d,fechas[i])),ritmo=c.intervaloPropio?c.intervalo:gaps.length?Math.max(1,mediana(gaps.slice(-12))):null;
   const cada=ritmo||x.cartera,limite=Math.max(R.dejo,Math.ceil(R.veces*cada)),fila=x.agenda.get(c.clave)||{},ct=c.contacto||null,pausa=c.manual?.tipo==='pausa'?c.manual:null;
   const vale=fila.fecha&&(fila.ciclo===ult||(c.ciclosAnteriores||[]).includes(fila.ciclo)),acordada=vale?fila.fecha:pausa?.revision||'',registrado=ct?.creado_en?diaDe(ct.creado_en):'';
   const contacto=mayor([fila.escrito,registrado,w.saliente,w.recupero,x.escrito?.(c.nombre)].filter(d=>d&&d>=ult&&d<=hoy)),una=c.n===1;
+  // «No contestó» solo dice cuándo volver a intentar: no corre la cuenta ni lo pone en pausa, y sigue atrasado si lo estaba.
+  const sinRta=!!ct&&registrado>=ult&&registrado>=(fila.escrito||'')&&(ct.resultado==='no_contesto'||ct.nota==='No contestó');
   const calculada=una?sinDomingo(sumar(ult,R.primera)):x.calculado(c),tocado=!!contacto&&contacto>ult&&contacto>=sumar(calculada,-2);
   // Lo acordado corre la cuenta: si dijo que vuelve el 20, recién desde ahí se cuenta la demora. Quien ya había dejado de comprar sigue en su grupo.
   let dejoEl=sumar(ult,limite),esperada=calculada;
-  if(acordada){const a=mayor([ct?.volver_el===acordada?registrado:sumar(acordada,-12),ult]),ya=a>=dejoEl;if(!ya&&acordada>calculada){esperada=acordada;dejoEl=mayor([dejoEl,sumar(acordada,Math.max(1,limite-Math.round(cada)))]);}}
+  if(acordada&&!sinRta){const a=mayor([ct?.volver_el===acordada?registrado:sumar(acordada,-12),ult]),ya=a>=dejoEl;if(!ya&&acordada>calculada){esperada=acordada;dejoEl=mayor([dejoEl,sumar(acordada,Math.max(1,limite-Math.round(cada)))]);}}
   const retraso=Math.max(0,dif(hoy,esperada)),fuera=hoy>=dejoEl,i=gaps.findLastIndex((g,k)=>k>0&&g>=limite),regreso=i<0?'':fechas[i+1],vuelta=!!regreso&&dif(hoy,regreso)<=R.volvio;
   const noQuiere=!!pausa&&/^no quiere m[aá]s/i.test(pausa.nota||'')||chats.some(k=>k.no_insistir),grupo=noQuiere?'noquiere':una?'una':fuera?tocado?'dejo':'paso':retraso?'atr':vuelta?'vol':'hab';
-  const insiste=!!contacto&&contacto>ult&&contacto>=sumar(calculada,-2)&&(!acordada||acordada<=contacto),sinFecha=!!pausa&&!pausa.revision,vieja=una&&fuera;
-  let proxima=noQuiere||sinFecha?'':sinDomingo(insiste?sumar(contacto,R.entre):acordada||calculada),col='';
+  const insiste=!!contacto&&(contacto>ult&&contacto>=sumar(calculada,-2)&&(!acordada||acordada<=contacto)||sinRta),sinFecha=!!pausa&&!pausa.revision,vieja=una&&fuera;
+  let proxima=noQuiere||sinFecha?'':sinDomingo(insiste&&!(sinRta&&acordada>contacto)?sumar(contacto,sinRta&&!una&&!fuera?1:R.entre):acordada||calculada),col='';
   if(w.espera||w.reclamo||w.pedido)col='contestar';
   else if(proxima&&proxima<=hoy)col=vieja||grupo==='dejo'||grupo==='paso'?'recuperar':una?'segunda':retraso>R.tarde&&!tocado&&!acordada?'recuperar':'toca';
   const hizo=[fila.escrito,registrado,w.recupero].includes(hoy)&&(tocado||contacto===hoy)||w.contesto;
-  return {id:'c:'+c.clave,c,...w,nombre:c.nombre,tel:chats.find(k=>k.telefono)?.telefono||x.telefono?.(c.nombre)||'',grupo,ultimo:ult,dias:c.dias,n:c.n,ritmo,cada,limite,esperada,calculada,retraso,dejoEl,fuera,regreso,vuelta,contacto,tocado,insiste,acordada:acordada>=hoy?acordada:'',vencida:acordada&&acordada<=hoy&&!insiste?acordada:'',
-   pausa:!!acordada&&acordada>hoy,sinFecha,noQuiere,proxima,col,nunca:!tocado,hizo:hizo?noQuiere?'':vieja||fuera?'recuperar':una?'segunda':w.contesto&&!w.recupero&&fila.escrito!==hoy&&registrado!==hoy?'contestar':'toca':''};
+  return {id:'c:'+c.clave,c,...w,nombre:c.nombre,tel:chats.find(k=>k.telefono)?.telefono||x.telefono?.(c.nombre)||'',grupo,ultimo:ult,dias:c.dias,n:c.n,ritmo,cada,limite,esperada,calculada,retraso,dejoEl,fuera,regreso,vuelta,contacto,hablo:contacto,por:quien(contacto,[[registrado,ct?.autor],[fila.escrito,fila.por],...deRecupero(w)]),tocado,insiste,sinRta,fijada:vale?fila.fecha:'',acordada:acordada>=hoy?acordada:'',vencida:acordada&&acordada<=hoy&&!insiste?acordada:'',
+   pausa:!!acordada&&acordada>hoy&&!sinRta,sinFecha,noQuiere,proxima,col,nunca:!tocado,hizo:hizo?noQuiere?'':vieja||fuera?'recuperar':una?'segunda':w.contesto&&!w.recupero&&fila.escrito!==hoy&&registrado!==hoy?'contestar':'toca':''};
  }
 
  function dePersona(id,chats,x){
-  const {hoy,R}=x,w=deChat(chats,x),a=w.chat,tipo=a.tipo,aparte=['proveedor','vende','transporte','equipo','personal','otro'].includes(tipo)&&!a.cliente,contacto=mayor([w.saliente,w.recupero]),desde=menor(chats.map(c=>c.desde&&diaDe(c.desde))),
-   vuelve=mayor(chats.map(c=>c.vuelve)),noQuiere=chats.some(c=>c.no_insistir),inicio=a.etapa==='en_charla'&&a.contestada_en?diaDe(a.contestada_en):'',corrio=w.saliente&&dif(w.saliente,w.entrante||w.saliente)<R.entre?w.saliente:'',fin=mayor([w.entrante,inicio,corrio]);
+  const {hoy,R}=x,w=deChat(chats,x),a=w.chat,tipo=a.tipo,aparte=['proveedor','vende','transporte','equipo','personal','otro'].includes(tipo)&&!a.cliente,anotado=w.anotado?diaDe(w.anotado.en):'',hablo=mayor([w.saliente,w.recupero,anotado]),contacto=mayor([hablo,w.cerrado?.[0]]),desde=menor(chats.map(c=>c.desde&&diaDe(c.desde))),
+   vuelve=mayor(chats.map(c=>c.vuelve)),sinRta=!!vuelve&&w.anotado?.que==='no_contesto',noQuiere=chats.some(c=>c.no_insistir),inicio=a.etapa==='en_charla'&&a.contestada_en?diaDe(a.contestada_en):'',corrio=w.saliente&&dif(w.saliente,w.entrante||w.saliente)<R.entre?w.saliente:'',fin=mayor([w.entrante,inicio,corrio]);
   const grupo=aparte?tipo==='otro'?'personal':tipo:noQuiere?'noquiere':tipo==='cliente'&&!a.cliente?'unir':!contacto?'nueva':dif(hoy,fin)<R.entre?'charla':'nr',sigue=['nueva','charla','nr'].includes(grupo);
   const fuera=!R.particulares&&a.rubro==='Particular'||!R.fuera_de_zona&&a.datos?.zona==='Fuera de zona',entre=R.esperas[a.motivo_perdida]||R.entre,esperaDia=w.espera&&diaDe(w.espera),reciente=esperaDia&&dif(hoy,esperaDia)<=R.espera;
   const proxima=!sigue||!w.chats.some(c=>c.telefono)||fuera?'':vuelve&&vuelve>contacto?sinDomingo(vuelve):contacto?sinDomingo(sumar(mayor([contacto,w.entrante]),entre)):hoy;
-  const col=aparte?'':w.reclamo||w.pedido||w.espera&&(reciente||!sigue)?'contestar':proxima&&proxima<=hoy?'recuperar':'';
-  return {id,c:null,...w,nombre:a.cliente||a.nombre||'',tel:chats.find(c=>c.telefono)?.telefono||'',grupo,ultimo:'',dias:null,n:0,desde,fin,contacto,proxima,col,nunca:!contacto,insiste:!!contacto&&!(vuelve&&vuelve>contacto),acordada:vuelve>=hoy?vuelve:'',vencida:vuelve&&vuelve<=hoy&&vuelve>contacto?vuelve:'',pausa:vuelve>hoy,noQuiere,inicio,
-   hizo:aparte?'':w.recupero===hoy?'recuperar':w.contesto?'contestar':''};
+  const col=aparte?'':w.reclamo||w.pedido||w.espera&&(reciente||!sigue||!!a.cliente)?'contestar':proxima&&proxima<=hoy?'recuperar':'';
+  return {id,c:null,...w,nombre:a.cliente||a.nombre||'',tel:chats.find(c=>c.telefono)?.telefono||'',grupo,ultimo:'',dias:null,n:0,desde,fin,contacto,hablo,por:quien(hablo,[[anotado,w.anotado?.por],...deRecupero(w)]),proxima,col,nunca:!hablo,insiste:!!hablo&&hablo===contacto&&(sinRta||!(vuelve&&vuelve>contacto)),sinRta,acordada:vuelve>=hoy?vuelve:'',vencida:!sinRta&&vuelve&&vuelve<=hoy&&vuelve>contacto?vuelve:'',pausa:vuelve>hoy&&!sinRta,noQuiere,inicio,
+   hizo:aparte?'':w.recupero===hoy||anotado===hoy?'recuperar':w.contesto?'contestar':''};
  }
 
  // Quién va primero en Recuperar: lo que se acordó y, después, dos clientes por cada persona que nunca compró, mitad sin contactar y mitad para insistir.
@@ -115,7 +124,9 @@
   // `toca`: el día que le toca por su ritmo, aunque hoy haya que contestarle por otra cosa. Es el que usa Semana.
   for(const p of personas){p.toca=p.col==='contestar'?p.proxima:p.col&&p.col!=='recuperar'?hoy:p.proxima;if(p.col&&p.col!=='recuperar')p.proxima=hoy;}
   const listos=Object.values(hechos).reduce((a,b)=>a+b,0),quedan=hoyEs.contestar.length+hoyEs.toca.length+hoyEs.segunda.length+Math.min(cupo,hoyEs.recuperar.length);
-  return {hoy,R,personas,porId:new Map(personas.map(p=>[p.id,p])),columnas:hoyEs,cupo,hechos,listos,total:listos+quedan,grupos};
+  // Los que pidieron hoy se cuentan aparte: escribirle a alguien o pasarlo de día no es lo mismo que vender.
+  const pidieron=personas.filter(p=>p.c&&p.ultimo===hoy).length;
+  return {hoy,R,personas,pidieron,porId:new Map(personas.map(p=>[p.id,p])),columnas:hoyEs,cupo,hechos,listos,total:listos+quedan,grupos};
  }
 
  // ── Lo que se dice de cada uno ──
@@ -127,12 +138,32 @@
    if(p.reclamo)return ['Reclamo '+(d=>/^(hoy|ayer)$/.test(d)?'de '+d:'d'+d)(cuando(diaDe(p.reclamo.reclamo.desde),hoy)),true];
    const q=quiere(p);return [p.pedido?p.pedido.pedido.que||'Quiere pedir':q||'Escribió '+cuando(diaDe(p.espera),hoy),false];
   }
-  if(p.vencida)return [(!p.c||p.c.contacto?.volver_el===p.vencida||p.c.manual?.revision===p.vencida?'Dijo que ':'Quedó para ')+(p.vencida===hoy?'hoy':cuando(p.vencida,hoy)),false];
-  if(p.insiste)return ['Insistir',false];
+  if(p.vencida){
+   const ct=p.c?p.c.contacto?.volver_el===p.vencida&&p.c.contacto:null,que=p.c?ct?.resultado==='tiene_stock'?'stock':ct?.nota==='Compra en otro lado'?'otro_lado':'':p.anotado?.que,dijo=p.c?ct&&ct.nota!=='Le escribimos'||p.c.manual?.revision===p.vencida:true;
+   return [que==='stock'?'Tenía stock':que==='otro_lado'?'Compraba en otro lado':(dijo?'Dijo que ':'Quedó para ')+(p.vencida===hoy?'hoy':cuando(p.vencida,hoy)),false];
+  }
+  if(p.insiste)return [p.sinRta?'No contestó':'Insistir',false];
   if(p.col==='toca')return p.retraso?[p.retraso+(p.retraso===1?' día tarde':' días tarde'),true]:['Hoy',false];
   if(p.col==='segunda'){const l=compras(p)[0];return [l?'Llevó '+producto(l.nombre).toLowerCase():'Primer pedido hace '+p.dias+' días',false];}
   if(p.c)return [p.dias+' días sin pedir',false];
   const q=quiere(p);return [q?'Quería '+minus(q):'Escribió '+cuando(p.entrante||hoy,hoy),false];
+ }
+ // Por qué le toca ese día, en pocas palabras.
+ const MOTIVO={stock:'Tiene stock',tiene_stock:'Tiene stock',otro_lado:'Compra en otro lado',no_contesto:'No contestó',vuelve:'Pidió tiempo',no_interesa:'No le interesaba'};
+ function motivo(p,hoy){
+  const c=p.c,ct=c?.contacto,nota=c?.manual?.tipo==='pausa'?c.manual.nota||'':'';
+  if(nota||p.sinFecha)return nota||'En pausa';if(p.sinRta)return 'No contestó';
+  if(p.fijada||p.acordada){
+   if(!c)return MOTIVO[p.anotado?.que]||'';if(ct&&diaDe(ct.creado_en)>=c.ultimo&&(ct.volver_el||MOTIVO[ct.resultado]))return ct.nota||MOTIVO[ct.resultado]||'Quedó para ese día';if(!p.insiste)return 'Se cambió de día';
+  }
+  if(p.insiste)return 'Le escribimos '+cuando(p.contacto,hoy);if(!c)return '';if(p.fuera)return p.dias+' días sin pedir';if(c.n===1)return 'Compró una vez';
+  const n=Math.max(1,Math.round(p.ritmo||0));return p.ritmo?n===1?'Pide todos los días':'Pide cada '+n+' días':'';
+ }
+ // Qué día se le propone para volver a escribirle, según qué contestó. Se puede cambiar en el momento.
+ function propone(p,que,hoy,R=REGLAS){
+  if(que==='no_contesto')return sinDomingo(sumar(hoy,p.c&&p.n>1&&!p.fuera?1:R.entre));
+  if(que==='stock')return sinDomingo(sumar(hoy,p.ritmo&&!p.fuera?Math.min(15,Math.max(2,Math.round(p.ritmo))):R.entre));
+  return sinDomingo(sumar(hoy,30));
  }
  // Los pasos por los que pasó, con su fecha. Salen de las charlas y los pedidos: no se guarda nada aparte.
  function camino(p,hoy){
@@ -150,15 +181,18 @@
  const cambioHoy=(p,hoy)=>{const u=camino(p,hoy).at(-1);return !!u&&u[0]===p.grupo&&u[1]===hoy;};
  // Su historia, de lo último a lo primero: [color, ícono, qué, fecha o texto].
  function historia(p,hoy,o={}){
-  const l=[],c=p.c,txt=f=>May(cuando(f,hoy).replace(/^el (?=\d)/,'')),pone=(f,color,ico,t,x)=>f&&l.push({f,color,ico,t,x:x||txt(f)});
+  const l=[],c=p.c,txt=f=>May(cuando(f,hoy).replace(/^el (?=\d)/,'')),pone=(f,color,ico,t,x,e)=>f&&l.push({f,color,ico,t,x:x||txt(f),e});
+  // Lo que alguien cerró a mano: quién y cuándo. Si después no se le contestó, se puede volver a dejar pendiente (e: ese chat).
+  for(const k of p.chats)if(k.cierre){const q=k.cierre.que,d=diaDe(k.cierre.en);pone(d,'g','check',{reclamo:'Reclamo resuelto',pedido:'Pedido resuelto'}[q]||'No hacía falta contestarle',txt(d)+(k.cierre.por?', '+k.cierre.por:''),(q==='espera'?!k.espera_desde&&!(k.saliente_en>k.cierre.en):!k[q])?k.id:'');}
+  for(const d of o.cancelados||[])pone(d,'r','ban','Pedido cancelado');
   if(c){
    const f=c.fechas,n=f.length,mes=d=>MESES[+d.slice(5,7)-1];
    if(p.grupo==='paso')pone(p.dejoEl,'r','circle-alert','Se nos pasó');else if(p.grupo==='dejo')pone(p.dejoEl,'r','circle-alert','Dejó de comprar');
    if(n>1){pone(f[n-1],'v','shopping-cart','Último pedido');if(o.todo)f.slice(1,-1).forEach(d=>pone(d,'v','shopping-cart','Pedido'));else if(n>2){const a=f[1],b=f[n-2];l.push({f:b,color:'v',ico:'shopping-cart',t:n===3?'Otro pedido':n-2+' pedidos más',x:n===3||a.slice(0,7)===b.slice(0,7)?txt(b):'De '+mes(a)+' a '+mes(b)});}}
    pone(f[0],'v','star','Primer pedido');
-   const ct=o.contactos||(c.contacto?[c.contacto]:[]);for(const k of ct){const d=diaDe(k.creado_en),v=k.volver_el&&', vuelve '+cuando(k.volver_el,d);pone(d,'','phone',({no_contesto:'No contestó',tiene_stock:'Tiene stock',no_interesa:'No le interesaba',otro:k.nota||'Le escribimos'}[k.resultado])+(v||''));}
+   const ct=o.contactos||(c.contacto?[c.contacto]:[]);for(const k of ct){const d=diaDe(k.creado_en),f=k===ct[0]&&p.fijada>d?p.fijada:k.volver_el,v=f&&', vuelve '+cuando(f,d);pone(d,'','phone',({no_contesto:'No contestó',tiene_stock:'Tiene stock',no_interesa:'No le interesaba',otro:k.nota||'Le escribimos'}[k.resultado])+(v||''));}
   }
-  if(p.contacto&&!p.chats.some(k=>k.saliente_en&&diaDe(k.saliente_en)===p.contacto&&k.charlas?.some(z=>z.h>=k.saliente_en))&&!(c?.contacto&&diaDe(c.contacto.creado_en)===p.contacto))pone(p.contacto,'','phone','Le escribimos');
+  if(p.hablo&&!p.chats.some(k=>k.saliente_en&&diaDe(k.saliente_en)===p.hablo&&k.charlas?.some(z=>z.h>=k.saliente_en))&&!(c?.contacto&&diaDe(c.contacto.creado_en)===p.hablo))pone(p.hablo,'','phone','Le escribimos');
   for(const k of p.chats)for(const [i,z] of (k.charlas||[]).entries())pone(diaDe(z.d),'a','message-circle',z.p?'Pidió '+minus(z.p):i?'Volvió a escribir':'Escribió por primera vez');
   const lleg=p.chats.find(k=>k.datos?.llego);if(lleg)pone(diaDe(lleg.desde),'a','message-circle','Llegó por '+({'Publicidad':'la publicidad','Página':'la página'}[lleg.datos.llego]||lleg.datos.llego));
   return l.map((z,i)=>[z,i]).sort((a,b)=>b[0].f.localeCompare(a[0].f)||a[1]-b[1]).map(z=>z[0]);
@@ -181,7 +215,7 @@
   return hola+May(m)+' hablamos'+(q?' por '+q:'')+'. ¿Seguís necesitando? Contame y te paso precio.';
  }
 
- const api={REGLAS,GRUPOS,FAMILIAS,AGENDA,SING,armar,turnos,dato,camino,cambioHoy,historia,mensaje,quiere,producto,minus,May,lista,telefono,norm,
-  f:{diaDe,sumar,dif,semana,sinDomingo,habiles,cuando,larga,MESES,SEMANA}};
+ const api={REGLAS,GRUPOS,FAMILIAS,AGENDA,SING,armar,turnos,dato,motivo,propone,camino,cambioHoy,historia,mensaje,quiere,producto,minus,May,lista,telefono,norm,
+  f:{diaDe,sumar,dif,semana,sinDomingo,habiles,cuando,conDia,larga,MESES,SEMANA}};
  raiz.ClientesGrupos=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

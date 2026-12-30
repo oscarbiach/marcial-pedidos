@@ -1,5 +1,6 @@
 /* Clientes: la ficha de una persona, la misma desde cualquier pantalla. Arriba, por dónde pasó; en el medio, lo que hay que hacer ahora (contestarle, cargarle el pedido o escribirle) y
-   qué contestó; a la derecha, su historia y su nota. Se abre con lo que ya está en pantalla: no consulta nada (solo «Ver todo» trae los contactos viejos, y los precios se leen al pedirlos).
+   qué contestó; a la derecha, su historia y su nota. Siempre a la vista, el último contacto (cuándo y quién) y el próximo, que se cambia ahí mismo.
+   Se abre con lo que ya está en pantalla: no consulta nada (solo «Ver todo» trae los contactos viejos, y los precios se leen al pedirlos).
    No muestra la conversación entera: la frase que dejó y lo que se entendió. Nada se carga solo. */
 window.ClientesFicha=h=>{
  'use strict';
@@ -127,13 +128,29 @@ window.ClientesFicha=h=>{
    '<div class="cl-pies">'+(tipo==='reclamo'||tipo==='pedido'?cargar+abrirWa(p,cargar?'':'cl-fuerte'):tipo==='precios'?b('copiar','Copiar precios','copy',precios?.length?'cl-fuerte':'')+abrirWa(p):abrirWa(p,'cl-fuerte'))+listo+'</div>'+
    (tipo==='precios'&&puede?'<button type="button" class="cl-lnk" data-op="cargar" data-k="pedido">Ya quiere pedir: cargar el pedido</button>':!tipo||tipo==='pedido'?'<button type="button" class="cl-lnk" data-op="precios">Ver precios</button>':'')+'</section>';
  }
+ // ── El último contacto y el próximo ──
+ const puedeDia=p=>!!p.proxima&&(p.c?SegUI.puede().agendar&&si('seguimiento.agenda')&&p.c.manual?.tipo!=='pausa':!!p.anotado&&p.grupo!=='ajeno');
+ function linea(p,hoy){
+  const ct=p.c?.contacto,ult=p.hablo||ct&&F.diaDe(ct.creado_en),por=p.hablo?p.por:ct?.autor,mot=G.motivo(p,hoy),ve=p.proxima&&!p.sinFecha&&!(p.espera||p.reclamo||p.pedido);
+  const l=[ult?['phone','Último contacto','<b>'+esc(G.May(F.cuando(ult,hoy)))+'</b>'+(por?'<small>'+esc(por)+'</small>':'')]:p.c||p.cerrado?null:['phone','Último contacto','<b>Nadie le escribió</b>'],
+   ve&&['calendar','Próximo contacto','<b>'+esc(G.May(F.conDia(p.proxima,hoy)))+'</b>'+(mot?'<small>'+esc(mot.length>60?mot.slice(0,58)+'…':mot)+'</small>':'')+(puedeDia(p)?'<button type="button" class="cl-lnk" data-op="otro-dia" aria-expanded="'+(ab.tira==='arriba')+'">Cambiar</button>':'')]].filter(Boolean);
+  return (l.length?'<ul class="cl-linea">'+l.map(([i,t,x])=>'<li>'+ico(i,'ico-sm')+'<span>'+t+'</span><div>'+x+'</div></li>').join('')+'</ul>':'')+(ve&&ab.tira==='arriba'?tira(p,hoy,'¿Qué día?'):'');
+ }
+ // Los días para elegir. El que está puesto se ve marcado.
+ function tira(p,hoy,pregunta,nuevo){
+  const va=nuevo?'':p.proxima,l=[['Mañana',1],['En una semana',7],['En 15 días',15],['En un mes',30]].map(([t,n])=>{const f=F.sinDomingo(F.sumar(hoy,n));return [n===1&&f!==F.sumar(hoy,1)?'El lunes':t,f];});if(va>hoy&&!l.some(x=>x[1]===va))l.unshift([G.May(F.conDia(va,hoy)),va]);
+  return '<div class="cl-vuelve"><span>'+pregunta+'</span>'+l.map(([t,f])=>'<button type="button" class="cl-btn" data-op="dia" data-k="'+f+'" aria-pressed="'+(f===va)+'">'+esc(t)+'</button>').join('')+'<label class="cl-btn">Otro día<input type="date" data-fecha min="'+F.sumar(hoy,1)+'" max="'+F.sumar(hoy,120)+'" aria-label="Otro día"></label></div>';
+ }
+ // De quien todavía no compró: qué preguntó.
+ function consulta(p){
+  const c=p.chat,q=G.quiere(p),r=c?.resumen;return q||r?'<div class="cl-consulta"><h2>Consulta</h2>'+(q?'<p><b>'+esc(G.May(q))+'</b></p>':'')+(r&&G.norm(r)!==G.norm(q)?'<p class="cl-suave">'+esc(r)+'</p>':'')+'</div>':'';
+ }
  const RES=[['pidio','Pidió','shopping-cart'],['stock','Tiene stock','boxes'],['vuelve','Vuelve tal día','calendar-clock'],['otro_lado','Compra en otro lado','store'],['no_contesto','No contestó','clock'],['no_quiere','No quiere más','ban']];
  function escribirle(p,hoy){
   const ocupada=h.ocupados.has(p.id),puede=p.c?SegUI.puede().agendar&&si('seguimiento.contacto'):true,t=h.textos.get(p.id)??G.mensaje(p,hoy);
-  const dias=[['En una semana',7],['En 15 días',15],['En un mes',30]].map(([t,n])=>b('dia',t,'','','data-k="'+F.sinDomingo(F.sumar(hoy,n))+'"')).join('');
   return '<section class="cl-escribe"><textarea data-mensaje rows="2" maxlength="1000" aria-label="Mensaje para WhatsApp">'+esc(t)+'</textarea><button type="button" class="cl-btn cl-fuerte cl-ancho" data-op="escribir"'+(ocupada?' disabled':'')+'>'+ico('message-circle')+'Escribirle por WhatsApp</button>'+
-   (puede?'<h2>¿Qué contestó?</h2><div class="cl-res">'+RES.filter(([k])=>k==='pidio'?h.puedeCargar():k!=='no_quiere'||!p.c||si('seguimiento.decision')).map(([k,t,i])=>'<button type="button" data-op="contesto" data-k="'+k+'"'+(k==='vuelve'?' aria-expanded="'+!!ab.vuelve+'"':'')+(ocupada?' disabled':'')+'>'+ico(i)+t+'</button>').join('')+'</div>'+
-    (ab.vuelve?'<div class="cl-vuelve"><span>¿Cuándo le escribimos?</span>'+dias+'<label class="cl-btn">Otro día<input type="date" data-fecha min="'+F.sumar(hoy,1)+'" max="'+F.sumar(hoy,120)+'" aria-label="Otro día"></label></div>':''):'')+'</section>';
+   (puede?'<h2>¿Qué contestó?</h2><div class="cl-res">'+RES.filter(([k])=>k==='pidio'?h.puedeCargar():k!=='no_quiere'||!p.c||si('seguimiento.decision')).map(([k,t,i])=>'<button type="button" data-op="contesto" data-k="'+k+'"'+(k==='vuelve'?' aria-expanded="'+(ab.tira==='vuelve')+'"':'')+(ocupada?' disabled':'')+'>'+ico(i)+t+'</button>').join('')+'</div>'+
+    (ab.tira==='vuelve'?tira(p,hoy,'¿Cuándo le escribimos?',true):ab.tira==='hecho'&&p.proxima>hoy?'<div role="status">'+tira(p,hoy,ico('check','ico-sm')+esc([G.motivo(p,hoy),'le escribimos '+F.conDia(p.proxima,hoy)].filter(Boolean).join(': '))+'. ¿Otro día?')+'</div>':''):'')+'</section>';
  }
  function lleva(p){
   const ult=SegUI.pedidosDe(p.c.clave).filter(x=>x.estado!=='Cancelado'),n=Math.min(10,ult.length),diez=ult.slice(0,n).map(x=>new Set(x.items.map(i=>G.norm(i.prod)))),l=(p.c.productos||[]).filter(q=>!q.dejo).map(q=>[q.nombre,diez.filter(s=>s.has(G.norm(q.nombre))).length]).filter(x=>x[1]).sort((a,z)=>z[1]-a[1]).slice(0,5),dejo=(p.c.dejoDeTodos||[]).slice(0,2),u=ult[0];if(!u)return '';
@@ -147,8 +164,8 @@ window.ClientesFicha=h=>{
   return '<form class="cl-agenda" data-form="agenda">'+O.campo('Nombre','<input name="nombre" maxlength="120" value="'+esc(c.nombre||'')+'">')+(p.grupo==='personal'?'':O.campo('Qué ofrece o qué hace','<input name="ofrece" maxlength="200" value="'+esc(c.ofrece||'')+'">'))+O.campo('Nota','<textarea name="nota" rows="3" maxlength="500">'+esc(c.nota||'')+'</textarea>')+(c.resumen?'<p class="cl-suave">'+esc(c.resumen)+'</p>':'')+'<div class="cl-pies"><button type="submit" class="cl-btn cl-fuerte">Guardar</button>'+abrirWa(p,'','Abrir WhatsApp')+'</div></form>';
  }
  function historia(p,hoy){
-  const l=G.historia(p,hoy,{todo:ab.todo,contactos:ab.contactos}),va=ab.todo?l:l.slice(0,6);if(!l.length)return '';
-  return '<h2>Su historia</h2><ul class="cl-his">'+va.map(z=>'<li><span class="cl-hi cl-h-'+(z.color||'g')+'">'+ico(z.ico)+'</span><div><b>'+esc(z.t)+'</b><small>'+esc(z.x)+'</small></div></li>').join('')+'</ul>'+(!ab.todo&&(l.length>6||p.c&&p.n>2)?'<button type="button" class="cl-lnk" data-op="todo">Ver todo'+ico('chevron-right','ico-sm')+'</button>':'');
+  const l=G.historia(p,hoy,{todo:ab.todo,contactos:ab.contactos,cancelados:clave(p)?SegUI.cancelados(clave(p)):[]}),va=ab.todo?l:l.slice(0,6);if(!l.length)return '';
+  return '<h2>Su historia</h2><ul class="cl-his">'+va.map(z=>'<li><span class="cl-hi cl-h-'+(z.color||'g')+'">'+ico(z.ico)+'</span><div><b>'+esc(z.t)+'</b><small>'+esc(z.x)+'</small>'+(z.e?'<button type="button" class="cl-lnk" data-op="pendiente" data-e="'+z.e+'">Volver a dejar pendiente</button>':'')+'</div></li>').join('')+'</ul>'+(!ab.todo&&(l.length>6||p.c&&p.n>2)?'<button type="button" class="cl-lnk" data-op="todo">Ver todo'+ico('chevron-right','ico-sm')+'</button>':'');
  }
  const notaDe=p=>p.c?(state.clientes||[]).find(x=>G.norm(x.n)===G.norm(p.c.nombre))?.obs||'':p.chat?.nota||'',puedeNota=p=>p.c?h.conWa()&&PuestosMarcial.permite('clientes.editar')===true&&PuestosMarcial.permite('clientes.observaciones')!==false:true;
  function nota(p){
@@ -156,21 +173,22 @@ window.ClientesFicha=h=>{
   return t||puede?'<div class="cl-nota"><h2>Nota'+(puede?'<button type="button" class="cl-ic" data-op="nota" aria-label="'+(t?'Cambiar la nota':'Agregar una nota')+'">'+ico('pencil','ico-sm')+'</button>':'')+'</h2>'+(t?'<p>'+esc(t)+'</p>':'<p class="cl-suave">Sin nota.</p>')+'</div>':'';
  }
  function otras(p){
-  if(p.grupo==='ajeno')return '';const c=p.chat,l=[p.c&&b('mas-datos','Vendedor, etiquetas y avisos','tag'),!p.c&&p.grupo!=='unir'&&h.W.puede_vincular&&b('unir','Elegir qué cliente es','user-plus'),!p.c&&h.elegirTipo(p),c&&h.W.puede_configurar&&b('excluir','No guardar más este chat','ban')].filter(Boolean);
+  if(p.grupo==='ajeno')return '';const c=p.chat,suyos=h.W.puede_vincular?p.chats.filter(z=>z.cliente):[],l=[p.c&&b('mas-datos','Vendedor, etiquetas y avisos','tag'),!p.c&&p.grupo!=='unir'&&!suyos.length&&h.W.puede_vincular&&b('unir','Elegir qué cliente es','user-plus'),!p.c&&h.elegirTipo(p),suyos.length&&b('numeros',suyos.length===1?'Su número de WhatsApp':'Sus '+suyos.length+' números de WhatsApp','phone','','aria-expanded="'+!!ab.numeros+'"'),
+   suyos.length&&ab.numeros&&'<ul class="cl-lista cl-numeros">'+suyos.map(z=>'<li><span>'+esc(G.telefono(z.telefono)||'Sin número')+'</span><button type="button" class="cl-lnk" data-op="separar" data-e="'+z.id+'">No es de este cliente</button></li>').join('')+'</ul>',c&&h.W.puede_configurar&&b('excluir','No guardar más este chat','ban')].filter(Boolean);
   return l.length?'<div class="cl-otras">'+l.join('')+'</div>':'';
  }
  function dibujar(p){
   const hoy=h.A().hoy,ag=G.AGENDA.includes(p.grupo)&&p.grupo!=='noquiere',cam=ag?[]:G.camino(p,hoy),av=SegUI._estado.aviso,i=ab.lista.indexOf(p.id),sig=i>=0&&ab.lista.slice(i+1).some(id=>h.persona(id)),lugar=[p.lugar,p.nombre&&p.tel?G.telefono(p.tel):''].filter(Boolean).join(', ');
   const espera=!!(p.espera||p.reclamo||p.pedido)&&!ag;
-  const pausa=p.pausa||p.sinFecha?'<div class="cl-pausa"><span>'+ico('pause','ico-sm')+(p.pausa&&p.proxima?'En pausa. Vuelve '+F.cuando(p.proxima,hoy)+'.':'En pausa, sin fecha de vuelta.')+(p.c?.manual?.nota?' '+esc(p.c.manual.nota)+'.':'')+'</span>'+(SegUI.puede().editar&&si('seguimiento.reactivar')?b('retomar','Retomar'):'')+'</div>':'';
+  const enPausa=p.c?.manual?.tipo==='pausa',pausa=enPausa||p.sinFecha?'<div class="cl-pausa"><span>'+ico('pause','ico-sm')+(p.proxima&&!p.sinFecha?'En pausa. Vuelve '+F.cuando(p.proxima,hoy)+'.':'En pausa, sin fecha de vuelta.')+(p.c?.manual?.nota?' '+esc(p.c.manual.nota)+'.':'')+'</span>'+(SegUI.puede().editar&&si('seguimiento.reactivar')?b('retomar','Retomar'):'')+'</div>':'';
   const cuerpo=ag?numeros(p,hoy)+agenda(p):p.grupo==='unir'&&!espera?numeros(p,hoy)+'<section class="cl-escribe"><p>Ya es cliente, pero falta decir cuál.</p><div class="cl-pies">'+(h.W.puede_vincular?b('unir','Elegir qué cliente es','user-plus','cl-fuerte'):'')+abrirWa(p,'','Abrir WhatsApp')+'</div></section>':p.grupo==='noquiere'&&!espera?numeros(p,hoy)+'<section class="cl-escribe"><p>Pidió que no le escribamos más.'+(p.c?.manual?.nota&&p.c.manual.nota!=='No quiere más mensajes'?' '+esc(p.c.manual.nota)+'.':'')+'</p>'+b('volver-a-escribir','Volver a escribirle','undo-2')+'</section>':
-   (espera?esperando(p):'')+'<section>'+numeros(p,hoy)+'</section>'+(espera?'':pausa+escribirle(p,hoy))+(p.c?lleva(p):p.chat&&p.grupo!=='ajeno'?'<section><h2>Datos para filtrar</h2>'+datos(p.chat)+'</section>':'');
+   (espera?esperando(p):'')+'<section>'+(p.c?numeros(p,hoy):espera?'':consulta(p))+linea(p,hoy)+'</section>'+(espera?'':pausa+escribirle(p,hoy))+(p.c?lleva(p):p.chat&&p.grupo!=='ajeno'?'<section><button type="button" class="cl-desp" data-op="datos" aria-expanded="'+!!ab.datos+'">Datos del cliente'+ico('chevron-down','ico-sm')+'</button>'+(ab.datos?numeros(p,hoy)+datos(p.chat):'')+'</section>':'');
   return '<header class="cl-f-h"><h1 id="cl-f-t">'+esc(h.nombre(p))+'</h1>'+h.chip(p)+'<span class="cl-suave">'+esc(lugar)+'</span><span class="cl-f-b">'+(sig?'<button type="button" class="cl-btn" data-op="siguiente">Siguiente'+ico('chevron-right','ico-sm')+'</button>':'')+'<button type="button" class="cl-ic" data-op="cerrar" aria-label="Cerrar">'+ico('x')+'</button></span></header>'+
    (cam.length>1?'<div class="cl-cam">'+cam.slice(-6).map(([g,f])=>h.chip(null,g)+'<span>'+corta(f)+'</span>').join(ico('arrow-right','ico-sm'))+'</div>':'')+
    '<div class="cl-f-c">'+(av?'<div class="sc"><p class="sc-aviso'+(av.tono==='error'?' sc-aviso--error':'')+'" role="alert">'+av.html+'</p></div>':'')+'<p class="cl-error" role="alert"></p><div class="cl-izq">'+cuerpo+'</div><aside class="cl-der">'+historia(p,hoy)+(ag?'':nota(p))+otras(p)+'</aside></div>';
  }
  // Lo que guarda no se puede tocar dos veces: queda apagado hasta que la base conteste.
- const GUARDAN=['escribir','contesto','dia','retomar','volver-a-escribir','sin-espera','listo','excluir','unir'].map(k=>'[data-op='+k+']').join()+',[data-tipo]';
+ const GUARDAN=['escribir','contesto','dia','pendiente','separar','retomar','volver-a-escribir','sin-espera','listo','excluir','unir'].map(k=>'[data-op='+k+']').join()+',[data-tipo]';
  // Solo cambia lo que cambió: no se pierde el foco ni lo que se está escribiendo.
  function pintar(){
   const m=$('clModal'),f=$('cl-ficha');if(!ab||!m||!f)return;const p=persona();
@@ -191,6 +209,9 @@ window.ClientesFicha=h=>{
   const x=volver&&document.querySelector('#cl-raiz [data-id="'+CSS.escape(volver)+'"] .cl-abre');(x||$('cl-q'))?.focus({preventScroll:true});volver=null;
  }
  const falla=e=>{const x=$('cl-ficha')?.querySelector('.cl-error');if(ab&&x){x.textContent=e.message||'No se pudo guardar.';x.scrollIntoView({block:'nearest'});}else toast(e.message||'No se pudo guardar.');};
+ const devolver=async ids=>{for(const id of ids){const c=h.W.chats?.get(id);if(c?.cierre)await h.operar(c,'pendiente');}};
+ // «Vuelve tal día» lo dijo él; si no, se cambia el día que ya tenía.
+ async function elegirDia(p,f){const dijo=ab.tira==='vuelve',de=ab;if(await (dijo?h.respondio(p,'vuelve',f):h.otroDia(p,f))){de.tira='';pintar();}}
  async function accion(op,b,p){
   const k=b.dataset.k;
   if(op==='cerrar')return cerrar();if(op==='siguiente'){const i=ab.lista.indexOf(p.id),n=ab.lista.slice(i+1).map(h.persona).find(Boolean);return n&&abrir(n,ab.lista);}
@@ -200,11 +221,14 @@ window.ClientesFicha=h=>{
   if(op==='mas-datos')return SegUI.masDatos(p.c.clave);if(op==='unir')return h.unir(p);if(op==='cargar')return h.cargar(p,k==='precios'?'pedido':k||'pedido');
   if(op==='escribir'){const x=$('cl-ficha').querySelector('[data-mensaje]');h.textos.set(p.id,x.value);return h.escribir(p);}
   if(op==='contesto'){
-   if(k==='pidio')return h.cargar(p,'pedido');if(k==='vuelve'){ab.vuelve=!ab.vuelve;return pintar();}ab.vuelve=false;await h.respondio(p,k);return;}
-  if(op==='dia'){ab.vuelve=false;return h.respondio(p,'vuelve',k);}
+   if(k==='pidio')return h.cargar(p,'pedido');if(k==='vuelve'){ab.tira=ab.tira==='vuelve'?'':'vuelve';return pintar();}const de=ab;de.tira='';if(await h.respondio(p,k)&&k!=='no_quiere'){de.tira='hecho';pintar();}return;}
+  if(op==='dia')return elegirDia(p,k);if(op==='otro-dia'){ab.tira=ab.tira==='arriba'?'':'arriba';return pintar();}
+  if(op==='datos'||op==='numeros'){ab[op]=!ab[op];return pintar();}
+  if(op==='pendiente')return h.ocupar(p,async()=>{await h.operar(h.W.chats.get(b.dataset.e),'pendiente');toast('Vuelve a quedar pendiente');});
+  if(op==='separar')return h.separar(p,h.W.chats.get(b.dataset.e));
   if(op==='retomar')return h.ocupar(p,()=>SegUI.retomar(p.c.clave));if(op==='volver-a-escribir')return h.volverAEscribir(p);
-  if(op==='sin-espera')return h.ocupar(p,async()=>{for(const c of p.chats)if(c.espera_desde)await h.operar(c,'sin_espera');toast('Listo');});
-  if(op==='listo')return h.ocupar(p,async()=>{await h.operar(h.W.chats.get(b.dataset.e),'listo',{que:k});toast('Resuelto');});
+  if(op==='sin-espera')return h.ocupar(p,async()=>{const l=p.chats.filter(c=>c.espera_desde).map(c=>c.id);for(const id of l)await h.operar(h.W.chats.get(id),'sin_espera');SegUI.avisoDeshacer(h.nombre(p)+': no hace falta contestarle.',()=>devolver(l));});
+  if(op==='listo')return h.ocupar(p,async()=>{await h.operar(h.W.chats.get(b.dataset.e),'listo',{que:k});SegUI.avisoDeshacer(h.nombre(p)+': '+k+' resuelto.',()=>devolver([b.dataset.e]));});
   if(op==='copiar'){
    const x=cotiza(p),l=(precios||[]).filter(z=>x.si?.has(z.nombre));if(!l.length)throw Error('Elegí al menos un producto de la lista.');
    await navigator.clipboard.writeText(PreciosMensaje.saludo+'\n\n'+l.map(z=>'• '+WhatsAppPrecios._texto(z)).join('\n')).catch(()=>{throw Error('No se pudo copiar. Probá de nuevo.');});return toast('Copiado: pegalo en WhatsApp');
@@ -237,7 +261,7 @@ window.ClientesFicha=h=>{
   else if(d.falta!=null){const [q,m]=x.value.split('|'),l=faltantes(p,salio(p));if(Number(q))l[d.falta]={q:Number(q),m:m||d.m};else delete l[d.falta];x.closest('li').classList.toggle('cl-falta',!!Number(q));f._html='';}
   else if(d.prod!=null){const l=pedidos(p).l[d.prod];l.prod=x.value;l.elegido=true;x.closest('li').classList.toggle('cl-duda',!x.value);f._html='';}
   else if(d.precio!=null){cotiza(p).si[x.checked?'add':'delete'](d.precio);f._html='';}
-  else if(d.fecha!=null&&x.value){if(x.value<=h.A().hoy)return falla(Error('Elegí un día desde mañana.'));ab.vuelve=false;try{await h.respondio(p,'vuelve',F.sinDomingo(x.value));}catch(err){falla(err);}}
+  else if(d.fecha!=null&&x.value){if(x.value<=h.A().hoy)return falla(Error('Elegí un día desde mañana.'));try{await elegirDia(p,F.sinDomingo(x.value));}catch(err){falla(err);}}
   else if(d.tipo)try{await h.cambiarTipo(p,x.value);}catch(err){x.value='';falla(err);}
  });
  document.addEventListener('keydown',e=>{

@@ -40,8 +40,9 @@ window.Clientes=(()=>{
  let quien=null,resumen=null,canal=null,vivo=false,cola=[],turno=0,luego=0,leyendo=false,pendiente=false;const mios=new Set();
  function aviso(){
   if(!resumen||quien!==state.who||!conWa())return null;
+  // Avisa cuando alguien se demora. El número grande es el de la columna Contestar; abajo, cuántos de esos se pasaron del tiempo.
   const n=resumen.esperan.filter(e=>minutosDeAtencion(e*1e3,resumen.horario)>=resumen.minutos).length,r=resumen.reclamos;if(!n)return null;
-  return {tipo:'mensaje',titulo:n===1?'1 espera respuesta':n+' esperan respuesta',texto:'Hace más de '+resumen.minutos+' minutos.'+(r?' Hay '+(r===1?'1 reclamo':r+' reclamos')+' sin cerrar.':'')};
+  return {tipo:'mensaje',titulo:Math.max(n,resumen.contestar||0)+' para contestar',texto:uno(n,'espera','esperan')+' hace más de '+resumen.minutos+' minutos.'+(r?' Hay '+uno(r,'reclamo','reclamos')+' sin cerrar.':'')};
  }
  const recibir=r=>{resumen=r;quien=state.who;window.GestionUI?.actualizarCampana?.();};
  // Al entrar o si se cortó la conexión: un renglón dice si hay algo distinto.
@@ -81,7 +82,7 @@ window.Clientes=(()=>{
   if(canal)sb.removeChannel(canal);clearTimeout(luego);canal=resumen=null;cola=[];mios.clear();turno++;vivo=pendiente=false;quien=state.who;
   if(!va){W.chats=null;window.GestionUI?.actualizarCampana?.();return;}
   const este=canal=sb.channel('mensajes-cambios').on('postgres_changes',{event:'UPDATE',schema:'public',table:'crm_pulso'},m=>{
-   if(este!==canal)return;recibir(m.new.resumen);cola.push([m.new.revision,m.new.chats||[]]);clearTimeout(luego);luego=setTimeout(procesar,700);
+   if(este!==canal)return;recibir(m.new.resumen);if(m.new.agenda)SegUI.agendaEnVivo?.(m.new.agenda);cola.push([m.new.revision,m.new.chats||[]]);clearTimeout(luego);luego=setTimeout(procesar,700);
   }).on('system',{},m=>{
    if(este!==canal||m?.extension!=='postgres_changes')return;
    const volvio=!vivo&&m.status==='ok';vivo=m.status==='ok';if(volvio||!resumen)mirar();
@@ -144,7 +145,7 @@ window.Clientes=(()=>{
    return '<section class="cl-col cl-c-'+k+(k===aca?' cl-aca':'')+'" aria-label="'+t+'"><div class="cl-col-h">'+ico(i)+'<h2>'+t+'</h2><strong>'+n+'</strong></div>'+(corte.length?'<ul>'+corte.map(p=>tarjeta(p,k)).join('')+'</ul>':nada(con?'Ninguno coincide.':k==='contestar'&&!W.chats?W.error?'Sin datos de WhatsApp.':'Cargando…':vacia))+
     (resto.length?'<h3>Para los próximos días</h3><ul>'+resto.map(p=>tarjeta(p,k)).join('')+'</ul>':'')+mas(k,l.length-va.length,k==='recuperar'&&!resto.length?'Ver los que siguen ('+(l.length-va.length)+')':'')+'</section>';}).join('');
   const puede=SegUI.puede().agendar&&deHoy().length;
-  return '<div class="cl-dia"><h1>'+G.May(F.SEMANA[t.getUTCDay()])+' '+t.getUTCDate()+'</h1><div class="cl-avance"><span class="cl-barrita"><i style="width:'+(A.total?100*A.listos/A.total:100)+'%"></i></span><b>'+(A.total?A.listos+' de '+A.total+' listos':'Todo listo')+'</b></div>'+(puede?'<button type="button" class="cl-btn" data-op="elegir-hoy">'+ico('copy','ico-sm')+'Elegir para WhatsApp</button>':'')+'</div>'+
+  return '<div class="cl-dia"><h1>'+G.May(F.SEMANA[t.getUTCDay()])+' '+t.getUTCDate()+'</h1><div class="cl-avance"><span class="cl-barrita"><i style="width:'+(A.total?100*A.listos/A.total:100)+'%"></i></span><b>'+(A.total?A.listos+' de '+A.total+' gestionados hoy':'Nada para hoy')+'</b>'+(A.pidieron?'<span class="cl-pidio">'+ico('shopping-cart','ico-sm')+uno(A.pidieron,'pidió hoy','pidieron hoy')+'</span>':'')+'</div>'+(puede?'<button type="button" class="cl-btn" data-op="elegir-hoy">'+ico('copy','ico-sm')+'Elegir para WhatsApp</button>':'')+'</div>'+
    '<div class="cl-elige" role="group" aria-label="Qué ver">'+cols.map(([k,t,i])=>'<button type="button" class="cl-c-'+k+'" data-op="col" data-k="'+k+'" aria-pressed="'+(k===aca)+'">'+ico(i)+'<b>'+(k==='recuperar'?Math.min(A.cupo,A.columnas[k].filter(p=>X.pasa(p,E.f,'')).length):A.columnas[k].filter(p=>X.pasa(p,E.f,'')).length)+'</b><span>'+({contestar:'Contestar',toca:'Les toca',segunda:'2.ª compra',recuperar:'Recuperar'})[k]+'</span></button>').join('')+'</div>'+
    '<div class="cl-cols cl-son-'+cols.length+'">'+html+'</div>';
  }
@@ -195,9 +196,16 @@ window.Clientes=(()=>{
    (W.puede_configurar?'<p class="cl-pie"><button type="button" class="cl-lnk" data-op="excluidos">Chats que no se guardan</button></p>':'');
  }
 
+ const aFiltrar=()=>E.tab==='hoy'?COLS.flatMap(([k])=>A.columnas[k]):E.tab==='semana'?Semana.personas():A.personas.filter(p=>VENDE.includes(p.grupo));
+ // El producto se busca escribiendo: la lista muestra los que hay, con cuántas personas.
+ function buscarProducto(i){
+  if(!i||i._ya)return;i._ya=true;const pone=v=>{if((E.f.producto||'')===v)return;E.f={...E.f,producto:v};E.ver={};pintar();};
+  O.buscador(i,t=>X.opciones('producto',aFiltrar(),E.f,'').flatMap(g=>g[1]).filter(([v,,c])=>v!==X.SIN&&c&&O.clave(v).includes(X.unir(t))).map(([v,t2,c])=>({v:t2,t:uno(c,'persona','personas')})),pone);
+  i.addEventListener('input',()=>{if(!i.value)pone('');});
+ }
  function filtros(){
-  const base=E.tab==='hoy'?COLS.flatMap(([k])=>A.columnas[k]):E.tab==='semana'?Semana.personas():A.personas.filter(p=>VENDE.includes(p.grupo)),n=X.activos(E.f).length;
-  return '<div class="cl-pf">'+Object.entries(X.FILTROS).filter(([k])=>k!=='vendedor'||E.f.vendedor||new Set(A.personas.map(p=>p.c?.vendedor).filter(Boolean)).size>1).map(([k,[t]])=>{const v=E.f[k]||'',op=([v2,t2,c])=>'<option value="'+esc(v2)+'"'+(v2===v?' selected':'')+'>'+esc(t2)+' ('+c+')</option>';
+  const base=aFiltrar(),n=X.activos(E.f).length;
+  return '<div class="cl-pf">'+Object.entries(X.FILTROS).filter(([k])=>k!=='vendedor'||E.f.vendedor||new Set(A.personas.map(p=>p.c?.vendedor).filter(Boolean)).size>1).map(([k,[t]])=>{if(k==='producto')return '<label class="op-con-lista">'+t+'<input data-producto placeholder="Escribí cuál" autocomplete="off" value="'+esc(E.f[k]||'')+'"'+(E.f[k]?' class="cl-puesto"':'')+'></label>';const v=E.f[k]||'',op=([v2,t2,c])=>'<option value="'+esc(v2)+'"'+(v2===v?' selected':'')+'>'+esc(t2)+' ('+c+')</option>';
    return '<label>'+t+'<select data-filtro="'+k+'"'+(v?' class="cl-puesto"':'')+'><option value="">Todos</option>'+X.opciones(k,base,E.f,'',W.listas).map(([g,l])=>g?'<optgroup label="'+esc(g)+'">'+l.map(op).join('')+'</optgroup>':l.map(op).join('')).join('')+'</select></label>';}).join('')+(n?'<button type="button" class="cl-lnk" data-op="quitar">Quitar filtros</button>':'')+'</div>';
  }
 
@@ -221,7 +229,7 @@ window.Clientes=(()=>{
   poner_(de('tabs'),TABS.filter(([k])=>ver(k)).map(([k,t,i])=>'<button type="button" data-op="tab" data-k="'+k+'"'+(k===E.tab&&!busca?' aria-current="page"':'')+'>'+ico(i,'ico-sm')+t+(k==='ordenar'&&n?'<b>'+n+'</b>':'')+'</button>').join(''));
   const q=$('cl-q');if(q.value!==E.q)q.value=E.q;
   poner_(de('f-boton'),filtra?'<button type="button" class="cl-filt" data-op="filtrar" aria-expanded="'+E.filtrar+'">'+ico('sliders-horizontal','ico-sm')+'Filtrar'+(nf?'<b>'+nf+'</b>':'')+'</button>':'');
-  poner_(de('avisos'),avisos());poner_(de('filtros'),!filtra?'':E.filtrar?filtros():E.tab!=='personas'?puestos():'');
+  poner_(de('avisos'),avisos());poner_(de('filtros'),!filtra?'':E.filtrar?filtros():E.tab!=='personas'?puestos():'');buscarProducto(r.querySelector('[data-producto]'));
   poner_(de('cuerpo'),cuerpo());Ficha.pintar();
  }
 
@@ -243,13 +251,20 @@ window.Clientes=(()=>{
  }
  // Qué contestó. A un cliente se le anota en su seguimiento; a los demás, en su chat. Si esperaba respuesta, deja de esperar.
  async function respondio(p,que,dia){
-  const h=A.hoy,otro=F.sinDomingo(F.sumar(h,30));
-  if(que==='stock'&&!dia)dia=F.sinDomingo(F.sumar(h,Math.min(9,Math.max(2,Math.round(p.ritmo||9)))));
-  await ocupar(p,async()=>{
-   if(!p.c){for(const c of p.chats)await operar(c,'contesto',{que,...(dia?{dia}:{})});toast(que==='no_quiere'?'No se le escribe más':dia?'Vuelve '+F.cuando(dia,h):'Anotado');return;}
-   const k=p.c.clave,ok=que==='no_quiere'?await SegUI.pausar(k,{nota:'No quiere más mensajes'}):await SegUI.registrar(k,...({stock:['tiene_stock',dia,''],vuelve:['otro',dia,'Pidió tiempo'],otro_lado:['otro',otro,'Compra en otro lado'],no_contesto:['no_contesto',null,'']})[que]);
+  const h=A.hoy;if(que!=='no_quiere')dia=dia||G.propone(p,que,h,A.R);
+  return ocupar(p,async()=>{
+   if(!p.c){for(const c of p.chats)await operar(c,'contesto',{que,...(dia?{dia}:{})});toast(dia?'Le escribimos '+F.conDia(dia,h):'No se le escribe más');return true;}
+   const k=p.c.clave,ok=que==='no_quiere'?await SegUI.pausar(k,{nota:'No quiere más mensajes'}):await SegUI.registrar(k,...({stock:['tiene_stock',dia,''],vuelve:['otro',dia,'Pidió tiempo'],otro_lado:['otro',dia,'Compra en otro lado'],no_contesto:['otro',dia,'No contestó']})[que]);
    if(ok)for(const c of p.chats)if(c.espera_desde&&W.chats?.has(c.id))await operar(W.chats.get(c.id),'sin_espera');
+   return ok;
   });
+ }
+ // Cambiar solo el día en que se le vuelve a escribir. No es otro contacto.
+ const otroDia=(p,dia)=>ocupar(p,async()=>{if(p.c)return SegUI.otroDia(p.c.clave,dia);for(const c of p.chats)await operar(c,'contesto',{que:p.anotado.que,dia});toast('Le escribimos '+F.conDia(dia,A.hoy));return true;});
+ // Un número unido por error: deja de ser de ese cliente y queda aparte. Se puede deshacer.
+ async function separar(p,c){
+  const n=c.cliente;await ocupar(p,()=>guardar(c,'crm_separar',{}));
+  SegUI.avisoDeshacer((G.telefono(c.telefono)||'Ese número')+' ya no es de '+n+'.',async()=>{const x=W.chats?.get(c.id);if(x&&!x.cliente)await guardar(x,'crm_vincular',{p_cliente:n,p_nuevo:false});});
  }
 
  // ── Cargar: el mismo formulario de Cargar Pedido, con lo que se entendió ya puesto. Nada se guarda hasta tocar su botón ──
@@ -307,7 +322,7 @@ window.Clientes=(()=>{
  }
  async function accion(op,b){
   const k=b.dataset.k,p=b.dataset.id?persona(b.dataset.id):null;
-  if(op==='tab')return ir(k);if(op==='col'){E.col=k;return pintar();}if(op==='dia'){E.dia=k;return pintar();}if(op==='acc'){E.acc=E.acc===k?'':k;return pintar();}if(op==='mas'){E.ver[k]=(E.ver[k]||POR[k]||(/^[a-z]:|^q$/.test(k)?40:10))+(/^[a-z]:|^q$/.test(k)?40:20);return pintar();}
+  if(op==='tab')return ir(k);if(op==='col'){E.col=k;return pintar();}if(op==='dia'){E.dia=k;return pintar();}if(op==='acc'){E.acc=E.acc===k?'':k;return pintar();}if(op==='mostrar'){E.ver[k]=!E.ver[k];return pintar();}if(op==='mas'){E.ver[k]=(E.ver[k]||POR[k]||(/^[a-z]:|^q$/.test(k)?40:10))+(/^[a-z]:|^q$/.test(k)?40:20);return pintar();}
   if(op==='grupo'){E.grupo=E.grupo===k?'':k;return pintar();}if(op==='aparte'){E.agenda=k;return ir('agenda');}if(op==='agenda'){E.agenda=k;return pintar();}
   if(op==='filtrar'){E.filtrar=!E.filtrar;return pintar();}if(op==='sacar'){E.f={...E.f,[k]:''};return pintar();}if(op==='quitar'){E.f={};return pintar();}
   if(op==='borrar-q'){E.q='';pintar();return $('cl-q').focus();}if(op==='releer'){W.error='';pintar();return leer();}
@@ -322,7 +337,7 @@ window.Clientes=(()=>{
   await ocupar(p,async()=>{for(const c of p.chats)if(c.no_insistir)await operar(c,'no_insistir',{si:false});if(p.c?.manual?.tipo==='pausa')await SegUI.retomar(p.c.clave);});if(!p.c)toast('Vuelve al seguimiento');
  }
 
- const h={E,W,poner:poner_,nombre,persona,chip,fecha,hace,tarde,textos,ocupados,operar,aplicar,ocupar,escribir,respondio,cargar,puedeCargar,unir,cambiarTipo,volverAEscribir,elegirTipo,botonWa,abre,nada,mas,pintar,repintar,conWa,A:()=>A};
+ const h={E,W,poner:poner_,nombre,persona,chip,fecha,hace,tarde,textos,ocupados,operar,aplicar,ocupar,escribir,respondio,otroDia,separar,cargar,puedeCargar,unir,cambiarTipo,volverAEscribir,elegirTipo,botonWa,abre,nada,mas,pintar,repintar,conWa,A:()=>A};
  const Ficha=ClientesFicha(h),Ordenar=ClientesOrdenar({...h,ficha:Ficha}),Semana=ClientesSemana(h);
  const raiz=$('cl-raiz');
  raiz.addEventListener('click',async e=>{const b=e.target.closest('[data-op]');if(!b||b.disabled||b.matches('select,input'))return;try{await accion(b.dataset.op,b);}catch(err){toast(err.message||'No se pudo guardar.');}});
