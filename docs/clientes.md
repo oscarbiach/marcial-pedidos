@@ -34,8 +34,8 @@ Están en `clientes-grupos.js`, que solo hace cuentas (se prueba con `pruebas/cl
 ## Los chats: cómo funciona
 
 - `migración 20261231100000_mensajes.sql`: todo en el esquema privado `crm`. La app lee y escribe solo por funciones `crm_…`; a las tablas no llega nadie.
-- **Entrada:** `functions/_shared/crm/entrada.mjs`, `guardarMensajes(db,eventos)`. Recibe los mensajes ya normalizados, saca grupos, reacciones y archivos, y llama a `crm_recibir`. Si falla, no frena comprobantes ni pedidos. Repetir un envío no duplica.
-- **Lectura:** `functions/crm-leer` y `_shared/crm/lectura.mjs`. Toma los chats con un minuto de silencio, los lee el modelo económico de `_shared/lector/ia.mjs` (OpenAI o Claude, el mismo secreto `LECTOR_IA`) y guarda qué es, qué necesita y si es un reclamo o un pedido. Los mensajes viajan como datos, sin el teléfono.
+- **Entrada:** `functions/_shared/crm/entrada.mjs`, `guardarMensajes(db,items,linea,normalizar)`. La llama `wa-central/router.mjs` después de repartir comprobantes y pretomas, con los mismos mensajes y su misma función para reconocer a la persona y descartar grupos. Saca reacciones y archivos, y llama a `crm_recibir`. Si falla, no frena nada. Repetir un envío no duplica. Los mensajes que entran llegan con el aviso de Kapso; lo que se contesta desde el celular o WhatsApp Web, con el repaso de cada cinco minutos.
+- **Lectura:** `functions/crm-leer` y `_shared/crm/lectura.mjs`. Toma los chats con un minuto de silencio, los lee Claude con el modelo económico de `_shared/lector/ia.mjs` (secreto `ANTHROPIC_API_KEY`; `crm-leer` no usa OpenAI) y guarda qué es, qué necesita y si es un reclamo o un pedido. Los mensajes viajan como datos, sin el teléfono.
 - **Lo que decide la base, no la IA:** al contestar, Nueva pasa a En charla. Primer pedido y Volvió a comprar salen de los pedidos cargados al cliente vinculado, sin contar cancelados ni reposiciones: si se cancela, vuelve atrás. Quien ya compraba antes de escribir no es un cliente nuevo. Lo que corrige una persona queda. Un cliente vinculado nunca se aparta solo.
 - **Se cierran solos:** un reclamo, al cargar la reposición; un pedido, al cargar el pedido. Lo hacen dos disparadores sobre `pedidos` (`crm_pedido_nuevo` y `crm_pedido_cambia`): si algo ahí falla, el pedido se guarda igual.
 - **El responsable** es el asignado en la ficha del cliente (`clientes.vendedor`). Lo cambia quien puede editar clientes.
@@ -67,17 +67,22 @@ Están en `clientes-grupos.js`, que solo hace cuentas (se prueba con `pruebas/cl
 
 Unas 5.700 lecturas por mes, las mismas que antes de sumar los datos para filtrar. Cada una lleva más instrucciones y devuelve más datos: unos 2.100 tokens de entrada y 200 de salida, a 0,10 y 0,50 dólares por millón: cerca de 1,8 dólares por mes, contra 1,2 de antes; con margen, entre 1 y 6. Los grupos y las cuentas no usan IA. El gasto real queda en `wa_bus_usage`, módulo `crm`.
 
-## Para publicar en la app real (cada paso con aprobación de Oscar)
+## Publicar en la app real
 
-1. Después de vincular los clientes. Correr la migración: queda apagada, no guarda nada. Necesita Feteo; no depende de Alertas, Ventas y retiros ni Compras.
-2. Publicar `crm-leer` (sin verificar sesión: entra solo con la clave interna, como las demás) y sumar en `wa-central` una llamada a `crm-leer` en su repaso de cada cinco minutos.
-3. En la función que recibe los avisos de Kapso, llamar a `guardarMensajes(db,eventos)` después de lo que ya hace. **El código publicado de esa función y de `wa-central` está solo en Supabase, no en este repositorio: bajarlo y partir de ahí.** No publicar `kapso-webhook` de acá encima.
-4. Publicar la pantalla.
-5. Medir la lectura con unos 40 chats inventados y la clave real, comparando con lo escrito en `motor/chats.cjs` de marcial-prueba-codigo.
-6. Prender: `update public.wa_bus_modules set enabled=true,since_at=now() where module='crm'`. Guarda desde ese momento, no trae chats viejos.
+Aprobado por Oscar el 30/12/2026 («termina de adaptarlo todo, COMPLETO y subilo a la app real»). Orden:
+
+1. La extensión «Seguimiento con un clic» 0.10.0, que anda con la pantalla nueva y con la de siempre: por eso va primero. En cada PC hay que tocar Actualizar.
+2. La migración: queda apagada, no guarda nada. Necesita Feteo; no depende de los otros módulos.
+3. Las funciones, las tres sin verificar sesión: `crm-leer` entra solo con la clave interna; `rapid-handler` y `wa-central` son las que ya reciben los avisos de Kapso y hacen el repaso de cada cinco minutos. Su código está en marcial-prueba-codigo (privado), en `app/supabase/functions/`, no en este repositorio. No publicar `kapso-webhook` de acá encima.
+4. La pantalla.
+5. Prender: `update public.wa_bus_modules set enabled=true,since_at=now() where module='crm'`. Guarda desde ese momento, no trae chats viejos.
+
+La lectura se midió el 30/12 con la clave real y 48 chats inventados: los 48 con formato válido, el tipo bien en 42, 0,0005 dólares cada uno.
 
 Apagar sin borrar: `update public.wa_bus_modules set enabled=false where module='crm'`.
 
-**La extensión «Seguimiento con un clic»** pone sus botones en la lista vieja (`.sv-task`, `.sv-kpis`), que ya no existe: hay que adaptarla antes de publicar la pantalla.
+Volver atrás la pantalla: revertir el pull request y subir `CACHE`. Lo que anotó el equipo está en las mismas tablas de siempre (`seg_…`), así que se ve igual en las dos.
+
+Volver atrás las funciones: publicar de nuevo `rapid-handler` y `wa-central` anteriores (guardadas fuera del repositorio, el 30/12/2026).
 
 Volver atrás del todo: `docs/mensajes-deshacer.sql`, que borra los chats guardados y conserva los clientes ya vinculados.

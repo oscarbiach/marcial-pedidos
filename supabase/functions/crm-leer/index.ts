@@ -4,7 +4,8 @@ import {validJob} from "../_shared/job.mjs"
 import {meter} from "../_shared/usage.mjs"
 import {hayClave} from "../_shared/lector/ia.mjs"
 import {leerPendientes} from "../_shared/crm/lectura.mjs"
-const env=Object.fromEntries(['OPENAI_API_KEY','ANTHROPIC_API_KEY','LECTOR_IA','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY'].map(k=>[k,Deno.env.get(k)||'']))
+// Solo Claude: sin la clave de OpenAI en `env`, ia.mjs no tiene otro a quien pedirle. Si Claude no contesta, el chat espera y se lee más tarde.
+const env=Object.fromEntries(['ANTHROPIC_API_KEY','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY'].map(k=>[k,Deno.env.get(k)||'']))
 const db=createClient(env.SUPABASE_URL,env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false}})
 Deno.serve(async req=>{
  if(!await validJob(req,db))return Response.json({error:'permiso'},{status:403})
