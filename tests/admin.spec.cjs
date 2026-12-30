@@ -1725,7 +1725,7 @@ test('Dos personas en el mismo pedido · se guarda lo seguro y nunca se pisa lo 
    completaPeroOtroSaco:'Desde otro equipo sacaron la marca de: B.',otroYaCompleto:'ya estaba',
    otroCompletoYoSaque:'La carga de este pedido ya se confirmó desde otro equipo.',rutaSalioCompleta:'ya estaba',
    cambiaronProductos:'Cambiaron los productos de este pedido.',fotoSeSuma:'pesada',fotoSacada:'Sacaron una foto de este producto.',
-   otroPeso:'Ya habían anotado otro peso: 8,5 kg.',pedidoSacado:'Este pedido ya no está disponible para preparar.',muchoMovimiento:'a'
+   otroPeso:'Ya habían anotado otro peso: 8,5 kg.',pedidoSacado:'ya estaba',muchoMovimiento:'a'
   });
   expect(p.errors).toEqual([])
  }finally{await p.close()}

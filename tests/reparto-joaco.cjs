@@ -149,5 +149,72 @@ end$$;
  await act('reabrir');check(await fin(),false);await act('finalizar',{desde:'pc'});
  for(const k of await ids())await act('verificar',{k});
  await act('rendir',{efectivo:0});check(await one("select estado from reparto_v2.viaje where id=$1",[v]),'Rendido');
+ // 28 y 30/12: oficina cambia un pedido que ya está en una ruta.
+ await db.exec(`alter table pedidos add column if not exists notas text;alter table reparto_v2.parada add column if not exists extra jsonb,add column if not exists entrega_en timestamptz;
+ alter table clientes add column id uuid,add column latitud numeric,add column longitud numeric,add column eliminado_en timestamptz,add column ubicacion_pendiente boolean;
+ create or replace function prep_firma(k text) returns text language sql stable as $$select md5(jsonb_build_array(cliente,direccion,notas,fecha_entrega,retiro,(select jsonb_agg(cantidad order by i.id) from pedido_items i where pedido_id=k))::text) from pedidos where id=k$$;
+ create or replace function ruta_productos_bajar(k text) returns jsonb language sql stable as $$select coalesce(jsonb_agg(jsonb_build_object('id',id::text,'cantidad',cantidad) order by id),'[]') from pedido_items where pedido_id=k$$;
+ drop function if exists prep_confirmar(text,text,text,text,boolean);drop function if exists prep_cargar(text,text,text);
+ create function prep_confirmar(k text,f text,q text,a text,v boolean) returns jsonb language plpgsql as $$begin if f is distinct from prep_firma(k) then raise exception 'El pedido cambió. Revisá el resumen actualizado.' using errcode='40001';end if;return '{}';end$$;
+ create function prep_cargar(k text,f text,q text) returns jsonb language plpgsql as $$begin if (select retiro from pedidos where id=k) then raise exception 'El pedido ya no está disponible para reparto';end if;update pedidos set estado='Despachado' where id=k;return '{}';end$$;`);
+ let nro=0;
+ const nuevaRuta=async(estado,cargadas=estado!=='Preparando')=>{
+  const w=randomUUID(),ks=[1,2,3].map(n=>'R'+(++nro));
+  await db.query("insert into reparto_v2.viaje(id,fecha,nombre,estado,salida) values($1,current_date,'Ruta',$2::text,case when $2::text<>'Preparando' then now() end)",[w,estado]);
+  for(const [j,k] of ks.entries()){
+   await db.query("insert into pedidos(id,remito_hecho) values($1,true)",[k]);await db.query("insert into prep_cola(pedido_id,etapa) values($1,'listo')",[k]);
+   await db.query("insert into pedido_items(id,pedido_id,producto,cantidad) values($1,$2,'Pan clásico',2)",[900+nro*10+j,k]);
+   await db.query("insert into reparto_v2.parada(instruccion,pedido,viaje,pos,lineas,firma,controles,cargas) select 'Cobrar',$1,$2,$3,ruta_productos_bajar($1),prep_firma($1),'{\"x\":true}',case when $4 then '{\"x\":true}'::jsonb else '{}' end",[k,w,j+1,cargadas])
+  }
+  return {w,ks,ver:()=>one('select version from reparto_v2.viaje where id=$1',[w]),estado:()=>one('select estado from reparto_v2.viaje where id=$1',[w]),
+   det:()=>one("select marcial_viajes(jsonb_build_object('a','detalle','v',$1::text))",[w]),
+   paradas:async()=>(await db.query('select pedido,pos,resultado,novedad from reparto_v2.parada where viaje=$1 order by pos',[w])).rows.map(r=>[ks.indexOf(r.pedido),r.pos,r.resultado,r.novedad]),
+   op:async(a,k,mas={})=>one('select marcial_viajes($1::jsonb)',[JSON.stringify({a,v:w,k,version:await one('select version from reparto_v2.viaje where id=$1',[w]),op:randomUUID(),...mas})])}
+ };
+ const retiro=(k,x)=>db.query('update pedidos set retiro=$2 where id=$1',[k,x]);
+ const entregar=async(r,k,nota)=>{
+  if(!await one('select llegada is not null from reparto_v2.parada where pedido=$1',[k]))await r.op('llegue',k);
+  const items=await one('select lineas from reparto_v2.parada where pedido=$1',[k]);
+  await r.op('bajaPedido',k,{items,bajas:Object.fromEntries(items.map(t=>[t.id,{n:t.cantidad}]))});await r.op('entrega',k,{pago:'Pendiente',nota})
+ };
+ // Así frenaba antes: la entrega de un pedido con otra fecha no se podía anotar.
+ const antes=await nuevaRuta('En la calle');await db.query("update pedidos set fecha_entrega=current_date+1 where id=$1",[antes.ks[0]]);
+ await fail(entregar(antes,antes.ks[0]),/Pedido modificado/);
+ const cambios=fs.readFileSync('supabase/migrations/20261230150000_cambios_con_ruta.sql','utf8');
+ const previa=await one("select prosrc from pg_proc where proname='marcial_viajes'");
+ await db.exec(cambios);await db.exec(cambios);
+ await entregar(antes,antes.ks[0]);check((await antes.paradas())[0],[0,1,'Entregado',null]);check(await one('select estado from pedidos where id=$1',[antes.ks[0]]),'Despachado');
+ // Preparando: sale solo, se reacomoda y avisa a los equipos.
+ let r=await nuevaRuta('Preparando'),ver=await r.ver();
+ await retiro(r.ks[0],true);check(await r.paradas(),[[1,1,null,null],[2,2,null,null]]);check(await r.ver(),ver+1);
+ check((await r.det()).a_retiro.map(e=>[e.k,e.cliente,e.cargado]),[[r.ks[0],'Cliente',false]]);
+ await fail(r.op('separar',r.ks[0],{i:'1',cantidad:2}),/fuera de esta ruta/);
+ await db.query("update pedidos set notas='otra' where id=$1",[r.ks[1]]);check((await r.paradas()).length,2);
+ await retiro(r.ks[0],false);check((await r.paradas()).length,2);
+ await db.query("insert into reparto_v2.parada(pedido,viaje,pos,extra) values('EXTRA:1',$1,3,'{}')",[r.w]);
+ await retiro(r.ks[1],true);check((await r.paradas()).length,2);await retiro(r.ks[2],true);check(await r.paradas(),[]);check(await r.estado(),'Cancelado');
+ // Ya cargado: también sale y queda anotado que hay que bajarlo.
+ r=await nuevaRuta('Preparando',true);await retiro(r.ks[1],true);check((await r.det()).a_retiro[0].cargado,true);check((await r.paradas()).length,2);
+ // En la calle: se saltea sin subir la versión. Vuelve al final si era un error.
+ r=await nuevaRuta('En la calle');ver=await r.ver();const [x,y,z]=r.ks;
+ await retiro(y,true);check(await r.paradas(),[[1,1,'No entregado','Pasó a retiro'],[0,2,null,null],[2,3,null,null]]);check(await r.ver(),ver);
+ await retiro(y,false);check(await r.paradas(),[[0,1,null,null],[2,2,null,null],[1,3,null,null]]);
+ await retiro(y,true);await entregar(r,x);check(await one('select estado from pedidos where id=$1',[x]),'Despachado');
+ // Ya llegó: no se le corta. Se anota y queda para que oficina lo cierre.
+ await r.op('llegue',z);await retiro(z,true);await entregar(r,z,'Timbre roto');
+ check((await r.paradas()).at(-1),[2,3,'Entregado','Timbre roto · Oficina cambió este pedido después de salir. Se entregó: falta cerrarlo en Pedidos.']);check(await one('select estado from pedidos where id=$1',[z]),'Pendiente');
+ await retiro(z,false);await retiro(x,true);check((await r.paradas()).map(p=>p[2]),['No entregado','Entregado','Entregado']);check(await r.estado(),'Regreso');
+ // Lo recibido en la vuelta ya no se reabre.
+ await r.op('recibir',y);await retiro(y,false);check((await r.paradas())[0][2],'No entregado');
+ r=await nuevaRuta('En la calle');for(const k of r.ks)await retiro(k,true);check(await r.estado(),'Regreso');await retiro(r.ks[0],false);check(await r.estado(),'En la calle');
+ // Otros cambios en el camino: dirección (se rehace el remito) y productos.
+ await db.query("update pedidos set direccion='Otra 1',remito_hecho=false where id=$1",[r.ks[0]]);await entregar(r,r.ks[0]);
+ check((await r.paradas()).at(-1).slice(2),['Entregado','Oficina cambió este pedido después de salir. Revisá el remito.']);check(await one('select estado from pedidos where id=$1',[r.ks[0]]),'Despachado');
+ r=await nuevaRuta('En la calle');await db.query('update pedido_items set cantidad=5 where pedido_id=$1',[r.ks[0]]);await entregar(r,r.ks[0]);
+ check((await r.paradas())[0].slice(2),['Entregado','Oficina cambió este pedido después de salir. Se entregó: falta cerrarlo en Pedidos.']);check(await one('select estado from pedidos where id=$1',[r.ks[0]]),'Pendiente');
+ // Deshacer deja la función como estaba y los pedidos vuelven a quedar en la ruta.
+ const deshacer=fs.readFileSync('docs/cambios-con-ruta-deshacer.sql','utf8');await db.exec(deshacer);await db.exec(deshacer);
+ check(await one("select prosrc from pg_proc where proname='marcial_viajes'"),previa);
+ r=await nuevaRuta('Preparando');await retiro(r.ks[0],true);check((await r.paradas()).length,3);
  console.log('Reparto Joaco: '+checks+' verificaciones OK');await db.close()
 })().catch(e=>{console.error(e);process.exit(1)});

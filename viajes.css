@@ -1165,6 +1165,10 @@ body.reparto-vivo main:has(.vj-seguimiento){max-width:none;width:100%;padding:16
 #vj #vj-incierta:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:2px solid #b45309}
 #vj #vj-incierta span{flex:1 1 200px}
 #vj #vj-incierta button{width:auto;margin:0}
+/* Un pedido salió de la ruta: avisa y no frena. */
+#vj #vj-fuera>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;padding:10px 12px;border-radius:10px;background:#fff3d6;color:#4a3300;font-size:16px;line-height:1.35}
+#vj #vj-fuera span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+#vj #vj-fuera button{width:auto;margin:0}
 
 /* En la PC: ya no quedan paradas y nadie finalizó el reparto. */
 #vj .vj-falta-fin{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;flex:none;margin:0 0 14px;padding:14px 18px;border:2px solid #d98a16;border-radius:16px;background:#fff4dc;color:#5c3500;font-size:16px;line-height:1.4}
