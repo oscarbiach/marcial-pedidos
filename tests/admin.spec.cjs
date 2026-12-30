@@ -1077,14 +1077,16 @@ test('Precios por usuario habilita costos de solo lectura y permite revocar edic
  await p.route('https://script.google.com/**',r=>r.fulfill({json:{ok:true,datos:{productos:[{identidad:{codigo:'P1',nombre:'Queso',rubro:'Lácteos'},base:true,medida:'kg',version:'v1',precios:{costo:800,margen:20,recargo:25,iva:21,venta:1000},bloqueados:{}}],origen:'1'}}}));
  await abrirAcceso(p,'#pcNav [data-tab=tarifas]');
  const costo=p.locator('#pe-body [data-pe-field=conCosto]'),abiertos=p.locator('#pe-body [data-pe-field]:enabled');
- await expect(costo).toBeDisabled();await expect(abiertos).toHaveCount(0);
+ const lapiz=p.getByRole('button',{name:'Editar · Queso',exact:true});
+ await expect(costo).toBeDisabled();await expect(abiertos).toHaveCount(0);await expect(lapiz).toHaveCount(0);
  await expect(p.locator('[data-pe=history]')).toBeHidden();
  await expect(p.locator('[data-pe=batch]')).toBeHidden();
  reglas['precios.editar']=true;await p.evaluate(()=>PuestosMarcial.actualizar());
+ await expect(costo).toBeDisabled();await lapiz.click();
  await expect(costo).toBeEnabled();await expect(abiertos).toHaveCount(6);
  await expect(p.locator('[data-pe=batch]')).toBeVisible();
  reglas['precios.editar']=false;await p.evaluate(()=>PuestosMarcial.actualizar());
- await expect(costo).toBeDisabled();
+ await expect(costo).toBeDisabled();await expect(lapiz).toHaveCount(0);
  expect(p.errors).toEqual([]);await p.close();
 });
 

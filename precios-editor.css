@@ -26,7 +26,6 @@
 .pe-list td.pe-publish { text-align:center; }
 .pe-publish input { width:18px; height:18px; accent-color:var(--m-marino-800); cursor:pointer; }
 .pe-list .pe-row-status { font-size:11px; line-height:1.4; color:var(--m-tinta-2); overflow-wrap:anywhere; }
-.pe-modified th,.pe-modified td { background:#fff9e9!important; }
 .pe-invalid .pe-row-status { color:#a52d2d; }
 .pe-pager,.pe-footer { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-top:10px; flex:none; }
 .pe-pager span { margin-right:auto; font-size:12px; color:var(--m-tinta-2); }
@@ -162,6 +161,69 @@
  .pe-base .pe-list tbody tr :is(th,.pe-row-status,.pe-empty):nth-child(n){grid-column:1/-1}
  .pe-base .pe-list td[data-label]:before{content:attr(data-label);display:block;font-size:12px;color:#496454;margin-bottom:4px}
  .pe-base .pe-list tbody .pe-row-status:before{display:none}
- .pe-base .pe-list tbody tr.pe-modified{background:#fff9e9}
 }
 @container(max-width:760px){.pe-base .pe-list tbody tr{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* La lista se lee bloqueada. El lápiz de cada producto, entre el nombre y los importes, abre solo ese renglón. */
+.pe-producto{display:flex;align-items:center;gap:12px;min-height:40px}
+.pe-producto>div{flex:1;min-width:0}
+.pe-base .pe-producto{align-items:flex-start}
+.pe-base .pe-producto>div{display:flex;flex-direction:column;justify-content:center;min-height:40px}
+:is(#admin-modal,#tab-tarifas) .pe-editar{flex:none;display:grid;place-items:center;width:40px;height:40px;padding:0;border:1px solid #bdd5c8;border-radius:8px;background:white;color:#186151;cursor:pointer;transition:background-color .15s,border-color .15s}
+:is(#admin-modal,#tab-tarifas) .pe-editar:hover:not(:disabled){background:#e3f3ea;border-color:#489274}
+:is(#admin-modal,#tab-tarifas) .pe-editar:focus-visible{outline:2px solid #3571ab;outline-offset:2px}
+:is(#admin-modal,#tab-tarifas) .pe-editar:disabled{opacity:.45;cursor:default}
+.pe-editar svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pe-list tbody tr :is(th,td){background:transparent}
+.pe-list tbody tr.pe-abierto{background:#eef7f1}
+.pe-list tbody tr.pe-modified{background:#fff9e9}
+@media(hover:hover){.pe-list tbody tr[data-index]:not(.pe-abierto):hover{background:#f6faf7}}
+/* Cerrado se ve el importe solo, en el mismo lugar que ocupa dentro de su casillero. */
+.pe-list tr:not(.pe-abierto) .pe-number{justify-content:flex-end;background:transparent;border-color:transparent}
+#adm-precios .pe-list tr:not(.pe-abierto) .pe-number input{width:100%;color:#20483b;-webkit-text-fill-color:currentColor;opacity:1;cursor:default}
+@supports(field-sizing:content){#adm-precios .pe-list tr:not(.pe-abierto) .pe-number input{field-sizing:content;width:auto;max-width:100%}}
+#adm-precios .pe-list tr:not(.pe-abierto) .pe-number [data-pe-field=conVenta]{color:#136243}
+#adm-precios .pe-list tr:not(.pe-abierto) .pe-number select{appearance:none;padding-right:20px;color:#20483b;opacity:1;cursor:default}
+:is(#admin-modal,#tab-tarifas) .pe-list tr:not(.pe-abierto) .pe-switch{opacity:1;cursor:default}
+:is(#admin-modal,#tab-tarifas) .pe-list tr:not(.pe-abierto) .pe-switch input{cursor:default}
+:is(#admin-modal,#tab-tarifas) .pe-list .pe-amount{min-height:40px;padding:0 7px;text-align:right;font-variant-numeric:tabular-nums}
+:is(#admin-modal,#tab-tarifas) .pe-list .pe-amount:disabled{background:transparent;border-color:transparent;color:#20483b;cursor:default}
+/* Cada título termina donde terminan sus importes. */
+.pe-list :is(th,td):nth-child(n+2):nth-child(-n+4){text-align:right}
+.pe-list thead th:nth-child(n+2):nth-child(-n+4){padding-right:15px}
+.pe-list td.pe-vacio{padding-right:15px}
+.pe-list td.pe-row-status{padding-left:16px}
+.pe-base .pe-list tbody :is(th,td){vertical-align:top}
+.pe-base .pe-list :is(th,td):nth-child(n+2):nth-child(-n+7){text-align:right}
+.pe-base .pe-list thead th:nth-child(n+2):nth-child(-n+7){padding-right:12px}
+.pe-base .pe-list thead th:nth-child(n+2):nth-child(3){padding-right:27px}
+.pe-base .pe-list :is(th,td):nth-child(8){padding-left:16px}
+.pe-base .pe-list select{text-align-last:right}
+.pe-base .pe-row-status>div{display:flex;flex-direction:column;justify-content:center;min-height:40px}
+.pe-number:has([data-pe-field=recargo]) span{order:1;padding:0 6px 0 0}
+#adm-precios .pe-number [data-pe-field=recargo]{padding-right:3px}
+/* Al abrir queda reservado el lugar de «Antes…»: escribir no mueve los renglones. */
+.pe-base .pe-list .pe-abierto .pe-antes{display:block;height:16px;line-height:16px;padding-right:7px}
+/* Lugar para el botón flotante de Marcial, que si no tapa Siguiente y Guardar. */
+@media(min-width:768px){#tab-tarifas :is(.pe-pager,.pe-footer){padding-right:116px}}
+@container(max-width:850px){
+ .pe-list tbody tr :is(th,td):nth-child(n):nth-child(n){width:auto;text-align:left;padding:0}
+ :is(#admin-modal,#tab-tarifas) .pe-list .pe-amount{text-align:left}
+ :is(#admin-modal,#tab-tarifas) .pe-list .pe-amount:disabled{min-height:24px;padding:0}
+ .pe-list tr:not(.pe-abierto) td[data-label]:before{margin-bottom:0}
+ .pe-list tbody td.pe-vacio{line-height:24px}
+ .pe-list td.pe-vacio:before{line-height:normal}
+}
+@container(max-width:1080px){
+ .pe-base .pe-list tbody tr :is(th,td):nth-child(n):nth-child(n){text-align:left;padding:0}
+ #adm-precios.pe-base .pe-list .pe-number input{text-align:left}
+ .pe-base .pe-list select{text-align-last:left}
+ .pe-list tr:not(.pe-abierto) .pe-number{justify-content:flex-start}
+ .pe-base .pe-list tr:not(.pe-abierto) .pe-number span:first-child{padding-left:0}
+ .pe-base .pe-row-status>div{min-height:0}
+ #adm-precios.pe-base .pe-number [data-pe-field=recargo]{padding-left:8px}
+ /* Cerrado, cada importe queda pegado a su título. */
+ #adm-precios.pe-base .pe-list tr:not(.pe-abierto) .pe-number :is(input,select){height:24px}
+ #adm-precios.pe-base .pe-list tr:not(.pe-abierto) .pe-number :is(select,[data-pe-field=recargo]){padding-left:0}
+ .pe-base .pe-list tr:not(.pe-abierto) td[data-label]:before{margin-bottom:0}
+}
