@@ -1231,10 +1231,11 @@ function pintarTablero(keep=false,ajuste=false) {
  put('','<section class="vj-ipad-inicio"><div>'+act('previos','Preparar pedidos','box','','','blue')+act('organizar','Organizar ruta','map','','','pale')+'</div><div class="rt-rutas rt-personal">'+rutasActivas()+'</div>'+B('historial','Historial','','','soft')+'</section>',keep);return
  }
  if(!tab){
-  put('',cabeceraLista()+'<div class="rt-rutas rt-personal">'+(rutasActivas()||(lista.viajes.some(esCircuito)?'':small('Sin rutas en curso.')))+'</div>',keep);return
+  put('',cartelesFinalizar()+cabeceraLista()+'<div class="rt-rutas rt-personal">'+(rutasActivas()||(lista.viajes.some(esCircuito)?'':small('Sin rutas en curso.')))+'</div>',keep);return
  }
- if(!keep||!ref('turnos'))put('','<div id="vj-feedback" role="status" class="rt-sr"></div><div class="rt-rutas" id="vj-rutas"></div><div class="rt-board"><div class="rt-pedidos"><div id="vj-cab"></div><div class="rt-turnos" id="vj-turnos"></div></div>'+mapaHTML()+'</div>',keep);
+ if(!keep||!ref('turnos'))put('','<div id="vj-feedback" role="status" class="rt-sr"></div><div id="vj-por-finalizar"></div><div class="rt-rutas" id="vj-rutas"></div><div class="rt-board"><div class="rt-pedidos"><div id="vj-cab"></div><div class="rt-turnos" id="vj-turnos"></div></div>'+mapaHTML()+'</div>',keep);
  const cab=cabeceraLista();if(ref('cab')._cab!==cab){ref('cab').innerHTML=cab;ref('cab')._cab=cab}
+ const carteles=cartelesFinalizar();if((ref('por-finalizar')._html||'')!==carteles){ref('por-finalizar').innerHTML=carteles;ref('por-finalizar')._html=carteles}
  ref('rutas').hidden=true;
  ref('turnos').parentElement.classList.toggle('rt-demo',prueba);
  carriles();darOrden();dibujarPlano(ajuste)
@@ -1968,6 +1969,22 @@ function regreso(ps){
  '<div class="llegada-final">'+(puedeVolver()?act('finalizar','Finalizar reparto','flag'):small('Sin permiso para finalizar el reparto.'))+'</div>',ps.length+' / '+ps.length,'regreso')
 }
 
+// La PC avisa cuando ya no quedan paradas y nadie finalizó el reparto. Hasta entonces la base no deja rendirlo.
+const faltaFinalizar=w=>equipo(w)==='pc'&&!!lista?.oficina&&w?.estado==='Regreso'&&!w.finalizado_en;
+const horaCorta=t=>new Date(t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'America/Argentina/Buenos_Aires'});
+function paradasResueltas(w){
+ const n=w.paradas?.length??w.total,ultima=(w.paradas||[]).map(p=>p.entrega_en).filter(Boolean).sort((a,b)=>new Date(a)-new Date(b)).pop();
+ return (n===1?'La única parada ya está resuelta':'Las '+n+' paradas ya están resueltas')+(ultima?(n===1?', a las ':', la última a las ')+horaCorta(ultima):'')+'.'+
+  (w.retorno_en?' El repartidor avisó a las '+horaCorta(w.retorno_en)+' que volvía al depósito.':'')
+}
+function cartelFinalizar(w){
+ if(!faltaFinalizar(w))return '';
+ return '<section class="vj-falta-fin" aria-label="Falta finalizar el reparto">'+ico('flag',26)+'<div><b>Falta finalizar el reparto'+(modo==='lista'?' · '+label(w):'')+'</b>'+
+ '<p>'+esc(paradasResueltas(w))+' Hasta que se finalice no se pueden confirmar las transferencias ni cerrar la rendición.</p></div>'+
+ (puedeVolver()?act('finalizarPC','Finalizar desde la PC','flag',w.id):small('Pedile al repartidor que toque «Finalizar reparto» en su celular.'))+'</section>'
+}
+const cartelesFinalizar=()=>lista.viajes.filter(w=>active(w)&&(!w.prueba||esCircuito(w))).map(cartelFinalizar).join('');
+
 function ticket(p,fin=false){
  const arm=p.tareas.reduce((n,t)=>n+fotosDe(t).length,0),err=p.resultado!=='Entregado'||p.pago==='Pendiente'||p.novedad?.trim();
  const color=verificarPago(p)||revisarVuelta(p)?'atencion':'correcto';
@@ -2152,6 +2169,7 @@ function pintar(keep=false){
   else if(!h.finalizado_en&&!fin)html+=card('Rendición parcial',small('Efectivo · '+cash(efectivoDe(ps)))+(soloPedidos(ps).filter(p=>p.resultado).map(p=>ticket(p,true)).join('')||small('Todavía no hay entregas.')));
   else if(fin&&!recibo)html+=resumen(ps);
   else html+=rendicion(ps);
+  if(!ficha)html=cartelFinalizar(h)+html
  }
  if(!cel()&&en&&(!consultaPaso||consultaPaso==='calle')&&!ficha)html+=botonSalida();
  const actual=[h.id,vista,ficha,consultaPaso,h.estado,h.finalizado_en,recibo,sig?.pedido].join('|');
@@ -2639,6 +2657,27 @@ async function accion(b){
  }
  if(a==='errorSalida'&&puedeDeshacerSalida())return panel('¿Se marcó la salida por error?',small('La ruta volverá a carga con todos los bultos registrados.')+act('confirmarRegresoCarga','Sigue en depósito · Deshacer salida','back','','','amber'));
  if(a==='confirmarRegresoCarga'&&puedeDeshacerSalida())return enviar({a:'deshacerSalida',enDeposito:'si'});
+
+ if(a==='finalizarPC'){
+  if(h?.id!==k)await detalle(k);
+  if(!faltaFinalizar(h)||!puedeVolver())return;
+  return panel('¿Finalizar el reparto?','<p>'+esc(paradasResueltas(h))+'</p>'+
+   small('Hacelo si el repartidor ya volvió o se olvidó. Si fue un error, se puede deshacer desde el celular del repartidor mientras no se cierre la rendición.')+
+   act('confirmarFinalizarPC','Sí, finalizar','flag')+B('cerrar','Todavía no','','','soft'))
+ }
+ if(a==='confirmarFinalizarPC'){
+  if(!faltaFinalizar(h))return cerrarPanel();
+  if(!puedeVolver())throw Error('Sin permiso para finalizar el reparto.');
+  try{await enviar({a:'finalizar',desde:'pc'})}
+  catch(err){
+   // Con la pregunta abierta la pantalla no se actualiza: el repartidor pudo tocar algo en ese momento.
+   if(!h||!/viaje cambió|reparto finalizado/i.test(err.message||''))throw err;
+   await detalle(h.id,true);
+   if(h&&!h.finalizado_en)throw Error('El repartidor marcó algo recién. Revisá la ruta y volvé a tocar «Finalizar desde la PC».')
+  }
+  if(h?.finalizado_en&&(consultaPaso||ficha)){consultaPaso=ficha='';pintar()}
+  return
+ }
 
  if(a==='verPreparado'){
   viendoPreparado=k?[k,i]:null;pintar();return
