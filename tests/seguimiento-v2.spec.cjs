@@ -110,15 +110,15 @@ function setup(opts={}){
  }
  return {db,ctl,request};
 }
-async function abrir(browser,s,who,{viewport={width:1440,height:1000},contexto={}}={}){
+async function abrir(browser,s,who,{viewport={width:1440,height:1000},contexto={},hora='2026-11-24T15:00:00Z'}={}){
  const ctx=await browser.newContext({viewport,serviceWorkers:'block',...contexto});
  const page=await ctx.newPage();
  page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',e=>errors.push(e.message));page.errors=errors;
- await page.clock.install({time:new Date('2026-11-24T15:00:00Z')});
+ await page.clock.install({time:new Date(hora)});
  await page.exposeFunction('__db',s.request);
  await page.route('**/vendor/supabase-2.45.4.min.js',r=>r.fulfill({body:mockClient,contentType:'text/javascript'}));
  await page.route('https://**/*',r=>r.abort());
- await page.route('**/manifest.webmanifest?hora=*',r=>r.fulfill({status:200,headers:{Date:'Tue, 24 Nov 2026 15:00:00 GMT'},body:''}));
+ await page.route('**/manifest.webmanifest?hora=*',r=>r.fulfill({status:200,headers:{Date:new Date(hora).toUTCString()},body:''}));
  await page.addInitScript(()=>{window.abiertas=[];window.open=u=>{window.abiertas.push(String(u));return null;};});   // WhatsApp no se abre: queda anotado
  await page.goto(testURL);
  await expect(page.locator('#whoModal')).toHaveClass(/open/);
@@ -159,8 +159,8 @@ test('Joaquin ve a todos: Hoy por columnas, Personas por grupo con filtros y Sem
  expect(await grupos(page)).toEqual({una:1,hab:3,atr:2,vol:0,dejo:0,paso:1});
  await shot(page,'personas',{fullPage:true});
  await ir(page,'semana');
- await expect(page.locator('#sc-raiz .sv-day')).toHaveCount(6);await expect(page.locator('#sc-raiz .sv-head')).toContainText('23 al 28 de noviembre 2026');
- expect(await page.locator('#sc-raiz .sv-day--hoy .daytask[data-est="pendiente"]').count()).toBe(6);
+ await expect(page.locator('#cl-raiz .cs-dia')).toHaveCount(6);await expect(page.locator('#cl-raiz .cs-arriba h1')).toHaveText('23 al 28 de noviembre');
+ expect(await page.locator('#cl-raiz .cs-hoy .daytask[data-est="pendiente"]').count()).toBe(6);
  await shot(page,'semana',{fullPage:true});
  // el buscador encuentra a cualquiera y abre su ficha
  await buscar(page,'sauce');await expect(filas(page)).toHaveCount(1);
@@ -175,7 +175,7 @@ test('Juan Marcos ve propios y generales, y puede sacar a uno del seguimiento',a
  expect(await nombres(page)).toEqual(['Cliente sin dueño','Dejó Hace Rato']);
  await ir(page,'personas');expect(await grupos(page)).toEqual({una:0,hab:2,atr:0,vol:0,dejo:0,paso:1});
  await ir(page,'semana');
- const claves=await page.locator('#sc-raiz .daytask').evaluateAll(l=>[...new Set(l.map(x=>x.dataset.k))].sort());
+ const claves=await page.locator('#cl-raiz .daytask').evaluateAll(l=>[...new Set(l.map(x=>x.dataset.k))].sort());
  expect(claves.every(k=>['cliente sin dueno','dejo hace rato','santo tome kiosco'].includes(k))).toBe(true);
  await buscar(page,'sauce');await expect(page.locator('#cl-raiz .cl-busca')).toContainText('Nadie coincide');
  await masDatos(page,'Cliente sin dueño');
@@ -213,7 +213,7 @@ test('Thiago ve solo sus clientes en Hoy, Personas y Semana, sin cambiar vendedo
  await ir(page,'personas');expect(await grupos(page)).toEqual({una:1,hab:1,atr:1,vol:0,dejo:0,paso:0});
  await expect(page.locator('#cl-raiz [data-op="etiquetas"]')).toHaveCount(0);
  await ir(page,'semana');
- expect(await page.locator('#sc-raiz .daytask').evaluateAll(l=>[...new Set(l.map(x=>x.dataset.k))].sort())).toEqual(['almacen norte','kiosco sur','unica compra vieja']);
+ expect(await page.locator('#cl-raiz .daytask').evaluateAll(l=>[...new Set(l.map(x=>x.dataset.k))].sort())).toEqual(['almacen norte','kiosco sur','unica compra vieja']);
  await buscar(page,'sauce');await expect(page.locator('#cl-raiz .cl-busca')).toContainText('Nadie coincide');
  await masDatos(page,'Kiosco Sur');
  await expect(page.locator('#sc-ficha select[data-sc="vendedor-sel"]')).toHaveCount(0);
@@ -246,9 +246,9 @@ test('Escribirle abre WhatsApp y lo anota; «Tiene stock» lo pasa a su día; la
  const llamada=s.db.llamadas.find(l=>l.f==='contacto');expect(llamada.p_id).toMatch(/^[0-9a-f-]{36}$/);expect(llamada.p_ciclo).toBe('2026-11-17');
  expect(s.db.agenda.get('c2')).toMatchObject({fecha:'2026-12-01',escrito_en:null});
  await cerrar(page);await buscar(page,'');await ir(page,'semana');
- await expect(page.locator('#sc-raiz .sv-day--hoy .daytask[data-k="kiosco sur"]')).toHaveCount(0);
- await page.locator('#sc-raiz [data-sc="semana"][data-s="1"]').click();
- await expect(page.locator('#sc-raiz .sv-day[data-fecha="2026-12-01"] .daytask[data-k="kiosco sur"]')).toContainText('Tenía stock · Contacto programado');
+ await expect(page.locator('#cl-raiz .cs-hoy .daytask[data-k="kiosco sur"]')).toHaveCount(0);
+ await page.locator('#cl-raiz [data-sc="semana"][data-s="1"]').click();
+ await expect(page.locator('#cl-raiz .cs-dia[data-fecha="2026-12-01"] .daytask[data-k="kiosco sur"]')).toContainText('Tenía stock');
  // el historial lo cuenta
  await masDatos(page,'Kiosco Sur');
  await expect(page.locator('#sc-ficha .sc-ctos')).toContainText('Tiene stock');await expect(page.locator('#sc-ficha .sc-ctos')).toContainText('Joaquin');
@@ -287,28 +287,49 @@ test('Una operación lenta deja los botones deshabilitados y no se envía dos ve
 
 test('Agenda semanal: se sigue pudiendo arrastrar una tarjeta a otro día',async({browser})=>{
  const s=setup();const page=await entrar(browser,s,'Joaquin');await ir(page,'semana');
- const origen=page.locator('#sc-raiz .sv-day--hoy .daytask[data-k="kiosco sur"]'),destino=page.locator('#sc-raiz .sv-day[data-fecha="2026-11-27"]');
+ const origen=page.locator('#cl-raiz .cs-hoy .daytask[data-k="kiosco sur"]'),destino=page.locator('#cl-raiz .cs-dia[data-fecha="2026-11-27"]');
  await expect(origen).toHaveAttribute('data-arr','1');
  const a=await origen.boundingBox(),b=await destino.boundingBox();
  await page.mouse.move(a.x+20,a.y+10);await page.mouse.down();await page.mouse.move(a.x+60,a.y+40,{steps:4});await page.mouse.move(b.x+b.width/2,b.y+60,{steps:10});await page.mouse.up();
- await expect(page.locator('#sc-raiz .sv-day[data-fecha="2026-11-27"] .daytask[data-k="kiosco sur"]')).toBeVisible();
+ await expect(page.locator('#cl-raiz .cs-dia[data-fecha="2026-11-27"] .daytask[data-k="kiosco sur"]')).toBeVisible();
  expect(s.db.llamadas.filter(l=>l.f==='seg_agendar')).toMatchObject([{p_cliente_id:'c2',p_fecha:'2026-11-27',p_ciclo:'2026-11-17'}]);
  sinErrores(page);
 });
 
 test('Semana: se arrastra una tarjeta sobre «Semana que viene» y se suelta en un día de esa semana',async({browser})=>{
  const s=setup();const page=await entrar(browser,s,'Joaquin');await ir(page,'semana');
- const origen=page.locator('#sc-raiz .sv-day--hoy .daytask[data-k="kiosco sur"]');
- const a=await origen.boundingBox(),sw=await page.locator('#sc-raiz [data-sc="semana"][data-s="1"]').boundingBox();
+ const origen=page.locator('#cl-raiz .cs-hoy .daytask[data-k="kiosco sur"]');
+ const a=await origen.boundingBox(),sw=await page.locator('#cl-raiz [data-sc="semana"][data-s="1"]').boundingBox();
  await page.mouse.move(a.x+20,a.y+10);await page.mouse.down();await page.mouse.move(a.x+60,a.y+40,{steps:4});await page.mouse.move(sw.x+sw.width/2,sw.y+sw.height/2,{steps:10});
- await expect(page.locator('#sc-raiz [data-sc="semana"][data-s="1"]')).toHaveAttribute('aria-pressed','true');
- const b=await page.locator('#sc-raiz .sv-day[data-fecha="2026-12-01"]').boundingBox();
+ await expect(page.locator('#cl-raiz [data-sc="semana"][data-s="1"]')).toHaveAttribute('aria-pressed','true');
+ const b=await page.locator('#cl-raiz .cs-dia[data-fecha="2026-12-01"]').boundingBox();
  await page.mouse.move(b.x+b.width/2,b.y+60,{steps:10});await page.mouse.up();
- await expect(page.locator('#sc-raiz .sv-day[data-fecha="2026-12-01"] .daytask[data-k="kiosco sur"]')).toBeVisible();
+ await expect(page.locator('#cl-raiz .cs-dia[data-fecha="2026-12-01"] .daytask[data-k="kiosco sur"]')).toBeVisible();
  expect(s.db.llamadas.filter(l=>l.f==='seg_agendar')).toMatchObject([{p_cliente_id:'c2',p_fecha:'2026-12-01'}]);
  // el día que se eligió a mano vale también en Hoy
  await ir(page,'hoy');await expect(tarjeta(page,'Kiosco Sur')).toHaveCount(0);
  sinErrores(page);
+});
+
+test('Semana dice lo mismo que Hoy, filtra por acción y no queda vacía si se actualiza mientras se busca',async({browser})=>{
+ const s=setup();const page=await entrar(browser,s,'Joaquin');const hoy={};for(const k of ['toca','segunda','recuperar'])hoy[k]=await nombres(page,k);
+ await ir(page,'semana');const hoyCol=page.locator('#cl-raiz .cs-hoy'),de=async k=>(await hoyCol.locator('.cs-tj.cl-c-'+k+' b').allTextContents()).sort();
+ for(const k of Object.keys(hoy))expect(await de(k)).toEqual(hoy[k]);
+ await expect(hoyCol.locator('.cs-h strong')).toContainText('6');await expect(hoyCol.locator('.daytask[data-k="sauce mercado"]')).toContainText('4 días tarde');
+ await page.locator('#cl-raiz .cs-acc [data-k="recuperar"]').click();await expect(hoyCol.locator('.cs-tj')).toHaveCount(1);await expect(hoyCol.locator('.cs-tj')).toContainText('Dejó Hace Rato');
+ await page.locator('#cl-raiz .cs-acc [data-k="recuperar"]').click();await expect(hoyCol.locator('.cs-tj')).toHaveCount(6);
+ // «Siguiente» recorre los de ese día
+ await hoyCol.locator('.cs-tj').first().click();await ficha(page).locator('[data-op="siguiente"]').click();await expect(page.locator('#cl-f-t')).toHaveText(await hoyCol.locator('.cs-tj b').nth(1).textContent());await cerrar(page);
+ await buscar(page,'sauce');await page.evaluate(()=>SegUI.render());await expect(page.locator('#cl-raiz .cs-dia')).toHaveCount(0);await buscar(page,'');
+ await expect(page.locator('#cl-raiz .cs-dia')).toHaveCount(6);await expect(hoyCol.locator('.cs-tj')).toHaveCount(6);
+ expect(s.db.llamadas).toEqual([]);sinErrores(page);
+});
+
+test('Un domingo, Semana abre en la que empieza al otro día',async({browser})=>{
+ const s=setup();const page=await entrar(browser,s,'Joaquin',{hora:'2026-11-29T15:00:00Z'});await ir(page,'semana');
+ await expect(page.locator('#cl-raiz .cs-arriba h1')).toHaveText('30 de noviembre al 5 de diciembre');await expect(page.locator('#cl-raiz [data-sc="semana"][data-s="1"]')).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('#cl-raiz .cs-hoy')).toHaveAttribute('data-fecha','2026-11-30');await expect(page.locator('#cl-raiz .cs-hoy h2')).toContainText('Mañana');
+ expect(await page.locator('#cl-raiz .cs-hoy .cs-tj').count()).toBeGreaterThan(3);sinErrores(page);
 });
 
 test('Más datos: vendedor, etiquetas e historial; crear una etiqueta con día fijo y ver al cliente ese día',async({browser})=>{
@@ -337,9 +358,9 @@ test('Más datos: vendedor, etiquetas e historial; crear una etiqueta con día f
  await expect(f.locator('select[data-sc="vendedor-sel"]')).toHaveValue('Oscar');
  await cerrar(page);await buscar(page,'');await ir(page,'semana');
  // le toca el primer miércoles y, como «aparece siempre», también los siguientes
- await expect(page.locator('#sc-raiz .sv-day[data-fecha="2026-11-25"] .daytask[data-k="kiosco sur"]')).toContainText('Santo Tomé');
- await page.locator('#sc-raiz [data-sc="semana"][data-s="1"]').click();
- await expect(page.locator('#sc-raiz .sv-day[data-fecha="2026-12-02"] .daytask[data-k="kiosco sur"]')).toBeVisible();
+ await expect(page.locator('#cl-raiz .cs-dia[data-fecha="2026-11-25"] .daytask[data-k="kiosco sur"]')).toContainText('Santo Tomé');
+ await page.locator('#cl-raiz [data-sc="semana"][data-s="1"]').click();
+ await expect(page.locator('#cl-raiz .cs-dia[data-fecha="2026-12-02"] .daytask[data-k="kiosco sur"]')).toBeVisible();
  // hoy es martes: no aparece
  await ir(page,'hoy');await expect(tarjeta(page,'Kiosco Sur')).toHaveCount(0);
  // borrar la etiqueta
@@ -385,7 +406,9 @@ test('Celular 390 px: Thiago ve una columna por vez y no hay desborde horizontal
  await tarjeta(page,'Única Compra Vieja').locator('.cl-abre').click();await expect(page.locator('#cl-f-t')).toBeVisible();
  expect((await page.locator('#cl-f-t').boundingBox()).width).toBeGreaterThan(100);expect(await entra()).toBe(true);await cerrar(page);
  await ir(page,'personas');await expect(filas(page).first()).toBeVisible();expect(await entra()).toBe(true);
- await ir(page,'semana');await expect(page.locator('#sc-raiz .sv-calendar')).toBeVisible();expect(await entra()).toBe(true);
+ await ir(page,'semana');await expect(page.locator('#cl-raiz .cs-dias')).toBeVisible();expect(await entra()).toBe(true);
+ await expect(page.locator('#cl-raiz .cs-dia:visible')).toHaveCount(1);await expect(page.locator('#cl-raiz .cs-hoy')).toBeVisible();   // un día por vez, arranca en hoy
+ await page.locator('#cl-raiz .cs-elige button').last().click();await expect(page.locator('#cl-raiz .cs-dia:visible')).toHaveAttribute('data-fecha','2026-11-28');expect(await page.locator('#cl-raiz [data-arr]').count()).toBe(0);
  // Mateo nunca ve la pestaña
  await page.context().close();
  const p2=await abrir(browser,s,'Mateo');
@@ -427,15 +450,15 @@ for(const caso of ['espera vencida','no contestó'])test('Insistir a los 9 días
  s.db.agenda.set('c3',{cliente_id:'c3',fecha:null,ciclo:'2026-11-13',escrito_en:caso==='espera vencida'?'2026-11-15':null});
  if(caso==='no contestó')s.db.contactos.push({id:'prueba-roja',cliente_id:'c3',resultado:'no_contesto',creado_en:'2026-11-15T12:00:00Z',autor:'Juan Marcos'});
  const page=await entrar(browser,s,'Joaquin');await ir(page,'semana');
- const origen=page.locator('#sc-raiz .sv-day--hoy .daytask[data-k="sauce mercado"]');await expect(origen).toBeVisible();
- const a=await origen.boundingBox(),sw=await page.locator('#sc-raiz [data-sc="semana"][data-s="1"]').boundingBox();
+ const origen=page.locator('#cl-raiz .cs-hoy .daytask[data-k="sauce mercado"]');await expect(origen).toBeVisible();
+ const a=await origen.boundingBox(),sw=await page.locator('#cl-raiz [data-sc="semana"][data-s="1"]').boundingBox();
  await page.mouse.move(a.x+20,a.y+10);await page.mouse.down();await page.mouse.move(a.x+60,a.y+40,{steps:4});await page.mouse.move(sw.x+sw.width/2,sw.y+sw.height/2,{steps:10});
- await expect(page.locator('#sc-raiz [data-sc="semana"][data-s="1"]')).toHaveAttribute('aria-pressed','true');
- const b=await page.locator('#sc-raiz .sv-day[data-fecha="2026-12-01"]').boundingBox();await page.mouse.move(b.x+b.width/2,b.y+60,{steps:10});await page.mouse.up();
- await expect(page.locator('#sc-raiz .sv-day[data-fecha="2026-12-01"] .daytask[data-k="sauce mercado"]')).toBeVisible();
+ await expect(page.locator('#cl-raiz [data-sc="semana"][data-s="1"]')).toHaveAttribute('aria-pressed','true');
+ const b=await page.locator('#cl-raiz .cs-dia[data-fecha="2026-12-01"]').boundingBox();await page.mouse.move(b.x+b.width/2,b.y+60,{steps:10});await page.mouse.up();
+ await expect(page.locator('#cl-raiz .cs-dia[data-fecha="2026-12-01"] .daytask[data-k="sauce mercado"]')).toBeVisible();
  expect(s.db.agenda.get('c3').fecha).toBe('2026-12-01');
- const nueva=await entrar(browser,s,'Joaquin');await ir(nueva,'semana');await nueva.locator('#sc-raiz [data-sc="semana"][data-s="1"]').click();
- await expect(nueva.locator('#sc-raiz .sv-day[data-fecha="2026-12-01"] .daytask[data-k="sauce mercado"]')).toBeVisible();
+ const nueva=await entrar(browser,s,'Joaquin');await ir(nueva,'semana');await nueva.locator('#cl-raiz [data-sc="semana"][data-s="1"]').click();
+ await expect(nueva.locator('#cl-raiz .cs-dia[data-fecha="2026-12-01"] .daytask[data-k="sauce mercado"]')).toBeVisible();
  sinErrores(page);sinErrores(nueva);
 });
 
@@ -470,9 +493,9 @@ test('Quien no contestó, tenía stock o ya fue contactado está en su lugar, si
  await expect(tarjeta(page,'Almacén Norte')).toBeVisible();
  await expect(tarjeta(page,'Sauce Mercado')).toHaveCount(0);await expect(page.locator('#cl-raiz .cl-avance')).toContainText('1 de');   // ya se le escribió hoy
  await ir(page,'semana');
- await expect(page.locator('.daytask[data-k="almacen norte"]').first()).toContainText('Tenía stock');
- await expect(page.locator('.daytask[data-k="kiosco sur"]')).toHaveCount(0);await page.locator('#sc-raiz [data-sc="semana"][data-s="1"]').click();   // no contestó ayer: se insiste a los 9 días
- await expect(page.locator('.sv-day[data-fecha="2026-12-02"] .daytask[data-k="kiosco sur"]')).toBeVisible();
+ await expect(page.locator('.daytask[data-k="almacen norte"]').first()).toContainText('Dijo que hoy');
+ await expect(page.locator('.daytask[data-k="kiosco sur"]')).toHaveCount(0);await page.locator('#cl-raiz [data-sc="semana"][data-s="1"]').click();   // no contestó ayer: se insiste a los 9 días
+ await expect(page.locator('.cs-dia[data-fecha="2026-12-02"] .daytask[data-k="kiosco sur"]')).toBeVisible();
  await page.locator('.daytask[data-k="kiosco sur"]').first().click();
  await expect(page.locator('#cl-f-t')).toHaveText('Kiosco Sur');await expect(ficha(page)).not.toContainText('Invalid Date');
  expect(s.db.llamadas).toEqual([]);sinErrores(page);await page.context().close();

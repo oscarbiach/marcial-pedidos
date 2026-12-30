@@ -1,8 +1,8 @@
-/* Clientes: Hoy, Personas, Proveedores y otros, Ordenar, Por mes y la ficha. Usa los valores de marca/tokens.css. Semana la dibuja seguimiento-clientes.css. */
+/* Clientes: Hoy, Personas, Semana, Proveedores y otros, Ordenar, Por mes y la ficha. Usa los valores de marca/tokens.css. */
 body.con-mensajes #notas-bell{display:inline-flex!important}
 body.seg-ancho main:has(#tab-clientes.active){max-width:1760px;margin-inline:auto}
 body:has(#tab-clientes.active) #installBar{display:none!important}
-#cl-raiz{container:clientes/inline-size;color:var(--m-tinta);font:500 14px/1.4 var(--m-fuente);padding-bottom:72px}#cl-raiz:has(+#sc-raiz:not([hidden])){padding-bottom:18px}#cl-raiz+#sc-raiz{padding-bottom:72px}
+#cl-raiz{container:clientes/inline-size;color:var(--m-tinta);font:500 14px/1.4 var(--m-fuente);padding-bottom:72px}
 /* La app le da forma propia a todo <header>: los de acá adentro son solo un título. */
 body:has(#sc-toast:not([hidden])) #toast{margin-bottom:64px}
 .cl-f-h,.cl-lis>header{justify-content:flex-start}.cl-f-h h1{flex:0 1 auto!important;padding:0!important;border:0!important;color:var(--m-tinta)!important}.cl-f-h>.cl-suave,.cl-lis>header>span{font-size:15px}
@@ -33,7 +33,7 @@ body:has(#sc-toast:not([hidden])) #toast{margin-bottom:64px}
 .cl-pf label{display:grid;gap:5px;color:var(--m-tinta-2);font-size:12.5px;font-weight:700}.cl-pf .cl-lnk{justify-self:start;grid-column:1/-1;padding:0}
 #cl-raiz select,#cl-ficha select{width:100%;min-width:0;height:38px;padding:0 8px;border:1px solid var(--m-linea-2);border-radius:9px;background:var(--m-superficie);color:var(--m-tinta);font:600 14px var(--m-fuente);cursor:pointer;text-overflow:ellipsis}.cl-pf select.cl-puesto{border-color:var(--m-marino-800);background:var(--m-marino-800)!important;color:#fff!important}.cl-pf select.cl-puesto :is(option,optgroup){background:#fff;color:var(--m-tinta)}
 .cl-puestos{display:inline-flex;flex-wrap:wrap;align-items:center;gap:7px}.cl-filtros>.cl-puestos{margin-top:12px}.cl-puestos button:not(.cl-lnk){display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 11px;border:1px solid var(--m-azul-300);border-radius:8px;background:var(--m-azul-100);color:var(--m-marino-800);font-size:13px;font-weight:700}
-.cl-cuerpo{padding-top:16px}.cl-cuerpo:empty{display:none}#sc-raiz[hidden]{display:none}
+.cl-cuerpo{padding-top:16px}.cl-cuerpo:empty{display:none}
 .cl-esq{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.cl-esq i{height:420px;border-radius:18px;background:linear-gradient(100deg,var(--m-superficie-3) 40%,#fff 50%,var(--m-superficie-3) 60%) 0/300% 100%;animation:cl-esq 1.6s linear infinite}@keyframes cl-esq{from{background-position:100% 0}to{background-position:-50% 0}}
 
 /* Hoy: cuatro columnas que se distinguen de lejos. */
@@ -70,6 +70,21 @@ body:has(#sc-toast:not([hidden])) #toast{margin-bottom:64px}
 .cl-prox{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:13.5px}
 :is(.cl-pl,.cl-ag) .cl-wa{width:38px;height:38px;border:1.5px solid var(--m-linea-2);background:#fff;color:var(--m-marino-800)}:is(.cl-pl,.cl-ag) .cl-wa:hover{border-color:var(--m-marino-800);transform:none;background:var(--m-marino-800);color:#fff}
 .cl-lis>.cl-mas{border-top:1px solid var(--m-linea);border-radius:0 0 14px 14px;--c:var(--m-azul-500)}
+
+/* Semana: seis columnas, de lunes a sábado, todas a la vista. El color de la tarjeta es la acción, el mismo de Hoy; el azul fuerte, el día de hoy. */
+.cs-arriba{gap:10px 16px}.cs-sem{display:inline-flex;padding:3px;border-radius:10px;background:#DFE6EF}.cs-sem button{min-height:36px;padding:0 14px;border:0;border-radius:8px;background:none;color:var(--m-tinta-2);font-size:14px;font-weight:700;white-space:nowrap}.cs-sem [aria-pressed=true]{background:#fff;color:var(--m-marino-800);box-shadow:var(--m-sombra-1)}
+.cs-acc{display:flex;gap:8px;margin-left:auto}.cs-acc button{display:flex;align-items:center;gap:8px;min-height:42px;padding:0 14px;border:2px solid transparent;border-radius:11px;background:var(--cf);color:var(--c);font-size:14.5px;font-weight:750;white-space:nowrap}.cs-acc b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}.cs-acc button:hover{border-color:var(--c)}.cs-acc [aria-pressed=true]{background:var(--c);color:#fff}
+.cs-dias{display:grid;gap:12px;margin-top:16px}.cs-dia{display:flex;flex-direction:column;gap:7px;min-width:0;min-height:min(620px,calc(100dvh - 250px));padding:8px;border-radius:16px;background:#E6ECF4}.cs-dia ul{display:grid;gap:7px}.cs-hoy{background:var(--hoy-fondo);box-shadow:inset 0 0 0 2px var(--hoy-acento)}.cs-pasado{background:none;box-shadow:inset 0 0 0 1px var(--m-linea-2)}
+.cs-h{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:54px;padding:6px 10px;border-radius:10px}.cs-h h2{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;font-size:16px;font-weight:700;line-height:1.2}.cs-h h2 b{font-weight:800}.cs-h em{padding:2px 7px;border-radius:5px;background:#fff;color:var(--hoy-acento);font-size:12px;font-style:normal;font-weight:800;text-transform:uppercase;letter-spacing:.04em}.cs-h strong{font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
+.cs-hoy .cs-h{background:var(--hoy-acento);color:#fff}.cs-hoy .cs-h strong{font-size:34px}.cs-pasado .cs-h{color:var(--m-tinta-2)}
+.cs-tj{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;padding:8px 10px;border:0;border-radius:10px;background:var(--cf);color:var(--m-tinta);font:500 14px/1.3 var(--m-fuente);text-align:left;cursor:pointer;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 22%,transparent);transition:box-shadow var(--m-dur-1)}.cs-tj:hover{box-shadow:inset 0 0 0 2px var(--c)}
+.cs-tj>.ico{flex:none;width:28px;height:28px;padding:6px;border-radius:50%;background:var(--c);color:#fff}.cs-q{min-width:0}.cs-q b{display:block;font-size:14.5px;font-weight:750;line-height:1.25;overflow-wrap:anywhere}.cs-q small{display:block;margin-top:1px;color:var(--m-tinta-2);font-size:13px;line-height:1.3}
+#cl-raiz .cs-tj[data-arr]{cursor:grab}.cs-tj.daytask--arr{opacity:.35}.cs-tj.sc-ghost-card{box-shadow:inset 0 0 0 1px var(--c),0 16px 32px -8px rgba(15,34,56,.4)}:is(.cs-tj,.cs-ya)[aria-busy]{opacity:.55;cursor:progress}
+.cs-dia h3{display:flex;justify-content:space-between;margin:8px 10px 0!important;color:var(--m-tinta-2);font-size:13px;font-weight:750}.cs-dia .cs-listos{gap:0}.cs-ya{display:flex;align-items:flex-start;gap:7px;width:100%;padding:5px 10px;border:0;border-radius:8px;background:none;color:var(--m-tinta-2);font:600 13.5px/1.35 var(--m-fuente);text-align:left;cursor:pointer}.cs-ya .ico{flex:none;margin-top:1px;color:var(--m-ok)}.cs-ya b{min-width:0;font-weight:650;overflow-wrap:anywhere}.cs-ya:hover{background:rgba(255,255,255,.75);color:var(--m-tinta)}
+.cs-nada{padding:14px 10px!important;color:var(--m-tinta-2);font-size:14px;text-align:center}.cs-dia .cl-mas{padding:10px 6px;font-size:14px;--c:var(--hoy-acento)}.cs-elige{display:none}
+.cs-pie{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:14px!important;color:var(--m-tinta-2);font-size:14px}.cs-pie .cl-lnk{padding:0 2px}
+/* Mientras se arrastra, se marcan los días donde se puede soltar. */
+.sc--arr .cs-dia[data-zona]{outline:2px dashed var(--m-azul-300);outline-offset:-2px}.sc--arr .cs-pasado{opacity:.5}.sc--arr .cs-sem{outline:2px dashed var(--m-azul-300);outline-offset:2px}
 
 /* Proveedores y otros, y Ordenar: a la izquierda qué se mira. */
 .cl-dos,.cl-ord{display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;align-items:start}.cl-ord{grid-template-columns:318px minmax(0,1fr)}.cl-ord>div{display:grid;gap:16px}
@@ -141,12 +156,16 @@ body:has(#sc-toast:not([hidden])) #toast{margin-bottom:64px}
 .cm-horas{display:flex;align-items:flex-end;gap:4px;margin:14px 0 0;padding:0;list-style:none}.cm-horas li{display:grid;flex:1;justify-items:center;gap:4px;font-size:var(--m-t-md)}.cm-horas li>i{width:100%;max-width:34px;border-radius:4px 4px 0 0;background:#B9C5D3}.cm-horas li>span{color:var(--m-tinta-2)}.cm-horas .cm-pico>i{background:var(--m-marino-800)}.cm-horas li:hover>i{background:var(--m-azul-400)}
 /* Con menos lugar: primero se achica; en el celular, una columna por vez y la ficha ocupa toda la pantalla. */
 @container clientes (max-width:1240px){
+ .cs-dias{gap:8px}.cs-dia{padding:6px}.cs-tj{gap:8px;padding:8px}.cs-tj>.ico{width:24px;height:24px;padding:5px}.cs-h{padding:6px 8px}.cs-h h2{font-size:15px}.cs-h strong{font-size:24px}.cs-hoy .cs-h strong{font-size:28px}
  .cl-pf{grid-template-columns:repeat(4,minmax(0,1fr))}.cl-col-h{grid-template-columns:1fr auto;min-height:84px}.cl-col-h .ico{display:none}.cl-cols{gap:10px}.cl-col-h h2{font-size:17px}.cl-col-h strong{font-size:36px}
  .cl-rec{grid-template-columns:3fr 4fr}.cl-pl .cl-abre,.cl-pl:has(.cl-g) .cl-abre{grid-template-columns:minmax(150px,220px) minmax(0,1fr) 160px 112px;gap:12px}.cl-pl:has(.cl-g) .cl-abre>:nth-child(3){display:none}
  .cl-of{grid-template-columns:22px minmax(0,1fr) 16px minmax(0,1fr) auto}.cl-of .cl-por{display:none}.cl-or-cerro .cl-of{grid-template-columns:minmax(0,1fr) 170px auto}.cl-ord{grid-template-columns:260px minmax(0,1fr)}
  .cl-ag:has(.cl-g) .cl-abre,.cl-ag .cl-abre{grid-template-columns:minmax(150px,220px) minmax(0,1fr)}.cl-ag .cl-abre :is(.cl-g,.cl-prox){display:none}
 }
 @container clientes (max-width:899.98px){
+ .cs-sem{flex:1 1 100%}.cs-sem button{flex:1;min-height:42px}.cs-acc{flex:1 1 100%;gap:7px;margin:0}.cs-arriba h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.cs-acc button{flex:1 1 0;flex-wrap:wrap;justify-content:center;gap:1px 7px;padding:7px 2px}.cs-acc span{order:3;flex:0 0 100%;font-size:12px;text-align:center}
+ .cs-elige{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:12px}.cs-elige button{display:grid;justify-items:center;gap:2px;padding:8px 2px;border:0;border-radius:11px;background:#E6ECF4;color:var(--m-tinta)}.cs-elige span{font-size:13px;font-weight:700}.cs-elige b{display:grid;place-items:center;min-height:24px;font-size:20px;font-weight:800;line-height:1}.cs-elige .cs-es-hoy{box-shadow:inset 0 0 0 2px var(--hoy-acento)}.cs-elige [aria-pressed=true]{background:var(--hoy-acento);color:#fff}
+ .cs-dias{display:block;margin-top:10px}.cs-dia{display:none;min-height:0}.cs-dia.cs-aca{display:flex}.cs-tj{min-height:58px}.cs-q b{font-size:16px}.cs-q small{font-size:14px}.cs-tj>.ico{width:32px;height:32px;padding:7px}.cs-ya{padding:9px 10px;font-size:15px}.cs-mueve{display:none}
  .cl-tabs{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-2px;padding:2px}.cl-tabs button{flex:none;height:42px;padding:0 14px}.cl-buscar{flex:1;margin-left:0;min-width:0}.cl-buscar input{font-size:16px}
  .cl-pf{grid-template-columns:1fr 1fr;padding:12px}.cl-esq{grid-template-columns:1fr}.cl-esq i{height:120px}
  .cl-dia h1{font-size:23px}.cl-avance{flex:1;gap:10px}.cl-barrita{flex:1;width:auto;min-width:50px}.cl-avance b{font-size:14px;white-space:nowrap}.cl-dia .cl-btn{flex:1 1 100%;min-height:42px}

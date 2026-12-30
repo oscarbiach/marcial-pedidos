@@ -4,7 +4,7 @@ Una sola pantalla. Junta el seguimiento por pedidos y los chats de WhatsApp. No 
 
 - **Hoy:** cuatro columnas. Contestar (quien espera respuesta, reclamos y pedidos escritos), Les toca pedir, Buscar la segunda compra y Recuperar (10 por día; los demás esperan su turno, no se amontonan).
 - **Personas:** cada una en un solo grupo, con su cantidad y los filtros. Todavía no compraron: Nueva, En charla, No respondió más. Nos compran: Compró una vez, Habitual, Habitual atrasado, Volvió. Dejaron de comprar: Dejó de comprar, Se nos pasó.
-- **Semana:** la agenda de siempre, con los mismos grupos y días que Hoy.
+- **Semana:** de lunes a sábado, los seis días a la vista, con las mismas tres acciones y colores que Hoy (Les toca pedir, Segunda compra, Recuperar) y un solo dato por tarjeta. Lo que hoy dice Semana es lo que dice Hoy, pero solo de clientes: quien nunca compró y Contestar están en Hoy. En PC se arrastra una tarjeta a otro día; en el celular se ve un día por vez y se cambia con «Mover a…». Un domingo abre en la semana que empieza.
 - **Por mes:** consultas nuevas, compraron, cuánto tardamos en contestar y recuperados, contra el mes anterior.
 - **Ordenar:** solo los dudosos: de qué cliente es un número, si es proveedor o cliente, si dejó o cerró y cuándo vuelve quien está en pausa.
 - **Proveedores y otros:** proveedores, quienes nos quieren vender, transporte, equipo, personales y quienes no quieren mensajes. Nunca aparecen en Hoy.
@@ -24,7 +24,7 @@ Están en `clientes-grupos.js`, que solo hace cuentas (se prueba con `pruebas/cl
 
 ## Archivos
 
-`clientes.js` (pantalla y guardado), `clientes-grupos.js` (reglas), `clientes-filtros.js`, `clientes-ficha.js`, `clientes-ordenar.js`, `clientes-mes.js`, `clientes.css` y `mensajes-pedido.js` (qué productos pide). `seguimiento-clientes-ui.js` sigue trayendo los pedidos, guardando los contactos y dibujando Semana y el detalle.
+`clientes.js` (pantalla y guardado), `clientes-grupos.js` (reglas), `clientes-filtros.js`, `clientes-ficha.js`, `clientes-semana.js`, `clientes-ordenar.js`, `clientes-mes.js`, `clientes.css` y `mensajes-pedido.js` (qué productos pide). `seguimiento-clientes-ui.js` sigue trayendo los pedidos, guardando los contactos, moviendo de día (el arrastre) y dibujando el detalle.
 
 ## Los chats: cómo funciona
 

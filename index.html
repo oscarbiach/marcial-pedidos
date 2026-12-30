@@ -1589,7 +1589,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="marca/tokens.css">
 <link rel="stylesheet" href="marca/marcial.css">
 <link rel="stylesheet" href="marca/pedidos.css?v=220">
-<link rel="stylesheet" href="seguimiento-clientes.css?v=clientes2912">
+<link rel="stylesheet" href="seguimiento-clientes.css?v=clientes3012">
 <link rel="stylesheet" href="whatsapp-inbox.css?v=195">
 <link rel="stylesheet" href="precios-mensaje.css?v=197">
 <link rel="stylesheet" href="stock.css">
@@ -1634,7 +1634,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="calendario.css?v=211226r">
 <script src="calendario.js?v=limpieza2112"></script>
 <link rel="stylesheet" href="pantallas-compactas.css?v=211">
-<link rel="stylesheet" href="hoy.css?v=186">
+<link rel="stylesheet" href="hoy.css?v=clientes3012">
 <link rel="stylesheet" href="administracion-vista.css?v=tar271">
 <link rel="stylesheet" href="pretoma-viva.css?v=permisos2912">
 <script defer src="pretoma-viva.js?v=permisos2912"></script>
@@ -1835,11 +1835,8 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 
     </div>
 
-    <!-- CLIENTES: quien compra, quien compraba y quien recién escribe por WhatsApp. #cl-raiz lo dibuja clientes.js; #sc-raiz, la agenda de Semana, seguimiento-clientes-ui.js -->
-    <div id="tab-clientes" class="tab-panel">
-      <div id="cl-raiz"></div>
-      <div id="sc-raiz" class="sc"></div>
-    </div>
+    <!-- CLIENTES: quien compra, quien compraba y quien recién escribe por WhatsApp. Lo dibuja clientes.js -->
+    <div id="tab-clientes" class="tab-panel"><div id="cl-raiz"></div></div>
     <div id="tab-whatsapp" class="tab-panel"><div id="wa-raiz" class="wa pr-pagina"><section id="wa-precios" class="wa-precios pr-independiente" data-solo-precios aria-label="Consulta de precios"></section></div></div>
 
     <!-- STOCK: recuento, stock actual y movimientos. Solo Oscar y Joaquín (stock.js) -->
@@ -2170,7 +2167,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="seguimiento-clientes.js?v=clientes2912"></script>
 <script src="seguimiento-datos.js"></script>
 <script src="seguimiento-contexto.js?v=155"></script>
-<script src="seguimiento-clientes-ui.js?v=clientes2912"></script>
+<script src="seguimiento-clientes-ui.js?v=clientes3012"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════
 //  API — habla con Supabase
@@ -6661,14 +6658,15 @@ function abrirInstalar() {
 <script src="compras.js?v=lector2912"></script>
 <link rel="stylesheet" href="tareas.css?v=tareas2912">
 <script src="tareas.js?v=tareas2912"></script>
-<link rel="stylesheet" href="clientes.css?v=clientes2912">
+<link rel="stylesheet" href="clientes.css?v=clientes3012">
 <script src="mensajes-pedido.js?v=clientes2912"></script>
 <script src="clientes-grupos.js?v=clientes2912"></script>
 <script src="clientes-filtros.js?v=clientes2912"></script>
 <script src="clientes-mes.js?v=clientes2912"></script>
 <script src="clientes-ordenar.js?v=clientes2912"></script>
 <script src="clientes-ficha.js?v=clientes2912"></script>
-<script src="clientes.js?v=clientes2912"></script>
+<script src="clientes-semana.js?v=clientes3012"></script>
+<script src="clientes.js?v=clientes3012"></script>
 <script src="viajes.js?v=finpc2912"></script>
 <script src="reparto-vivo.js?v=remito2812"></script>
 <script src="navegacion.js?v=compras2912"></script>

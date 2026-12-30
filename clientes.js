@@ -1,6 +1,6 @@
 /* Clientes: un solo lugar para quien compra, quien compraba y quien recién escribe. Hoy, Personas, Semana, Por mes, Ordenar y, aparte, Proveedores y otros.
    Junta dos cosas ya cargadas: el seguimiento (seguimiento-clientes-ui.js, sale de los pedidos) y los chats de WhatsApp que manda la base (crm_leer). El grupo de cada uno lo decide
-   clientes-grupos.js; los filtros están en clientes-filtros.js, la ficha en clientes-ficha.js, Ordenar en clientes-ordenar.js y Por mes en clientes-mes.js.
+   clientes-grupos.js; los filtros están en clientes-filtros.js, la ficha en clientes-ficha.js, Semana en clientes-semana.js, Ordenar en clientes-ordenar.js y Por mes en clientes-mes.js.
    Consultas: los chats se leen una vez al entrar; después el aviso en vivo dice cuáles cambiaron y se piden solo esos. Cambiar de pestaña, filtrar, buscar o abrir una ficha no consulta nada
    (Por mes pide su mes al abrirlo). Nada se repite por reloj. No es una bandeja: no muestra conversaciones ni contesta. El Enter en WhatsApp lo toca siempre una persona. */
 window.Clientes=(()=>{
@@ -10,7 +10,7 @@ window.Clientes=(()=>{
  const COLS=[['contestar','Contestar','message-circle','Nadie espera respuesta.'],['toca','Les toca pedir','shopping-cart','Hoy no queda nadie.'],['segunda','Buscar la segunda compra','star','Hoy no queda nadie.'],['recuperar','Recuperar','undo-2','Por hoy ya está.']];
  const VENDE=['nueva','charla','nr','una','hab','atr','vol','dejo','paso'];
  // Lo que se está mirando.
- const E={tab:'hoy',q:'',f:{},filtrar:false,grupo:null,agenda:'todos',col:'contestar',ver:{},mes:null,fecha:null,seg:{estado:'cargando',html:''}};
+ const E={tab:'hoy',q:'',f:{},filtrar:false,grupo:null,agenda:'todos',col:'contestar',acc:'',dia:'',ver:{},mes:null,fecha:null,seg:{estado:'cargando',html:''}};
  // Los chats de WhatsApp.
  const W={chats:null,revision:-1,listas:{},recuperar:{},error:'',cargando:false};
  let A=null;const ocupados=new Set(),textos=new Map();
@@ -196,7 +196,7 @@ window.Clientes=(()=>{
  }
 
  function filtros(){
-  const base=E.tab==='hoy'?COLS.flatMap(([k])=>A.columnas[k]):A.personas.filter(p=>VENDE.includes(p.grupo)),n=X.activos(E.f).length;
+  const base=E.tab==='hoy'?COLS.flatMap(([k])=>A.columnas[k]):E.tab==='semana'?Semana.personas():A.personas.filter(p=>VENDE.includes(p.grupo)),n=X.activos(E.f).length;
   return '<div class="cl-pf">'+Object.entries(X.FILTROS).filter(([k])=>k!=='vendedor'||E.f.vendedor||new Set(A.personas.map(p=>p.c?.vendedor).filter(Boolean)).size>1).map(([k,[t]])=>{const v=E.f[k]||'',op=([v2,t2,c])=>'<option value="'+esc(v2)+'"'+(v2===v?' selected':'')+'>'+esc(t2)+' ('+c+')</option>';
    return '<label>'+t+'<select data-filtro="'+k+'"'+(v?' class="cl-puesto"':'')+'><option value="">Todos</option>'+X.opciones(k,base,E.f,'',W.listas).map(([g,l])=>g?'<optgroup label="'+esc(g)+'">'+l.map(op).join('')+'</optgroup>':l.map(op).join('')).join('')+'</select></label>';}).join('')+(n?'<button type="button" class="cl-lnk" data-op="quitar">Quitar filtros</button>':'')+'</div>';
  }
@@ -209,7 +209,7 @@ window.Clientes=(()=>{
   if(E.tab==='mes')return ClientesMes.dibujar(E,W.guardado_desde)+(W.puede_configurar?'<p class="cl-pie"><button type="button" class="cl-lnk" data-op="horario">Horario de atención</button></p>':'');
   if(E.seg.estado!=='ok')return E.seg.html||'<div class="cl-esq" aria-busy="true"><span class="m-oculto">Cargando…</span>'+'<i></i>'.repeat(4)+'</div>';
   if(!A)return '';if(E.q.trim())return hallados();
-  return E.tab==='personas'?personas():E.tab==='agenda'?agenda():E.tab==='ordenar'?Ordenar.dibujar():hoy();
+  return E.tab==='personas'?personas():E.tab==='semana'?Semana.dibujar():E.tab==='agenda'?agenda():E.tab==='ordenar'?Ordenar.dibujar():hoy();
  }
  function armazon(r){
   r.innerHTML='<div class="cl-barra"><nav class="cl-tabs" aria-label="Clientes"></nav><label class="cl-buscar">'+ico('search','ico-sm')+'<input type="search" id="cl-q" autocomplete="off" placeholder="Nombre, número o producto" aria-label="Buscar por nombre, número o producto"></label><div class="cl-f-boton"></div></div><div class="cl-avisos"></div><div class="cl-filtros"></div><div class="cl-cuerpo"></div>';
@@ -217,12 +217,12 @@ window.Clientes=(()=>{
  }
  function pintar(){
   const r=$('cl-raiz');if(!r||!activa())return;if(!r.firstChild)armazon(r);const de=c=>r.querySelector('.cl-'+c),busca=!!E.q.trim(),listo=E.seg.estado==='ok'&&!!A;
-  if(!ver(E.tab))E.tab='hoy';const n=dudas().reduce((s,d)=>s+d.l.length,0),nf=X.activos(E.f).length,filtra=listo&&!busca&&['hoy','personas'].includes(E.tab);
+  if(!ver(E.tab))E.tab='hoy';const n=dudas().reduce((s,d)=>s+d.l.length,0),nf=X.activos(E.f).length,filtra=listo&&!busca&&['hoy','personas','semana'].includes(E.tab);
   poner_(de('tabs'),TABS.filter(([k])=>ver(k)).map(([k,t,i])=>'<button type="button" data-op="tab" data-k="'+k+'"'+(k===E.tab&&!busca?' aria-current="page"':'')+'>'+ico(i,'ico-sm')+t+(k==='ordenar'&&n?'<b>'+n+'</b>':'')+'</button>').join(''));
   const q=$('cl-q');if(q.value!==E.q)q.value=E.q;
   poner_(de('f-boton'),filtra?'<button type="button" class="cl-filt" data-op="filtrar" aria-expanded="'+E.filtrar+'">'+ico('sliders-horizontal','ico-sm')+'Filtrar'+(nf?'<b>'+nf+'</b>':'')+'</button>':'');
-  poner_(de('avisos'),avisos());poner_(de('filtros'),!filtra?'':E.filtrar?filtros():E.tab==='hoy'?puestos():'');
-  const sem=E.tab==='semana'&&!busca;$('sc-raiz').hidden=!sem;poner_(de('cuerpo'),sem?'':cuerpo());Ficha.pintar();
+  poner_(de('avisos'),avisos());poner_(de('filtros'),!filtra?'':E.filtrar?filtros():E.tab!=='personas'?puestos():'');
+  poner_(de('cuerpo'),cuerpo());Ficha.pintar();
  }
 
  // ── Escribirle: abre WhatsApp con el mensaje puesto. Un cliente queda anotado como «le escribí»; a quien nunca compró lo cuida la base (que no le escriban dos veces ni a demasiados en un día) ──
@@ -293,20 +293,21 @@ window.Clientes=(()=>{
  }
  async function verMes(f){E.fecha=f||E.fecha;pintar();const m=await O.rpc('crm_mes',{p_mes:E.fecha||null});E.mes=m;pintar();}
  function ir(t){
-  if(!TABS.some(x=>x[0]===t))return;const antes=E.tab;E.tab=t;E.q='';E.ver={};if(t!==antes)E.filtrar=false;
-  // Semana la dibuja el seguimiento; Por mes pide su mes la primera vez.
-  if(t==='semana')SegUI.render();else pintar();if(t==='mes'&&(!E.mes||E.mes.quien!==state.who))verMes().catch(e=>toast(e.message));scrollTo(0,0);
+  if(!TABS.some(x=>x[0]===t))return;const antes=E.tab;E.tab=t;Object.assign(E,{q:'',ver:{},acc:'',dia:''});if(t!==antes)E.filtrar=false;
+  // Por mes pide su mes la primera vez.
+  pintar();if(t==='mes'&&(!E.mes||E.mes.quien!==state.who))verMes().catch(e=>toast(e.message));scrollTo(0,0);
  }
  // La lista de donde salió: «Siguiente» en la ficha pasa al próximo.
- function lista(p){
+ function lista(p,b){
   if(E.q.trim())return A.personas.filter(x=>X.busca(x,G.norm(E.q))).map(x=>x.id);
   if(E.tab==='personas')return (E.grupo?A.grupos[E.grupo]:VENDE.flatMap(k=>A.grupos[k])).filter(x=>X.pasa(x,E.f,'')).sort(porProxima).map(x=>x.id);
   if(E.tab==='agenda')return (E.agenda==='todos'?G.AGENDA.flatMap(k=>A.grupos[k]):A.grupos[E.agenda]).slice().sort((a,b)=>(b.entrante||'').localeCompare(a.entrante||'')).map(x=>x.id);
+  if(E.tab==='semana')return Semana.lista(b.closest('[data-fecha]')?.dataset.fecha);
   return p.col?A.columnas[p.col].filter(x=>X.pasa(x,E.f,'')).map(x=>x.id):[];
  }
  async function accion(op,b){
   const k=b.dataset.k,p=b.dataset.id?persona(b.dataset.id):null;
-  if(op==='tab')return ir(k);if(op==='col'){E.col=k;return pintar();}if(op==='mas'){E.ver[k]=(E.ver[k]||POR[k]||(/^[a-z]:|^q$/.test(k)?40:10))+(/^[a-z]:|^q$/.test(k)?40:20);return pintar();}
+  if(op==='tab')return ir(k);if(op==='col'){E.col=k;return pintar();}if(op==='dia'){E.dia=k;return pintar();}if(op==='acc'){E.acc=E.acc===k?'':k;return pintar();}if(op==='mas'){E.ver[k]=(E.ver[k]||POR[k]||(/^[a-z]:|^q$/.test(k)?40:10))+(/^[a-z]:|^q$/.test(k)?40:20);return pintar();}
   if(op==='grupo'){E.grupo=E.grupo===k?'':k;return pintar();}if(op==='aparte'){E.agenda=k;return ir('agenda');}if(op==='agenda'){E.agenda=k;return pintar();}
   if(op==='filtrar'){E.filtrar=!E.filtrar;return pintar();}if(op==='sacar'){E.f={...E.f,[k]:''};return pintar();}if(op==='quitar'){E.f={};return pintar();}
   if(op==='borrar-q'){E.q='';pintar();return $('cl-q').focus();}if(op==='releer'){W.error='';pintar();return leer();}
@@ -314,7 +315,7 @@ window.Clientes=(()=>{
   if(op==='elegir-hoy')return SegUI.preparar(deHoy);
   if(op==='elegir'){const g=E.grupo;return SegUI.preparar(()=>A.grupos[g].filter(x=>x.c&&X.pasa(x,E.f,'')).sort(porProxima).map(x=>({clave:x.c.clave,nombre:x.c.nombre})),G.GRUPOS[g][0]);}
   if(E.tab==='ordenar'&&await Ordenar.accion(op,b)!==false)return;if(!p)return;
-  if(op==='ver')return Ficha.abrir(p,lista(p));if(op==='escribir')return escribir(p);
+  if(op==='ver'){if(!SegUI._estado.sinClick)Ficha.abrir(p,lista(p,b));return;}if(op==='escribir')return escribir(p);
   if(op==='volver-a-escribir')return volverAEscribir(p);
  }
  async function volverAEscribir(p){
@@ -322,7 +323,7 @@ window.Clientes=(()=>{
  }
 
  const h={E,W,poner:poner_,nombre,persona,chip,fecha,hace,tarde,textos,ocupados,operar,aplicar,ocupar,escribir,respondio,cargar,puedeCargar,unir,cambiarTipo,volverAEscribir,elegirTipo,botonWa,abre,nada,mas,pintar,repintar,conWa,A:()=>A};
- const Ficha=ClientesFicha(h),Ordenar=ClientesOrdenar({...h,ficha:Ficha});
+ const Ficha=ClientesFicha(h),Ordenar=ClientesOrdenar({...h,ficha:Ficha}),Semana=ClientesSemana(h);
  const raiz=$('cl-raiz');
  raiz.addEventListener('click',async e=>{const b=e.target.closest('[data-op]');if(!b||b.disabled||b.matches('select,input'))return;try{await accion(b.dataset.op,b);}catch(err){toast(err.message||'No se pudo guardar.');}});
  raiz.addEventListener('change',async e=>{
@@ -345,10 +346,10 @@ window.Clientes=(()=>{
  let pedido=null;
  return {
   // Lo llama SegUI al abrir la pestaña. Volver no consulta de más: si los chats ya están, solo se piden los que cambiaron.
-  entrar(){const t=pedido;pedido=null;E.q='';E.ver={};E.filtrar=false;E.tab=t||'hoy';if(conWa()){if(W.chats&&vivo)procesar();else leer();}pintar();},
+  entrar(){const t=pedido;pedido=null;Object.assign(E,{q:'',ver:{},acc:'',dia:'',filtrar:false,tab:t||'hoy'});if(conWa()){if(W.chats&&vivo)procesar();else leer();}pintar();},
   // SegUI avisa en qué anda: 'cargando', 'mal' (con su mensaje) u 'ok'.
   recibir(estado,html='',av=''){E.seg={estado,html,aviso:av};pintar();},
-  armar,semana:()=>E.tab==='semana'&&!E.q.trim(),sinSeguimiento:()=>conWa(),aviso,minutosDeAtencion,permitido:conWa,
+  armar,pintar,sinSeguimiento:()=>conWa(),aviso,minutosDeAtencion,permitido:conWa,
   abrir(t='hoy'){pedido=t;goTab('clientes');},verFicha(k){const p=persona('c:'+k);if(p)Ficha.abrir(p,[]);return !!p;},cerrar:()=>Ficha.cerrar(),grupo(k){const p=persona('c:'+k);return p?chip(p):'';},_estado:{E,W,get A(){return A;}}
  };
 })();
