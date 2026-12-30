@@ -227,3 +227,17 @@
  #adm-precios.pe-base .pe-list tr:not(.pe-abierto) .pe-number :is(select,[data-pe-field=recargo]){padding-left:0}
  .pe-base .pe-list tr:not(.pe-abierto) td[data-label]:before{margin-bottom:0}
 }
+
+/* Costo con IVA y Precio con IVA son los dos importes que se miran primero: cada columna lleva el título verde y un marco continuo.
+   El marco va dibujado encima para no correr los importes ni cortarse entre renglones. */
+.pe-base .pe-list tbody td:is(:nth-child(4),:nth-child(7)){position:relative}
+.pe-base .pe-list :is(th,td):is(:nth-child(4),:nth-child(7)):after{content:"";position:absolute;inset:0 0 -1px;border:solid #186151;border-width:0 2px;pointer-events:none}
+.pe-base .pe-list tbody tr:last-child td:is(:nth-child(4),:nth-child(7)):after{border-bottom-width:2px;border-radius:0 0 9px 9px}
+.pe-base .pe-list thead th:nth-child(n+2):is(:nth-child(4),:nth-child(7)){background:#186151;color:white;font-weight:800}
+#adm-precios.pe-base .pe-list tbody .pe-number :is([data-pe-field=conCosto],[data-pe-field=conVenta]){color:#124c3c;font-weight:800;font-size:15px}
+#adm-precios.pe-base .pe-list tbody tr .pe-number :is([data-pe-field=sinCosto],[data-pe-field=iva],[data-pe-field=recargo],[data-pe-field=sinVenta]){font-weight:500}
+@container(max-width:1080px){
+ /* En tarjetas no hay columna: alcanza con el título y el importe más fuertes. */
+ .pe-base .pe-list tbody tr td:is(:nth-child(4),:nth-child(7)):after{content:none}
+ .pe-base .pe-list tbody td:is(:nth-child(4),:nth-child(7)):before{color:#124c3c;font-weight:700}
+}
