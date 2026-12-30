@@ -34,11 +34,14 @@ window.ColaPreparacion=(()=>{
  }
  // Las confirmadas más las que se van marcando en la pantalla.
  const cargadas=p=>{const {_parcial,...hechas}=p?.cargas||{};return {...hechas,..._parcial}};
+ // Oficina sacó el pedido de la ruta, lo pasó a retiro o lo canceló: ya no hay nada que revisar ahí.
+ const FUERA=/^(El pedido cambió|Pedido fuera de esta ruta|Pedido no disponible|Este pedido ya no está disponible para preparar)\.?$/i;
  // Qué hacer con una marca si el pedido ya no está como cuando la persona la tocó.
  // hecho: ya quedó así. x: se guarda sin pisar lo de nadie. motivo: tiene que mirarlo la persona.
+ // fuera: el pedido ya no va en esta ruta.
  function resolver(v,r){
   const {base:antes,x}=r,p=parada(v,x.k),ahora=huella(v,x);
-  if(!p)return {motivo:'Este pedido ya no está disponible para preparar.'};
+  if(!p)return {fuera:true};
   if(!antes||!ahora||v.prueba)return {motivo:'Cambiaron los productos de este pedido.'};
   if(aplicado(v,x))return {hecho:true};
   const igual=(...campos)=>campos.every(c=>iguales(antes[c],ahora[c]));
@@ -107,7 +110,7 @@ window.ColaPreparacion=(()=>{
   }).catch(err=>{conexion=null;throw err});
   return conexion
  }
- async function iniciar({cuenta,activo,consultar,subir,cambio,refrescar}){
+ async function iniciar({cuenta,activo,consultar,subir,cambio,refrescar,fuera}){
   let filas=[],timer,procesando=false,fallos=0,detenido=false,error='',guardando=0,confirmadas=0;
   // Versión de cada ruta que ya incluye lo guardado desde este equipo.
   const guardadas=new Map();
@@ -183,7 +186,7 @@ window.ColaPreparacion=(()=>{
    for(const r of relevantes){
     if(omitidos.has(r.x.k))continue;
     const q=r.conflicto?{motivo:r.conflicto}:resolver(copia,r);
-    if(q.motivo)omitidos.add(r.x.k);else if(q.x)proyectar(copia,q.x)
+    if(q.motivo||q.fuera)omitidos.add(r.x.k);else if(q.x)proyectar(copia,q.x)
    }
    return copia
   }
@@ -205,6 +208,13 @@ window.ColaPreparacion=(()=>{
     for(const r of afectadas(datos,k)){fotos.delete(clave(r.id));datos.splice(datos.indexOf(r),1)}
    });
    error='';refrescar();programar()
+  }
+  // Se van solo las marcas de ese pedido. Se avisa y los demás siguen sin esperar a nadie.
+  async function soltar({x:{k},base}){
+   await transaccion((datos,fotos)=>{
+    for(const r of datos.filter(q=>q.x.k===k)){fotos.delete(clave(r.id));datos.splice(datos.indexOf(r),1)}
+   });
+   fuera?.({k,cliente:base?.cliente});refrescar()
   }
   const conflicto=async(r,motivo)=>{
    await transaccion(datos=>{
@@ -233,6 +243,7 @@ window.ColaPreparacion=(()=>{
     exigir();
     if(!actual||actual.id!==v)return conflicto(r,'Esta ruta ya no está disponible.');
     const q=resolver(actual,r);
+    if(q.fuera)return soltar(r);
     if(q.motivo)return conflicto(r,q.motivo);
     if(q.hecho)return quitar(r,actual.version);
     x=q.x;
@@ -271,6 +282,7 @@ window.ColaPreparacion=(()=>{
      // «El viaje cambió» sólo dice que alguien guardó otra cosa en el medio: se vuelve a mirar
      // el pedido y se decide por lo que cambió. Con mucho movimiento se espera un poco, sin frenar a nadie.
      const cruce=e.code==='P0001'&&/viaje cambió/i.test(e.message);
+     if(e.code==='P0001'&&FUERA.test(e.message)){await soltar(r);continue}
      if(cruce||e.code==='P0001'&&/cambió el pedido|nueva ruta asignada/i.test(e.message)&&r.intentos!==2){
       const espera=cruce&&r.intentos>=2;
       await transaccion(datos=>{
@@ -308,7 +320,10 @@ window.ColaPreparacion=(()=>{
    try{await transaccion();refrescar();programar(300)}catch{error='Revisá el almacenamiento local';aviso()}
   }
   if(canal)canal.onmessage=e=>{if(e.data===cuenta)recargar()};
-  await transaccion();programar();
+  await transaccion();
+  // Un aviso que quedó trabado con la versión anterior tampoco necesita que nadie lo revise.
+  for(let r;r=filas.find(q=>FUERA.test(q.conflicto||''));)await soltar(r);
+  programar();
   return {agregar,vista,foto,tipos,cuenta,pendientes:()=>filas,atrasada,confirmadas:()=>confirmadas,
    trabado:k=>filas.some(r=>r.x.k===k&&r.conflicto),afectadas:k=>afectadas(filas,k),descartar,reanudar:()=>{aviso();programar()},
    cerrar(){detenido=true;clearTimeout(timer);canal?.close()}}
