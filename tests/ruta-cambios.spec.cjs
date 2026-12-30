@@ -12,7 +12,7 @@ const mock=`window.__canales=[];window.supabase={createClient:()=>({
  removeChannel(c){window.__canales=window.__canales.filter(x=>x!==c)},storage:{from:()=>({upload:async()=>({error:null})})}})};`;
 const V='10000000-0000-4000-8000-000000000001',CLIENTES=['Almacén Ficticio','Despensa Ejemplo','Kiosco Inventado'];
 // Las mismas reglas que la base. «retiroSale» es el cambio nuevo: sin él, el pedido queda en la ruta.
-function base({estado='Preparando',listo=estado!=='Preparando',retiroSale=true}={}){
+function base({estado='Preparando',listo=estado!=='Preparando',retiroSale=true,ordenan=true}={}){
  const s={envios:[],rechazos:[],lecturas:0,retiros:[],
   viaje:{id:V,version:7,estado,nombre:'Ruta 1',fecha:'2026-11-20',creado:'2026-11-20T11:20:00Z',salida:listo&&estado!=='Preparando'?'2026-11-20T12:00:00Z':null,finalizado_en:null,retorno_en:null,cierre:null,a_retiro:[]},
   paradas:CLIENTES.map((cliente,j)=>{const items=[1,2].map(n=>({id:'a'+j+n,cantidad:n,producto:'Producto '+(j*2+n),medida:'unidad'})),todo=Object.fromEntries(items.map(t=>[t.id,true]));
@@ -27,13 +27,14 @@ function base({estado='Preparando',listo=estado!=='Preparando',retiroSale=true}=
   else if(!p.resultado&&!p.llegada)Object.assign(p,{resultado:'No entregado',pago:'Revisar',novedad:'Pasó a retiro',entrega_en:'2026-11-20T14:00:00Z'});
   ordenar();if(w.estado!=='Preparando'&&!s.paradas.some(q=>!q.resultado))w.estado='Regreso'
  };
+ s.ordenar=ids=>{for(const q of s.paradas)q.pos=ids.indexOf(q.pedido)+1;s.paradas.sort((a,b)=>a.pos-b.pos)};
  s.pedir=q=>{
   if(q.name==='marcial_mi_puesto')return {data:{'menu.reparto':true,'reparto.armado':true,'reparto.separar':true,'reparto.foto':true,'reparto.listo':true,'reparto.control':true,'reparto.cargar':true,'reparto.ruta':true,'reparto.mi_ruta':true,'reparto.llegar':true,'reparto.entregar':true,'reparto.cobrar':true,_permisos_v4:true,_panel_v2:true,...s.permisos}};
   if(q.name==='catalogo_aliases')return {data:{}};if(q.name==='stock_es_admin')return {data:false};
   if(q.name!=='marcial_viajes')return {data:[]};
   const x=q.args.x,w=s.viaje,leer=()=>structuredClone({...w,separados:[],paradas:s.paradas});
   if(x.a==='estados')return {data:{}};
-  if(x.a==='lista')return {data:{plan:!!s.permisos?.['mapa.guardar'],oficina:!!s.permisos?.['pedido.remito'],hoy:'2026-11-20',dias:{},libres:[],viajes:[{...w,total:s.paradas.length,terminadas:0,avisos:0}]}};
+  if(x.a==='lista')return {data:{plan:!!s.permisos?.['mapa.guardar'],oficina:!!s.permisos?.['pedido.remito'],...(ordenan?{orden_calle:!!s.permisos?.['mapa.guardar']}:{}),hoy:'2026-11-20',dias:{},libres:[],viajes:[{...w,total:s.paradas.length,terminadas:0,avisos:0}]}};
   if(x.a==='detalle'){s.lecturas++;return {data:leer()}}
   if(x.version!==w.version)return error('El viaje cambió. Actualizá antes de continuar.');
   const p=en(x.k);
@@ -46,6 +47,12 @@ function base({estado='Preparando',listo=estado!=='Preparando',retiroSale=true}=
   else if(x.a==='cargaPedido')p.cargas=Object.fromEntries(p.items.map(t=>[t.id,true]));
   else if(x.a==='salir'){w.estado='En la calle';w.salida='2026-11-20T12:00:00Z'}
   else if(x.a==='llegue'){if(p.resultado||s.paradas.some(q=>q.pos<p.pos&&!q.resultado))return error('Revisá la próxima parada');p.llegada='2026-11-20T14:10:00Z'}
+  else if(x.a==='bajaPedido')p.bajas=x.bajas;
+  else if(x.a==='ordenarCalle'){
+   if(!(ordenan&&s.permisos?.['mapa.guardar'])&&s.permisos?.['reparto.mi_ruta']===false)return error('Tu puesto no permite esta acción');
+   if(s.paradas.some(q=>(q.resultado||q.llegada)&&x.ids[q.pos-1]!==q.pedido))return error('Las entregas realizadas o iniciadas no se pueden mover');
+   s.ordenar(x.ids)
+  }
   else return error('Acción fuera de etapa');
   s.envios.push([x.a,x.k,x.version]);w.version++;
   return {data:{v:V,...(x.detalle==='si'?{detalle:leer()}:{})}}
@@ -162,4 +169,85 @@ test('En la PC también se ve, y un aviso trabado con la versión anterior se va
    tx.oncomplete=()=>{req.result.close();ok()}}
  })));
  try{await sinFreno(p);await expect(fuera(p)).toContainText('Pedido Viejo ya no va en esta ruta')}finally{await p.close()}
+});
+
+// 30/12: con la ruta en la calle solo el repartidor podía cambiar el orden. Dos administradores no tienen «Abrir la ruta asignada».
+const OFICINA={'mapa.guardar':true,'reparto.enviar':true,'pedido.remito':true,'reparto.mi_ruta':false};
+const orden=s=>s.paradas.map(q=>q.pedido).join(),avisoTexto=p=>p.locator('#vj-aviso');
+async function editor(p,movil){
+ if(movil)await p.locator('[data-a2=miRuta]').first().click();
+ else{await p.evaluate(()=>ViajesMarcial.pedido('p0'));await p.pasar(1500);await p.locator('[data-a2=etapaPC][data-k=recorrido]').click();await p.pasar(500)}
+ await p.locator('[data-a2=editarOrdenCalle]').click()
+}
+const subir=async(p,k,veces=1)=>{for(let i=0;i<veces;i++){await p.locator('#vj-orden-calle [data-orden='+k+']').focus();await p.keyboard.press('ArrowUp')}};
+const guardar=async p=>{await p.locator('[data-a2=guardarOrdenCalle]').click();await p.pasar(2500)};
+
+for(const equipo of ['pc','iphone'])test('Un administrador cambia el orden con la ruta en la calle · '+equipo,async({browser})=>{
+ const s=base({estado:'En la calle'});s.permisos=OFICINA;const p=await abrir(browser,s,equipo),preguntas=[];
+ p.on('dialog',d=>{preguntas.push(d.message());d.accept()});
+ try{
+  await editor(p,equipo==='iphone');await subir(p,'p2',2);await shot(p,equipo+'-ordenar');await guardar(p);
+  expect(orden(s)).toBe('p2,p0,p1');expect(s.rechazos).toEqual([]);expect(preguntas).toHaveLength(1);
+  if(equipo==='pc')expect(preguntas[0]).toContain('puede estar yendo a '+CLIENTES[0]+'. Con este cambio sigue '+CLIENTES[2]);
+  await expect(fuera(p)).toBeHidden();expect(p.errores).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Con la base anterior el botón no aparece a quien no puede usarlo',async({browser})=>{
+ const s=base({estado:'En la calle',ordenan:false});s.permisos=OFICINA;const p=await abrir(browser,s,'pc');
+ try{await p.evaluate(()=>ViajesMarcial.pedido('p0'));await p.pasar(1500);await p.locator('[data-a2=etapaPC][data-k=recorrido]').click();await p.pasar(500);
+  await expect(main(p)).toContainText('Orden de entrega');await expect(p.locator('[data-a2=editarOrdenCalle]')).toHaveCount(0)
+ }finally{await p.close()}
+});
+
+test('Dos personas a la vez: no se pisan, y si solo avanzó el repartidor se guarda igual',async({browser})=>{
+ const s=base({estado:'En la calle'});s.permisos=OFICINA;const p=await abrir(browser,s,'pc');p.on('dialog',d=>d.accept());
+ try{
+  // El repartidor llega a la primera mientras oficina mueve las otras dos.
+  await editor(p);await subir(p,'p2');s.paradas[0].llegada='2026-11-20T14:05:00Z';s.viaje.version++;await guardar(p);
+  expect(orden(s)).toBe('p0,p2,p1');await expect(avisoTexto(p)).toBeHidden();
+  // Otra persona guardó un orden distinto en el medio.
+  s.paradas[0].llegada=null;s.viaje.version++;await ver(p);
+  await p.locator('[data-a2=editarOrdenCalle]').click();await subir(p,'p1',2);s.ordenar(['p2','p0','p1']);s.viaje.version++;await guardar(p);
+  expect(orden(s)).toBe('p2,p0,p1');await expect(avisoTexto(p)).toContainText('Otra persona cambió el orden recién');
+  // El repartidor llegó justo a la parada que se quería mover.
+  await p.locator('[data-a2=editarOrdenCalle]').click();await subir(p,'p1',2);s.paradas[0].llegada='2026-11-20T14:06:00Z';s.viaje.version++;await guardar(p);
+  expect(orden(s)).toBe('p2,p0,p1');await expect(avisoTexto(p)).toContainText('El repartidor avanzó');expect(p.errores).toEqual([])
+ }finally{await p.close()}
+});
+
+test('Al repartidor le llega el orden nuevo y puede seguir donde está',async({browser})=>{
+ const s=base({estado:'En la calle'}),p=await abrir(browser,s,'iphone');
+ const cambia=ids=>{s.ordenar(ids);s.viaje.version++};
+ try{
+  await expect(main(p)).toContainText(CLIENTES[0]);
+  cambia(['p2','p0','p1']);await ver(p);
+  await expect(fuera(p)).toContainText('Cambiaron el orden de entrega. Ahora sigue '+CLIENTES[2]+'.');await expect(main(p)).toContainText(CLIENTES[2]);await shot(p,'celular-orden');
+  // Se cerró la app sin leerlo: el aviso sigue.
+  await p.entrar();await expect(fuera(p)).toContainText('Ahora sigue '+CLIENTES[2]);
+  // Ya estaba en la puerta de la anterior.
+  await fuera(p).getByText('Ya estoy en '+CLIENTES[0]).click();await p.pasar(2500);
+  expect(orden(s)).toBe('p0,p2,p1');expect(s.paradas[0].llegada).toBeTruthy();await expect(fuera(p)).toBeHidden();
+  // En plena entrega cambian las que siguen: su paso entra igual.
+  cambia(['p0','p1','p2']);for(const f of await main(p).locator('.bulto').all())await f.click();
+  await p.locator('[data-a2=continuar]').click();await p.pasar(2500);
+  expect(Object.keys(s.paradas[0].bajas)).toHaveLength(2);await expect(fuera(p)).toContainText('Seguís con '+CLIENTES[0]+' y después va '+CLIENTES[1]);
+  await fuera(p).getByText('Entendido').click();await expect(fuera(p)).toBeHidden();await sinFreno(p)
+ }finally{await p.close()}
+});
+
+test('Toca «Llegué» con el orden viejo o sin señal: se le pregunta y sigue',async({browser})=>{
+ const s=base({estado:'En la calle'}),p=await abrir(browser,s,'iphone');p.on('dialog',d=>d.accept());
+ try{
+  s.ordenar(['p1','p0','p2']);s.viaje.version++;await main(p).locator('[data-a2=llegue]').click();await p.pasar(1500);
+  const pregunta=p.locator('#vj-panel');await expect(pregunta).toContainText('Ahora sigue '+CLIENTES[1]+'. ¿Ya estás en '+CLIENTES[0]+'?');await shot(p,'celular-pregunta');
+  await pregunta.getByText('No, voy a '+CLIENTES[1]).click();await expect(main(p)).toContainText(CLIENTES[1]);expect(s.paradas.some(q=>q.llegada)).toBe(false);
+  await fuera(p).getByText('Entendido').click();
+  // Sin señal: el paso queda en el celular y al volver la conexión entra aunque el orden haya cambiado.
+  await p.context().setOffline(true);await main(p).locator('[data-a2=llegue]').click();await p.pasar(500);
+  s.ordenar(['p2','p1','p0']);s.viaje.version++;await p.context().setOffline(false);
+  await p.locator('#vj-local').getByText('Revisar y enviar').click();await p.pasar(2000);
+  await pregunta.getByText('Sí, estoy en '+CLIENTES[1]).click();await p.pasar(2500);
+  expect(orden(s)).toBe('p1,p2,p0');expect(s.paradas[0].llegada).toBeTruthy();await expect(fuera(p)).toBeHidden();await sinFreno(p)
+ }finally{await p.close()}
 });

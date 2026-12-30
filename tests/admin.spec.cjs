@@ -1780,7 +1780,8 @@ test('Si el pedido cambió de verdad, se explica simple y con un toque se sigue'
  }finally{await p.close()}
 });
 
-for(const caso of ['llegada','conflicto','cobro','foto'])test('Borrador local · '+caso,async({browser})=>{
+// «conflicto»: cambió esta parada y hay que mirarla. «otra parada»: cambió el resto de la ruta y lo hecho acá sigue valiendo.
+for(const caso of ['llegada','conflicto','otra parada','cobro','foto'])test('Borrador local · '+caso,async({browser})=>{
  const s=setup({reparto:true}),base=s.request,envios=[];
  const viaje={id:'v1',version:3,estado:'En la calle',nombre:'Prueba',fecha:'2026-11-20',total:1,terminadas:0};
  const parada={pos:1,pedido:'p1',cliente:'Prueba',direccion:'Calle',llegada:['cobro','foto'].includes(caso)?'2026-11-20T12:00:00Z':null,
@@ -1821,7 +1822,8 @@ for(const caso of ['llegada','conflicto','cobro','foto'])test('Borrador local ·
   const dlg=p.locator('#vj-local');
   await expect(dlg).toBeVisible();
   expect(envios).toEqual([]);
-  if(caso==='conflicto')viaje.version++;
+  if(['conflicto','otra parada'].includes(caso))viaje.version++;
+  if(caso==='conflicto')parada.instruccion='No cobrar';
   await p.context().setOffline(false);
   await p.waitForTimeout(450);
   expect(envios).toEqual([]);

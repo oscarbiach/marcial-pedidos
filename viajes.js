@@ -463,7 +463,7 @@ const sector=['Frío','Freezer','Secos'];
 let viendoPreparado=null,enCorreccion=null;
 const base=()=>lista.libres.filter(p=>(!p.prueba||demoLibre(p))&&(!h||!!p.prueba===!!h.prueba));
 const cols=(a,b)=>'<div class="vj-grid"><div>'+a+'</div><div>'+b+'</div></div>';
-function close(){clearTimeout(relojIncierta);relojIncierta=null;incierta=null;deCopia=false;ultimaCopia='';cola?.cerrar();cola=abriendo=null;sueltos=[];pendientesLocales=0;extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;ultimaAuto=0;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=cargaLocal=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
+function close(){clearTimeout(relojIncierta);relojIncierta=null;incierta=null;deCopia=false;ultimaCopia='';cola?.cerrar();cola=abriendo=null;sueltos=[];ordenVisto=null;pendientesLocales=0;extras=[];posicion='';pospuesta.clear();organizar=false;lote=[];cacheDemo=null;ultimaAuto=0;fallos=0;proximo=0;clearTimeout(temporizador);temporizador=null;conteoGuardado=vistazo='';consultaPaso="";docPaso=cambioPaso=null;soltar();salirEditor();focoArmado=null;cargaEnCurso=cargaLocal=null;ficha="";prueba=false;pendienteFoco='';fechaElegida=false;epoch++;window.TecladoReparto?.cerrar();revisando='';recibo=false;borrador=null;viendoPreparado=enCorreccion=null;if(d)cerrarPanel();mapa?.remove();mapa=null;d?.remove();d=null;h=lista=null;ids=[];nombre='';fecha='';busy=false;vista='';modo='lista';editando=false}
 function status(s){if(d){const msg=ref('dialog-error');if(msg){msg.textContent=s;msg.hidden=!s;return}ref('aviso').textContent=s;ref('aviso').hidden=!s}}
 const demoId='06c00162-56e2-46c4-8f8b-b66cc1709460';
 let abrirCircuito='', consultaCircuito=0;
@@ -1509,7 +1509,7 @@ async function mapaRuta(ps,box,grande=false){
  if(vigente())RepartoMapa.recorrido(m)(puntos.map(p=>p.geo),pts.map(p=>p.resultado==='Entregado'));
  }catch{if(box.isConnected&&!box.querySelector('.leaflet-pane'))box.textContent='Mapa sin conexión. Las direcciones siguen disponibles.'}
 }
-const puedeOrdenCalle=()=>(verMapa()||esOficina()&&allowed('reparto.ruta'))&&h.estado==='En la calle'&&allowed('reparto.mi_ruta')&&allowed('reparto.llegar');
+const puedeOrdenCalle=()=>(verMapa()||esOficina()&&allowed('reparto.ruta'))&&h.estado==='En la calle'&&(!!lista?.orden_calle||allowed('reparto.mi_ruta')&&allowed('reparto.llegar'));
 const paradaFija=p=>!!(p.resultado||p.llegada||Object.keys(p.bajas||{}).length);
 let ordenCalle=null;
 function editarOrdenCalle(){
@@ -1521,11 +1521,77 @@ function editarOrdenCalle(){
 function dibujarOrdenCalle(){
  const ps=ordenCalle.map(k=>h.paradas.find(p=>p.pedido===k));
  if(ps.some(p=>!p))throw Error('La ruta cambió. Volvé a abrir Mi ruta.');
- ref('orden-calle').innerHTML='<p class="vj-warn">La camioneta ya está cargada. Revisá que puedas retirar la mercadería en este orden.</p><ol class="itinerario orden-calle">'+ps.map((p,j)=>{
+ ref('orden-calle').innerHTML='<p class="vj-warn">La camioneta ya está cargada. '+(cel()?'Revisá que puedas retirar la mercadería en este orden.':'Fijate que se pueda sacar la mercadería en este orden. Al repartidor le aparece en el celular apenas tenga señal.')+'</p><ol class="itinerario orden-calle">'+ps.map((p,j)=>{
   const fija=paradaFija(p);
   const libre=!fija&&((j>0&&!paradaFija(ps[j-1]))||(j<ps.length-1&&!paradaFija(ps[j+1])));
   return '<li'+datosOrden(p,libre)+'><span class="n">'+(j+1)+'</span><div class="nombre"><b>'+esc(p.cliente)+'</b>'+small(fija?(comoQuedo(p)||'Entrega iniciada'):p.direccion||'Pendiente')+'</div></li>'
  }).join('')+'</ol>'+act('guardarOrdenCalle','Guardar nuevo orden','check')+act(esPC()?'cerrar':'miRuta','Cancelar','back','','','pale')
+}
+const porEntregar=w=>w.paradas.filter(p=>!p.resultado).map(p=>p.pedido);
+const sigue=w=>w?.paradas.find(p=>!p.resultado);
+async function guardarOrdenCalle(){
+ if(!puedeOrdenCalle()||!ordenCalle)return;
+ if(ordenCalle.every((k,j)=>k===h.paradas[j].pedido))return cel()?miRuta():cerrarPanel();
+ const antes=h,ids=[...ordenCalle],va=sigue(h),nueva=h.paradas.find(p=>p.pedido===ids.find(k=>!h.paradas.find(p=>p.pedido===k).resultado));
+ if(!confirm(cel()?'¿Confirmás que podés acceder a la mercadería en el nuevo orden? Las entregas iniciadas o completadas quedan fijas.':
+  va!==nueva?'El repartidor puede estar yendo a '+va.cliente+'. Con este cambio sigue '+nueva.cliente+': conviene avisarle. ¿Guardar el orden nuevo?':
+  '¿Guardar el orden nuevo? Al repartidor le aparece en el celular.'))return;
+ cerrarPanel();ordenCalle=null;
+ try{await enviarOrden(ids)}
+ catch(err){
+  if(!/viaje cambió|no se pueden mover|repiten pedidos|no está en la calle/i.test(err.message||''))throw err;
+  await detalle(antes.id,true);
+  throw Error(!h||h.estado!=='En la calle'?'La ruta ya no está en la calle.':mismoOrden(antes,h)?'El repartidor avanzó mientras tanto. Mirá cómo quedó y volvé a cambiar el orden.':
+   'Otra persona cambió el orden recién. Mirá cómo quedó y, si hace falta, volvé a cambiarlo.')
+ }
+ return miRuta()
+}
+// Quien cambia el orden ya lo conoce: a ese equipo no se le avisa.
+async function enviarOrden(ids){
+ const previo=ordenVisto;
+ if(cel())recordarOrden(h.id,ids);
+ try{await enviar({a:'ordenarCalle',ids,carga_confirmada:'si'})}
+ catch(err){if(previo)recordarOrden(previo.v,previo.ks);throw err}
+}
+const mismoOrden=(a,b)=>{const ks=porEntregar(b);return JSON.stringify(porEntregar(a).filter(k=>ks.includes(k)))===JSON.stringify(ks)};
+// El último orden que vio el repartidor. Queda en el equipo: sirve aunque la app se haya cerrado o estuviera sin señal.
+let ordenVisto=null;
+const claveOrden=()=>'vj-orden:'+user;
+function recordarOrden(v,ks){
+ ordenVisto={v,ks};
+ try{localStorage.setItem(claveOrden(),JSON.stringify(ordenVisto))}catch{}
+}
+function avisoOrden(){
+ if(!cel()||h?.estado!=='En la calle')return '';
+ try{ordenVisto=JSON.parse(localStorage.getItem(claveOrden()))||ordenVisto}catch{}
+ const ahora=porEntregar(h),antes=ordenVisto?.v===h.id?ordenVisto.ks.filter(k=>ahora.includes(k)):[];
+ if(JSON.stringify(antes)===JSON.stringify(ahora.filter(k=>antes.includes(k)))){
+  if(JSON.stringify(ordenVisto)!==JSON.stringify({v:h.id,ks:ahora}))recordarOrden(h.id,ahora);
+  return ''
+ }
+ const nombre=k=>h.paradas.find(p=>p.pedido===k).cliente,otra=antes[0]!==ahora[0];
+ return '<div><span><b>Cambiaron el orden de entrega.</b> '+esc(otra?'Ahora sigue '+nombre(ahora[0])+'.':'Seguís con '+nombre(ahora[0])+(ahora[1]?' y después va '+nombre(ahora[1]):'')+'.')+'</span>'+
+  B('ordenVisto','Entendido','','','soft')+(otra&&puedeEstar(antes[0])?B('yaEstoy','Ya estoy en '+nombre(antes[0]),antes[0],'','soft'):'')+'</div>'
+}
+// El repartidor manda sobre la puerta en la que está: si le cambiaron el orden en el camino, no se frena.
+const puedeEstar=k=>puedeOrdenCalle()&&allowed('reparto.llegar')&&!paradaFija(sigue(h))&&h.paradas.some(p=>p.pedido===k&&!paradaFija(p));
+async function yaEstoy(k){
+ if(!puedeEstar(k))throw Error('Revisá la próxima parada.');
+ const ids=h.paradas.map(p=>p.pedido).filter(q=>q!==k);
+ ids.splice(ids.indexOf(sigue(h).pedido),0,k);
+ if(sigue(h).pedido!==k)await enviarOrden(ids);
+ return enviar({a:'llegue',k})
+}
+async function llegar(k){
+ try{return await enviar({a:'llegue',k})}
+ catch(err){
+  if(!/próxima parada/i.test(err.message||''))throw err;
+  const p=h.paradas.find(q=>q.pedido===k);
+  await detalle(h.id,true);
+  if(h.estado!=='En la calle'||!p||!puedeEstar(k))throw err;
+  panel('Cambiaron el orden','<p>Ahora sigue <b>'+esc(sigue(h).cliente)+'</b>. ¿Ya estás en '+esc(p.cliente)+'?</p>'+
+   act('yaEstoy','Sí, estoy en '+p.cliente,'pin',k)+act('cerrar','No, voy a '+sigue(h).cliente,'nav','','','pale'))
+ }
 }
 function miRuta(){
  if(!verMapa())return;
@@ -2317,6 +2383,10 @@ async function enviarSeguro(req,base){
   }
  }
 }
+// Lo que hace el repartidor en una parada vale aunque en el medio cambien el orden o el estado de las otras.
+const enPuerta=['llegue','cumplirExtra','bajaPedido','foto','comprobante','entrega','ausente'];
+// El orden elegido sigue sirviendo si nadie lo cambió antes y no mueve una parada recién empezada.
+const ordenVigente=(a,b,ids)=>JSON.stringify(a.paradas.map(p=>p.pedido))===JSON.stringify(b.paradas.map(p=>p.pedido))&&b.paradas.every((p,j)=>!paradaFija(p)||ids[j]===p.pedido);
 async function guardarOperacion(x,base=h){
  if(incierta?.rechazo)anotarIncierta(null);
  if(incierta){
@@ -2340,11 +2410,11 @@ async function guardarOperacion(x,base=h){
  catch(err){
   // Otra parada puede avanzar mientras se guarda una foto o un remito.
   // Reintentar solo si la parada propia sigue idéntica y el viaje no cambió de etapa.
-  const plan=['ordenar','incorporar'].includes(x.a);
-  if(!v||!/viaje cambió/i.test(err.message)||!plan&&(!x.k||!['pesada','separar','consigna','controlPedido','cargaPedido','cargaParcial','ajustar','reabrirProducto'].includes(x.a)))throw err;
+  const plan=['ordenar','incorporar'].includes(x.a),orden=x.a==='ordenarCalle';
+  if(!v||!/viaje cambió/i.test(err.message)||!plan&&!orden&&(!x.k||!['pesada','separar','consigna','controlPedido','cargaPedido','cargaParcial','ajustar','reabrirProducto',...enPuerta].includes(x.a)))throw err;
   const fresh=await rpc({a:'detalle',v});
   if(!fresh||fresh.estado!==base.estado)throw err;
-  if(plan?planActual(fresh)!==planActual(base):!mismaParada(base,fresh,x.k))throw err;
+  if(orden?!ordenVigente(base,fresh,x.ids):plan?planActual(fresh)!==planActual(base):!mismaParada(base,fresh,x.k))throw err;
   const otra={...req,version:fresh.version};
   r=await (seguro?enviarSeguro(otra,base):rpc(otra))
  }
@@ -2385,7 +2455,7 @@ function prepararSinRed(x,archivoLocal){
    try{actual=await rpc({a:'detalle',v:base.id})}
    catch{aviso.textContent='No se pudo comprobar la ruta. El borrador sigue pendiente.';return}
    if(!vigente()||!actual||actual.id!==base.id||actual.estado!==base.estado||
-      actual.version!==base.version||(x.k&&!mismaParada(base,actual,x.k))){
+      actual.version!==base.version&&!enPuerta.includes(x.a)||(x.k&&!mismaParada(base,actual,x.k))){
     aviso.textContent='Cambió la ruta. No se envió nada. Descartá el borrador y revisá los cambios.';
     enviarBtn.disabled=true;return
    }
@@ -2393,7 +2463,7 @@ function prepararSinRed(x,archivoLocal){
    if(!vigente()||!navigator.onLine){aviso.textContent='No se envió. Revisá la conexión y la sesión.';return}
    salir();
    if(archivoLocal)return subir(archivoLocal);
-   return enviar(x)
+   return x.a==='llegue'?llegar(x.k):enviar(x)
   },'Guardando…')
  };
  d.append(dlg);dlg.showModal()
@@ -2410,7 +2480,7 @@ function avisosFuera(){
 }
 function dibujarFuera(){
  const el=d&&ref('fuera');if(!el)return;
- const html=avisosFuera().map(p=>'<div><span><b>'+esc(p.cliente||'Un pedido')+'</b> '+esc(p.texto)+'</span>'+B('fueraVisto',p.boton||'Entendido',p.k,p.id,'soft')+'</div>').join('');
+ const html=avisoOrden()+avisosFuera().map(p=>'<div><span><b>'+esc(p.cliente||'Un pedido')+'</b> '+esc(p.texto)+'</span>'+B('fueraVisto',p.boton||'Entendido',p.k,p.id,'soft')+'</div>').join('');
  if(el._html===html)return;
  el._html=html;el.innerHTML=html;el.hidden=!html
 }
@@ -2730,15 +2800,9 @@ async function accion(b){
  if(a==='lista'){organizar=false;return listado(!lista)}
  if(a==='miRuta')return miRuta();
  if(a==='editarOrdenCalle')return editarOrdenCalle();
- if(a==='guardarOrdenCalle'){
-  if(!puedeOrdenCalle()||!ordenCalle)return;
-  if(ordenCalle.every((k,j)=>k===h.paradas[j].pedido))return esPC()?cerrarPanel():miRuta();
-  if(!confirm('¿Confirmás que podés acceder a la mercadería en el nuevo orden? Las entregas iniciadas o completadas quedan fijas.'))return;
-  const ids=[...ordenCalle];cerrarPanel();ordenCalle=null;
-  await enviar({a:'ordenarCalle',ids,carga_confirmada:'si'});
-  return miRuta()
- }
-
+ if(a==='guardarOrdenCalle')return guardarOrdenCalle();
+ if(a==='ordenVisto'){recordarOrden(h.id,porEntregar(h));dibujarFuera();ajustarPantalla();return}
+ if(a==='yaEstoy'){cerrarPanel();return yaEstoy(k)}
  if(a==='quitarEntrega'){
  if(!p?.[i]||!['foto','comprobante'].includes(i)||!allowed('reparto.quitar_foto'))return;
  if(!navigator.onLine)throw Error('Para eliminar la foto necesitás conexión.');
@@ -2898,6 +2962,7 @@ async function accion(b){
  if(a==='revisar'){if((Object.keys(p.cargas).length||ref('bultos')?.dataset.tipo==='cargas'&&Object.keys(marcas(p,'cargas')).length)&&!confirm('¿Retiraste los bultos ya cargados de este pedido para volver a controlarlo?'))return;x.descargado='si'}
  
  if(a==='reiniciar'&&!b.dataset.seguro){b.dataset.seguro='1';b.textContent='Confirmar reinicio de la prueba';return}
+ if(a==='llegue')return llegar(k);
  return enviar(x)
 }
 async function subir(el){

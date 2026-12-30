@@ -212,6 +212,16 @@ end$$;
  check((await r.paradas()).at(-1).slice(2),['Entregado','Oficina cambió este pedido después de salir. Revisá el remito.']);check(await one('select estado from pedidos where id=$1',[r.ks[0]]),'Despachado');
  r=await nuevaRuta('En la calle');await db.query('update pedido_items set cantidad=5 where pedido_id=$1',[r.ks[0]]);await entregar(r,r.ks[0]);
  check((await r.paradas())[0].slice(2),['Entregado','Oficina cambió este pedido después de salir. Se entregó: falta cerrarlo en Pedidos.']);check(await one('select estado from pedidos where id=$1',[r.ks[0]]),'Pendiente');
+ // Quien organiza rutas también reordena la que está en la calle, sin el permiso del repartidor.
+ r=await nuevaRuta('En la calle');const sinPermiso=k=>db.query("select set_config('test.denied',$1,false)",[k]),girar=ids=>r.op('ordenarCalle',null,{ids,carga_confirmada:'si'}),[o1,o2,o3]=r.ks;
+ const orden=async()=>(await r.paradas()).map(p=>p[0]),lista=async()=>one("select public.marcial_viajes('{\"a\":\"lista\"}')");
+ await sinPermiso('reparto.mi_ruta');await fail(girar([o3,o1,o2]),/Sin permiso reparto.mi_ruta/);check((await lista()).orden_calle,undefined);
+ const enCalle=fs.readFileSync('supabase/migrations/20261230160000_orden_en_calle.sql','utf8'),sinOrden=await one("select prosrc from pg_proc where proname='marcial_viajes'");await db.exec(enCalle);await db.exec(enCalle);
+ ver=await r.ver();await girar([o3,o1,o2]);check(await orden(),[2,0,1]);check(await r.ver(),ver+1);check((await lista()).orden_calle,true);
+ await r.op('llegue',o3);await fail(girar([o1,o3,o2]),/no se pueden mover/);
+ await sinPermiso('reparto.ruta');await fail(girar([o3,o2,o1]),/Sin permiso reparto.ruta/);check((await lista()).orden_calle,false);
+ await sinPermiso('mapa.guardar');check((await lista()).orden_calle,false);await girar([o3,o2,o1]);check(await orden(),[2,1,0]);await sinPermiso('');
+ const cerrar=fs.readFileSync('docs/orden-en-calle-deshacer.sql','utf8');await db.exec(cerrar);await db.exec(cerrar);check(await one("select prosrc from pg_proc where proname='marcial_viajes'"),sinOrden);
  // Deshacer deja la función como estaba y los pedidos vuelven a quedar en la ruta.
  const deshacer=fs.readFileSync('docs/cambios-con-ruta-deshacer.sql','utf8');await db.exec(deshacer);await db.exec(deshacer);
  check(await one("select prosrc from pg_proc where proname='marcial_viajes'"),previa);
