@@ -1589,7 +1589,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <link rel="stylesheet" href="marca/tokens.css">
 <link rel="stylesheet" href="marca/marcial.css">
 <link rel="stylesheet" href="marca/pedidos.css?v=220">
-<link rel="stylesheet" href="seguimiento-clientes.css?v=clientes3012">
+<link rel="stylesheet" href="seguimiento-clientes.css?v=clientes3012d">
 <link rel="stylesheet" href="whatsapp-inbox.css?v=195">
 <link rel="stylesheet" href="precios-mensaje.css?v=197">
 <link rel="stylesheet" href="stock.css">
@@ -1925,14 +1925,9 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
   </div>
 </div>
 
-<!-- ── MODAL: la ficha de una persona en Clientes (clientes-ficha.js). Va antes que #scModal, que se abre encima ── -->
+<!-- ── MODAL: la ficha de una persona en Clientes (clientes-ficha.js). ── -->
 <div class="overlay" id="clModal">
   <div class="modal" id="cl-ficha" role="dialog" aria-modal="true" aria-labelledby="cl-f-t" tabindex="-1"></div>
-</div>
-
-<!-- ── MODAL: vendedor, etiquetas y avisos de un cliente. El contenido lo arma seguimiento-clientes-ui.js (pintarFicha) ── -->
-<div class="overlay" id="scModal">
-  <div class="modal" id="sc-ficha" role="dialog" aria-modal="true" aria-labelledby="sc-f-nom"></div>
 </div>
 
 <!-- ── MODAL: Pedido fijo semanal (alta y edición; lógica en pedidos-fijos.js) ── -->
@@ -2167,7 +2162,7 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
 <script src="seguimiento-clientes.js?v=clientes2912"></script>
 <script src="seguimiento-datos.js"></script>
 <script src="seguimiento-contexto.js?v=155"></script>
-<script src="seguimiento-clientes-ui.js?v=clientes3012b"></script>
+<script src="seguimiento-clientes-ui.js?v=clientes3012d"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════
 //  API — habla con Supabase
@@ -6636,7 +6631,7 @@ function abrirInstalar() {
 <script src="bonificaciones-cliente.js?v=calma2812"></script>
 <script src="precios-editor.js?v=302"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=clientes2912"></script><script defer src="asistente.js?v=18145"></script>
+<script src="puestos.js?v=clientes3012d"></script><script defer src="asistente.js?v=18145"></script>
 <script src="admin.js?v=tar272"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=calma2612"></script>
@@ -6658,13 +6653,13 @@ function abrirInstalar() {
 <script src="compras.js?v=lector2912"></script>
 <link rel="stylesheet" href="tareas.css?v=tareas2912">
 <script src="tareas.js?v=tareas2912"></script>
-<link rel="stylesheet" href="clientes.css?v=clientes3012b">
+<link rel="stylesheet" href="clientes.css?v=clientes3012d">
 <script src="mensajes-pedido.js?v=clientes2912"></script>
-<script src="clientes-grupos.js?v=clientes3012c"></script>
+<script src="clientes-grupos.js?v=clientes3012d"></script>
 <script src="clientes-filtros.js?v=clientes3012b"></script>
 <script src="clientes-mes.js?v=clientes2912"></script>
 <script src="clientes-ordenar.js?v=clientes2912"></script>
-<script src="clientes-ficha.js?v=clientes3012b"></script>
+<script src="clientes-ficha.js?v=clientes3012d"></script>
 <script src="clientes-semana.js?v=clientes3012b"></script>
 <script src="clientes.js?v=clientes3012b"></script>
 <script src="viajes.js?v=finpc2912"></script>

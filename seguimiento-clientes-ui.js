@@ -1,15 +1,11 @@
 /* Seguimiento de clientes: trae los pedidos y lo que cada uno anotó, calcula a quién le toca cada día (motor: seguimiento-clientes.js, función agenda()) y guarda los cambios.
-   Las pantallas las dibuja el módulo Clientes (clientes.js); Semana, clientes-semana.js. Acá quedan el arrastre de una tarjeta a otro día (PC) y la ficha de detalle.
-   · El detalle del cliente es una ventana emergente (#scModal, el mismo sistema .overlay/.modal que los demás modales de la app): se cierra con la X, Escape o
-     tocando el fondo. «Mover a…» y la confirmación van encima.
+   Las pantallas las dibuja el módulo Clientes (clientes.js), la ficha clientes-ficha.js y Semana, clientes-semana.js. Acá quedan el arrastre de una tarjeta a
+   otro día (PC), los datos que la ficha muestra en «Más datos» (datos()) y los diálogos de etiquetas y de avisos «Dejó de llevar».
    · El día lo calcula el motor (último pedido + su frecuencia). Lo que la persona hace se guarda aparte (seguimiento-datos.js,
-     tabla seg_agenda): moverlo de día («Mover a…», o arrastrando) y «Le escribí». «Sin seguimiento» es la decisión 'pausa' de siempre (con confirmación) y
+     tabla seg_agenda): moverlo de día y «Le escribí». «Sin seguimiento» es la decisión 'pausa' de siempre y
      «Retomar» la cierra. Nada de eso cambia pedidos, fechas ni cálculos. Las acciones se ven de inmediato, avisan y tienen «Deshacer»; si el guardado falla
      vuelven atrás con un mensaje. Mientras una tarjeta se guarda no se la puede volver a mover.
    · Mientras la base no tenga las tablas (hace falta aprobación) Semana muestra los días calculados y no ofrece mover, marcar ni pausar.
-   La ficha (ficha()) conserva los gráficos, el historial y los avisos «Dejó de llevar»: dos gráficos que contestan una pregunta cada uno (¿cuánto pasó
-   respecto de su ritmo? y ¿qué días suele pedir?), una tira con el plazo pedido → entrega, y detrás de "Ver historial y cálculo" la línea de tiempo y el
-   detalle del cálculo. Todo gráfico lleva sus valores escritos. El color en las letras es selectivo.
    Usa, de index.html: state, setTab, esc, mIco, toast y google.script.run.
    El historial largo (más de 7 días) se pide aparte con historialAntiguo() y se guarda acá, sin tocar state.pedidos, para no interferir con el buscador
    de Pedidos. Elegir un cliente NO es un contacto: no se registra nada. */
@@ -21,7 +17,7 @@
   const PLAZO = { datos: 20000, escritura: 20000 };    // una lectura de decisiones que no responde en 20 s se da por fallida (igual que el historial)
   const V2_VACIO = { instalado: false, yo: null, etiquetas: [], usuarios: [], clientes: [] };
   const E = {
-    sel: null, fichaAbierta: false, ritmo: new Set(), historial: null, cargando: false, error: false, ts: 0, calc: null, huella: '', ag: null,
+    historial: null, cargando: false, error: false, ts: 0, calc: null, huella: '', ag: null,
     datos: { estado: 'pendiente', decisiones: [], reglas: [], agenda: [], agendaOk: false, agendaMensaje: '', v2: V2_VACIO, ts: 0, ultimoOk: 0, cargando: false, error: false, mensaje: '' },
     semana: 0,   // Semana: 0 es esta y 1, la que viene
     contactos: new Map(), ops: new Map(), guardandoMeta: new Set(),
@@ -53,9 +49,6 @@
   };
   const ESTADOS_AL_DIA = { ciclo: ['Dentro de su ciclo', 'circle-check', 'ok'], semana: ['Pidió esta semana', 'circle-check', 'ok'], inactivo: ['Inactivo', 'clock', 'neutro'] };
   const ESTADOS_MANUAL = { atender: ['Atender', 'message-circle', 'marca'], recuperacion: ['Recuperación', 'rotate-ccw', 'info'], pausa: ['Sin seguimiento', 'pause', 'neutro'] };
-  const ABREV = { 1: 'lun', 2: 'mar', 3: 'mié', 4: 'jue', 5: 'vie', 6: 'sáb', 0: 'dom' };
-  const SEMANA = [1, 2, 3, 4, 5, 6, 0];   // la semana va de lunes a domingo
-  const ALTO_COLUMNAS = 88;                // alto (px) de la barra más alta del gráfico de días
   const MOTIVOS_EXCEPCION = ['Ya no lo usa', 'Lo compra en otro lado', 'Pedido ocasional', 'Otro'];
   // nombres de los destinos de una decisión (para contar quién cambió qué)
   const DESTINOS = { atender: 'Atender', recuperacion: 'Recuperación', pausa: 'Sin seguimiento' };
@@ -67,7 +60,7 @@
     const aliases = new Map((E.datos.aliases || []).map(a=>[S.norm(a.alias),a.nombre]));
     return sinBajas(todos.map(p=>aliases.has(S.norm(p.cliente))?{...p,cliente:aliases.get(S.norm(p.cliente))}:p));
   }
-  // Clientes dados de baja (Administración): no figuran en el calendario ni en «Todos los clientes», salvo que tengan un pedido posterior a la baja.
+  // Clientes dados de baja (Administración): no figuran en Clientes, salvo que tengan un pedido posterior a la baja.
   function sinBajas(lista) {
     const bajas = (estadoApp() && estadoApp().clientesBaja) || [];
     if (!bajas.length) return lista;
@@ -98,7 +91,6 @@
   const abreEtiquetas = () => gestionaEtiquetas('etiquetas') || gestionaEtiquetas('borrar_etiqueta');
   const puedeEtiquetar = () => window.PuestosMarcial?.valor('_permisos_v4')
     ? gestionaEtiquetas('etiquetar') : esGestor() || (v2Activo() && !!v2().yo.puede_etiquetar);
-  const veTodo = () => v2Activo() && !!v2().yo.ve_todo;          // ve la columna y el filtro de vendedor
   const usuarioMotor = () => (v2Activo() ? { nombre: v2().yo.nombre, ve_todo: !!v2().yo.ve_todo, ve_sin_vendedor: !!v2().yo.ve_sin_vendedor } : sinAsignar() ? { nombre: '', ve_todo: false } : undefined);   // sin clientes asignados no se ve ninguno (ni en el buscador)
   function metaMapa() {
     if (!v2Activo()) return undefined;
@@ -132,7 +124,7 @@
   }
   function abrir() {
     if (!$('cl-raiz') || !aplicarAcceso()) return;
-    E.sel = null; E.fichaAbierta = false; E.aviso = null; E.semana = F.diaSemana(hoy()) === 0 ? 1 : 0;   // al entrar no queda una ficha vieja (salvo que se llegue con «Ver ficha completa»: la abre render)
+    E.aviso = null; E.semana = F.diaSemana(hoy()) === 0 ? 1 : 0;
     Clientes.entrar();
     if (!E.historial || Date.now() - E.ts > VIEJO_MS) pedirHistorial(); else render();
     cargarDatos();
@@ -179,7 +171,6 @@
     else { E.datos = { estado: r.estado, decisiones: [], reglas: [], agenda: [], agendaOk: false, agendaMensaje: '', v2: V2_VACIO, ts: Date.now(), ultimoOk: 0, cargando: false, error: false, mensaje: r.mensaje || '' }; E.agendaMapa = new Map(); }
     E.huella = ''; E.sobre.meta.clear();   // lo guardado ya llegó: las marcas provisorias sobran
     render(); avisar();
-    if (E.fichaAbierta && E.sel) cargarContactos(E.sel);
   }
 
   // ── Para WhatsApp (whatsapp-inbox.js) ──
@@ -255,102 +246,21 @@
 
   // ── Textos ──
   const ico = (n, c) => (window.mIco ? mIco(n, c) : '');
-  const fechaTitulo = () => { const d = F.aFecha(hoy()); const dia = S.DIAS[d.getDay()]; return `${dia[0].toUpperCase() + dia.slice(1)} ${d.getDate()} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][d.getMonth()]}`; };
   const hora = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  const numTxt = v => String(Math.round(v * 10) / 10).replace('.', ',');
-  const diasN = n => `${numTxt(n)} ${n === 1 ? 'día' : 'días'}`;
-  const pedidosN = n => `${n} ${n === 1 ? 'pedido' : 'pedidos'}`;
   const corta = s => F.fmtCorta(s);
-  // Por qué todavía no se conoce el ritmo propio del cliente (el número que se muestra en ese caso es una referencia de la cartera)
-  function avisoRitmo(c) {
-    if (c.refTipo === 'propio') return '';
-    if (c.refTipo === 'poca') return `Pocos datos (${c.n} pedidos): todavía no conocemos bien su frecuencia`;
-    if (c.refTipo === 'unico') return 'Un solo pedido: todavía no conocemos su frecuencia';
-    if (c.refTipo === 'mismoDia') return `Sus ${c.n} pedidos son de un mismo día: todavía no conocemos su frecuencia`;
-    return 'Sin pedidos recientes suficientes: todavía no conocemos su frecuencia';
-  }
-  const direccionDe = c => { const cli = ((estadoApp() && estadoApp().clientes) || []).find(x => String(x.n).toLowerCase() === c.nombre.toLowerCase()); return cli && cli.d ? cli.d : ''; };
   // estado que se ve en la insignia: [texto, ícono, tono]. Una decisión manual manda sobre el estado calculado.
   function estado(c) {
     const m = c.manual;
     if (m) return m.tipo === 'pausa' && m.revisar ? ['Revisar pausa', 'clock', 'aviso'] : ESTADOS_MANUAL[m.tipo];
     return c.bloque === 'notocar' ? ESTADOS_AL_DIA[c.motivo] : [TITULOS[c.bloque][0], TITULOS[c.bloque][2], TITULOS[c.bloque][3]];
   }
-  const tono = c => estado(c)[2];
-  const pill = c => { const [t, i, tn] = estado(c); return `<span class="sc-pill sc-t-${tn}">${ico(i, 'ico-sm')}${esc(t)}</span>`; };
 
-  const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  const mayus = t => t[0].toUpperCase() + t.slice(1);
-  const diaTxt = f => `${ABREV[F.diaSemana(f)]} ${F.fmtCorta(f)}`;
-  const diaCorto = f => `${ABREV[F.diaSemana(f)]} ${F.aFecha(f).getDate()}`;
   const diaLargo = f => (f === hoy() ? 'hoy' : f === F.sumarDias(hoy(), 1) ? 'mañana' : F.fechaLarga(f));
-  // Último WhatsApp que se le mandó después de su último pedido (lo da whatsapp-inbox.js con una lectura liviana; sin acceso a WhatsApp no aparece).
-  function contactadoPill(c) {
-    const w = window.WhatsAppUI; if (!w || !w.contactado || (c.manual && c.manual.tipo === 'pausa')) return '';
-    const f = w.contactado(c.nombre, c.ultimo); if (!f) return '';
-    const d = new Date(f), k = F.ymd(d), dias = F.diffDias(hoy(), k);
-    const cuando = dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : dias < 6 ? 'el ' + ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][d.getDay()] : 'el ' + corta(k);
-    return `<span class="sc-pill sc-t-info sc-pill--wa" title="Último WhatsApp que le mandamos, después de su último pedido">${ico('message-circle', 'ico-sm')}Le escribimos ${esc(cuando)}</span>`;
-  }
 
-  // Etiquetas de grupo: chips muy discretos (hasta `max` y un «+N»; sin `max`, todas).
-  function chipsEt(c, max) {
-    const l = c.etiquetas || []; if (!l.length) return '';
-    const ver = max ? l.slice(0, max) : l, mas = l.length - ver.length;
-    return `<span class="sc-ets${max ? ' sc-ets--mini' : ''}"${max ? ' aria-hidden="true"' : ''}>${ver.map(e => `<span class="sc-et">${esc(e.nombre)}</span>`).join('')}${mas > 0 ? `<span class="sc-et">+${mas}</span>` : ''}</span>`;
-  }
-  const hoyEf = () => (F.diaSemana(hoy()) === 0 ? F.sumarDias(hoy(), 1) : hoy());   // un domingo no hay columna: lo de hoy se ve el lunes
-  const RES = {
-    tiene_stock: ['Tiene stock', 'package', 'Ya tiene: elegí cuándo volver a escribirle'],
-    no_interesa: ['No le interesa por ahora', 'clock', 'Elegí cuándo volver a intentarlo'],
-    no_contesto: ['No contestó', 'phone', 'Vuelve a pendiente enseguida'],
-    otro: ['Otro', 'pencil', 'Anotá qué pasó y, si quedó una fecha, elegila'],
-  };
+  const RES = { tiene_stock: 'Tiene stock', no_interesa: 'No le interesa por ahora', no_contesto: 'No contestó', otro: 'Otro' };
   const quienSoy = () => { const st = estadoApp(); return (v2Activo() && v2().yo.nombre) || (st && st.who) || ''; };
-  // El motivo, en una frase, para el detalle de la ficha. No cambia fechas ni registra contactos.
-  function motivoAgenda(t) {
-    const c = t.c, ritmo = `${c.intervaloPropio ? '' : 'aprox. '}cada ${Math.max(1, Math.round(c.intervalo))} días`;
-    if (t.estado === 'pidio') return 'Ya hizo un pedido esta semana';
-    if (t.estado === 'escribi') return `Le escribiste ${t.escrito === hoy() ? 'hoy' : 'el ' + diaCorto(t.escrito)} · retomar ${diaCorto(t.vuelveEl)} si no pide`;
-    const contacto = t.contacto || c.contacto;
-    if (t.movido) {
-      const resultado = contacto && contacto.volver_el === t.dia ? ({tiene_stock:'Tenía stock',no_interesa:'No le interesaba por ahora',otro:'Contacto registrado'})[contacto.resultado] : '';
-      return `${resultado ? resultado + ' · ' : ''}Contacto programado para ${t.dia === hoyEf() ? 'hoy' : diaCorto(t.dia)}`;
-    }
-    if (t.noContesto) return 'No contestó · volver a intentar';
-    if (t.reescribir) return 'Pasó la espera sin un pedido nuevo · volver a escribir';
-    if (t.recurrente) return 'Contacto semanal fijado por etiqueta';
-    if (c.manual && c.manual.tipo !== 'pausa') return `Seguimiento manual${c.manual.motivoTxt ? ' · ' + c.manual.motivoTxt : ''}`;
-    if (c.n === 1) return `Una sola compra · hace ${diasN(c.dias)}`;
-    return `${diasN(c.dias)} sin pedir · suele pedir ${ritmo}`;
-  }
-  function senal(c, t) {
-    if (t && t.reescribir && t.estado === 'pendiente') return ['amber', 'Volver a escribir', 'reescribir'];
-    if (c.n === 1) return ['amber', 'Una compra', 'unica'];
-    if (S.tipoDe(c) === 'recupero') return ['red', `Sin pedir ${c.dias} d`, 'dejo'];
-    if (c.dejoDeTodos.length) return ['amber', 'Dejó de llevar', 'productos'];
-    if (c.compraMenos) return ['amber', 'Pidió menos variedad', 'menos'];
-    return ['gray', 'Sin alertas', 'ninguna'];
-  }
-  function estadoClave(c, ag) {
-    if (c.manual && c.manual.tipo === 'pausa') return 'pausa';
-    if (c.bloque === 'notocar' && c.motivo === 'inactivo') return 'inactivo';
-    if (ag.pidieron.has(c.clave)) return 'pidio';
-    const t = ag.porCliente.get(c.clave);
-    return !t ? 'pidio' : t.estado === 'escribi' ? 'esperando' : t.atrasado ? 'atrasado' : 'pendiente';
-  }
-  function proximoTxt(c, ag) {
-    const e = estadoClave(c, ag), t = ag.porCliente.get(c.clave);
-    if (e === 'pausa') return 'Sin seguimiento';
-    if (e === 'inactivo') return 'No figura (inactivo)';
-    if (!t) return 'Pidió esta semana';
-    if (t.estado === 'escribi') return `Vuelve ${diaCorto(t.vuelveEl)}`;
-    if (t.fuera) return diaTxt(t.dia);
-    return t.dia === hoyEf() ? 'Hoy' : diaTxt(t.dia);
-  }
 
   const estadoSinClientes = () => `<div class="sc-estado" role="status"><b>No tenés clientes asignados todavía.</b><p>Cuando te asignen clientes, vas a ver acá a quién escribirle cada día. Si esperabas verlos, avisale a quien administra la app.</p></div>`;
-
 
   // ── Panel principal ──
   // `deQuienes()` da la lista del momento ([{clave, nombre, atrasado}]): los de hoy o, con `titulo`, los del grupo que se está viendo en Personas.
@@ -435,262 +345,26 @@
     document.body.appendChild(dlg); actualizar(); dlg.showModal();
   }
 
-
-  // ── Ficha ──
-  // ¿Cuánto pasó respecto de su ritmo? Dos barras horizontales, mismo origen (cero) y misma escala. Solo con ritmo propio.
-  function comparacion(c) {
-    if (c.refTipo === 'propio' || c.refTipo === 'poca') {
-      const max = Math.max(c.intervalo, c.dias, 1), w = v => (v / max * 100).toFixed(1);
-      const fila = (k, v, cls) => `<div class="sc-bh"><div class="sc-bh-t"><span class="sc-bh-k">${k}</span><span class="sc-bh-v${cls === 'sc-bh-b--act' ? ' sc-bh-v--act' : ''}"><b>${esc(numTxt(v))}</b> ${v === 1 ? 'día' : 'días'}</span></div><div class="sc-bh-pista"><i class="sc-bh-b ${cls}" style="width:${w(v)}%"></i></div></div>`;
-      const desc = `Frecuencia habitual: ${diasN(c.intervalo)}. Desde el último pedido: ${diasN(c.dias)}. Misma escala, desde cero.`;
-      return `<div class="sc-comp" role="img" aria-label="${at(desc)}">${fila('Frecuencia habitual', c.intervalo, 'sc-bh-b--ref')}${fila('Desde el último pedido', c.dias, 'sc-bh-b--act')}
-        <div class="sc-bh-eje" aria-hidden="true"><span>0</span><span>${esc(numTxt(max))}</span></div></div>`
-        + (c.refTipo === 'poca' ? nota('aviso', 'circle-alert', `<b>Pocos datos:</b> solo ${pedidosN(c.n)}. Todavía no conocemos bien su frecuencia; haber pasado su ritmo no confirma que haya dejado de comprar.`) : '');
-    }
-    // Sin ritmo propio no se dibuja una comparación que parezca personalizada: el número va solo y rotulado.
-    return `<div class="sc-solo"><span class="sc-bh-k">Desde el último pedido</span><span class="sc-bh-v sc-bh-v--act"><b>${esc(numTxt(c.dias))}</b> ${c.dias === 1 ? 'día' : 'días'}</span></div>`
-      + nota('aviso', 'circle-alert', `<b>Todavía sin ritmo propio.</b> ${esc(avisoRitmo(c))}. Referencia de cartera: cada ${esc(diasN(c.intervalo))}.`);
-  }
-  const nota = (tonoN, icono, html) => `<div class="sc-nota sc-t-${tonoN}">${ico(icono, 'ico-sm')}<p>${html}</p></div>`;
-
-  // ¿Qué días suele pedir? Siete columnas de lunes a domingo, desde cero: pedidos cargados ese día en la ventana del motor.
-  // El día habitual calculado lleva relleno de marca, ✓ y texto. Un cero es "cero pedidos registrados", nunca "no pide".
-  function diasChart(c) {
-    const min = S.UMBRALES.diaHabitualMin;
-    if (!c.pedidosVentana) return '<p class="sc-vacio">Sin pedidos en los últimos 6 meses: no hay días para mostrar.</p>';
-    const alcanza = c.pedidosVentana >= min, max = Math.max(1, ...SEMANA.map(d => c.porDia[d]));
-    const cols = SEMANA.map(d => {
-      const n = c.porDia[d], hab = c.diasHab.includes(d), h = n ? Math.max(3, Math.round(n / max * ALTO_COLUMNAS)) : 0;
-      return `<li class="sc-c${hab ? ' sc-c--hab' : ''}" title="${at(`${S.DIAS[d]}: ${pedidosN(n)}${hab ? ' · día habitual calculado' : ''}`)}"><span class="sc-c-plot"><span class="sc-c-n">${n}</span><i class="sc-c-bar" style="height:${h}px"></i></span><span class="sc-c-d">${ABREV[d]}</span><span class="sc-c-m">${hab ? ico('check', 'ico-sm') : ''}</span></li>`;
-    }).join('');
-    const desc = `Pedidos por día de carga, de lunes a domingo: ${SEMANA.map(d => `${S.DIAS[d]} ${c.porDia[d]}`).join(', ')}.`;
-    let pie;
-    if (!alcanza) pie = nota('aviso', 'circle-alert', `<b>Pocos datos:</b> todavía sin día habitual (hacen falta ${min} pedidos de los últimos 6 meses y tiene ${c.pedidosVentana}).`);
-    else if (c.diasHab.length) pie = `<p class="sc-leyenda"><b>Día habitual (calculado):</b> ${esc(S.textoDias(c.diasHab))}. Se mide por el día en que carga el pedido.</p>`;
-    else pie = '<p class="sc-leyenda">Pide en distintos días: ninguno concentra el 30 % de sus pedidos.</p>';
-    return `<div class="sc-dias"><ul class="sc-cols" role="img" aria-label="${at(desc)}">${cols}</ul><p class="sc-leyenda sc-leyenda--n">${esc(pedidosN(c.pedidosVentana))} analizados, últimos 6 meses.</p>${pie}</div>`;
-  }
-
-  // Pedido → entrega: el día de la semana en que pidió y el día en que se le entregó, de los últimos pedidos ya despachados.
-  // Si siempre pide el lunes y se le entrega el martes, lo necesita para el día siguiente. Poco texto: una insignia y una tira de pares.
-  const PLAZOS = {
-    mismoDia: () => ['Lo necesita en el día', 'clock', 'aviso'],
-    diaSiguiente: () => ['Lo necesita para el día siguiente', 'clock', 'aviso'],
-    anticipado: pz => [`Pide con ${pz.mediana} días de anticipación`, 'calendar-days', 'info'],
-    variable: () => ['Plazo variable', 'sliders-horizontal', 'neutro'],
-  };
-  function plazoSec(c) {
-    const pz = c.plazo; if (!pz || !pz.n) return '';
-    const dow = d => F.diaSemana(d);
-    // los pares iguales se juntan ("lun → jue +3 ×8"): lo que importa es el patrón, no repetir ocho veces lo mismo
-    const grupos = new Map();
-    pz.ultimos.forEach(o => { const k = `${dow(o.carga)}>${dow(o.entrega)}>${o.dias}`; const g = grupos.get(k) || { o, n: 0 }; g.n++; grupos.set(k, g); });
-    const orden = [...grupos.values()].sort((x, y) => y.n - x.n);
-    const chips = orden.map(({ o, n }) => `<li class="sc-chip" title="${at(`${n} de ${pz.ultimos.length}: pidió ${S.DIAS[dow(o.carga)]}, entregado ${S.DIAS[dow(o.entrega)]}`)}"><span>${ABREV[dow(o.carga)]}</span>${ico('arrow-right', 'ico-sm')}<b class="sc-chip-e sc-chip-e--${o.dias <= 1 ? 'pronto' : 'antes'}">${ABREV[dow(o.entrega)]}</b>${o.dias >= 2 ? `<small>+${o.dias}</small>` : ''}${n > 1 ? `<small class="sc-chip-n">×${n}</small>` : ''}</li>`).join('');
-    const resumenTxt = orden.map(({ o, n }) => `pidió ${S.DIAS[dow(o.carga)]} y se entregó ${S.DIAS[dow(o.entrega)]}: ${n} ${n === 1 ? 'vez' : 'veces'}`).join('; ');
-    const tipo = PLAZOS[pz.tipo];
-    const pill = tipo ? (([t, i, tn]) => `<span class="sc-pill sc-t-${tn}">${ico(i, 'ico-sm')}${esc(t)}</span>`)(tipo(pz)) : '';
-    return `<section class="sc-f-sec"><h4>Pedido → entrega</h4>${pill}
-      <ul class="sc-chips" role="img" aria-label="${at(`Día que pidió y día que se le entregó, últimos ${pz.ultimos.length} pedidos: ${resumenTxt}.`)}">${chips}</ul>
-      <p class="sc-leyenda">${pz.tipo === 'pocos' ? `Pocos pedidos entregados (${pz.n}) para decir un plazo. ` : ''}Día en que pidió → día en que se le entregó (últimos ${pz.ultimos.length}).</p></section>`;
-  }
-
-  // Línea de tiempo con las últimas fechas de pedido. Se dibuja a escala (la distancia es proporcional a los días) y siempre trae la lista escrita.
-  function lineaTiempo(c) {
-    const fr = c.fechasRecientes, h = hoy();
-    const items = fr.map((f, i) => `<li>${esc(F.fechaLarga(f.fecha))}${i ? ` · a los ${diasN(F.diffDias(f.fecha, fr[i - 1].fecha))}` : ''}</li>`).join('');
-    const lista = `<ol class="sc-fechas">${items}<li class="sc-hoy">Hoy · ${c.dias === 0 ? 'pidió hoy' : `pasaron ${diasN(c.dias)} desde el último`}</li></ol>`;
-    if (fr.length < 3) return `<p class="sc-vacio">Todavía hay muy pocas fechas de pedido (${c.nFechas}) para dibujar su ritmo.</p>${lista}`;
-    const total = Math.max(1, F.diffDias(h, fr[0].fecha));
-    const pos = d => Math.min(100, Math.max(0, F.diffDias(d, fr[0].fecha) / total * 100)).toFixed(1);
-    const puntos = fr.map(f => `<i class="sc-punto" style="left:${pos(f.fecha)}%"></i>`).join('');
-    const desc = `Línea de tiempo: ${fr.length} pedidos entre el ${F.fmtCorta(fr[0].fecha)} y el ${F.fmtCorta(fr[fr.length - 1].fecha)}; hoy es ${F.fmtCorta(h)}.`;
-    return `<div class="sc-linea" role="img" aria-label="${at(desc)}"><span class="sc-eje"></span><span class="sc-eje sc-eje--espera" style="left:${pos(c.ultimo)}%"></span>${puntos}<i class="sc-punto sc-punto--hoy" style="left:100%"></i></div>
-      <div class="sc-ejes"><span>${esc(F.fmtCorta(fr[0].fecha))}</span><span>hoy</span></div>${lista}`;
-  }
-  function historial(c) {
-    const calculo = c.intervaloPropio
-      ? `Frecuencia: la mediana de ${c.nIntervalos} ${c.nIntervalos === 1 ? 'intervalo' : 'intervalos'} entre fechas de pedido distintas (últimos 6 meses).`
-      : `Sin ritmo propio: se usa de referencia la mediana de la cartera (${numTxt(c.intervalo)} días).`;
-    const nf = c.fechasRecientes.length, ind = c.auto.razon;
-    return `<details class="sc-hist" data-k="${at(c.clave)}"${E.ritmo.has(c.clave) ? ' open' : ''}><summary>${ico('history', 'ico-sm')}Ver historial y cálculo${ico('chevron-down', 'ico-sm sc-chev')}</summary>
-      <div class="sc-hist-cuerpo">
-        <p class="sc-tit-mini">${nf === 1 ? 'Único pedido' : `Últimos ${nf} pedidos`} · fecha del pedido</p>
-        ${lineaTiempo(c)}
-        <p class="sc-leyenda">${esc(calculo)} ${esc(pedidosN(c.n))} en total.</p>
-        <p class="sc-leyenda"><b>Indicador${c.manual ? ' del cálculo' : ''}:</b> ${esc(ind[0].toUpperCase() + ind.slice(1))}.</p>
-      </div></details>`;
-  }
-
-  // «Dejó de llevar»: sección destacada de la ficha (arriba, antes de los gráficos). Una fila por producto con cuántas veces lo compró y cuándo fue la última,
-  // y «Resolver aviso» (producto retirado, con reemplazo o excepción de este cliente) para quien puede editar. Sin productos, no aparece.
-  function dejoSec(c) {
-    if (!c.dejoDeTodos.length) return '';
-    const edit = puedeEditar();
-    const filas = c.dejoDeTodos.map(d => `<li class="sc-dejo-f"><div class="sc-dejo-d"><b class="sc-dejo-n">${esc(d.nombre)}</b><span>lo llevó ${d.veces} ${d.veces === 1 ? 'vez' : 'veces'} · última: ${esc(corta(d.ultima))} <span class="sc-dejo-h">(hace ${d.hace} ${d.hace === 1 ? 'día' : 'días'})</span></span></div>${edit ? `<button type="button" class="sc-btn sc-btn--chico" data-sc="resolver" data-k="${at(c.clave)}" data-p="${at(d.clave)}">Resolver aviso</button>` : ''}</li>`).join('');
-    return `<section class="sc-dejo sc-t-aviso" aria-labelledby="sc-dejo-t"><h4 id="sc-dejo-t" class="sc-dejo-t">${ico('triangle-alert')}Dejó de llevar <span class="sc-dejo-c">${c.dejoDeTodos.length}</span></h4><ul class="sc-dejo-l">${filas}</ul></section>`;
-  }
-  // Productos: lo que suele llevar y los avisos «Dejó de llevar» (ya sin los productos retirados o reemplazados ni las excepciones de este cliente).
-  function productos(c) {
-    const lista = (items, icono) => `<ul class="sc-prods">${items.map(t => `<li>${ico(icono, 'ico-sm')}<span>${esc(t)}</span></li>`).join('')}</ul>`;
-    return `<section class="sc-f-sec"><h4>Productos</h4>
-      ${c.lleva.length ? `<p class="sc-lbl">Suele llevar</p>${lista(c.lleva, 'package')}` : '<p class="sc-vacio">Todavía sin productos registrados.</p>'}
-      ${cambiosProductos(c)}</section>`;
-  }
-  function contextoComercial(c) {
-    const d = SegContexto.analizar({cliente:c,clientes:E.calc.clientes,pedidos:mezclar(),catalogo:estadoApp().products||[],contactos:(E.contactos.get(c.clave)||{}).lista||[],hoy:hoy(),reglas:E.datos.reglas||[]});
-    const items = p => (p.items||[]).map(i=>`<li><b>${typeof itemLabelCorto==='function'?itemLabelCorto(i):esc(i.qty)}</b> ${esc(i.prod)}</li>`).join('');
-    const ct=d.ultimoContacto, r=ct&&(RES[ct.resultado]||['Contacto']);
-    return `<section class="sc-f-sec sc-contexto"><h4>Antes de hablarle</h4>
-      ${d.pendientes.length?`<div class="sc-pendiente-repo"><b>Primero revisar · ${d.pendientes.length} reposición${d.pendientes.length===1?'':'es'} pendiente${d.pendientes.length===1?'':'s'}</b>${d.pendientes.map(p=>`<ul>${items(p)}</ul><span>${p.fechaEntrega?'Prevista: '+esc(F.fechaLarga(p.fechaEntrega)):'Sin fecha de entrega'}</span>`).join('')}</div>`:''}
-      <div class="sc-contexto-grid"><div><h5>Último pedido${d.ultimo?' · '+esc(corta(d.ultimo.fechaPedido||d.ultimo.fecha)):''}</h5>${d.ultimo?`<ul>${items(d.ultimo)}</ul>${d.ultimo.notas?`<p>${esc(d.ultimo.notas)}</p>`:''}`:'Sin pedido registrado'}</div>
-      <div><h5>Último contacto</h5>${ct?`<b>${esc(r[0])}</b>${ct.nota?`<p>${esc(ct.nota)}</p>`:''}${ct.volver_el?`<p>Volver: ${esc(F.fechaLarga(ct.volver_el))}</p>`:''}`:'Sin resultado registrado'}</div></div>
-      <details class="sc-hist sc-resumen-eventos"><summary>Movimientos recientes</summary><ol class="sc-eventos">${d.eventos.map(e=>`<li><div><b>${esc(e.tipo)}</b> · ${esc(corta(e.fecha))}<p>${esc(e.texto)}</p></div></li>`).join('')}</ol></details></section>
-      <section class="sc-f-sec sc-oportunidades"><h4>Qué puede volver a pedir</h4><div class="sc-familias">${d.matriz.map(f=>`<div class="sc-familia"><b>${esc(f.nombre)}</b><span class="${f.estado==='Dejó de pedir'?'sc-warn':''}">${esc(f.estado)}</span></div>`).join('')||'<p>Faltan productos del catálogo para comparar.</p>'}</div>
-      ${d.pendientes.length?'<p>Revisá los faltantes antes de ofrecer algo nuevo.</p>':d.sugerencias.length?`<div class="sc-sugerencias">${d.sugerencias.map(s=>`<p><b>Consultar por ${esc(s.nombre)}</b><br>${s.clientes} clientes con familias de compra en común también lo pidieron. Sin compras registradas de esta familia para este cliente.</p>`).join('')}</div>`:'<p class="sc-muted">Todavía no hay suficiente evidencia para sugerir otra familia.</p>'}
-      <details class="sc-criterio"><summary>Cómo se interpreta</summary><p>Familias orientativas según el nombre de productos del catálogo. Habitual: un producto pedido en al menos dos fechas. Dejó de pedir: todos los productos de esa familia tienen un aviso vigente. Las sugerencias usan compras de los últimos 180 días de clientes visibles para vos; no confirman interés ni stock.</p>${d.sinClasificar?`<p>${d.sinClasificar} producto${d.sinClasificar===1?'':'s'} sin catálogo o sin clasificación útil. No se usa${d.sinClasificar===1?'':'n'} para sugerencias.</p>`:''}</details></section>`;
-  }
-  // Lo que ya se explicó: producto retirado, otro producto parecido, excepción. Es contexto y se puede deshacer.
-  // «Hay otro producto parecido» NO dice que sean lo mismo: se anota si el cliente ya pasó al otro y, si todavía no lo compró, se deja una nota visible para ofrecérselo.
-  function cambiosProductos(c) {
-    const cs = c.cambiosProductos; if (!cs.length) return '';
-    const edit = puedeEditar();
-    const deshacer = x => (edit && x.regla ? `<button type="button" class="sc-link" data-sc="reactivar" data-k="${at(c.clave)}" data-r="${at(x.regla)}" data-t="${at(x.tipo)}">Reactivar aviso</button>` : '');
-    const llevaba = x => `${x.veces === 1 ? 'una vez' : `${x.veces} veces`}; la última, hace ${x.hace} días`;
-    const alternativas = cs.filter(x => x.tipo === 'alternativa'), resto = cs.filter(x => x.tipo !== 'alternativa');
-    const nota = alternativas.length
-      ? `<div class="sc-nota sc-t-info">${ico('package', 'ico-sm')}<div class="sc-avisos"><ul>${alternativas.map(x => `<li><span><b>Compraba ${esc(x.de)}</b> <span class="sc-muted">(${esc(llevaba(x))})</span> y todavía no compró <b>${esc(x.a)}</b>. Se le puede ofrecer. <span class="sc-muted">Disponibilidad sin confirmar.</span></span>${deshacer(x)}</li>`).join('')}</ul></div></div>`
-      : '';
-    const linea = x => {
-      if (x.tipo === 'cambio') return `<li><span><b>Ya pasó de ${esc(x.de)} a ${esc(x.a)}</b> <span class="sc-muted">(lo compró desde el ${esc(corta(x.fecha))}; del anterior llevaba ${esc(llevaba(x))})</span></span>${deshacer(x)}</li>`;
-      if (x.tipo === 'retirado') return `<li><span><b>${esc(x.de)}:</b> ya no se vende <span class="sc-muted">(aviso resuelto para todos los clientes)</span></span>${deshacer(x)}</li>`;
-      return `<li><span><b>${esc(x.de)}:</b> no aplica a este cliente${x.motivo ? ` <span class="sc-muted">(${esc(x.motivo)})</span>` : ''}${x.revisar ? ' <span class="sc-warn">· revisión vencida</span>' : ''}</span>${deshacer(x)}</li>`;
+  // ── La ficha (la dibuja clientes-ficha.js) ──
+  const PLAZOS = { mismoDia: () => 'para el mismo día', diaSiguiente: () => 'para el día siguiente', anticipado: pz => `con ${pz.mediana} días de anticipación` };
+  // Lo que se ve en «Más datos». Sale de lo ya cargado: no consulta nada.
+  function datos(k) {
+    const c = clienteDe(k); if (!c) return null;
+    const lista = (estadoApp() || {}), ficha = (lista.clientes || []).find(x => S.norm(x.n) === S.norm(c.nombre)), suyas = new Set((c.etiquetas || []).map(e => e.id)), m = c.manual;
+    const ctx = SegContexto.analizar({ cliente: c, clientes: E.calc.clientes, pedidos: mezclar(), catalogo: lista.products || [], contactos: [], hoy: hoy(), reglas: E.datos.reglas || [] });
+    return {
+      ocupado: E.guardandoMeta.has(k), direccion: (ficha && ficha.d) || '', despacho: c.ultimaEntrega || '',
+      pide: [c.diasHab.length ? S.textoDias(c.diasHab) : '', c.plazo && PLAZOS[c.plazo.tipo] ? PLAZOS[c.plazo.tipo](c.plazo) : ''].filter(Boolean).join(', '),
+      // El vendedor lo cambia un administrador; quien ve a todos lo lee. Las etiquetas, solo si hay alguna creada.
+      vendedor: v2Activo() && (v2().yo.ve_todo || esGestor()) ? { nombre: c.vendedor || '', lista: esGestor() ? v2().usuarios.map(u => u.nombre) : null } : null,
+      etiqueta: !!puedeEtiquetar(), etiquetas: (puedeEtiquetar() ? v2().etiquetas : c.etiquetas || []).map(e => ({ id: e.id, nombre: e.nombre, dia: e.dia_semana ? S.DIAS[e.dia_semana] : '', si: suyas.has(e.id) })),
+      ofrecer: ctx.sugerencias.map(x => x.nombre), anotado: m && m.tipo !== 'pausa' && m.nota ? { nota: m.nota, por: m.autor || '', dia: m.desde || '' } : null,
+      avisos: c.cambiosProductos,
     };
-    const detalle = resto.length ? `<details class="sc-cambios"${E.cambiosAbierto ? ' open' : ''}><summary>${ico('tag', 'ico-sm')}Cambios de productos (${resto.length})${ico('chevron-down', 'ico-sm sc-chev')}</summary><ul class="sc-cambios-l">${resto.map(linea).join('')}</ul></details>` : '';
-    return nota + detalle;
   }
-
-  // Dónde está este cliente en el calendario, en una frase.
-  function lineaAgenda(c) {
-    const ag = E.ag; if (!ag) return '';
-    if (c.manual && c.manual.tipo === 'pausa') return `<b>Sin seguimiento</b>: no figura en el calendario${c.manual.desde ? ' desde el ' + esc(corta(c.manual.desde)) : ''}.`;
-    const t = ag.porCliente.get(c.clave), p = ag.pidieron.get(c.clave), partes = [];
-    if (p) partes.push(`<b>Pidió</b> ${esc(diaLargo(p))}.`);
-    if (!t) { if (!p) partes.push('No figura en el calendario: hace más de 150 días que no pide.'); return partes.join(' '); }
-    partes.push(`<b>${esc(motivoAgenda(t))}</b>.`);
-    if (t.estado !== 'escribi' && !t.movido) partes.push(`Próximo contacto: <b>${esc(diaLargo(t.dia))}</b>.`);
-    return partes.join(' ');
-  }
-  // Acciones de arriba de la ficha: «Le escribí» (alterna), «Mover a…» y «Sin seguimiento» / «Retomar». Solo con permiso de editar y con la base lista.
-  function accionesFicha(c) {
-    const k = at(c.clave), pausado = !!(c.manual && c.manual.tipo === 'pausa'), t = E.ag && E.ag.porCliente.get(c.clave), dis = E.guardando.has(c.clave) ? ' disabled' : '';
-    const b = [];
-    if (puedeAgendar() && t && !pausado) {
-      b.push(`<button type="button" class="sc-btn" data-sc="escribi" data-k="${k}" aria-pressed="${t.estado === 'escribi'}"${dis}>${ico('check', 'ico-sm')}Le escribí</button>`);
-      if (t.estado === 'escribi') b.push(`<button type="button" class="sc-btn sc-btn--prim" data-sc="resultado" data-k="${k}" aria-haspopup="dialog"${dis}>${ico('list', 'ico-sm')}Resultado</button>`);
-      b.push(`<button type="button" class="sc-btn" data-sc="mover" data-k="${k}" aria-haspopup="dialog"${dis}>${ico('calendar-days', 'ico-sm')}Mover a…</button>`);
-    }
-    if (puedeEditar()) b.push(pausado ? `<button type="button" class="sc-btn sc-btn--prim" data-sc="retomar" data-k="${k}"${dis}>${ico('play', 'ico-sm')}Volver a seguimiento</button>` : `<button type="button" class="sc-btn" data-sc="sinseg" data-k="${k}" aria-haspopup="dialog"${dis}>${ico('pause', 'ico-sm')}Sacar de seguimiento</button>`);
-    return `<section class="sc-acc" aria-label="Seguimiento de este cliente"><p class="sc-acc-l">${lineaAgenda(c)}</p>${b.length ? `<div class="sc-btns">${b.join('')}</div>` : ''}</section>`;
-  }
-  // Decisión manual vigente (Atender, Recuperación o sin seguimiento): el detalle de quién y cuándo. Las acciones están arriba (accionesFicha).
-  function panelSeguimiento(c) {
-    const m = c.manual; if (!m || !datosOk()) return '';
-    const [t, i, tn] = estado(c), k = at(c.clave), edit = puedeEditar();
-    const lineas = [];
-    if (m.motivoTxt && !(m.tipo === 'pausa' && m.motivo === 'otro')) lineas.push(`<span class="sc-muted">Motivo:</span> ${esc(m.motivoTxt)}`);
-    if (m.nota) lineas.push(`<span class="sc-muted">Nota:</span> ${esc(m.nota)}`);
-    lineas.push(`<span class="sc-muted">Desde el ${esc(corta(m.desde))}${m.autor ? ` · lo marcó ${esc(m.autor)}` : ''}</span>`);
-    if (m.tipo === 'pausa' && m.revision) lineas.push(m.revisar ? `<b>Venció la fecha de revisión (${esc(corta(m.revision))}):</b> decidí si se retoma.` : `Se revisa el ${esc(corta(m.revision))}. La fecha es para revisar, no lo reactiva sola.`);
-    lineas.push(`<span class="sc-muted">Sin esto, el cálculo lo ubicaría en: ${esc(c.auto.bloque === 'notocar' ? ESTADOS_AL_DIA[c.auto.motivo][0] : TITULOS[c.auto.bloque][0])}.</span>`);
-    // Atender y Recuperación vuelven solos a automático si pide de nuevo (no llegan acá); la pausa no se levanta sola.
-    const aviso = m.tipo === 'pausa' && m.nuevosPedidos ? nota('info', 'circle-alert', `<b>Nuevo pedido durante el tiempo sin seguimiento</b> (el último, el ${esc(corta(m.ultimoNuevo))}). Sigue sin seguimiento hasta que lo retomes.`) : '';
-    const acciones = edit && m.tipo !== 'pausa' ? `<div class="sc-btns"><button type="button" class="sc-btn" data-sc="cerrar-decision" data-k="${k}" data-c="automatico">${ico('refresh-cw', 'ico-sm')}Volver a automático</button></div>` : '';
-    return `<section class="sc-manual sc-t-${tn}" aria-label="Seguimiento manual"><div class="sc-manual-cab"><span class="sc-manual-t">${ico(i, 'ico-sm')}${m.tipo === 'pausa' ? 'Sin seguimiento' : 'Seguimiento manual: ' + esc(t.toLowerCase())}</span></div>
-      <ul class="sc-manual-l">${lineas.map(l => `<li>${l}</li>`).join('')}</ul>${aviso}${acciones}</section>`;
-  }
-
-  const observacionDe = c => { const cli = ((estadoApp() && estadoApp().clientes) || []).find(x => String(x.n).toLowerCase() === c.nombre.toLowerCase()); return cli && cli.obs ? cli.obs : ''; };
-  // Encabezado con datos en línea (.facts de la referencia) y cuatro mini-estadísticas
-  function factsFicha(c, dir) {
-    const f = (k, v) => `<div class="sv-fact"><span class="sv-muted">${k}</span><b>${v}</b></div>`;
-    return `<div class="sv-facts">${f('Dirección', dir ? esc(dir) : 'Sin completar')}${f('Último pedido', esc(F.fechaLarga(c.ultimo)))}${f('Último despacho', c.ultimaEntrega ? esc(F.fechaLarga(c.ultimaEntrega)) : 'Sin fecha registrada')}${(v2Activo() && (veTodo() || esGestor())) ? f('Vendedor', esc(c.vendedor || 'Atención general')) : ''}${(c.etiquetas || []).length ? `<div class="sv-fact"><span class="sv-muted">Etiquetas</span>${chipsEt(c)}</div>` : ''}</div>`;
-  }
-  function minisFicha(c) {
-    const t = E.ag && E.ag.porCliente.get(c.clave), [sc, st] = senal(c, t), cada = Math.max(1, Math.round(c.intervalo));
-    const m = (k, v, cls) => `<div class="sv-mini ${cls || ''}"><span class="sv-muted">${k}</span><strong>${v}</strong></div>`;
-    return `<div class="sv-minis">${m('Último pedido', c.dias === 0 ? 'Hoy' : 'Hace ' + esc(diasN(c.dias)))}${m('Frecuencia', `${c.intervaloPropio ? '' : '~'}cada ${esc(diasN(cada))}`, 'green')}${m('Señal', esc(st), sc === 'red' ? 'red' : sc === 'amber' ? 'amber' : '')}${m('Próximo contacto', E.ag ? esc(proximoTxt(c, E.ag)) : '—')}</div>`;
-  }
-  function ficha(c) {
-    const dir = direccionDe(c), obs = observacionDe(c);
-    return `<div class="modal-handle"></div>
-      <div class="modal-header"><h3 class="sc-f-nom" id="sc-f-nom">${esc(c.nombre)}</h3><button type="button" class="close-btn" data-sc="cerrar-ficha" aria-label="Cerrar">${ico('x')}</button></div>
-      <div class="sc-f sc-t-${tono(c)}">
-      ${E.aviso ? bannerAviso() : ''}
-      <div class="sc-f-cab">${Clientes.grupo(c.clave)}<span class="sc-wa-slot">${contactadoPill(c)}</span></div>
-      ${factsFicha(c, dir)}<button type="button" class="dp-elegir" data-dp-cliente="${esc(c.nombre).replace(/"/g,'&quot;')}">Direcciones de entrega</button>
-      ${minisFicha(c)}
-      ${obs ? `<p class="sc-f-obs sc-muted">${ico('info', 'ico-sm')}<span>${esc(obs)}</span></p>` : ''}
-      ${accionesFicha(c)}
-      ${metaFicha(c)}
-      ${contextoComercial(c)}
-      ${dejoSec(c)}
-      ${panelSeguimiento(c)}
-      ${document.querySelector('[data-solo-precios]')?'':`<button type="button" class="sc-wa-link" data-wa-client="${esc(c.nombre)}">WhatsApp e historial de contacto</button>`}
-      <section class="sc-f-sec sc-f-sec--1"><h4>¿Cuánto pasó respecto de su ritmo?</h4>${comparacion(c)}</section>
-      <section class="sc-f-sec"><h4>¿Qué días suele pedir?</h4>${diasChart(c)}</section>
-      ${plazoSec(c)}
-      ${productos(c)}
-      ${historialContactos(c)}
-      ${c.observacion ? `<section class="sc-f-sec"><h4>Observación</h4><p class="sc-obs">${esc(c.observacion.texto)} <span class="sc-muted">(${esc(F.fmtCorta(c.observacion.fecha))})</span></p></section>` : ''}
-      ${historial(c)}
-    </div>`;
-  }
-  // ── La ficha como ventana emergente (#scModal, en index.html) ──
-  // Se dibuja dentro de #sc-ficha (el recuadro .modal). Al volver a dibujarla (cada refresco o acción) se conservan el desplazamiento y el foco.
-  // Recuerda qué desplegables de la ficha (historial y cálculo, cambios de productos) están abiertos, para que sigan así al volver a dibujarla o abrirla de nuevo.
-  function recordarAbiertos() {
-    const f = $('sc-ficha'); if (!f) return;
-    const h = f.querySelector('details.sc-hist'); if (h) { if (h.open) E.ritmo.add(h.dataset.k); else E.ritmo.delete(h.dataset.k); }
-    const cm = f.querySelector('details.sc-cambios'); if (cm) E.cambiosAbierto = cm.open;
-  }
-  function pintarFicha(calc) {
-    const ov = $('scModal'), f = $('sc-ficha'); if (!ov || !f) return;
-    if (!E.fichaAbierta || !E.sel || window.PuestosMarcial?.permite('seguimiento.ficha')===false) { if (ov.classList.contains('open')) { E.fichaAbierta = false; ov.classList.remove('open'); } return; }
-    const c = calc.clientes.find(x => x.clave === E.sel);
-    if (!c) {   // el cliente elegido ya no figura (se actualizó la lista): se cierra y se dice
-      E.sel = null; E.fichaAbierta = false; ov.classList.remove('open'); f.innerHTML = '';
-      E.aviso = { tono: 'aviso', html: 'El cliente que tenías abierto ya no figura en el seguimiento: la lista se actualizó.' }; return;
-    }
-    recordarAbiertos();
-    const nueva = !ov.classList.contains('open'), top = f.scrollTop, act = document.activeElement;
-    const dentro = !nueva && act && f.contains(act) ? { s: act.dataset.sc, k: act.dataset.k } : null;
-    f.innerHTML = ficha(c);
-    ov.classList.add('open');
-    if (nueva) { f.scrollTop = 0; const x = f.querySelector('.close-btn'); if (x) x.focus({ preventScroll: true }); }
-    else {
-      f.scrollTop = top;
-      const el = dentro && dentro.s && f.querySelector(`[data-sc="${dentro.s}"]${dentro.k ? `[data-k="${CSS.escape(dentro.k)}"]` : ''}:not([disabled])`);
-      if (el) el.focus({ preventScroll: true });
-    }
-  }
-  // La ventana «Todos los clientes» pasó a ser la vista «Clientes» (lista completa con filtros, «Sacar de seguimiento» y «Volver»).
-  const cerrarVentanas = () => { cerrarFicha(); window.Clientes?.cerrar(); };
-
-  function cerrarFicha() { const ov = $('scModal'); if (ov) ov.classList.remove('open'); }
-  // Cierre desde cualquier lado (X, Escape, tocar el fondo —que lo hace el código general de los .overlay—): el foco vuelve a la tarjeta de donde se abrió.
-  function alCerrarFicha() {
-    if (!E.fichaAbierta) return;
-    recordarAbiertos();
-    E.fichaAbierta = false; E.sel = null;
-    E.foco = null;   // un foco pendiente de la ventana (p. ej. de un diálogo que se cerró justo antes) ya no tiene a dónde volver
-    if (E.aviso) render();   // el aviso que se veía dentro de la ventana pasa a verse arriba del calendario
-    const f = $('sc-ficha'); if (f) f.innerHTML = '';
-  }
-  (function vigilarFicha() {
-    const ov = $('scModal'); if (!ov || !window.MutationObserver) return;
-    new MutationObserver(() => { if (!ov.classList.contains('open')) alCerrarFicha(); }).observe(ov, { attributes: true, attributeFilter: ['class'] });
-  })();
+  // Las reposiciones de un cliente: no cuentan como compra, pero hay que saberlas antes de hablarle.
+  const reposiciones = k => mezclar().filter(p => esReposicion(p) && p.estado !== 'Cancelado' && !p.eliminado_en && p.cliente && aliasClave(p.cliente) === k);
+  const cerrarVentanas = () => window.Clientes?.cerrar();
 
   // ── Pantalla ──
   const bannerAviso = () => `<div class="sc-banner sc-t-${E.aviso.tono || 'aviso'}" role="alert">${ico(E.aviso.tono === 'error' ? 'circle-alert' : 'info', 'ico-sm')}<p>${E.aviso.html}</p><button type="button" class="sc-x" data-sc="cerrar-aviso" aria-label="Cerrar aviso">${ico('x', 'ico-sm')}</button></div>`;
@@ -699,7 +373,7 @@
     const t = [];
     if (E.datos.error) t.push(`<p class="sc-aviso sc-aviso--error" role="alert">No se pudieron actualizar las pausas y movimientos. Lo que ves es de las ${esc(hora(E.datos.ultimoOk))} y puede estar desactualizado. <button type="button" class="sc-link" data-sc="reintentar-datos">Reintentar</button></p>`);
     else if (esEditor() && (E.datos.estado === 'ok' || E.datos.estado === 'noInstalado') && !E.datos.agendaOk) t.push(`<p class="sc-aviso sc-aviso--agenda">El calendario muestra los días calculados. Todavía no se puede mover a los clientes de día ni marcar «Le escribí»${E.datos.agendaMensaje ? ` <span class="sc-muted">(${esc(E.datos.agendaMensaje)})</span>` : ''}.</p>`);
-    if (E.aviso && !E.fichaAbierta) t.push(bannerAviso());   // con una ventana abierta el aviso se ve dentro de ella (la tapa)
+    if (E.aviso) t.push(bannerAviso());   // con la ficha abierta se ve también adentro (la dibuja clientes-ficha.js)
     return t.join('');
   }
   // Sin poder leer las decisiones guardadas no se muestra el calendario: podría incluir a clientes que están sin seguimiento.
@@ -724,7 +398,6 @@
     E.ag = S.agenda(calc, { hoy: hoy(), agenda: E.agendaMapa, pedidos: mezclar(), insistir: ClientesGrupos.REGLAS.entre, proximas });
     const aviso = E.cargando ? '<p class="sc-aviso">Actualizando historial…</p>'
       : E.error ? `<p class="sc-aviso sc-aviso--error" role="alert">No se pudo actualizar el historial. Lo que ves es de las ${esc(hora(E.ts))} y puede estar desactualizado. <button type="button" class="sc-link" data-sc="reintentar">Reintentar</button></p>` : '';
-    pintarFicha(calc);   // antes de armar los avisos: si el cliente abierto ya no figura, se cierra y se avisa
     if (bloqueado()) return decir('mal', estadoDatos());
     const sinClientes = sinAsignar() || (v2Activo() && !calc.clientes.length && calc.ocultos > 0);
     if (sinClientes && !Clientes.sinSeguimiento()) return decir('mal', estadoSinClientes());
@@ -736,30 +409,6 @@
   }
 
   // ── Acciones ──
-  // «Vendedor, etiquetas y avisos» de la ficha: abre el detalle encima.
-  function seleccionar(k) {
-    const c = E.calc && E.calc.clientes.find(x => x.clave === k); if (!c) return;
-    E.sel = k; E.fichaAbierta = true;
-    pintarFicha(E.calc);
-    cargarContactos(k);
-  }
-  function textoLista() {
-    const items = (E.ag.dias.find(d => d.hoy) || { tarjetas: [] }).tarjetas.filter(t => t.estado === 'pendiente');
-    const hab = items.filter(t => t.tipo === 'habitual'), seg = items.filter(t => t.tipo !== 'habitual');
-    const bloque = (tit, l, f) => (l.length ? `${tit}\n` + l.map((t, i) => f(t, i)).join('\n') : '');
-    return [`Para escribir hoy (${fechaTitulo()})`,
-      bloque('Hablarles:', hab, (t, i) => S.lineaTexto(t.c, i) + (t.atrasado ? ' [atrasado]' : '') + (t.reescribir ? ' [volver a escribir]' : '')),
-      bloque('Seguimiento:', seg, (t, i) => S.lineaTexto(t.c, i) + (t.tipo === 'unica' ? ' (única compra)' : ' (dejó de comprar)'))].filter(Boolean).join('\n');
-  }
-  function copiar(clave) {
-    const txt = textoLista();
-    const listo = () => { if (typeof toast === 'function') toast('Lista copiada'); };
-    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(listo, () => copiarViejo(txt, listo)); } else copiarViejo(txt, listo);
-  }
-  function copiarViejo(txt, listo) {
-    const t = document.createElement('textarea'); t.value = txt; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
-    document.body.appendChild(t); t.select(); try { document.execCommand('copy'); listo(); } catch (e) { /* sin permiso: no se copia */ } t.remove();
-  }
 
   // ═══ Mover de día, «Le escribí», sin seguimiento y resolver avisos ═══
   const clienteDe = k => (E.calc && E.calc.clientes.find(x => x.clave === k)) || null;
@@ -768,8 +417,7 @@
     const f = E.foco; if (!f) return;
     const d = $('sc-dlg'); if (d && d.open) return;   // con un diálogo abierto el foco es del diálogo; se restaura al cerrarlo
     if (f.etq) { E.foco = null; const b = document.querySelector('#cl-raiz [data-op="etiquetas"]'); if (b) b.focus({ preventScroll: true }); return; }
-    if (f.acc && !E.fichaAbierta && f.acc !== 'resultado' && f.acc !== 'escribi') { E.foco = null; return; }   // el botón era de la ficha y la ficha ya se cerró
-    const btn = f.acc && document.querySelector(`#sc-ficha [data-sc="${f.acc}"][data-k="${CSS.escape(f.k)}"]`);
+    const btn = f.acc && document.querySelector(`#cl-ficha [data-sc="${f.acc}"][data-k="${CSS.escape(f.k)}"]${f.e ? `[data-e="${CSS.escape(f.e)}"]` : ''}`);
     if (btn && btn.disabled) return;   // se está guardando: el botón se habilita al terminar y recién ahí recibe el foco
     E.foco = null;
     if (btn) btn.focus({ preventScroll: true });
@@ -817,21 +465,11 @@
   }
   const toastCorto = txt => { if (typeof toast === 'function') return toast(txt); E.aviso = { tono: 'ok', html: esc(txt) }; render(); };
   const filaDe = k => E.agendaMapa.get(k) || { fecha: null, ciclo: null, escrito: null };
-  // Mueve a un día de la ventana (fecha) o lo vuelve a su día calculado (fecha null, solo mediante «Volver a su día»).
+  // Lo mueve a otro día de la semana que se ve (arrastrando).
   function moverA(k, fecha) {
     const c = clienteDe(k), t = E.ag && E.ag.porCliente.get(k); if (!c || !t || !puedeAgendar() || E.guardando.has(k)) return false;
-    const vuelve = fecha === null;
-    if (vuelve ? !t.movido : (t.dia === fecha || !(fecha >= hoy() && fecha <= E.ag.hasta))) return false;
-    const f = vuelve ? null : fecha, nueva = { ...filaDe(k), fecha: f, ciclo: c.ultimo };
-    const texto = vuelve ? `${c.nombre}: vuelve a su día (${F.fechaLarga(t.calculado)}).` : `${c.nombre}: ahora le toca ${diaLargo(fecha)}.`;
-    return agendaCambio(c, nueva, () => almacenActual().agendar({ clave: k, fecha: f, ciclo: c.ultimo }), texto, { tipo: 'mover' });
-  }
-  function marcarEscribi(k) {
-    const c = clienteDe(k), t = E.ag && E.ag.porCliente.get(k); if (!c || !t || !puedeAgendar() || E.guardando.has(k)) return false;
-    const f = t.estado === 'escribi' ? null : hoy(), fila = filaDe(k);
-    E.foco = { k, acc: 'escribi' };
-    return agendaCambio(c, { ...fila, escrito: f, por: quienSoy() }, () => almacenActual().escribi({ clave: k, fecha: f }),
-      f ? `Le escribiste a ${c.nombre}.` : `${c.nombre}: se desmarcó «Le escribí».`, { tipo: 'escribi' });
+    if (t.dia === fecha || !(fecha >= hoy() && fecha <= E.ag.hasta)) return false;
+    return agendaCambio(c, { ...filaDe(k), fecha, ciclo: c.ultimo }, () => almacenActual().agendar({ clave: k, fecha, ciclo: c.ultimo }), `${c.nombre}: ahora le toca ${diaLargo(fecha)}.`, { tipo: 'mover' });
   }
   // Se le abrió WhatsApp desde su ficha o su tarjeta: queda «le escribí hoy». Si ya estaba marcado, no se toca.
   async function escribio(k) {
@@ -859,29 +497,6 @@
     else await agendaCambio(c, { ...ahora, escrito: p.escrito, por: p.por }, () => al.escribi({ clave: d.k, fecha: p.escrito }), `${c.nombre}: volvió a como estaba.`);
   }
 
-  // «Mover a…»: los días de la ventana desde hoy (los que ya pasaron no se ofrecen) y, si lo movieron, «Volver a su día».
-  function abrirMover(k) {
-    const c = clienteDe(k), t = E.ag && E.ag.porCliente.get(k); if (!c || !t || !puedeAgendar() || E.guardando.has(k)) return;
-    E.foco = E.foco || { k, acc: 'mover' }; E.dlg = { k, paso: 'mover' };
-    const dias = E.ag.dias.filter(d => !d.pasado);
-    const op = d => {
-      const f = F.aFecha(d.fecha), aca = t.dia === d.fecha, suyo = d.fecha === t.calculado;
-      return `<li><button type="button" class="sc-dop${aca ? ' sc-dop--aca' : ''}" data-d="dia" data-f="${d.fecha}"${aca ? ' disabled aria-current="true"' : ''}><span class="sc-dop-d">${d.hoy ? 'Hoy' : ABREV[d.dow]}</span><b>${f.getDate()}</b><span class="sc-dop-m">${esc(F.fmtCorta(d.fecha).split(' ')[1])}</span>${aca ? '<span class="sc-dop-n">Está acá</span>' : suyo ? '<span class="sc-dop-n">Su día</span>' : ''}</button></li>`;
-    };
-    const sem = i => { const l = dias.filter(d => d.semana === i); return l.length ? `<h4 class="sc-dop-h">${i ? 'La semana que viene' : 'Esta semana'}</h4><ul class="sc-dops">${l.map(op).join('')}</ul>` : ''; };
-    const vuelve = t.movido ? `<button type="button" class="sc-btn" data-d="volver-dia">${ico('rotate-ccw', 'ico-sm')}Volver a su día (${esc(F.fechaLarga(t.calculado))})</button>` : '';
-    abrirDlg(`<div class="sc-dlg-c"><h3 id="sc-dlg-t">Mover a ${esc(c.nombre)}</h3>
-      <p class="sc-dlg-s">Elegí el día en que hay que escribirle. <b>No cambia sus pedidos ni sus números.</b> Ahora le toca ${esc(diaLargo(t.dia))}${t.atrasado ? ' (atrasado)' : ''}.</p>${vuelve}${sem(0)}${sem(1)}
-      <div class="sc-dlg-pie"><button type="button" class="sc-btn" data-d="cerrar">Cancelar</button></div></div>`, '.sc-dop:not([disabled])');
-  }
-  // «Sin seguimiento»: pide confirmación (sale del calendario hasta que se lo retome).
-  function confirmarPausa(k) {
-    const c = clienteDe(k); if (!c || !puedeEditar() || E.guardando.has(k) || (c.manual && c.manual.tipo === 'pausa')) return;
-    E.foco = E.foco || { k, acc: 'sinseg' }; E.dlg = { k, paso: 'pausa' };
-    abrirDlg(`<div class="sc-dlg-c"><h3 id="sc-dlg-t">¿Dejar a ${esc(c.nombre)} sin seguimiento?</h3>
-      <p class="sc-dlg-s">Sale del calendario y no se le marca día para escribirle hasta que lo retomes (en «Todos los clientes» o en su ficha). <b>Sus pedidos se siguen cargando y despachando con normalidad.</b></p>
-      <div class="sc-dlg-pie"><button type="button" class="sc-btn" data-d="cerrar">Cancelar</button><button type="button" class="sc-accion" data-d="pausar-ok">${ico('pause', 'ico-sm')}Sin seguimiento</button></div></div>`, '[data-d="cerrar"]');
-  }
   // `nota` y `revision` (día en que vuelve) son optativas. Devuelve si quedó guardado.
   async function pausar(k, { nota = '', revision = '' } = {}) {
     const c = clienteDe(k); if (!c || !puedeEditar() || E.guardando.has(k)) return false;
@@ -935,7 +550,7 @@
     const al = almacenActual(), c = clienteDe(d.k); E.ocupado = true; let r;
     if (d.regla) {   // se acaba de crear una regla de producto: se deshace sin pedir confirmación (se hizo hace segundos)
       r = await al.cerrarRegla(d.regla); E.ocupado = false;
-      if (r.ok) { await recargar(); render(); toastCorto('El aviso se volvió a calcular con el historial.'); }
+      if (r.ok) { await recargar(); render(); toastCorto('Se vuelve a avisar.'); }
       else { E.aviso = { tono: 'error', html: esc(`No se pudo deshacer${r.error ? ' (' + r.error + ')' : ''}.`) }; render(); }
       return;
     }
@@ -951,64 +566,6 @@
   }
 
   // ═══ Seguimiento v2: resultado de contacto, etiquetas, vendedor e historial ═══
-  const sinDom = f => (F.diaSemana(f) === 0 ? F.sumarDias(f, 1) : f);
-  // Atajos de día para volver a escribir según el resultado.
-  function atajosDia(c, res) {
-    const h = hoy(), l = [];
-    if (res === 'tiene_stock') {
-      l.push(['En 2 días hábiles', F.habilMas(h, 2)]);
-      const prox = (c.diasHab || []).map(d => { let f = F.sumarDias(h, 1); for (let i = 0; i < 7 && F.diaSemana(f) !== d; i++) f = F.sumarDias(f, 1); return f; }).sort()[0];
-      if (prox) l.push([`El próximo ${S.DIAS[F.diaSemana(prox)]}`, prox]);
-    } else if (res === 'no_interesa') {
-      l.push(['En su ciclo', S.diaCalculado({ ultimo: h, intervalo: c.intervalo, etiquetas: c.etiquetas })]);
-      l.push(['En 2 semanas', sinDom(F.sumarDias(h, 14))]);
-    }
-    return l.filter(([, f], i, a) => a.findIndex(x => x[1] === f) === i);
-  }
-  function pasoResultado() {
-    const d = E.dlg, c = clienteDe(d.k), t = E.ag && E.ag.porCliente.get(d.k); if (!c || !t) return cerrarDlg();
-    const nota = (txt, req) => `<label class="sc-campo"><span>Nota <span class="sc-muted">${req ? '' : '(opcional)'}</span></span><textarea name="nota" rows="2" maxlength="500" placeholder="Qué dijo, qué quedó pendiente…">${esc(d.nota || '')}</textarea></label>`;
-    const errDlg = '<p class="sc-dlg-err" role="alert" hidden></p>', cancelar = '<button type="button" class="sc-btn" data-d="cerrar">Cancelar</button>', atras = '<button type="button" class="sc-btn" data-d="res-menu">Volver</button>';
-    const fecha = `<label class="sc-campo"><span>Otra fecha</span><span class="sc-campo-fila"><input type="date" name="fecha" class="sc-fecha-in sc-fecha-in--s" min="${at(F.sumarDias(hoy(), 1))}" max="${at(F.sumarDias(hoy(), 120))}"><button type="button" class="sc-btn" data-d="res-fecha">Elegir esta fecha</button></span></label>`;
-    if (d.sub === 'dia') {
-      const ops = atajosDia(c, d.res).map(([txt, f]) => `<li><button type="button" class="sc-op" data-d="res-dia" data-f="${f}">${ico('calendar-days')}<span class="sc-op-t"><b>${esc(txt)}</b><span>${esc(F.fechaLarga(f))}</span></span></button></li>`).join('');
-      abrirDlg(`<div class="sc-dlg-c"><h3 id="sc-dlg-t">${esc(RES[d.res][0])}: ¿cuándo le escribimos?</h3><p class="sc-dlg-s"><b>${esc(c.nombre)}</b> vuelve a la agenda el día que elijas. Los domingos pasan al lunes.</p>
-        ${nota()}<ul class="sc-ops">${ops}</ul>${fecha}${errDlg}<div class="sc-dlg-pie">${atras}${cancelar}</div></div>`, '.sc-op');
-    } else if (d.sub === 'otro') {
-      abrirDlg(`<div class="sc-dlg-c"><h3 id="sc-dlg-t">Otro resultado</h3><p class="sc-dlg-s">Anotá qué pasó con <b>${esc(c.nombre)}</b>. Si quedó una fecha para volver, elegila (si no, sigue esperando).</p>
-        ${nota(true)}${fecha.replace('Elegir esta fecha', 'Guardar con esta fecha')}${errDlg}<div class="sc-dlg-pie">${atras}<button type="button" class="sc-accion" data-d="res-otro">Guardar nota</button></div></div>`, 'textarea');
-    } else {
-      const cuando = t.escrito ? (t.escrito === hoy() ? 'hoy' : 'el ' + diaCorto(t.escrito)) : '';
-      abrirDlg(`<div class="sc-dlg-c"><h3 id="sc-dlg-t">Resultado: ${esc(c.nombre)}</h3><p class="sc-dlg-s">${cuando ? `Le escribiste ${esc(cuando)}. ` : ''}¿Qué pasó? <b>No cambia sus pedidos ni sus números.</b></p>
-        <ul class="sc-ops">${['tiene_stock', 'no_interesa', 'no_contesto', 'otro'].map(r => `<li><button type="button" class="sc-op" data-d="res-op" data-r="${r}">${ico(RES[r][1])}<span class="sc-op-t"><b>${esc(RES[r][0])}</b><span>${esc(RES[r][2])}</span></span></button></li>`).join('')}</ul>
-        ${errDlg}<div class="sc-dlg-pie">${cancelar}</div></div>`, '.sc-op');
-    }
-  }
-  function abrirResultado(k) {
-    const c = clienteDe(k), t = E.ag && E.ag.porCliente.get(k); if (!c || !t || t.estado !== 'escribi' || !puedeAgendar() || E.guardando.has(k)) return;
-    E.foco = E.foco || { k, acc: 'resultado' }; E.dlg = { k, paso: 'resultado', sub: 'menu', res: '', nota: '' };
-    pasoResultado();
-  }
-  const notaDlg = () => { const n = document.querySelector('#sc-dlg [name="nota"]'); return n ? n.value.trim() : ''; };
-  function resultadoOp(r) {
-    const d = E.dlg; if (!d) return;
-    d.nota = notaDlg() || d.nota;
-    if (r === 'no_contesto') { cerrarDlg(); registrarResultado(d.k, r, null, d.nota); return; }
-    d.res = r; d.sub = r === 'otro' ? 'otro' : 'dia'; pasoResultado();
-  }
-  function resultadoFecha(f, conNota) {
-    const d = E.dlg; if (!d) return;
-    const nota = notaDlg();
-    if (!f) return errorDlg('Elegí una fecha.');
-    if (f <= hoy() || f > F.sumarDias(hoy(), 120)) return errorDlg('La fecha tiene que ser desde mañana y dentro de los próximos 4 meses.');
-    if (d.res === 'otro' && !nota) return errorDlg('Anotá qué pasó.');
-    cerrarDlg(); registrarResultado(d.k, d.res, sinDom(f), nota);
-  }
-  function resultadoOtro() {
-    const d = E.dlg; if (!d) return;
-    const nota = notaDlg(); if (!nota) return errorDlg('Anotá qué pasó.');
-    cerrarDlg(); registrarResultado(d.k, 'otro', null, nota);
-  }
   // Se ve enseguida (sale de «Esperando» y, con día, aparece ese día); si la base no lo guarda, vuelve atrás con un mensaje. La operación lleva un id que se reutiliza en los reintentos.
   async function registrarResultado(k, resultado, volver, nota) {
     const c = clienteDe(k); if (!c || !puedeAgendar() || E.guardando.has(k)) return false;
@@ -1016,9 +573,9 @@
     const nueva = resultado === 'no_contesto' ? { fecha: fila.fecha, ciclo: fila.ciclo, escrito: null } : volver ? { fecha: volver, ciclo: c.ultimo, escrito: null, por: quienSoy() } : fila;
     const previoMeta = E.sobre.meta.get(k);
     E.sobre.meta.set(k, Object.assign({}, previoMeta || {}, { contacto: { resultado, volver_el: volver || null, nota: nota || null, autor: quienSoy(), creado_en: new Date().toISOString() } }));
-    const texto = `${c.nombre}: ${(resultado === 'otro' && nota ? nota : RES[resultado][0]).toLowerCase()}${volver ? `; le escribimos ${diaLargo(volver)}` : resultado === 'no_contesto' ? '; vuelve a pendiente' : ''}.`;
+    const texto = `${c.nombre}: ${(resultado === 'otro' && nota ? nota : RES[resultado]).toLowerCase()}${volver ? `; le escribimos ${diaLargo(volver)}` : resultado === 'no_contesto' ? '; vuelve a pendiente' : ''}.`;
     const ok = await agendaCambio(c, nueva, () => almacenActual().contactoRegistrar({ id, clave: k, resultado, volver_el: volver, nota, ciclo: c.ultimo }), texto, null);
-    if (ok) { E.ops.delete('contacto:' + k); await recargar(); if (E.fichaAbierta && E.sel === k) cargarContactos(k, true); else E.contactos.delete(k); E.ver++; E.huella = ''; render(); }
+    if (ok) { E.ops.delete('contacto:' + k); await recargar(); E.contactos.delete(k); E.ver++; E.huella = ''; render(); }
     else { if (previoMeta) E.sobre.meta.set(k, previoMeta); else E.sobre.meta.delete(k); E.ver++; E.huella = ''; render(); }
     return ok;
   }
@@ -1031,34 +588,13 @@
     E.contactos.set(k, { estado: previo && previo.estado === 'ok' ? 'ok' : 'cargando', lista: previo ? previo.lista : [], ts: previo ? previo.ts : 0 });
     let r; try { r = await conPlazo(almacenActual().contactosLeer(k)); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     E.contactos.set(k, r && r.ok ? { estado: 'ok', lista: r.lista, ts: Date.now() } : { estado: 'error', lista: [], mensaje: (r && r.error) || '', ts: 0 });
-    if (E.fichaAbierta && E.sel === k && E.calc) pintarFicha(E.calc);
     return E.contactos.get(k).lista;
-  }
-  function historialContactos(c) {
-    if (!v2Activo()) return '';
-    const e = E.contactos.get(c.clave) || { estado: 'cargando', lista: [] };
-    let cuerpoC;
-    if (e.estado === 'error') cuerpoC = `<p class="sc-vacio">No se pudo leer el historial${e.mensaje ? ` <span class="sc-muted">(${esc(e.mensaje)})</span>` : ''}. <button type="button" class="sc-link" data-sc="contactos-reintentar" data-k="${at(c.clave)}">Reintentar</button></p>`;
-    else if (e.estado === 'cargando' && !e.lista.length) cuerpoC = '<p class="sc-vacio">Cargando…</p>';
-    else if (!e.lista.length) cuerpoC = '<p class="sc-vacio">Todavía no hay resultados registrados.</p>';
-    else cuerpoC = `<ol class="sc-ctos">${e.lista.map(x => { const d = new Date(x.creado_en), r = RES[x.resultado] || [x.resultado, 'info'];
-      return `<li><span class="sc-cto-i">${ico(r[1], 'ico-sm')}</span><div><b>${esc(r[0])}</b>${x.volver_el ? ` <span class="sc-muted">· volver el ${esc(diaTxt(x.volver_el))}</span>` : ''}${x.nota ? `<p class="sc-cto-n">${esc(x.nota)}</p>` : ''}<span class="sc-muted sc-cto-m">${esc(corta(F.ymd(d)))} ${esc(hora(d.getTime()))} · ${esc(x.autor || '')}</span></div></li>`; }).join('')}</ol>`;
-    return `<section class="sc-f-sec"><h4>Historial de contactos</h4>${cuerpoC}</section>`;
-  }
-  // Vendedor y etiquetas de la ficha: quien puede asignar (administrador o ve_todo) las edita; el resto las ve (etiquetas) sin editar.
-  function metaFicha(c) {
-    if (!v2Activo()) return '';
-    const k = at(c.clave), ocup = E.guardandoMeta.has(c.clave) ? ' disabled aria-busy="true"' : '', act = new Set((c.etiquetas || []).map(e => e.id)), todas = v2().etiquetas;
-    if (!puedeEtiquetar()) return (c.etiquetas || []).length ? `<section class="sc-f-sec sc-f-sec--meta"><h4>Etiquetas</h4>${chipsEt(c)}</section>` : '';
-    const sel = `<label class="sc-campo sc-campo--h"><span>Vendedor</span><select data-sc="vendedor-sel" data-k="${k}"${ocup}><option value="">Atención general (sin vendedor)</option>${v2().usuarios.map(u => `<option value="${at(u.nombre)}"${S.norm(u.nombre) === S.norm(c.vendedor || '') ? ' selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></label>`;
-    const chips = todas.length ? `<div class="sc-chipsel-l" role="group" aria-label="Etiquetas del cliente">${todas.map(e => `<button type="button" class="sc-etb" data-sc="et-toggle" data-k="${k}" data-e="${at(e.id)}" aria-pressed="${act.has(e.id)}"${ocup}>${ico(act.has(e.id) ? 'check' : 'plus', 'ico-sm')}${esc(e.nombre)}${e.dia_semana ? `<small>${esc(ABREV[e.dia_semana])}</small>` : ''}</button>`).join('')}</div>` : '<p class="sc-vacio">Todavía no hay etiquetas. Se crean desde la vista Clientes, en «Etiquetas».</p>';
-    return `<section class="sc-f-sec sc-f-sec--meta" aria-label="Vendedor y etiquetas">${esGestor()?sel:''}<h4 class="sc-h-et">Etiquetas</h4>${chips}</section>`;
   }
   async function cambiarEtiqueta(k, eid) {
     const c = clienteDe(k); if (!c || !puedeEtiquetar() || E.guardandoMeta.has(k)) return;
     const act = new Set((c.etiquetas || []).map(e => e.id)); if (act.has(eid)) act.delete(eid); else act.add(eid);
     const ids = [...act], objs = ids.map(id => v2().etiquetas.find(e => e.id === id)).filter(Boolean), previo = E.sobre.meta.get(k);
-    E.guardandoMeta.add(k); E.sobre.meta.set(k, Object.assign({}, previo || {}, { etiquetas: objs })); E.foco = { k, acc: 'et-toggle' }; E.ver++; E.huella = ''; render();
+    E.guardandoMeta.add(k); E.sobre.meta.set(k, Object.assign({}, previo || {}, { etiquetas: objs })); E.foco = { k, acc: 'et-toggle', e: eid }; E.ver++; E.huella = ''; render();
     let r; try { r = await conPlazo(almacenActual().clienteEtiquetas({ clave: k, etiquetas: ids })); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     E.guardandoMeta.delete(k);
     if (r && r.ok) { await recargar(); E.ver++; E.huella = ''; render(); return; }
@@ -1072,7 +608,7 @@
     E.guardandoMeta.add(k); E.sobre.meta.set(k, Object.assign({}, previo || {}, { vendedor: v })); E.foco = { k, acc: 'vendedor-sel' }; E.ver++; E.huella = ''; render();
     let r; try { r = await conPlazo(almacenActual().clienteVendedor({ clave: k, vendedor: v })); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     E.guardandoMeta.delete(k);
-    if (r && r.ok) { await recargar(); E.ver++; E.huella = ''; E.aviso = { tono: 'ok', html: esc(`${c.nombre}: ${v ? 'ahora es de ' + v : 'quedó en atención general'}.`) }; render(); return; }
+    if (r && r.ok) { await recargar(); E.ver++; E.huella = ''; render(); toastCorto(`${c.nombre}: ${v ? 'ahora es de ' + v : 'quedó en atención general'}.`); return; }
     if (previo) E.sobre.meta.set(k, previo); else E.sobre.meta.delete(k);
     E.ver++; E.huella = ''; E.aviso = { tono: 'error', html: esc(`No se pudo cambiar el vendedor${r && r.error ? ' (' + r.error + ')' : ''}. ${c.nombre} sigue como estaba.`) }; render();
   }
@@ -1135,33 +671,32 @@
   function abrirAviso(k, claveProducto) {
     const c = clienteDe(k); if (!c || !puedeEditar()) return;
     const q = c.dejoDeTodos.find(x => x.clave === claveProducto); if (!q) return;
-    E.foco = { k, asa: false }; E.dlg = { k, paso: 'aviso', producto: claveProducto };
+    E.foco = { k, acc: 'resolver', e: claveProducto }; E.dlg = { k, paso: 'aviso', producto: claveProducto };
     const afectados = S.alcanceAviso(E.calc, claveProducto);
     const cat = ((estadoApp() && estadoApp().products) || []), delCatalogo = cat.find(p => claveProd(p.n) === claveProducto);
-    const baja = delCatalogo && delCatalogo.act === false ? `<p class="sc-dlg-n">${ico('info', 'ico-sm')}El catálogo lo tiene dado de baja. Eso solo no dice si tiene reemplazo ni desde cuándo.</p>` : '';
+    const baja = delCatalogo && delCatalogo.act === false ? `<p class="sc-dlg-n">${ico('info', 'ico-sm')}Está dado de baja en Productos.</p>` : '';
     const lista = afectados.slice(0, 8).map(a => esc(a.nombre)).join(', ') + (afectados.length > 8 ? ` y ${afectados.length - 8} más` : '');
     const opciones = cat.filter(p => p.act !== false && claveProd(p.n) !== claveProducto).map(p => `<option value="${at(p.n)}"></option>`).join('');
     const chips = MOTIVOS_EXCEPCION.map(m => `<label class="sc-chipsel"><input type="radio" name="motivo" value="${at(m)}"><span>${esc(m)}</span></label>`).join('');
-    abrirDlg(`<form class="sc-dlg-c" data-d="form-aviso" novalidate><h3 id="sc-dlg-t">Resolver aviso: ${esc(q.nombre)}</h3>
-      <p class="sc-dlg-s"><b>${esc(c.nombre)}</b> lo llevó ${q.veces} veces; la última, hace ${q.hace} días. Resolver el aviso no borra ninguna compra: la historia queda igual.</p>${baja}
+    abrirDlg(`<form class="sc-dlg-c" data-d="form-aviso" novalidate><h3 id="sc-dlg-t">¿Qué pasó con ${esc(q.nombre)}?</h3>
+      <p class="sc-dlg-s"><b>${esc(c.nombre)}</b> lo llevó ${q.veces} ${q.veces === 1 ? 'vez' : 'veces'}; la última, hace ${q.hace} ${q.hace === 1 ? 'día' : 'días'}.</p>${baja}
       <div class="sc-radios" role="radiogroup" aria-label="Qué pasó con el producto">
-        <label class="sc-radio sc-radio--g"><input type="radio" name="regla" value="retirado"><span><b>Ya no lo vendemos</b><small>Para todos los clientes. Solo saca el aviso del seguimiento: no cambia el catálogo ni impide vender lo que quede.</small></span></label>
-        <label class="sc-radio sc-radio--g"><input type="radio" name="regla" value="reemplazo"><span><b>Hay otro producto parecido</b><small>Para todos los clientes. Sirve para ver quién ya pasó al otro y a quién ofrecérselo. No dice que sean lo mismo: quien dejó de comprar sigue sin figurar como que «cambió».</small></span></label>
-        <label class="sc-radio sc-radio--g"><input type="radio" name="regla" value="excepcion"><span><b>No aplica a este cliente</b><small>Solo para ${esc(c.nombre)}. Los demás clientes siguen igual.</small></span></label></div>
-      <div class="sc-sub-campos" data-para="reemplazo" hidden><label class="sc-campo"><span>¿Cuál es el otro producto?</span><input type="text" name="sustituto" list="sc-dl-prods" autocomplete="off" placeholder="Escribí y elegí de la lista"></label><datalist id="sc-dl-prods">${opciones}</datalist>
-        <p class="sc-dlg-n">Se avisa que la disponibilidad del otro producto está sin confirmar. No se unen marcas ni presentaciones por parecidas ni se suman sus cantidades.</p></div>
+        <label class="sc-radio sc-radio--g"><input type="radio" name="regla" value="retirado"><span><b>Ya no lo vendemos</b><small>Se deja de avisar en todos los clientes.</small></span></label>
+        <label class="sc-radio sc-radio--g"><input type="radio" name="regla" value="reemplazo"><span><b>Hay otro producto parecido</b><small>En todos los clientes se ve quién ya lleva el otro y a quién ofrecérselo.</small></span></label>
+        <label class="sc-radio sc-radio--g"><input type="radio" name="regla" value="excepcion"><span><b>Es algo de este cliente</b><small>Se deja de avisar solo en ${esc(c.nombre)}.</small></span></label></div>
+      <div class="sc-sub-campos" data-para="reemplazo" hidden><label class="sc-campo"><span>¿Cuál es el otro producto?</span><input type="text" name="sustituto" list="sc-dl-prods" autocomplete="off" placeholder="Escribí y elegí de la lista"></label><datalist id="sc-dl-prods">${opciones}</datalist></div>
       <div class="sc-sub-campos" data-para="excepcion" hidden><fieldset class="sc-fs"><legend>Motivo <span class="sc-muted">(opcional)</span></legend><div class="sc-chipsels">${chips}</div></fieldset>
         <label class="sc-campo"><span>Nota <span class="sc-muted">(opcional)</span></span><textarea name="nota" rows="2" maxlength="500"></textarea></label>
         <label class="sc-campo"><span>Revisar el <span class="sc-muted">(opcional)</span></span><input type="date" name="revision" class="sc-fecha-in" min="${at(F.sumarDias(hoy(), 1))}"></label>
-        <p class="sc-dlg-n">Si vuelve a comprarlo, la excepción se cierra sola y un abandono posterior se vuelve a detectar.</p></div>
-      <div class="sc-alcance" data-para="retirado reemplazo" hidden>${ico('users', 'ico-sm')}<p><b>Afecta a todos los clientes.</b> Hoy ${afectados.length === 1 ? 'lo tiene 1 cliente con este aviso' : `lo tienen ${afectados.length} clientes con este aviso`}: ${lista}.</p></div>
+        <p class="sc-dlg-n">Si vuelve a comprarlo y lo deja otra vez, se avisa de nuevo.</p></div>
+      <div class="sc-alcance" data-para="retirado reemplazo" hidden>${ico('users', 'ico-sm')}<p><b>Vale para todos los clientes.</b> Hoy ${afectados.length === 1 ? 'lo dejó 1' : `lo dejaron ${afectados.length}`}: ${lista}.</p></div>
       <p class="sc-dlg-err" role="alert" hidden></p>
-      <div class="sc-dlg-pie"><button type="button" class="sc-btn" data-d="cerrar">Cancelar</button><button type="submit" class="sc-accion" data-d-aplicar>Aplicar</button></div></form>`, 'input[name="regla"]');
+      <div class="sc-dlg-pie"><button type="button" class="sc-btn" data-d="cerrar">Cancelar</button><button type="submit" class="sc-accion" data-d-aplicar>Guardar</button></div></form>`, 'input[name="regla"]');
   }
   function sincronizarAviso(form) {
     const v = (form.querySelector('input[name="regla"]:checked') || {}).value || '';
     form.querySelectorAll('[data-para]').forEach(x => { x.hidden = !x.dataset.para.split(' ').includes(v); });
-    const b = form.querySelector('[data-d-aplicar]'); if (b) b.textContent = v === 'excepcion' ? 'Guardar excepción' : v ? 'Aplicar a todos los clientes' : 'Aplicar';
+    const b = form.querySelector('[data-d-aplicar]'); if (b) b.textContent = v === 'retirado' || v === 'reemplazo' ? 'Guardar para todos' : 'Guardar';
   }
   async function guardarAviso(form) {
     const k = E.dlg && E.dlg.k, cp = E.dlg && E.dlg.producto, c = clienteDe(k); if (!c || E.ocupado) return;
@@ -1184,7 +719,7 @@
     errorDlg(''); ocupar(true);
     const r = await almacenActual().crearRegla(p);
     ocupar(false);
-    if (r.ok) { ocupar(true); await recargar(); ocupar(false); cerrarDlg(); avisoRegla(tipo === 'retirado' ? `${q.nombre}: ya no se vende (aviso resuelto para todos).` : tipo === 'reemplazo' ? `${q.nombre}: se ofrece ${p.sustituto} (aviso resuelto para todos).` : `${q.nombre}: no aplica a ${c.nombre}.`, r.id); }
+    if (r.ok) { ocupar(true); await recargar(); ocupar(false); cerrarDlg(); avisoRegla(tipo === 'retirado' ? `${q.nombre}: ya no se vende. No se avisa más.` : tipo === 'reemplazo' ? `${q.nombre}: se ofrece ${p.sustituto}.` : `${q.nombre}: no se avisa más en ${c.nombre}.`, r.id); }
     else errorDlg(`No se pudo guardar${r.error ? ': ' + r.error : ''}.`);
   }
   // Las reglas se deshacen desde el aviso (reactiva el aviso, que se vuelve a calcular con el historial) o desde «Cambios de productos».
@@ -1192,23 +727,23 @@
   function abrirReactivar(k, reglaId, tipo) {
     const c = clienteDe(k); if (!c || !puedeEditar()) return;
     const global = tipo === 'retirado' || tipo === 'cambio' || tipo === 'alternativa';
-    E.foco = { k, asa: false }; E.dlg = { k, paso: 'reactivar', regla: reglaId };
-    abrirDlg(`<div class="sc-dlg-c" data-d="reactivar"><h3 id="sc-dlg-t">Reactivar el aviso</h3>
-      <p class="sc-dlg-s">${global ? '<b>Afecta a todos los clientes:</b> el aviso «Dejó de llevar» de este producto vuelve a calcularse para cada uno con su historial.' : `El aviso «Dejó de llevar» de este producto vuelve a calcularse para <b>${esc(c.nombre)}</b> con su historial.`} No se borra ni se cambia ninguna compra.</p>
+    E.foco = { k, acc: 'reactivar', e: reglaId }; E.dlg = { k, paso: 'reactivar', regla: reglaId };
+    abrirDlg(`<div class="sc-dlg-c" data-d="reactivar"><h3 id="sc-dlg-t">¿Volver a avisar?</h3>
+      <p class="sc-dlg-s">${global ? 'Se vuelve a mirar en <b>todos los clientes</b> quién dejó de llevar este producto.' : `Se vuelve a mirar si <b>${esc(c.nombre)}</b> dejó de llevar este producto.`}</p>
       <p class="sc-dlg-err" role="alert" hidden></p>
-      <div class="sc-dlg-pie"><button type="button" class="sc-btn" data-d="cerrar">Cancelar</button><button type="button" class="sc-accion" data-d="reactivar-ok">${global ? 'Reactivar para todos' : 'Reactivar aviso'}</button></div></div>`, '[data-d="reactivar-ok"]');
+      <div class="sc-dlg-pie"><button type="button" class="sc-btn" data-d="cerrar">Cancelar</button><button type="button" class="sc-accion" data-d="reactivar-ok">${global ? 'Avisar en todos' : 'Volver a avisar'}</button></div></div>`, '[data-d="reactivar-ok"]');
   }
   async function reactivar() {
     const id = E.dlg && E.dlg.regla; if (!id || E.ocupado) return;
     errorDlg(''); ocupar(true);
     const r = await almacenActual().cerrarRegla(id);
     ocupar(false);
-    if (r.ok) { ocupar(true); await recargar(); ocupar(false); cerrarDlg(); render(); toastCorto('El aviso se volvió a calcular con el historial.'); }
+    if (r.ok) { ocupar(true); await recargar(); ocupar(false); cerrarDlg(); render(); toastCorto('Se vuelve a avisar.'); }
     else errorDlg(`No se pudo reactivar${r.error ? ': ' + r.error : ''}.`);
   }
 
   // ── Arrastrar (PC): se agarra una tarjeta y se suelta en otro día (mover). Con teclado y en
-  //    celular se usa «Mover a…» de la ficha. El estilo es el de Pedidos (copia flotante que sigue al cursor, hueco en el lugar de origen). ──
+  //    celular se usa «Cambiar» de la ficha. El estilo es el de Pedidos (copia flotante que sigue al cursor, hueco en el lugar de origen). ──
   function iniciarArrastre(ev, el) {
     if (!puedeEditar() || E.ocupado || ev.button !== 0 || ev.pointerType === 'touch' || !ancho() || E.guardando.has(el.dataset.k)) return;
     E.arr = { k: el.dataset.k, el, sx: ev.clientX, sy: ev.clientY, x: ev.clientX, y: ev.clientY, activo: false, id: ev.pointerId, zona: null, raf: 0 };
@@ -1276,19 +811,10 @@
   if (window.matchMedia) { const mq = window.matchMedia('(min-width: 1024px)'), alCambiar = () => { if (pestana() === 'clientes' && E.calc) render(); }; if (mq.addEventListener) mq.addEventListener('change', alCambiar); else if (mq.addListener) mq.addListener(alCambiar); }
 
   document.addEventListener('click', ev => {
-    if (ev.target.closest && ev.target.closest('#sc-ficha [data-wa-client]')) cerrarFicha();   // va a WhatsApp: la ventana se cierra
     const d = ev.target.closest && ev.target.closest('#sc-dlg [data-d]');
     if (d) {
-      const a = d.dataset.d, k = E.dlg && E.dlg.k;
+      const a = d.dataset.d;
       if (a === 'cerrar') cerrarDlg();
-      else if (a === 'dia') { cerrarDlg(); moverA(k, d.dataset.f); }
-      else if (a === 'volver-dia') { cerrarDlg(); moverA(k, null); }
-      else if (a === 'pausar-ok') pausar(k);
-      else if (a === 'res-op') resultadoOp(d.dataset.r);
-      else if (a === 'res-menu') { if (E.dlg) { E.dlg.nota = notaDlg() || E.dlg.nota; E.dlg.sub = 'menu'; pasoResultado(); } }
-      else if (a === 'res-dia') resultadoFecha(d.dataset.f);
-      else if (a === 'res-fecha') { const i = document.querySelector('#sc-dlg [name="fecha"]'); resultadoFecha(i && i.value); }
-      else if (a === 'res-otro') { const i = document.querySelector('#sc-dlg [name="fecha"]'); if (i && i.value) resultadoFecha(i.value); else resultadoOtro(); }
       else if (a === 'et-nueva') { E.dlg = Object.assign(E.dlg, { modo: 'form', nueva: true, form: { id: idNuevo(), nombre: '', dia: '', siempre: false } }); pasoEtiquetas(); }
       else if (a === 'et-edit') { const e = v2().etiquetas.find(x => x.id === d.dataset.e); if (e) { E.dlg = Object.assign(E.dlg, { modo: 'form', nueva: false, form: { id: e.id, nombre: e.nombre, dia: e.dia_semana || '', siempre: !!e.siempre } }); pasoEtiquetas(); } }
       else if (a === 'et-borrar') { E.dlg = Object.assign(E.dlg, { modo: 'borrar', borrando: d.dataset.e }); pasoEtiquetas(); }
@@ -1299,24 +825,16 @@
     }
     const t = ev.target.closest && ev.target.closest('#sc-toast [data-sc]');
     if (t) { if (t.dataset.sc === 'deshacer') deshacer(); else cerrarToast(); return; }
-    const b = ev.target.closest && ev.target.closest('#cl-raiz [data-sc], #sc-ficha [data-sc], #cl-ficha [data-sc]');
+    const b = ev.target.closest && ev.target.closest('#cl-raiz [data-sc], #cl-ficha [data-sc]');
     if (!b) return;
     const a = b.dataset.sc, k = b.dataset.k;
-    if (a === 'cerrar-ficha') cerrarFicha();
-    else if (a === 'semana') { E.semana = Number(b.dataset.s); Clientes.pintar(); }
-    else if (a === 'resultado') { E.foco = { k, acc: 'resultado' }; abrirResultado(k); }
+    if (a === 'semana') { E.semana = Number(b.dataset.s); Clientes.pintar(); }
     else if (a === 'et-toggle') cambiarEtiqueta(k, b.dataset.e);
-    else if (a === 'contactos-reintentar') cargarContactos(k, true);
     else if (a === 'reintentar') pedirHistorial();
     else if (a === 'reintentar-datos') cargarDatos();
     else if (a === 'cerrar-aviso') { E.aviso = null; render(); }
-    else if (a === 'escribi') marcarEscribi(k);
-    else if (a === 'mover') { E.foco = { k, acc: 'mover' }; abrirMover(k); }
-    else if (a === 'sinseg') { E.foco = { k, acc: 'sinseg' }; confirmarPausa(k); }
-    else if (a === 'retomar') { E.foco = { k, acc: 'retomar' }; cerrarDecision(k, 'retomado'); }
-    else if (a === 'cerrar-decision') { E.foco = { k }; cerrarDecision(k, b.dataset.c); }
-    else if (a === 'resolver') abrirAviso(k, b.dataset.p);
-    else if (a === 'reactivar') abrirReactivar(k, b.dataset.r, b.dataset.t);
+    else if (a === 'resolver') abrirAviso(k, b.dataset.e);
+    else if (a === 'reactivar') abrirReactivar(k, b.dataset.e, b.dataset.t);
   });
   document.addEventListener('submit', ev => {
     const f = ev.target; if (!f || !f.matches) return;
@@ -1328,21 +846,9 @@
     const t = ev.target;
     if (t && t.matches && t.matches('select[data-sc="vendedor-sel"]')) cambiarVendedor(t.dataset.k, t.value);
   });
-  // Teclado: flechas arriba/abajo pasan de una tarjeta a otra (sin abrirla: abrir es Enter o Espacio); Escape cancela un arrastre, vacía el buscador o vuelve
-  // Escape cierra la ficha (ventana emergente). Enter en el buscador abre el primer resultado.
+  // Teclado: flechas arriba/abajo pasan de una tarjeta a otra (abrirla es Enter o Espacio); Escape cancela un arrastre.
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Escape' && E.arr) { ev.preventDefault(); cancelarArrastre(); return; }
-    const dlgAbierto = !!($('sc-dlg') && $('sc-dlg').open);
-    // ventanas encima del calendario: la última que se abrió (la ficha, si está) recibe Escape y el Tab queda adentro; la confirmación (diálogo) va primero y se ocupa de su Escape
-    const ventana = E.fichaAbierta ? $('sc-ficha') : null;
-    if (ventana && !dlgAbierto) {
-      if (ev.key === 'Escape') { ev.preventDefault(); cerrarFicha(); return; }
-      if (ev.key === 'Tab') {   // el foco no se escapa de la ventana
-        const l = [...ventana.querySelectorAll('button:not([disabled]), summary, a[href], input:not([disabled])')].filter(x => x.offsetParent !== null);
-        if (l.length) { const i = l.indexOf(document.activeElement); if (ev.shiftKey && i <= 0) { ev.preventDefault(); l[l.length - 1].focus(); } else if (!ev.shiftKey && i === l.length - 1) { ev.preventDefault(); l[0].focus(); } else if (i === -1) { ev.preventDefault(); l[0].focus(); } }
-        return;
-      }
-    }
     const raiz = $('cl-raiz'); if (!raiz || !raiz.contains(ev.target)) return;
     const cl = ev.target.classList; if (!cl) return;
     const sel = cl.contains('daytask') ? '.daytask' : '';
@@ -1350,18 +856,11 @@
     const filas = [...raiz.querySelectorAll(sel)].filter(x => x.offsetParent !== null), i = filas.indexOf(ev.target), j = i + (ev.key === 'ArrowDown' ? 1 : -1);
     if (filas[j]) { ev.preventDefault(); filas[j].focus(); }
   });
-  // Recuerda qué "Ver historial y cálculo" están abiertos, aunque la ficha se vuelva a dibujar
-  document.addEventListener('toggle', ev => {
-    const d = ev.target; if (!d || !d.matches) return;
-    if (d.matches('#sc-ficha details.sc-hist')) { if (d.open) E.ritmo.add(d.dataset.k); else E.ritmo.delete(d.dataset.k); }
-    else if (d.matches('#sc-ficha details.sc-cambios')) E.cambiosAbierto = d.open;
-  }, true);
-
   window.SegUI = {
-    abrir, render, aplicarAcceso, puedeVer, puedeCelular, cerrarFicha, cerrarVentanas, pedirHistorial, cargarDatos, contexto, verCliente, asegurar,
+    abrir, render, aplicarAcceso, puedeVer, puedeCelular, cerrarVentanas, pedirHistorial, cargarDatos, contexto, verCliente, asegurar,
     // Para el módulo Clientes (clientes.js y clientes-ficha.js). Las que guardan devuelven si quedó guardado.
-    recargar, escribio, otroDia, agendaEnVivo, pausar, retomar: k => cerrarDecision(k, 'retomado'), registrar: registrarResultado, pedidosDe, cancelados, preparar: prepararSeguimiento, abrirEtiquetas,
-    contactos: k => cargarContactos(k), masDatos: k => seleccionar(k), avisoDeshacer: (texto, fn) => avisoAccion(texto, { fn }),
+    recargar, escribio, otroDia, agendaEnVivo, pausar, retomar: k => cerrarDecision(k, 'retomado'), registrar: registrarResultado, pedidosDe, cancelados, reposiciones, preparar: prepararSeguimiento, abrirEtiquetas,
+    contactos: k => cargarContactos(k), datos, avisoDeshacer: (texto, fn) => avisoAccion(texto, { fn }),
     puede: () => ({ editar: puedeEditar(), agendar: puedeAgendar(), etiquetas: !!abreEtiquetas() }),
     // Administración cambió pedidos o clientes: se descarta el cálculo guardado para rehacerlo con los datos nuevos.
     invalidar() { E.huella = ''; E.calc = null; },

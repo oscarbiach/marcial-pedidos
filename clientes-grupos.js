@@ -181,16 +181,17 @@
  const cambioHoy=(p,hoy)=>{const u=camino(p,hoy).at(-1);return !!u&&u[0]===p.grupo&&u[1]===hoy;};
  // Su historia, de lo último a lo primero: [color, ícono, qué, fecha o texto].
  function historia(p,hoy,o={}){
-  const l=[],c=p.c,txt=f=>May(cuando(f,hoy).replace(/^el (?=\d)/,'')),pone=(f,color,ico,t,x,e)=>f&&l.push({f,color,ico,t,x:x||txt(f),e});
+  const l=[],c=p.c,txt=f=>May(cuando(f,hoy).replace(/^el (?=\d)/,'')),pone=(f,color,ico,t,x,e,que)=>f&&l.push({f,color,ico,t,x:x||txt(f),e,que}),ped=(f,ico,t)=>{const m=o.pedidos?.get(f);pone(f,'v',ico,t,m?.salio&&m.salio!==f?txt(f)+', salió '+(/\d/.test(txt(f))?'el '+(m.salio.slice(0,7)===f.slice(0,7)?+m.salio.slice(8):larga(m.salio)):cuando(m.salio,hoy)):'','',m?.que);};
   // Lo que alguien cerró a mano: quién y cuándo. Si después no se le contestó, se puede volver a dejar pendiente (e: ese chat).
   for(const k of p.chats)if(k.cierre){const q=k.cierre.que,d=diaDe(k.cierre.en);pone(d,'g','check',{reclamo:'Reclamo resuelto',pedido:'Pedido resuelto'}[q]||'No hacía falta contestarle',txt(d)+(k.cierre.por?', '+k.cierre.por:''),(q==='espera'?!k.espera_desde&&!(k.saliente_en>k.cierre.en):!k[q])?k.id:'');}
   for(const d of o.cancelados||[])pone(d,'r','ban','Pedido cancelado');
+  for(const r of o.reposiciones||[])pone(r.f,r.falta?'r':'g','undo-2',r.falta?'Reposición pendiente':'Reposición','','',r.que);
   if(c){
    const f=c.fechas,n=f.length,mes=d=>MESES[+d.slice(5,7)-1];
    if(p.grupo==='paso')pone(p.dejoEl,'r','circle-alert','Se nos pasó');else if(p.grupo==='dejo')pone(p.dejoEl,'r','circle-alert','Dejó de comprar');
-   if(n>1){pone(f[n-1],'v','shopping-cart','Último pedido');if(o.todo)f.slice(1,-1).forEach(d=>pone(d,'v','shopping-cart','Pedido'));else if(n>2){const a=f[1],b=f[n-2];l.push({f:b,color:'v',ico:'shopping-cart',t:n===3?'Otro pedido':n-2+' pedidos más',x:n===3||a.slice(0,7)===b.slice(0,7)?txt(b):'De '+mes(a)+' a '+mes(b)});}}
-   pone(f[0],'v','star','Primer pedido');
-   const ct=o.contactos||(c.contacto?[c.contacto]:[]);for(const k of ct){const d=diaDe(k.creado_en),f=k===ct[0]&&p.fijada>d?p.fijada:k.volver_el,v=f&&', vuelve '+cuando(f,d);pone(d,'','phone',({no_contesto:'No contestó',tiene_stock:'Tiene stock',no_interesa:'No le interesaba',otro:k.nota||'Le escribimos'}[k.resultado])+(v||''));}
+   if(n>1){ped(f[n-1],'shopping-cart','Último pedido');if(o.todo)f.slice(1,-1).forEach(d=>ped(d,'shopping-cart','Pedido'));else if(n>2){const a=f[1],b=f[n-2];l.push({f:b,color:'v',ico:'shopping-cart',t:n===3?'Otro pedido':n-2+' pedidos más',x:n===3||a.slice(0,7)===b.slice(0,7)?txt(b):'De '+mes(a)+' a '+mes(b)});}}
+   ped(f[0],'star','Primer pedido');
+   const ct=o.contactos||(c.contacto?[c.contacto]:[]);for(const k of ct){const d=diaDe(k.creado_en),f=k===ct[0]&&p.fijada>d?p.fijada:k.volver_el,v=f&&', vuelve '+cuando(f,d);pone(d,'','phone',({no_contesto:'No contestó',tiene_stock:'Tiene stock',no_interesa:'No le interesaba',otro:k.nota||'Le escribimos'}[k.resultado])+(v||''),txt(d)+(k.autor?', '+k.autor:''),'',k.resultado!=='otro'&&k.nota);}
   }
   if(p.hablo&&!p.chats.some(k=>k.saliente_en&&diaDe(k.saliente_en)===p.hablo&&k.charlas?.some(z=>z.h>=k.saliente_en))&&!(c?.contacto&&diaDe(c.contacto.creado_en)===p.hablo))pone(p.hablo,'','phone','Le escribimos');
   for(const k of p.chats)for(const [i,z] of (k.charlas||[]).entries())pone(diaDe(z.d),'a','message-circle',z.p?'Pidió '+minus(z.p):i?'Volvió a escribir':'Escribió por primera vez');

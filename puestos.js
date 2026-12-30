@@ -72,7 +72,7 @@ const controles={
  'seguimiento.etiquetas':'[data-d=et-nueva],[data-d=et-edit]',
  'seguimiento.borrar_etiqueta':'[data-d=et-borrar]','seguimiento.agenda':'[data-sc=mover],[data-sc=sacar]',
  'seguimiento.contacto':'[data-sc=resultado]','seguimiento.escribi':'[data-sc=escribi]',
- 'seguimiento.decision':'[data-sc=resolver],[data-sc=sinseg]','seguimiento.reactivar':'[data-sc=reactivar],[data-sc=retomar],[data-d=reactivar]',
+ 'seguimiento.decision':'[data-sc=resolver],[data-op=sacar]','seguimiento.reactivar':'[data-sc=reactivar],[data-sc=retomar],[data-d=reactivar]',
  'seguimiento.regla':'[data-para=reemplazo],[data-para=excepcion],[data-para=retirado]',
  'seguimiento.cerrar_regla':'[data-sc=deshacer]','seguimiento.semana':'[data-sc=semana],#sg-preparar',
  'seguimiento.copiar':'[data-sc=copiar],#sg-copy','clientes.vendedor':'[data-sc=vendedor-sel]',
@@ -240,7 +240,7 @@ function aplicarControles(){
     }
     if(anterior._permisos_v4 && ['mapa.entregas','mapa.operar_entregas','reparto.mi_ruta','menu.mapa','reparto.ruta'].some(cambia))window.RutaRepartidor?.cerrar?.();
     window.RepartoMapa?.acceso(true);
-    if(reglas['seguimiento.ficha']===false)document.getElementById('scModal')?.classList.remove('open');
+    if(reglas['seguimiento.ficha']===false)document.getElementById('clModal')?.classList.remove('open');
     window.CalendarioProveedores?.iniciar();
     if(typeof activeTab!=='undefined' && state.pin){
       const delegado=['mapa','llegadas','comprobantes'].includes(activeTab);

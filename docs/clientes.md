@@ -8,7 +8,8 @@ Una sola pantalla. Junta el seguimiento por pedidos y los chats de WhatsApp. No 
 - **Por mes:** consultas nuevas, compraron, cuánto tardamos en contestar y recuperados, contra el mes anterior.
 - **Ordenar:** solo los dudosos: de qué cliente es un número, si es proveedor o cliente, si dejó o cerró y cuándo vuelve quien está en pausa.
 - **Proveedores y otros:** proveedores, quienes nos quieren vender, transporte, equipo, personales y quienes no quieren mensajes. Nunca aparecen en Hoy.
-- **La ficha** es la misma en todos lados. Siempre a la vista: último contacto (cuándo y quién) y próximo contacto, con «Cambiar». De quien no compró se ve qué consultó; el resto está cerrado en «Datos del cliente». «Vendedor, etiquetas y avisos» abre el detalle de siempre.
+- **La ficha** es la misma en todos lados. Siempre a la vista: último contacto (cuándo y quién) y próximo contacto, con «Cambiar». De quien no compró se ve qué consultó; el resto está cerrado en «Datos del cliente». «Más datos», cerrado al pie, tiene vendedor, etiquetas, dirección y direcciones de entrega, cuándo suele pedir, último despacho, qué ofrecerle y los avisos de productos ya resueltos. Es la única ficha: la anterior (`#scModal`) se sacó.
+- **Desde la ficha** también se dice por qué dejó un producto («¿Por qué?») y se lo saca de seguimiento. «Ver todo» suma a su historia qué llevó en cada pedido, cuándo salió, las reposiciones y quién anotó cada contacto. Las etiquetas se crean en Personas, «Etiquetas»; si no hay ninguna, no se muestran.
 
 Por mes, Ordenar, Proveedores y Contestar necesitan el permiso de WhatsApp en Clientes (`menu.mensajes`). Sin él queda el seguimiento por pedidos.
 
@@ -55,7 +56,7 @@ Están en `clientes-grupos.js`, que solo hace cuentas (se prueba con `pruebas/cl
 
 - **Suma, al entrar a la app:** un renglón (`crm_pulso`), para la campanita. Después, el aviso en vivo ya trae los totales.
 - **Suma, al abrir Clientes por primera vez:** una lectura de los chats (`crm_leer`). Después, solo los que cambiaron y solo con la pantalla abierta.
-- Cambiar de pestaña, filtrar, buscar o abrir una ficha: ninguna. Por mes: una al abrirlo o cambiar de mes. «Ver todo» en la ficha: una, sus contactos.
+- Cambiar de pestaña, filtrar, buscar o abrir una ficha: ninguna. Por mes: una al abrirlo o cambiar de mes. «Ver todo» en la ficha: una, sus contactos. «Más datos»: ninguna, sale de lo ya cargado.
 - Lo que otro anota o cambia de día llega solo, dentro del aviso en vivo que ya existía (`crm_pulso.agenda`): no suma consultas. Va el identificador del cliente, no su nombre.
 - Cada botón que guarda: un guardado, sin volver a leer. Anotar qué contestó un cliente vuelve a leer el seguimiento, como ya hacía la app. Cambiar el día, volver a dejar pendiente o separar un número: un guardado. Crear un cliente, pausar o retomar vuelve a leer el seguimiento, como ya hacía la app.
 - Los precios salen de la planilla publicada, no de Supabase, como mucho una vez por minuto y solo al pedirlos.
