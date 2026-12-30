@@ -45,6 +45,8 @@ const MEDIDAS=[['kg',/^(k|kg|kgs|kgr|kilo|kilos|kilogramos?)$/],['caja',/^(cj|cj
  ['unidad',/^(u|un|uns|und|uni|unid|unidad|unidades|pz|pza|pzas|pieza|piezas|horma|hormas|balde|baldes|bidon|bidones|bolsa|bolsas|lata|latas|pote|potes|barra|barras|estuche|estuches)$/]]
 export const medida=t=>{const s=simple(t).replace(/[^a-z]/g,'');return MEDIDAS.find(([,r])=>r.test(s))?.[0]??null}
 
+// Cómo dicen los papeles si un precio trae el IVA o no.
+const SIN_IVA=/(\bs\s*\/\s*|\bsin\s+)i\.?v\.?a\b/,CON_IVA=/(\bc\s*\/\s*|\bcon\s+)i\.?v\.?a\b|\biva\s+inc/
 const decimales=t=>/[.,](\d{1,2})$/.exec(String(t).trim())?.[1].length??0
 const porciento=t=>String(t).split('+').map(x=>valor(x.replace(/[-%]/g,''),'peso')).filter(x=>x>0&&x<100).reduce((k,x)=>k*(1-x/100),1)
 
@@ -94,7 +96,7 @@ export function interpretar(d,{hoy=new Date().toISOString().slice(0,10)}={}){
  const pie=(Array.isArray(d?.pie)?d.pie:[]).map(p=>({k:simple(p?.concepto),v:valores(p?.importe).filter(x=>x)})).filter(p=>p.v.length),plata=pie.filter(p=>!/bulto|kilo|\bkg|unidad|renglon|item|cantidad|peso/.test(p.k))
  const cuentan=re=>pie.find(p=>re.test(p.k)&&!/\$|importe/.test(p.k))
  const totales=valores(d?.total).filter(x=>x>0),conImporte=items.filter(i=>i.importe!=null),S=redondo(conImporte.reduce((n,i)=>n+i.importe,0)),margen=1+items.length*.6
- const cerca=(a,b)=>Math.abs(a-b)<=margen,netos=plata.filter(p=>/sub\s*-?\s*total|neto|gravado|exento/.test(p.k)&&!/\biva\b/.test(p.k)),descuentos=plata.filter(p=>/desc|bonif/.test(p.k)),impuestos=plata.filter(p=>/iva|perc|ret|iibb|ingresos|impuesto|interno|imp\b|flete|envio|redondeo|otros/.test(p.k)&&!netos.includes(p))
+ const cerca=(a,b)=>Math.abs(a-b)<=margen,netos=plata.filter(p=>SIN_IVA.test(p.k)||/sub\s*-?\s*total|neto|gravado|exento/.test(p.k)&&!/\biva\b/.test(p.k)),descuentos=plata.filter(p=>/desc|bonif/.test(p.k)),impuestos=plata.filter(p=>/iva|perc|ret|iibb|ingresos|impuesto|interno|imp\b|flete|envio|redondeo|otros/.test(p.k)&&!netos.includes(p))
  // ¿Llega de `base` a `meta` sumando o restando conceptos del pie?
  const llega=(base,meta,lista)=>{const l=lista.slice(0,10);for(let m=0;m<1<<l.length;m++){let t=base;l.forEach((p,i)=>{if(m>>i&1)t+=descuentos.includes(p)?-Math.abs(p.v[0]):p.v[0]});if(cerca(t,meta))return true}return false}
  let total=totales[0]??null,conIva=null,suma=null
@@ -112,6 +114,9 @@ export function interpretar(d,{hoy=new Date().toISOString().slice(0,10)}={}){
   }else if(metas.length)problema('suma')
   if(items.some(i=>i._iva>1))conIva=false
  }
+ // Lo que dice el título de la columna manda sobre lo que se deduce de las cuentas.
+ const titulos=(Array.isArray(d?.columnas)?d.columnas:[]).map(simple),dice=re=>titulos.some(t=>re.test(t))
+ if(dice(SIN_IVA)!==dice(CON_IVA))conIva=dice(CON_IVA)
  const letra=limpio(d?.letra,3).toUpperCase()
  if(conIva==null&&items.some(i=>i.precio))conIva=/^(B|C)$/.test(letra)?true:letra==='A'||letra==='M'?false:null
  // El total también tiene que salir de lo que dice el pie.
@@ -126,6 +131,8 @@ export function interpretar(d,{hoy=new Date().toISOString().slice(0,10)}={}){
   if(bien)conteo=true;else if(conteo==null)conteo=false
  }
  if(conteo===false&&!suma)problema('conteo')
+ // Si la cuenta del renglón y la del papel cierran, sus números están comprobados aunque el lector haya dudado (por ejemplo, por una anotación al lado).
+ if(suma)for(let k=problemas.length;k--;){const i=items[problemas[k].linea];if(problemas[k].que==='dudoso'&&i._bien&&!i.codigo&&!limpio(crudos[problemas[k].linea].vence)){problemas.splice(k,1);i.dudoso=false}}
  if(!items.length)problema('sin_renglones')
  const numero=limpio(d?.numero,40)?comprobante(limpio(d.numero,40)):null,proveedor=limpio(d?.proveedor,120)||null
  if(!numero||!/^\d{4,5}-\d{8}$/.test(numero))problema('numero')

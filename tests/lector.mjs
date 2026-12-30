@@ -40,4 +40,26 @@ const otro={...remito,renglones:[renglon({texto:'QUESO BARRA',cantidad:'8',unida
 const esperas=[];await leerRemito([],{},{hoy,espera:27000,plazo:200,consultar:async(p,e,o)=>{esperas.push(o.espera);await new Promise(s=>setTimeout(s,60));return {estado:'servicio',datos:null,uso:{usd:0}}}});assert.ok(esperas.length===2&&esperas.every(e=>e===1000),'nunca pasa del plazo')
 // Por kilo: la cantidad son los kilos y los bultos van aparte
 const kilos=interpretar({...factura,renglones:[renglon({texto:'JAMON COCIDO',bultos:'4',kilos:'20,500',precio:'100,00',importe:'2.050,00'})],pie:[{concepto:'Neto',importe:'2.050,00'}],total:'2.050,00'},{hoy}).lectura.items[0];assert.deepEqual([kilos.cantidad,kilos.unidad,kilos.bultos,kilos.kilos],[20.5,'kg',4,null])
+
+// Casos que aparecieron con papeles de verdad, rehechos con datos inventados
+const papel=(mas={})=>({tipo:'Remito',letra:'R',proveedor:'Panes Inventados',cuit:'',numero:'R-0000-00000123',fecha:'27/12/2026',columnas:['Artículo','Cantidad','Unidad','Precio s/iva','Importe s/iva'],
+ renglones:[renglon({texto:'Pan A x 48u',cantidad:'20.00',precio:'1,000.50',importe:'20,010.00'}),renglon({texto:'Pan B x 28u',cantidad:'7.00',precio:'2,000.00',importe:'14,000.00'})],
+ pie:[{concepto:'Importe s/iva',importe:'34,010.00'},{concepto:'Impuestos',importe:'0.00'}],total:'34,010.00',...mas})
+const conIva=mas=>interpretar(papel(mas),{hoy}).lectura.con_iva
+
+// «Importe s/iva» en el pie es el neto, no un impuesto: los precios son sin IVA
+r=interpretar(papel(),{hoy});assert.deepEqual([r.lectura.con_iva,r.comprobado,r.problemas],[false,true,[]])
+// Lo que dicen los títulos de las columnas manda
+assert.equal(conIva({pie:[]}),false);assert.equal(conIva({columnas:['Artículo','Precio sin IVA','Importe']}),false);assert.equal(conIva({columnas:['Artículo','Precio c/IVA','Importe']}),true);assert.equal(conIva({columnas:['Artículo','P. final (IVA incluido)']}),true)
+// Con las dos columnas, o sin decir nada, sigue decidiendo la cuenta; en un remito sin datos queda para elegir
+assert.equal(conIva({columnas:['Precio s/iva','Precio c/iva'],pie:[]}),null);assert.equal(conIva({columnas:['Precio','Importe'],pie:[]}),null);assert.equal(conIva({columnas:['Precio','% IVA','Importe'],pie:[]}),null)
+assert.equal(conIva({columnas:['Precio','Importe'],pie:[{concepto:'IVA 21 %',importe:'5.902,56'}]}),true);assert.equal(conIva({columnas:['Precio','Importe'],pie:[{concepto:'Neto',importe:'34.010,00'},{concepto:'IVA 21 %',importe:'7.142,10'}],total:'41.152,10'}),false)
+
+// Anotado al lado con birome: si la cuenta del renglón y la suma cierran, no hace falta la segunda lectura, y lo anotado se muestra
+const contar=async(...l)=>{const niveles=[];const x=await leerRemito([],{},{hoy,consultar:async p=>{niveles.push(p.nivel);return {estado:'ok',datos:l.shift(),uso:{}}}});return {...x,niveles}}
+const [a,b]=papel().renglones,anotado=papel({renglones:[{...a,a_mano:'12x358/8x355',dudoso:true},b]})
+let x=await contar(anotado);assert.deepEqual([x.niveles,x.lectura.items.map(i=>i.dudoso),x.lectura.avisos],[['economico'],[false,false],['Escrito a mano en «Pan A x 48u»: 12x358/8x355']])
+// Con un vencimiento o un código en juego, o si la cuenta no cierra, se vuelve a leer; y lo anotado a mano no se pierde
+x=await contar(papel({renglones:[{...a,vence:'10/01/2027',dudoso:true},b]}),papel({renglones:[{...a,vence:'10/01/2027'},b]}));assert.deepEqual(x.niveles,['economico','preciso'])
+x=await contar(papel({renglones:[{...a,cantidad:'26.00',a_mano:'12x358',dudoso:true},b]}),papel());assert.deepEqual([x.niveles,x.lectura.items[0].cantidad,x.lectura.avisos],[['economico','preciso'],20,['Escrito a mano en «Pan A x 48u»: 12x358']])
 console.log('OK · Lector de Compras: lee, comprueba las cuentas, no paga dos veces, respeta permisos y tope, y lee Claude primero.')
