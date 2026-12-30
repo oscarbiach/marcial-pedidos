@@ -1074,14 +1074,14 @@ test('Precios por usuario habilita costos de solo lectura y permite revocar edic
  s.request=q=>q.name==='marcial_mi_puesto'?{data:reglas}:base(q);
  const p=await abrir(browser,s,'Thiago');
  await p.evaluate(()=>{sb.auth.getSession=async()=>({data:{session:{access_token:'test',user:{id:'thiago'}}}});});
- await p.route('https://script.google.com/**',r=>r.fulfill({json:{ok:true,datos:{productos:[{identidad:{codigo:'P1',nombre:'Queso',rubro:'Lácteos'},base:true,medida:'kg',version:'v1',precios:{costo:800,margen:20,venta:1000},bloqueados:{}}],origen:'1'}}}));
+ await p.route('https://script.google.com/**',r=>r.fulfill({json:{ok:true,datos:{productos:[{identidad:{codigo:'P1',nombre:'Queso',rubro:'Lácteos'},base:true,medida:'kg',version:'v1',precios:{costo:800,margen:20,recargo:25,iva:21,venta:1000},bloqueados:{}}],origen:'1'}}}));
  await abrirAcceso(p,'#pcNav [data-tab=tarifas]');
- const costo=p.locator('#pe-body [data-pe-field=costo]');
- await expect(costo).toBeDisabled();
+ const costo=p.locator('#pe-body [data-pe-field=conCosto]'),abiertos=p.locator('#pe-body [data-pe-field]:enabled');
+ await expect(costo).toBeDisabled();await expect(abiertos).toHaveCount(0);
  await expect(p.locator('[data-pe=history]')).toBeHidden();
  await expect(p.locator('[data-pe=batch]')).toBeHidden();
  reglas['precios.editar']=true;await p.evaluate(()=>PuestosMarcial.actualizar());
- await expect(costo).toBeEnabled();
+ await expect(costo).toBeEnabled();await expect(abiertos).toHaveCount(6);
  await expect(p.locator('[data-pe=batch]')).toBeVisible();
  reglas['precios.editar']=false;await p.evaluate(()=>PuestosMarcial.actualizar());
  await expect(costo).toBeDisabled();

@@ -85,13 +85,8 @@
 .pe-modes{display:flex;gap:4px;background:#edf4ef;border-radius:12px;padding:4px;margin-bottom:12px;align-self:start;flex:none}
 #adm-precios .pe-modes button{border:0;border-radius:9px;color:#31564b;background:transparent;cursor:pointer;font:650 14px var(--m-fuente);min-height:38px;padding:5px 14px}
 #adm-precios .pe-modes button[aria-pressed=true]{background:#186151;color:white}
-.pe-sale{color:#136243;font-size:15px;font-variant-numeric:tabular-nums}
-.pe-base .pe-list td:nth-child(5){text-align:center}
-.pe-base .pe-list tbody td:nth-child(4){background:#eff8f1}
 @container(max-width:850px){
  #adm-precios .pe-modes button{font-size:12px;padding:4px 8px}
- .pe-base .pe-list tbody tr td:nth-child(5){text-align:left}
- .pe-base .pe-list tbody tr td:nth-child(4){border-radius:6px;padding:4px}
 }
 
 #adm-precios .pe-modes button[data-pe=batch]{background:#186151;color:white;margin-left:12px}
@@ -136,3 +131,37 @@
 .pe-group summary{cursor:pointer;color:#16614d}
 #adm-precios .pe-group button{color:#953526;border-color:#eac9bf}
 .pe-quick [role=status]:empty{display:none}
+
+/* Hoja 1: los seis importes en el mismo renglón. */
+.pe-base .pe-list th:first-child{width:20%}
+.pe-base .pe-list :is(th,td){padding-inline:5px}
+.pe-base .pe-number input{padding-inline:4px 6px}
+.pe-base .pe-list :is(th,td):nth-child(n+2){width:auto;text-align:left}
+.pe-base .pe-list :is(th,td):nth-child(3){width:8%}
+.pe-base .pe-list :is(th,td):nth-child(5){width:9%}
+.pe-base .pe-list :is(th,td):nth-child(8){width:11%;padding-left:10px}
+.pe-base .pe-list th:first-child{padding-left:13px}
+:is(#admin-modal,#tab-tarifas) .pe-number select{width:100%;min-width:0;height:36px;padding:0 4px;border:0;border-radius:8px;background:transparent;color:#20483b;font:600 14px var(--m-fuente)}
+#adm-precios.pe-base .pe-number :is(input,select){height:38px;min-height:0}
+.pe-number:has(select:disabled){background:#edf6f0;border-color:transparent}
+:is(#admin-modal,#tab-tarifas) .pe-number [data-pe-field=conVenta]{color:#136243;font-weight:750}
+.pe-base .pe-list td:has(.pe-number){vertical-align:top}
+.pe-calculado{background:#e3f5e8;border-color:#a9d3b8}
+.pe-antes{white-space:nowrap;font-variant-numeric:tabular-nums}
+.pe-list .pe-antes:empty,.pe-base .pe-row-status b:empty{display:none}
+.pe-base .pe-row-status b{display:block;color:#213f38}
+.pe-base .pe-invalid .pe-row-status b{color:#a52d2d}
+.pe-seis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pe-seis label{display:grid;gap:6px;font-size:13px}
+#adm-precios .pe-seis .pe-number :is(input,select){height:42px;min-height:0;font-size:16px;box-sizing:border-box}
+@container(max-width:1080px){
+ .pe-base .pe-list table,.pe-base .pe-list tbody{display:block}
+ .pe-base .pe-list thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .pe-base .pe-list tbody tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:12px;border-bottom:1px solid #bfd9ca}
+ .pe-base .pe-list tbody tr :is(th,td):nth-child(n){position:static;width:auto;border:0;padding:0;text-align:left}
+ .pe-base .pe-list tbody tr :is(th,.pe-row-status,.pe-empty):nth-child(n){grid-column:1/-1}
+ .pe-base .pe-list td[data-label]:before{content:attr(data-label);display:block;font-size:12px;color:#496454;margin-bottom:4px}
+ .pe-base .pe-list tbody .pe-row-status:before{display:none}
+ .pe-base .pe-list tbody tr.pe-modified{background:#fff9e9}
+}
+@container(max-width:760px){.pe-base .pe-list tbody tr{grid-template-columns:repeat(2,minmax(0,1fr))}}
