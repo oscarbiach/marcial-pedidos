@@ -23,7 +23,8 @@ async function open(page, options={}) {
       if(state.operations.has(body.operacion))data=state.operations.get(body.operacion);
       else {
         const p=state.products.find(p=>p.identidad.codigo===body.identidad.codigo),before=clone(p.precios);
-        Object.assign(p.precios,body.cambios);if(p.base)p.precios.venta=p.precios.costo/(1-p.precios.margen/100);p.version+='x';
+        Object.assign(p.precios,body.cambios);p.version+='x';
+        if(p.base){const con=p.neto?p.precios.costo*(1+p.precios.iva/100):p.precios.costo;p.precios.venta=con*(1+p.precios.recargo/100);p.ultimo={en:new Date().toISOString(),autor:'Oscar'};}
         data={guardado:true,producto:clone(p)};state.operations.set(body.operacion,data);
         state.history.push({nombre:p.identidad.nombre,en:'2026-12-02T15:00:00Z',autor:'Oscar',antes:before,despues:clone(p.precios),campos:Object.keys(body.cambios)});
       }
@@ -193,24 +194,24 @@ test('reabrir conserva borradores y reutiliza datos sin duplicar eventos; otro u
   expect(s.reads).toBe(2);
 });
 
-test('Hoja 1 permite previsualizar y guardar costo y margen sin perder borradores',async({page},info)=>{
- const s=await open(page,{base:true,products:[{...initial[0],base:true,medida:'kg',precios:{costo:800,margen:20,venta:1000}}]});
+test('Hoja 1 permite previsualizar y guardar costo y margen sobre el costo sin perder borradores',async({page},info)=>{
+ const s=await open(page,{base:true,products:[{...initial[0],base:true,medida:'kg',precios:{costo:800,margen:20,recargo:25,iva:21,venta:1000},ultimo:null}]});
  const costo=page.getByLabel('Costo con IVA · CUADRADA'), margen=page.getByLabel('Margen · CUADRADA');
  await expect(page.locator('#pe-body')).not.toContainText('IVA incluido');
  const [c,m]=await Promise.all([costo.boundingBox(),margen.boundingBox()]);
  expect(Math.abs(c.y-m.y)).toBeLessThan(1);
- await costo.fill('900');await margen.fill('25');
- await expect(page.locator('.pe-sale')).toContainText('1.200,00');
+ await costo.fill('900');await margen.fill('33,33');
+ await expect(page.getByLabel('Precio con IVA · CUADRADA')).toHaveValue('1.199,97');
  await page.screenshot({path:info.outputPath('costos.png')});
- await page.locator('[data-source=Lista]').click();await expect(costo).toHaveValue('900');
- await margen.fill('100');await save(page).click();expect(s.writes).toHaveLength(0);
- await margen.fill('25');await save(page).click();
+ await page.locator('[data-source=Lista]').click();await expect(costo).toHaveValue('900,00');
+ await margen.fill('abc');await save(page).click();expect(s.writes).toHaveLength(0);
+ await margen.fill('33.33');await save(page).click();
  await expect(page.locator('.pe-row-status')).toContainText('Guardado en Hoja 1');
- expect(s.writes[0].origen).toBe('1');expect(s.writes[0].cambios).toEqual({costo:900,margen:25});
+ expect(s.writes[0].origen).toBe('1');expect(s.writes[0].cambios).toEqual({costo:900,recargo:33.33});
 });
 
 test('aumento masivo por proveedor incluye otras páginas y permite quitar excepciones',async({page},info)=>{
- const products=Array.from({length:55},(_,i)=>({identidad:{codigo:'P'+i,nombre:'Queso '+i,rubro:i===54?'Otro':'Finca'},base:true,version:'v'+i,precios:{costo:800,margen:20,venta:1000},bloqueados:{costo:i===53}}));
+ const products=Array.from({length:55},(_,i)=>({identidad:{codigo:'P'+i,nombre:'Queso '+i,rubro:i===54?'Otro':'Finca'},base:true,version:'v'+i,precios:{costo:800,margen:20,recargo:25,iva:21,venta:1000},bloqueados:{costo:i===53}}));
  const s=await open(page,{base:true,products});
  await page.getByText('+ Aumento masivo').click();
  const dlg=page.locator('.pe-batch');
@@ -227,7 +228,7 @@ test('aumento masivo por proveedor incluye otras páginas y permite quitar excep
  expect(s.writes[0].lote).toEqual(products.slice(1,53).map(x=>x.version));expect(s.writes[0].aumento).toBe(5);
 });
 test('Publicación abre el costo editable de Hoja 1',async({page})=>{
- const p={...initial[0],base:true,filaBase:2,version:'v',precios:{costo:800,margen:20,venta:1000}};
+ const p={...initial[0],base:true,filaBase:2,version:'v',precios:{costo:800,margen:20,recargo:25,iva:21,venta:1000}};
  await open(page,{base:true,products:[p],publication:[{...initial[0],editor:p,filaBase:2,bloqueados:{kilo:true}}]});
  await page.locator('[data-source=Lista]').click();await page.getByRole('button',{name:/Editar precio · CUADRADA/}).click();
  await expect(page.getByLabel('Costo con IVA · CUADRADA')).toBeEnabled();
@@ -248,4 +249,98 @@ test('el historial confirma la restauración del lote completo una sola vez',asy
  await expect(page.locator('#pe-message')).toContainText('76 precios restaurados');
  expect(s.writes[0].loteOriginal).toBe('lote1');
  await history.click();await expect(page.getByText('Deshecho',{exact:true})).toBeVisible();
+});
+
+const base=(codigo,nombre,precios,mas={})=>({identidad:{codigo,nombre,rubro:'Carnes'},base:true,neto:false,medida:'kg',version:codigo,motivo:'',bloqueados:{},ultimo:null,...mas,precios});
+const seis=(page,nombre)=>Promise.all(['Costo sin IVA','IVA','Costo con IVA','Margen','Precio sin IVA','Precio con IVA'].map(l=>page.getByLabel(l+' · '+nombre,{exact:true}).inputValue()));
+const picada=()=>base('A1','Picada',{costo:8840,margen:25,recargo:33.33333333,iva:10.5,venta:8840/0.75});
+
+test('los seis importes se mueven juntos y cada dato conserva lo que corresponde',async({page},info)=>{
+ const s=await open(page,{base:true,products:[picada()]});
+ const f=l=>page.getByLabel(l+' · Picada',{exact:true}), venta='11.786,67';
+ expect(await seis(page,'Picada')).toEqual(['8.000,00','10.5','8.840,00','33,33','10.666,67',venta]);
+ await expect(page.locator('.pe-row-status')).toHaveText('Sin cambios en la app');
+ // Costo: se mueve el precio y queda el margen. También si se escribe sin IVA o con punto de miles.
+ await f('Costo con IVA').fill('9.945');
+ expect(await seis(page,'Picada')).toEqual(['9.000,00','10.5','9.945','33,33','12.000,00','13.260,00']);
+ await expect(page.locator('[data-antes=conVenta]')).toHaveText('Antes '+venta);
+ await expect(page.locator('[data-antes=recargo]')).toHaveText('Queda igual');
+ await page.screenshot({path:info.outputPath('seis.png')});
+ await f('Costo sin IVA').fill('9500');
+ expect(await seis(page,'Picada')).toEqual(['9500','10.5','10.497,50','33,33','12.666,67','13.996,67']);
+ await f('Margen').click();await expect(f('Costo sin IVA')).toHaveValue('9.500,00');
+ // Precio: se mueve el margen y queda el costo.
+ await f('Precio con IVA').fill('15000');
+ expect(await seis(page,'Picada')).toEqual(['9.500,00','10.5','10.497,50','42,89','13.574,66','15000']);
+ // IVA: quedan el costo y el precio con IVA.
+ await f('IVA').focus();await f('IVA').selectOption('21');
+ expect(await seis(page,'Picada')).toEqual(['8.675,62','21','10.497,50','42,89','12.396,69','15.000,00']);
+ await f('Precio sin IVA').fill('10000');await expect(f('Precio con IVA')).toHaveValue('12.100,00');
+ await save(page).click();await expect(page.locator('.pe-row-status')).toContainText('Guardado en Hoja 1');
+ await expect(page.locator('.pe-row-status')).toContainText(/Hoy \d\d:\d\d · Oscar/);
+ expect(s.writes).toHaveLength(1);const c=s.writes[0].cambios;
+ expect(Object.keys(c).sort()).toEqual(['costo','iva','recargo']);expect([c.costo,c.iva]).toEqual([10497.5,21]);
+ expect(c.costo*(1+c.recargo/100)).toBeCloseTo(12100,4);
+ await page.getByRole('button',{name:'Historial',exact:true}).click();
+ for(const t of ['8.840,00','10,50 % → 21,00 %','33,33 % → 15,27 %','12.100,00'])await expect(page.locator('#pe-history')).toContainText(t);
+});
+test('volver al valor original no deja nada para guardar y un dato mal escrito no se guarda',async({page})=>{
+ const s=await open(page,{base:true,products:[picada()]});
+ const f=l=>page.getByLabel(l+' · Picada',{exact:true});
+ for(const [l,otro,original] of [['Costo con IVA','9000','8840'],['Costo sin IVA','9000','8000'],['Margen','40','33,33'],['Precio con IVA','12000','11786,67'],['Precio sin IVA','12000','10.666,67']]){
+  await f(l).fill(otro);await expect(save(page)).toBeEnabled();
+  await f(l).fill(original);await expect(save(page)).toBeDisabled();
+ }
+ await f('IVA').selectOption('21');await f('IVA').selectOption('10.5');await expect(save(page)).toBeDisabled();
+ for(const [l,v,m] of [['Precio con IVA','5000','por debajo del costo'],['Costo con IVA','0','costo de compra'],['Margen','-3','dos decimales'],['Costo con IVA','12,345','dos decimales'],['Precio con IVA','','dos decimales']]){
+  await f(l).fill(v);await f(l).press('Tab');
+  await expect(page.locator('.pe-row-status')).toContainText(m);
+  await save(page).click();expect(s.writes).toHaveLength(0);
+  await page.getByRole('button',{name:'Descartar cambios'}).click();
+  expect(await seis(page,'Picada')).toEqual(['8.000,00','10.5','8.840,00','33,33','10.666,67','11.786,67']);
+ }
+});
+test('respeta el costo cargado sin IVA, los protegidos, la alícuota desconocida y quién puede editar',async({page})=>{
+ const s=await open(page,{base:true,products:[
+  base('N','Neto',{costo:100,margen:20,recargo:25,iva:21,venta:151.25},{neto:true}),
+  base('F','Con fórmula',{costo:4746,margen:20,recargo:25,iva:21,venta:5932.5},{bloqueados:{costo:true}}),
+  base('S','Sin alícuota',{costo:1000,margen:20,recargo:25,iva:null,venta:1250}),
+  base('E','Especial',{costo:1000,margen:null,recargo:null,iva:21,venta:900},{motivo:'Cálculo especial. Revisá en Hoja 1.',bloqueados:{margen:true,recargo:true}})]});
+ const f=(l,n)=>page.getByLabel(l+' · '+n,{exact:true});
+ expect(await seis(page,'Neto')).toEqual(['100,00','21','121,00','25,00','125,00','151,25']);
+ await f('Costo con IVA','Neto').fill('1000');await expect(f('Costo sin IVA','Neto')).toHaveValue('826,45');
+ await expect(f('Costo con IVA','Con fórmula')).toBeDisabled();await expect(f('Costo sin IVA','Con fórmula')).toBeDisabled();
+ await f('Precio con IVA','Con fórmula').fill('6000');
+ await expect(f('Costo sin IVA','Sin alícuota')).toBeDisabled();await f('IVA','Sin alícuota').selectOption('10.5');
+ await expect(f('Costo sin IVA','Sin alícuota')).toBeEnabled();await expect(f('Costo sin IVA','Sin alícuota')).toHaveValue('904,98');
+ for(const l of ['Costo con IVA','IVA','Margen','Precio con IVA'])await expect(f(l,'Especial')).toBeDisabled();
+ await expect(f('Precio con IVA','Especial')).toHaveValue('900,00');
+ await save(page).click();await expect(page.locator('#pe-message')).toHaveText('3 filas guardadas en Sheets.');
+ expect(s.writes.map(w=>w.cambios)[0]).toEqual({costo:826.4463});expect(s.writes[2].cambios).toEqual({iva:10.5});
+ expect(Object.keys(s.writes[1].cambios)).toEqual(['recargo']);
+ await page.evaluate(()=>{window.PuestosMarcial={permite:k=>k!=='precios.editar',seccion:()=>true};PreciosEditor.cerrar();PreciosEditor.abrir();});
+ for(const l of ['Costo con IVA','IVA','Margen','Precio con IVA'])await expect(f(l,'Neto')).toBeDisabled();
+});
+test('los seis importes entran sin desplazamiento en celular, tableta y PC',async({page},info)=>{
+ await open(page,{base:true,products:[{...picada(),ultimo:{en:'2026-12-02T15:00:00Z',autor:'Oscar'}},base('B','Bondiola con un nombre bastante largo feteada x 5 kg',{costo:1234567.89,margen:20,recargo:25,iva:21,venta:1543209.86})]});
+ for(const [w,h] of [[360,800],[820,1100],[1180,800],[1366,768],[1440,900]]){
+  await page.setViewportSize({width:w,height:h});
+  await page.getByLabel('Costo con IVA · Picada').fill('9000');
+  for(const q of ['#adm-precios','#pe-list'])expect(await page.locator(q).evaluate(e=>e.scrollWidth<=e.clientWidth),w+' '+q).toBe(true);
+  expect(await page.locator('[data-pe-field=conVenta]').evaluateAll(l=>l.every(i=>i.scrollWidth<=i.clientWidth)),w+' importe cortado').toBe(true);
+  await page.screenshot({path:info.outputPath('ancho-'+w+'.png')});
+ }
+ await expect(page.locator('.pe-row-status').first()).toContainText('2/12 12:00 · Oscar');
+});
+test('tocar un precio en Publicación abre los mismos seis importes',async({page},info)=>{
+ const p=picada();
+ const s=await open(page,{base:true,products:[p],publication:[{...p,base:undefined,precios:{kilo:11786.67,unidad:null,caja:null,publicar:true},bloqueados:{kilo:true},editor:p}]});
+ await page.locator('[data-source=Lista]').click();await page.getByRole('button',{name:/Editar precio · Picada/}).click();
+ expect(await seis(page,'Picada')).toEqual(['8.000,00','10.5','8.840,00','33,33','10.666,67','11.786,67']);
+ await expect(page.getByText('Guardar precio')).toBeDisabled();
+ await page.getByLabel('Precio con IVA · Picada').fill('12000');
+ await expect(page.locator('.pe-preview')).toContainText('12.000,00');
+ await page.screenshot({path:info.outputPath('ventana.png')});
+ await page.getByText('Guardar precio').click();await expect(page.locator('dialog')).toHaveCount(0);
+ expect(s.writes).toHaveLength(1);expect(8840*(1+s.writes[0].cambios.recargo/100)).toBeCloseTo(12000,4);
 });

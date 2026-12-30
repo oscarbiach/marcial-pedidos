@@ -11,11 +11,77 @@
   const labels = {kilo:'Precio por kilo',unidad:'Precio por unidad',caja:'Precio por caja'};
   const priceFormat = new Intl.NumberFormat('es-AR', {useGrouping:false,minimumFractionDigits:2,maximumFractionDigits:2});
   const inputValue = value => value === null ? '' : priceFormat.format(value);
-  const draftOf = p => p.base?{costo:inputValue(p.precios.costo),margen:inputValue(p.precios.margen)}:({kilo:inputValue(p.precios.kilo),unidad:inputValue(p.precios.unidad),caja:inputValue(p.precios.caja),publicar:p.precios.publicar});
+  const draftOf = p => p.base?textos(inicio(p)):({kilo:inputValue(p.precios.kilo),unidad:inputValue(p.precios.unidad),caja:inputValue(p.precios.caja),publicar:p.precios.publicar});
   const state = {base:true,items:[], pending:new Map(), statuses:new Map(), publication:new Map(), rows:new Map(),
     query:'', category:'', filter:'todos', page:0, busy:false, loading:false, error:'', saved:'',
     open:false, owner:null, generation:0, visit:0, loaded:0, searchTimer:null, timer:null, checking:false};
 
+  // Hoja 1: tres datos mandan (costo con IVA, margen sobre el costo e IVA) y de ahí salen los seis importes.
+  const baseFields=['sinCosto','iva','conCosto','recargo','sinVenta','conVenta'];
+  const baseLabels={sinCosto:'Costo sin IVA',iva:'IVA',conCosto:'Costo con IVA',recargo:'Margen',sinVenta:'Precio sin IVA',conVenta:'Precio con IVA'};
+  const amount=new Intl.NumberFormat('es-AR',{useGrouping:true,minimumFractionDigits:2,maximumFractionDigits:2});
+  const show=n=>Number.isFinite(n)?amount.format(n):'';
+  const cents=n=>Math.round((n+Number.EPSILON)*100)/100;
+  const conIva=(p,costo)=>p.neto?costo*(1+p.precios.iva/100):costo;
+  const inicio=p=>({con:p.precios.costo===null?null:conIva(p,p.precios.costo),recargo:p.precios.recargo??null,iva:p.precios.iva??null,venta:p.precios.venta});
+  function textos(m){
+    const d=m.iva===null?NaN:1+m.iva/100, venta=m.recargo===null?m.venta:m.con*(1+m.recargo/100);
+    return {sinCosto:show(m.con/d),iva:m.iva===null?'':String(m.iva),conCosto:m.con===null?'':show(m.con),
+      recargo:m.recargo===null?'':show(m.recargo),sinVenta:show(venta/d),conVenta:venta===null?'':show(venta),m,mal:'',escritos:[]};
+  }
+  // Acepta 12500, 12500,50, 12.500,50 y 12500.50.
+  function leerNumero(raw){
+    let t=raw.trim();
+    if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');
+    else if(/^[1-9]\d{0,2}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'');
+    return /^\d+(\.\d{1,2})?$/.test(t)?Number(t):NaN;
+  }
+  function calcular(p,actual,campo,texto){
+    const o=inicio(p), original=textos(o), m={...actual};
+    if(campo==='iva'){if(texto)m.iva=Number(texto);return m;}
+    const n=leerNumero(texto), d=1+m.iva/100, igual=show(n)===original[campo];
+    if(!Number.isFinite(n))throw Error('Usá números con hasta dos decimales.');
+    if(campo==='conCosto'||campo==='sinCosto'){
+      if(!n||n>1e9)throw Error('Revisá el costo de compra.');
+      // Se usa el mismo redondeo que queda en la planilla. Volver al valor original no cuenta como cambio.
+      if(igual&&(campo==='conCosto'||m.iva===o.iva))m.con=o.con;
+      else{
+        const con=campo==='conCosto'?n:n*d;
+        m.con=p.neto?Number((con/d).toFixed(4))*d:cents(con);
+      }
+    }else if(campo==='recargo'){
+      if(n>1e5)throw Error('Revisá el margen.');
+      m.recargo=igual?o.recargo:n;
+    }else{
+      if(!(m.con>0))throw Error('Completá el costo de compra.');
+      if(n>1e9)throw Error('Revisá el precio.');
+      const venta=campo==='conVenta'?n:cents(n*d), previa=m.con*(1+o.recargo/100)/(campo==='conVenta'?1:d);
+      if(show(n)===show(previa))m.recargo=o.recargo;
+      else if(venta<cents(m.con))throw Error('El precio no puede quedar por debajo del costo.');
+      else m.recargo=Number((Math.max(0,venta/m.con-1)*100).toFixed(8));
+    }
+    return m;
+  }
+  // Cambia un importe y arrastra los demás. Un texto incompleto no mueve nada.
+  function escribir(p,values,campo,texto){
+    values[campo]=texto;
+    const grupo=['sinCosto','conCosto'].includes(campo)?['sinCosto','conCosto']:campo==='iva'?['iva']:['recargo','sinVenta','conVenta'];
+    const escritos=[...values.escritos.filter(k=>!grupo.includes(k)),campo];
+    try{Object.assign(values,textos(calcular(p,values.m,campo,texto)),{[campo]:texto,escritos});}
+    catch(error){values.mal=error.message;values.escritos=escritos;}
+  }
+  const bloqueado=(p,campo)=>{
+    const b=p.bloqueados||{};
+    if(!p.base)return Boolean(b[campo]);
+    if(campo==='iva')return Boolean(b.iva);
+    return Boolean(campo.endsWith('Costo')?b.costo:b.recargo);
+  };
+  const cuando=u=>{
+    const f=new Date(u.en);if(isNaN(f))return '';
+    const dia=x=>x.toLocaleDateString('es-AR'), hoy=new Date(), ayer=new Date();ayer.setDate(ayer.getDate()-1);
+    const fecha=dia(f)===dia(hoy)?'Hoy':dia(f)===dia(ayer)?'Ayer':f.toLocaleDateString('es-AR',{day:'numeric',month:'numeric',...(f.getFullYear()===hoy.getFullYear()?{}:{year:'2-digit'})});
+    return fecha+' '+f.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false});
+  };
   async function api(action, data = {}) {
     const session = await sb.auth.getSession();
     const token = session.data?.session?.access_token;
@@ -43,29 +109,41 @@
     const root=$('adm-precios'), base=state.base;
     root.classList.toggle('pe-base',base);
     root.querySelectorAll('[data-source]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.source==='1')===base)));
-    const headers=base?['Producto','Costo de compra','Margen','Venta','Medida','Estado']:['Producto','Kilo','Unidad','Caja / pack','Publicar','Estado'];
-    root.querySelectorAll('thead th').forEach((th,i)=>th.textContent=headers[i]);
+    const headers=base?['Producto',...baseFields.map(k=>baseLabels[k]),'Último cambio']:['Producto','Kilo','Unidad','Caja / pack','Publicar','Estado'];
+    root.querySelector('thead tr').innerHTML=headers.map(h=>'<th scope="col">'+h+'</th>').join('');
     root.querySelectorAll('#pe-filter option').forEach(o=>o.hidden=base&&['publicos','internos'].includes(o.value));
     root.querySelector('.pe-tools a').href=base?SHEET.split('#')[0]+'#gid=0':SHEET;
-    root.querySelector('.pe-help').textContent=base?'Guardás directamente en Hoja 1. El margen es sobre la venta. Bonificaciones se sincroniza cada 5 minutos.':'Publicación · Los importes se calculan en Hoja 1. Tocá el importe con lápiz para editar costo y margen.';
+    root.querySelector('.pe-help').textContent=base?'Guardás directamente en Hoja 1, en pesos. El margen es la ganancia sobre el costo, igual que en Dubix. Bonificaciones se sincroniza cada 5 minutos.':'Publicación · Los importes se calculan en Hoja 1. Tocá el importe con lápiz para editar costo y margen.';
+  }
+  function baseInput(p,values,k){
+    const label=baseLabels[k]+' · '+p.identidad.nombre;
+    if(k!=='iva')return '<div class="pe-number"><span>'+(k==='recargo'?'%':'$')+'</span><input type="text" inputmode="decimal" autocomplete="off" data-pe-field="'+k+'" aria-label="'+esc(label)+'" value="'+esc(values[k])+'"></div>';
+    const opciones=[...new Set(['10.5','21',values.iva])].sort((x,y)=>x-y);
+    return '<div class="pe-number"><select data-pe-field="iva" aria-label="'+esc(label)+'">'+opciones.map(v=>'<option value="'+v+'"'+(v===values.iva?' selected':'')+(v?'':' disabled')+'>'+(v?v.replace('.',',')+' %':'—')+'</option>').join('')+'</select></div>';
   }
   function baseCells(p,values){
-    return ['costo','margen'].map(k=>{
-      const label=k==='margen'?'Margen':p.neto?'Costo sin IVA':'Costo con IVA';
-      return '<td data-label="'+(k==='costo'?'Costo de compra':label)+'"><div class="pe-number"><span>'+(k==='margen'?'%':'$')+'</span><input type="text" inputmode="decimal" autocomplete="off" data-pe-field="'+k+'" aria-label="'+label+' · '+esc(p.identidad.nombre)+'" value="'+esc(values[k])+'"></div></td>';
-    }).join('')+'<td data-label="Venta"><strong class="pe-sale"></strong><small class="pe-before"></small></td><td data-label="Medida">'+esc(p.medida||'—')+'</td><td class="pe-row-status"></td>';
+    return baseFields.map(k=>'<td data-label="'+baseLabels[k]+'">'+baseInput(p,values,k)+'<small class="pe-antes" data-antes="'+k+'"></small></td>').join('')+
+      '<td class="pe-row-status" data-label="Último cambio"><b></b><span></span></td>';
+  }
+  // Actualiza los importes que se movieron sin tocar el que se está escribiendo.
+  function pintarBase(caja,p,values,modificado){
+    const original=draftOf(p);
+    caja.querySelectorAll('[data-pe-field]').forEach(input=>{
+      const k=input.dataset.peField, cambio=values[k]!==original[k];
+      if(input!==document.activeElement&&input.value!==values[k])input.value=values[k];
+      input.parentElement.classList.toggle('pe-calculado',modificado&&cambio&&!values.escritos.includes(k));
+      const antes=caja.querySelector('[data-antes="'+k+'"]');
+      if(!antes)return;
+      const previo=k==='iva'?original.iva.replace('.',',')+' %':original[k];
+      antes.textContent=!modificado?'':cambio&&original[k]?'Antes '+previo:k==='recargo'?'Queda igual':'';
+    });
   }
   function baseChanges(p,values){
-    const patch={};
-    for(const k of ['costo','margen']){
-      const raw=values[k].trim();
-      if(raw===inputValue(p.precios[k]))continue;
-      if(!/^\d+(?:[.,]\d{1,2})?$/.test(raw))throw Error('Usá números con hasta dos decimales.');
-      const n=Number(raw.replace(',','.'));
-      if(k==='margen'&&n>99.99)throw Error('El margen debe estar entre 0 y 99,99 %.');
-      if(k==='costo'&&(!n||n>1e9))throw Error('Revisá el costo de compra.');
-      if(inputValue(n)!==inputValue(p.precios[k]))patch[k]=n;
-    }
+    if(values.mal)throw Error(values.mal);
+    const o=inicio(p), m=values.m, patch={};
+    if(m.con!==o.con)patch.costo=p.neto?Number((m.con/(1+m.iva/100)).toFixed(4)):m.con;
+    if(m.recargo!==o.recargo)patch.recargo=m.recargo;
+    if(m.iva!==o.iva)patch.iva=m.iva;
     return patch;
   }
   function batch(){
@@ -99,9 +177,9 @@
         const c=p.precios.costo,newCost=Math.round(c*(10000+Math.round(pct*100))/100)/100;
         const valid=newCost>c&&newCost<=1e9;
         if(!valid&&chosen.has(p))invalid++;
-        const sale=newCost*(p.neto?1.21:1)/(1-p.precios.margen/100);
+        const sale=conIva(p,newCost)*(1+p.precios.recargo/100);
         return '<label>'+ (review?'':'<input type="checkbox" data-i="'+i+'" '+(chosen.has(p)?'checked ':'')+(eligible(p)?'':'disabled')+'>')+
-          '<span><b>'+esc(p.identidad.nombre)+'</b><small>'+esc(p.identidad.codigo+' · '+p.identidad.rubro)+' · '+(eligible(p)?'Margen '+inputValue(p.precios.margen)+' %':'Sin costo o protegido')+'</small></span>'+
+          '<span><b>'+esc(p.identidad.nombre)+'</b><small>'+esc(p.identidad.codigo+' · '+p.identidad.rubro)+' · '+(eligible(p)?'Margen '+inputValue(p.precios.recargo)+' %':'Sin costo o protegido')+'</small></span>'+
           '<span><small>Costo '+(p.neto?'sin':'con')+' IVA</small>'+money(c)+(review?' → <b>'+money(newCost)+'</b>':'')+'</span>'+
           '<span><small>Venta</small>'+money(p.precios.venta)+(review?' → <b>'+money(sale)+'</b>':'')+'</span></label>';
       }).join('')||'<p>Sin coincidencias</p>';
@@ -161,7 +239,7 @@
       if(!attempt)return;
       const top=$('pe-list').scrollTop;
       sending=state.busy=true;state.generation++;ok.disabled=cancel.disabled=close.disabled=true;
-      dialog.querySelectorAll('input').forEach(i=>i.disabled=true);msg.textContent='Guardando en Hoja 1…';
+      dialog.querySelectorAll('input,select').forEach(i=>i.disabled=true);msg.textContent='Guardando en Hoja 1…';
       try{
         const result=await api(attempt.action,attempt.payload);
         if(state.owner!==owner)return;
@@ -184,28 +262,31 @@
     };
     $('adm-precios').append(dialog);dialog.showModal();return {dialog,ok,msg};
   }
+  // Sin alícuota conocida, los importes sin IVA esperan a que se elija una.
+  const campoCerrado=(p,values,k)=>bloqueado(p,k)||p.base&&values.m.iva===null&&k.startsWith('sin');
   function quickPrice(p){
     if(!p)return;
     const values=draftOf(p);
     const content='<p>'+esc(p.identidad.codigo+' · '+p.identidad.rubro+' · '+(p.medida||'Hoja 1'))+'</p>'+
-      '<div class="pe-filters">'+['costo','margen'].map(k=>{
-        const label=k==='margen'?'Margen (%)':p.neto?'Costo sin IVA':'Costo con IVA';
-        return '<label>'+label+'<input inputmode="decimal" aria-label="'+label+' · '+esc(p.identidad.nombre)+'" value="'+esc(values[k])+'" name="'+k+'" '+(p.bloqueados[k]?'disabled':'')+'></label>';
-      }).join('')+'</div><div class="pe-preview">Venta <strong>'+money(p.precios.venta)+'</strong></div>';
+      '<div class="pe-seis">'+baseFields.map(k=>'<label>'+baseLabels[k]+baseInput(p,values,k)+'</label>').join('')+'</div><div class="pe-preview">Precio con IVA <strong>'+money(p.precios.venta)+'</strong></div>';
     const ui=popup(p.identidad.nombre,content,'Guardar precio',()=>({action:'guardar',payload:{origen:'1',operacion:crypto.randomUUID(),identidad:p.identidad,version:p.version,cambios:changes(p,values)}}));
     if(!ui)return;
-    const {dialog,ok,msg}=ui;ok.disabled=true;
+    const {dialog,ok,msg}=ui, preview=dialog.querySelector('.pe-preview strong');ok.disabled=true;
+    dialog.querySelectorAll('[data-pe-field]').forEach(i=>i.disabled=campoCerrado(p,values,i.dataset.peField));
     dialog.oninput=e=>{
-      values[e.target.name]=e.target.value;
-      ok.disabled=true;const preview=dialog.querySelector('strong');
+      escribir(p,values,e.target.dataset.peField,e.target.value);
+      ok.disabled=true;
       try{
-        const patch=changes(p,values),v={...p.precios,...patch};
+        const patch=changes(p,values);
         ok.disabled=!Object.keys(patch).length;
-        preview.textContent=money(p.precios.venta)+(ok.disabled?'':' → '+money(v.costo*(p.neto?1.21:1)/(1-v.margen/100)));
+        preview.textContent=money(p.precios.venta)+(patch.costo||patch.recargo!==undefined?' → '+money(values.m.con*(1+values.m.recargo/100)):'');
         msg.textContent='';
       }catch(error){msg.textContent=error.message;preview.textContent='—';}
+      pintarBase(dialog,p,values,!ok.disabled);
+      dialog.querySelectorAll('[data-pe-field]').forEach(i=>i.disabled=campoCerrado(p,values,i.dataset.peField));
     };
-    dialog.querySelector('input:enabled')?.select();
+    dialog.onchange=()=>{if(!values.mal){Object.assign(values,textos(values.m),{escritos:values.escritos});const activo=document.activeElement;if(activo?.dataset.peField&&activo.tagName==='INPUT')activo.value=values[activo.dataset.peField];pintarBase(dialog,p,values,!ok.disabled);}};
+    dialog.querySelector('.pe-seis input:enabled')?.select();
   }
   function restore(op){
     const n=op.filas.length;
@@ -248,6 +329,7 @@
       edit(event);
     };
     root.onchange = event => {
+      if(state.base&&event.target.dataset.peField){cerrarCampo(event.target);return;}
       if (event.target.id === 'pe-category') state.category = event.target.value;
       else if (event.target.id === 'pe-filter') state.filter = event.target.value;
       else return;
@@ -326,9 +408,9 @@
         return '<td data-label="' + esc(label.split(' · ')[0]) + '"><div class="pe-number"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-pe-field="' + key + '" aria-label="' + esc(label) + '" value="' + esc(values[key]) + '"></div>' +
           (p.bloqueados[key] ? '<small>Fórmula de Sheets</small>' : '') + '</td>';
       }).join('');
-      return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + (p.base&&p.neto?' · Costo sin IVA (+21 %)':'') + (p.base&&p.bloqueados.costo?' · Costo calculado en Sheets':'') + '</small></th>' + cells + (p.base?'</tr>':
+      return '<tr data-index="' + index + '"><th scope="row"><span>' + esc(name) + '</span><small>' + esc(p.identidad.codigo || 'Sin código') + ' · ' + esc(p.identidad.rubro) + (p.base&&p.neto?' · Costo cargado sin IVA':'') + (p.base&&p.medida?' · '+esc(p.medida):'') + (p.base&&p.bloqueados.costo?' · Costo calculado en Sheets':'') + '</small></th>' + cells + (p.base?'</tr>':
         '<td class="pe-publish" data-label="Publicar"><label class="pe-switch"><input type="checkbox" data-pe-field="publicar" aria-label="Publicar · ' + esc(name) + '" ' + (values.publicar ? 'checked' : '') + '><span></span><b></b></label></td><td class="pe-row-status"></td></tr>');
-    }).join('') || '<tr><td colspan="6" class="pe-empty">No hay productos para esta búsqueda.</td></tr>';
+    }).join('') || '<tr><td colspan="8" class="pe-empty">No hay productos para esta búsqueda.</td></tr>';
     state.rows = new Map([...body.querySelectorAll('tr[data-index]')].map(row => [Number(row.dataset.index),row]));
     for (const index of state.rows.keys()) updateRow(index);
     $('pe-range').textContent = matches.length ? (offset + 1) + '–' + Math.min(offset + PAGE_SIZE, matches.length) + ' de ' + matches.length : '0 productos';
@@ -343,28 +425,23 @@
     row.classList.toggle('pe-invalid', Boolean(d?.error));
     row.querySelectorAll('[data-pe-field]').forEach(input => {
       const field = input.dataset.peField;
-      input.disabled = window.PuestosMarcial?.permite("precios.editar")===false || Boolean(state.loading || state.busy || p.motivo || p.bloqueados[field] || d?.uncertain || d?.conflict);
+      input.disabled = window.PuestosMarcial?.permite("precios.editar")===false || Boolean(state.loading || state.busy || p.motivo || (p.base?campoCerrado(p,d?.values||draftOf(p),field):p.bloqueados[field]) || d?.uncertain || d?.conflict);
       if (resetValues) {
         const value = (d?.values || draftOf(p))[field];
         if (field === 'publicar') input.checked = value; else input.value = value;
       }
     });
-    if(p.base){
-      let sale=p.precios.venta;
-      if(d)try{
-        const v={...p.precios,...baseChanges(p,d.values)};
-        sale=v.costo*(p.neto?1.21:1)/(1-v.margen/100);
-      }catch(_){sale=null;}
-      row.querySelector('.pe-sale').textContent=money(sale);
-      row.querySelector('.pe-before').textContent=d?'Antes '+money(p.precios.venta):'';
-    }
+    if(p.base)pintarBase(row,p,d?.values||draftOf(p),Boolean(d));
     const text = d?.error || p.motivo || (d ? 'Sin guardar' : state.statuses.get(index) || (p.base&&p.precios.costo===0?'Falta costo':p.repetido?'Repetido · verificá la fila':''));
-    row.querySelector('.pe-row-status').textContent = text;
+    const status=row.querySelector('.pe-row-status');
+    if(!p.base){status.textContent = text;return;}
+    status.firstChild.textContent=text;
+    status.lastChild.textContent=p.ultimo?cuando(p.ultimo)+' · '+p.ultimo.autor:p.ultimo===null?'Sin cambios en la app':'';
   }
   function changes(p, values) {
     if(p.base){
       const patch=baseChanges(p,values);
-      if(p.precios.costo===0&&patch.margen!==undefined&&!patch.costo)throw Error('Completá el costo de compra.');
+      if(p.precios.costo===0&&Object.keys(patch).length&&!patch.costo)throw Error('Completá el costo de compra.');
       return patch;
     }
     const patch = {};
@@ -387,14 +464,26 @@
     if (!field || !row || state.busy || state.loading || event.target.disabled) return;
     const index = Number(row.dataset.index), p = state.items[index];
     const d = state.pending.get(index) || {values:draftOf(p), operation:null, uncertain:false, conflict:false, error:''};
-    if (d.uncertain || d.conflict || p.motivo || p.bloqueados[field]) return;
-    d.values[field] = field === 'publicar' ? event.target.checked : event.target.value;
+    if (d.uncertain || d.conflict || p.motivo || bloqueado(p,field)) return;
+    if (p.base) escribir(p,d.values,field,event.target.value);
+    else d.values[field] = field === 'publicar' ? event.target.checked : event.target.value;
     d.operation = null; d.error = ''; state.error = ''; state.saved = '';
     let dirty = true;
     try {dirty = Object.keys(changes(p,d.values)).length > 0;} catch (_) { /* validar al guardar */ }
     if (dirty) state.pending.set(index,d); else state.pending.delete(index);
     // No reemplazar la tabla al escribir ni al salir de una celda: conserva foco y selección.
     updateRow(index); feedback();
+  }
+  // Al salir de una celda se acomoda el número escrito o se explica qué falta.
+  function cerrarCampo(input){
+    const index=Number(input.closest('tr[data-index]')?.dataset.index), p=state.items[index], d=state.pending.get(index);
+    if(!p||state.busy||state.loading)return;
+    if(d?.values.mal)d.error=d.values.mal;
+    else{
+      if(d)Object.assign(d.values,textos(d.values.m),{escritos:d.values.escritos});
+      input.value=(d?.values||draftOf(p))[input.dataset.peField];
+    }
+    updateRow(index);
   }
   function showGrid() {
     if (!$('pe-history')) return;
@@ -499,6 +588,7 @@
     for (const index of state.rows.keys()) updateRow(index,true);
     feedback();
   }
+  const porciento=n=>n===null||n===undefined?'—':show(n)+' %';
   async function history() {
     if (!$('pe-history').hidden) {showGrid(); return;}
     $('pe-list').hidden = true; $('pe-pager').hidden = true; $('pe-history').hidden = false;
@@ -509,7 +599,7 @@
       if (!state.open || generation !== state.generation || $('pe-history').hidden) return;
       $('pe-history').innerHTML = '<button type="button" class="adm-btn" data-pe="back">Volver a la lista</button><h3>Últimos cambios</h3>' +
         (entries.map(e => e.filas?batchEntry(e):'<article class="pe-history"><b>' + esc(e.nombre) + '</b><small>' + esc(new Date(e.en).toLocaleString('es-AR')) + ' · ' + esc(e.autor) + '</small>' +
-          e.campos.map(c => '<div>' + esc({costo:e.despues.neto?'Costo sin IVA':'Costo con IVA',margen:'Margen',kilo:'Kilo',unidad:'Unidad',caja:'Caja / pack',publicar:'Publicar'}[c]) + ' · ' + (c === 'publicar' ? (e.antes[c] ? 'Sí' : 'No') : c==='margen'?esc(e.antes[c])+' %':money(e.antes[c])) + ' → ' + (c === 'publicar' ? (e.despues[c] ? 'Sí' : 'No') : c==='margen'?esc(e.despues[c])+' %':money(e.despues[c])) + '</div>').join('') + '</article>').join('') || '<p>No hay cambios registrados desde la app.</p>');
+          [...e.campos,...(e.despues.recargo!==undefined&&e.antes.venta!==e.despues.venta?['venta']:[])].map(c => '<div>' + esc({costo:e.despues.neto?'Costo sin IVA':'Costo con IVA',margen:'Margen sobre la venta',recargo:'Margen',iva:'IVA',venta:'Precio con IVA',kilo:'Kilo',unidad:'Unidad',caja:'Caja / pack',publicar:'Publicar'}[c]) + ' · ' + (c === 'publicar' ? (e.antes[c] ? 'Sí' : 'No') : ['margen','recargo','iva'].includes(c)?porciento(e.antes[c]):money(e.antes[c])) + ' → ' + (c === 'publicar' ? (e.despues[c] ? 'Sí' : 'No') : ['margen','recargo','iva'].includes(c)?porciento(e.despues[c]):money(e.despues[c])) + '</div>').join('') + '</article>').join('') || '<p>No hay cambios registrados desde la app.</p>');
       $('pe-history').onclick=event=>{
         const id=event.target.closest('[data-undo]')?.dataset.undo;
         if(id)restore(entries.find(e=>e.id===id));

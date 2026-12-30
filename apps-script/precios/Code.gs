@@ -11,9 +11,12 @@ const PRECIOS = {
   supabase: 'https://deavfpkpibvwccycszku.supabase.co'
 };
 const CAMPOS_PRECIO = {kilo: 6, unidad: 7, caja: 8, publicar: 10};
+// margen es sobre la venta; recargo es la misma ganancia medida sobre el costo.
+const CAMPOS_COSTO = ['costo', 'margen', 'recargo', 'iva'];
+const ALICUOTAS = [10.5, 21];
 
 function doGet() {
-  return respuesta_({servicio: 'Marcial precios', version: 1});
+  return respuesta_({servicio: 'Marcial precios', version: 2});
 }
 
 function doPost(evento) {
@@ -24,7 +27,7 @@ function doPost(evento) {
     const usuario = autenticar_(solicitud.token,solicitud.accion);
     let resultado;
     switch (solicitud.accion) {
-      case 'listar': resultado = solicitud.origen==='1'?{origen:'1',productos:leerCostos_().productos.map(visible_)}:listar_(solicitud.editor); break;
+      case 'listar': resultado = solicitud.origen==='1'?{origen:'1',productos:conUltimo_(leerCostos_())}:listar_(solicitud.editor); break;
       case 'deshacer':
       case 'guardar': resultado = guardar_(solicitud, usuario); break;
       case 'historial': resultado = solicitud.agrupar?historialAgrupado_():historial_(); break;
@@ -124,18 +127,25 @@ function costos_(valores, formulas) {
     if (!nombre || (!codigo && !f[9] && !v[9])) return;
     const identidad={nombre,codigo,rubro};
     const limpio=x=>normalizar_(x).toUpperCase().replace(/[\s$]/g,'');
-    const neto=limpio(f[8])==='=H'+n+'+H'+n+'*21%';
-    const col=neto?7:8;
+    const suma=limpio(f[8]).match(new RegExp('^=H'+n+'[+]H'+n+'[*](\\d+(?:[.]\\d+)?)%$'));
+    const resta=limpio(f[7]).match(new RegExp('^=I'+n+'/(1[.]\\d+)$'));
+    const neto=!!suma, col=neto?7:8;
     const venta=limpio(f[9]), prefijo='=I'+n;
     const div=venta.match(new RegExp('^'+prefijo+'/(0[.]\\d+|1)$'));
     const rec=venta.match(new RegExp('^'+prefijo+'[+]I'+n+'[*](\\d+(?:[.]\\d+)?)%$'));
-    const factor=div?Number(div[1]):rec?100/(100+Number(rec[1])):0;
     const positivo=x=>Number.isFinite(x)&&x>0;
+    // Un precio escrito a mano equivale a la ganancia que deja. Al editarlo vuelve a ser una fórmula.
+    const manual=!f[9]&&positivo(v[8])&&positivo(v[9])&&v[9]>=v[8];
+    const factor=div?Number(div[1]):rec?100/(100+Number(rec[1])):manual?v[8]/v[9]:0;
+    const iva=suma?Number(suma[1]):resta?Number(((Number(resta[1])-1)*100).toFixed(4)):
+      positivo(v[7])&&positivo(v[8])?ALICUOTAS.find(t=>Math.abs(v[7]*(1+t/100)-v[8])<=.02)??null:null;
     const medida=['kg','unidad','caja'].filter((_,j)=>positivo(v[17+j])&&Math.abs(v[17+j]-v[9])<.01).join(' / ');
-    const precios={costo:Number.isFinite(v[col])?v[col]:null,margen:factor?Number(((1-factor)*100).toFixed(8)):null,venta:positivo(v[9])?v[9]:null};
-    const bloqueados={costo:!!f[col]||!Number.isFinite(v[col])||v[col]<0,margen:!factor};
+    const precios={costo:Number.isFinite(v[col])?v[col]:null,margen:factor?Number(((1-factor)*100).toFixed(8)):null,venta:positivo(v[9])?v[9]:null,
+      recargo:rec?Number(rec[1]):factor?Number(((1/factor-1)*100).toFixed(8)):null,iva};
+    const bloqueados={costo:!!f[col]||!Number.isFinite(v[col])||v[col]<0,margen:!factor,recargo:!factor,iva:!suma&&!resta&&!!f[7]};
     const motivo=!factor||!(positivo(v[8])&&positivo(v[9])||v[col]===0&&v[8]===0&&v[9]===0)?'Cálculo especial. Revisá en Hoja 1.':'';
     const p={identidad,precios,bloqueados,neto,medida,base:true,motivo,fila:n,filaBase:n,
+      interno:{manual,conIva:v[8],formulaIva:!!resta},
       version:hash_(['1',identidad,v.slice(7,10),f.slice(7,10),medida])};
     const key=clave_(identidad);
     vistos.set(key,(vistos.get(key)||0)+1);filas.push(p);
@@ -154,11 +164,24 @@ function leerCostos_(){
   const r=hoja.getRange(1,1,hoja.getLastRow(),20);
   return {archivo,hoja,productos:costos_(r.getValues(),r.getFormulas())};
 }
-function celdaBase_(p,campo,valor){
-  const col=campo==='margen'?9:p.neto?7:8;
-  const entrada=campo==='margen'?{formulaValue:'=I'+p.fila+'/'+Number((1-valor/100).toFixed(6))}:{numberValue:valor};
-  return {updateCells:{range:{sheetId:0,startRowIndex:p.fila-1,endRowIndex:p.fila,startColumnIndex:col,endColumnIndex:col+1},
-    rows:[{values:[{userEnteredValue:entrada}]}],fields:'userEnteredValue'}};
+// Cada cambio deja en su lugar lo que no se tocó: con el costo se mueve la venta, con el IVA solo los importes sin IVA.
+function celdasBase_(p,cambios){
+  const n=p.fila, celdas=[], fijo=(x,d)=>x.toFixed(d).replace(/[.]?0+$/,'');
+  const poner=(col,valor)=>celdas.push({updateCells:{range:{sheetId:0,startRowIndex:n-1,endRowIndex:n,startColumnIndex:col,endColumnIndex:col+1},
+    rows:[{values:[{userEnteredValue:typeof valor==='string'?{formulaValue:valor}:{numberValue:valor}}]}],fields:'userEnteredValue'}});
+  const costo=cambios.costo, iva=cambios.iva===undefined?p.precios.iva:cambios.iva;
+  if(p.neto){
+    if(cambios.iva!==undefined)poner(8,'=H'+n+'+H'+n+'*'+iva+'%');
+    if(costo!==undefined)poner(7,costo);
+    else if(cambios.iva!==undefined)poner(7,Number((p.interno.conIva/(1+iva/100)).toFixed(4)));
+  }else{
+    if(costo!==undefined)poner(8,costo);
+    if(cambios.iva!==undefined||costo!==undefined&&iva&&!p.bloqueados.iva&&!p.interno.formulaIva)poner(7,'=I'+n+'/'+fijo(1+iva/100,6));
+  }
+  if(cambios.margen!==undefined)poner(9,'=I'+n+'/'+Number((1-cambios.margen/100).toFixed(6)));
+  else if(cambios.recargo!==undefined||costo!==undefined&&p.interno.manual)
+    poner(9,'=I'+n+'+I'+n+'*'+fijo(cambios.recargo===undefined?p.precios.recargo:cambios.recargo,8)+'%');
+  return celdas;
 }
 function leer_() {
   const archivo = SpreadsheetApp.openById(PRECIOS.archivo);
@@ -170,12 +193,23 @@ function visible_(producto) {
   const copia = Object.assign({}, producto);
   delete copia.original;
   delete copia.fila;
+  delete copia.interno;
   return copia;
+}
+// La fecha sale del historial de la app. Lo que se cambia a mano en Sheets no queda registrado.
+function conUltimo_(datos){
+  const h=datos.archivo.getSheetByName(PRECIOS.historial), ultimos=new Map(), total=h?h.getLastRow():0;
+  if(total>1){
+    const desde=Math.max(2,total-4999);
+    for(const f of h.getRange(desde,1,total-desde+1,7).getValues())
+      if(f[0])ultimos.set(clave_({codigo:f[4],nombre:f[5],rubro:f[6]}),{en:String(f[1]),autor:f[3]});
+  }
+  return datos.productos.map(p=>Object.assign(visible_(p),{ultimo:ultimos.get(clave_(p.identidad))||null}));
 }
 function listar_(editor) {
   const productos=leer_().productos.map(visible_);
   if(editor){
-    const base=new Map(leerCostos_().productos.map(p=>[p.fila,visible_(p)]));
+    const base=new Map(conUltimo_(leerCostos_()).map(p=>[p.filaBase,p]));
     for(const p of productos){
       const b=base.get(p.filaBase);
       if(b&&(p.identidad.codigo?p.identidad.codigo===b.identidad.codigo:
@@ -194,13 +228,16 @@ function validarCambio_(producto, solicitud) {
   if (producto.version !== solicitud.version) fallo_('CONFLICTO', 'Otro cambio se guardó antes. Actualizá el producto y revisá los valores.');
   const cambios = solicitud.cambios;
   if (!cambios || typeof cambios !== 'object' || Array.isArray(cambios)) fallo_('VALOR', 'Faltan los cambios.');
+  if (cambios.margen !== undefined && cambios.recargo !== undefined) fallo_('VALOR', 'El margen llegó dos veces. Actualizá la lista.');
   Object.keys(cambios).forEach(function (campo) {
     if(producto.base){
       if(producto.precios.costo===0&&!cambios.costo)fallo_('VALOR','Completá el costo de compra.');
       const valor=cambios[campo];
-      if(!['costo','margen'].includes(campo)||producto.bloqueados[campo])fallo_('FORMULA','Campo protegido en Hoja 1.');
-      if(!Number.isFinite(valor)||(campo==='margen'?(valor<0||valor>99.99):(valor<=0||valor>1000000000))||Number(valor.toFixed(2))!==valor)
-        fallo_('VALOR','Revisá el costo y el margen. Usá hasta dos decimales.');
+      if(!CAMPOS_COSTO.includes(campo)||producto.bloqueados[campo])fallo_('FORMULA','Campo protegido en Hoja 1.');
+      // El costo admite cuatro decimales para que el importe con IVA cierre al centavo.
+      const [minimo,maximo,decimales]={costo:[.01,1000000000,4],margen:[0,99.99,2],recargo:[0,100000,8],iva:[0,100,2]}[campo];
+      if(!Number.isFinite(valor)||valor<minimo||valor>maximo||Number(valor.toFixed(decimales))!==valor||campo==='iva'&&!ALICUOTAS.includes(valor))
+        fallo_('VALOR','Revisá el costo, el IVA y el margen.');
       return;
     }
     if (!Object.prototype.hasOwnProperty.call(CAMPOS_PRECIO, campo)) fallo_('VALOR', 'Campo no editable.');
@@ -238,7 +275,7 @@ function aumentar_(s,u){
     const costo=Math.round(p.precios.costo*(10000+Math.round(porcentaje*100))/100)/100;
     if(!p.precios.costo||costo<=p.precios.costo)fallo_('VALOR','Revisá el costo de '+p.identidad.nombre);
     validarCambio_(p,{version:v,cambios:{costo}});
-    requests.push(celdaBase_(p,'costo',costo));
+    requests.push(...celdasBase_(p,{costo}));
     const registro=[s.operacion,ahora,u.id,u.nombre,p.identidad.codigo,p.identidad.nombre,p.identidad.rubro,
       JSON.stringify(p.precios),JSON.stringify({costo,neto:p.neto,aumento:porcentaje,total:versiones.length,
         control:hash_([s.operacion,clave_(p.identidad),p.precios,costo,p.neto,porcentaje,versiones.length])}),firma,JSON.stringify(['costo'])];
@@ -264,7 +301,7 @@ function guardar_(solicitud, usuario) {
     if (repetida) {
       const registro = historial.getRange(repetida.getRow(), 1, 1, 11).getValues()[0];
       if (registro[9] !== firma) fallo_('SOLICITUD', 'Este intento de guardado corresponde a otro cambio.');
-      return {guardado: true, repetido: true, en: registro[1], producto: visible_(localizar_(datos.productos, solicitud.identidad))};
+      return {guardado: true, repetido: true, en: registro[1], producto: Object.assign(visible_(localizar_(datos.productos, solicitud.identidad)), {ultimo: {en: registro[1], autor: registro[3]}})};
     }
     const producto = localizar_(datos.productos, solicitud.identidad);
     const campos = validarCambio_(producto, solicitud);
@@ -274,9 +311,9 @@ function guardar_(solicitud, usuario) {
     // Se vuelve a leer justo antes de escribir. Las filas reordenadas se localizan por su identidad.
     const actual = localizar_(leer().productos, solicitud.identidad);
     validarCambio_(actual, solicitud);
-    const requests = campos.map(function (campo) {
+    const aplicar = Object.fromEntries(campos.map(c => [c, solicitud.cambios[c]]));
+    const requests = actual.base ? celdasBase_(actual, aplicar) : campos.map(function (campo) {
       const valor = solicitud.cambios[campo];
-      if(actual.base)return celdaBase_(actual,campo,valor);
       const celda = campo === 'publicar' ? {stringValue: valor ? 'Sí' : 'No'} :
         (valor === null ? {stringValue: '-'} : {numberValue: valor});
       return {updateCells: {range: {sheetId: datos.hoja.getSheetId(), startRowIndex: actual.fila - 1,
@@ -284,7 +321,7 @@ function guardar_(solicitud, usuario) {
         rows: [{values: [{userEnteredValue: celda}]}], fields: 'userEnteredValue'}};
     });
     const registro = [solicitud.operacion, ahora, usuario.id, usuario.nombre, producto.identidad.codigo,
-      producto.identidad.nombre, producto.identidad.rubro, JSON.stringify(producto.precios), JSON.stringify(producto.base?{costo:despues.costo,margen:despues.margen,neto:producto.neto}:despues), firma,
+      producto.identidad.nombre, producto.identidad.rubro, JSON.stringify(producto.precios), JSON.stringify(producto.base?resultado_(actual,aplicar):despues), firma,
       JSON.stringify(campos)];
     requests.push({appendCells: {sheetId: historial.getSheetId(), rows: [{values: registro.map(function (v) {
       return {userEnteredValue: {stringValue: String(v)}};
@@ -295,10 +332,18 @@ function guardar_(solicitud, usuario) {
     if (campos.some(function (c) { return comprobado.precios[c] !== despues[c]; })) {
       fallo_('COMPROBAR', 'El guardado quedó registrado, pero hubo otro cambio en Sheets. Actualizá para comprobar el resultado.');
     }
-    return {guardado: true, en: ahora, producto: visible_(comprobado)};
+    return {guardado: true, en: ahora, producto: Object.assign(visible_(comprobado), {ultimo: {en: ahora, autor: usuario.nombre}})};
   } finally {
     lock.releaseLock();
   }
+}
+// Lo que queda después del cambio, para mostrarlo en el historial.
+function resultado_(p,c){
+  const iva=c.iva===undefined?p.precios.iva:c.iva;
+  const recargo=c.recargo!==undefined?c.recargo:c.margen!==undefined?Number(((1/(1-c.margen/100)-1)*100).toFixed(8)):p.precios.recargo;
+  const costo=c.costo!==undefined?c.costo:p.neto&&c.iva!==undefined?Number((p.interno.conIva/(1+iva/100)).toFixed(4)):p.precios.costo;
+  const conIva=p.neto?costo*(1+iva/100):costo;
+  return {costo,iva,recargo,margen:Number((recargo/(100+recargo)*100).toFixed(8)),venta:Number((conIva*(1+recargo/100)).toFixed(2)),neto:p.neto};
 }
 function escribir_(requests) {
   const respuesta = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + PRECIOS.archivo + ':batchUpdate', {
@@ -354,11 +399,11 @@ function deshacer_(s,u){
     const key=clave_(f),p=mapa.get(key),a=f.antes,d=f.despues;
     mapa.delete(key);
     if(!p||p.motivo||p.bloqueados.costo||p.neto!==d.neto||p.precios.costo!==d.costo||
-       p.precios.margen!==a.margen||!Number.isFinite(a.costo)||a.costo<=0||a.costo>=d.costo||
+       !(Math.abs(p.precios.margen-a.margen)<=1e-6)||!Number.isFinite(a.costo)||a.costo<=0||a.costo>=d.costo||
        d.aumento!==op.aumento||d.total!==op.filas.length||d.control!==hash_([op.id,key,a,d.costo,d.neto,d.aumento,d.total])||
-       Math.abs(a.costo*(p.neto?1.21:1)/(1-p.precios.margen/100)-a.venta)>.01)
+       Math.abs(a.costo*(p.neto?1+p.precios.iva/100:1)/(1-p.precios.margen/100)-a.venta)>.01)
       fallo_('CONFLICTO','Revisá «'+f.nombre+'». Cambió el producto o falta información del aumento. No se restauró ninguna fila.');
-    requests.push(celdaBase_(p,'costo',a.costo));
+    requests.push(...celdasBase_(p,{costo:a.costo}));
     const datos=[s.operacion,ahora,u.id,u.nombre,f.codigo,f.nombre,f.rubro,JSON.stringify(p.precios),
       JSON.stringify({costo:a.costo,venta:a.venta,neto:p.neto,revierte:op.id}),hash_([s.operacion,op.id]),JSON.stringify(['costo'])];
     registros.push({values:datos.map(x=>({userEnteredValue:{stringValue:String(x)}}))});
