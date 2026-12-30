@@ -445,9 +445,9 @@ test('Joaquin opera sobre el cliente actual aunque el historial conserve nombres
  sinErrores(page);
 });
 
-for(const caso of ['espera vencida','no contestó'])test('Insistir a los 9 días y pasarlo a otra semana: '+caso,async({browser})=>{
+for(const caso of ['espera vencida','no contestó'])test('Insistir a un habitual y pasarlo a otra semana: '+caso,async({browser})=>{
  const s=setup();
- s.db.agenda.set('c3',{cliente_id:'c3',fecha:null,ciclo:'2026-11-13',escrito_en:caso==='espera vencida'?'2026-11-15':null});
+ s.db.agenda.set('c3',{cliente_id:'c3',fecha:null,ciclo:'2026-11-13',escrito_en:caso==='espera vencida'?'2026-11-21':null});
  if(caso==='no contestó')s.db.contactos.push({id:'prueba-roja',cliente_id:'c3',resultado:'no_contesto',creado_en:'2026-11-15T12:00:00Z',autor:'Juan Marcos'});
  const page=await entrar(browser,s,'Joaquin');await ir(page,'semana');
  const origen=page.locator('#cl-raiz .cs-hoy .daytask[data-k="sauce mercado"]');await expect(origen).toBeVisible();

@@ -17,7 +17,7 @@ Por mes, Ordenar, Proveedores y Contestar necesitan el permiso de WhatsApp en Cl
 Están en `clientes-grupos.js`, que solo hace cuentas (se prueba con `pruebas/clientes-grupos.cjs` de marcial-prueba-codigo):
 
 - Dejar de comprar es pasar 45 días sin pedir o 3 veces su ritmo, lo que sea más. Antes sigue siendo habitual, aunque esté atrasado. Si nadie le había escrito es «Se nos pasó»; al escribirle pasa a «Dejó de comprar».
-- Se insiste cada 9 días, sin tope. «Vuelve tal día» lo pausa sin cambiarlo de grupo.
+- Se insiste cada 9 días, sin tope. A un habitual al que se le escribió y nadie anotó qué contestó, a los 3 días. «Vuelve tal día» lo pausa sin cambiarlo de grupo.
 - Al anotar qué contestó se propone un día, se muestra y se cambia ahí mismo. «No contestó»: mañana si es habitual (sigue atrasado, no se pausa) y 9 días para recuperar a alguien. «Tiene stock»: lo que tarda en volver a pedir, entre 2 y 15 días. «Compra en otro lado»: 30 días. En la base, «No contestó» con día se guarda como `otro` con esa nota, porque `seg_contacto_registrar` con `no_contesto` no guarda fecha.
 - «No hace falta contestarle» y «Ya está resuelto» quedan en su historia, con quién y cuándo. Desde ahí se vuelve a dejar pendiente, también días después, mientras no se le haya contestado.
 - Varios números unidos a un cliente son una sola persona, con un solo seguimiento. «No es de este cliente» separa un número y queda para ordenar.

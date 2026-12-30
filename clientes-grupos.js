@@ -4,12 +4,12 @@
    · Cada persona está en un solo grupo. «Espera respuesta», «reclamo» y «en pausa» son marcas, no grupos.
    · Dejar de comprar es pasar 45 días sin pedir o 3 veces su ritmo, lo que sea más. Antes de eso sigue siendo habitual, aunque esté atrasado.
    · Si para esa fecha nadie le había escrito, es «Se nos pasó»; al escribirle pasa a «Dejó de comprar».
-   · Se insiste cada 9 días, sin tope. Al anotar «No contestó», a un habitual se le propone mañana (30/12/2026). Quien avisa que vuelve tal día queda en pausa hasta ese día, sin cambiar de grupo.
+   · Se insiste cada 9 días, sin tope. A un habitual, a los 3 días si nadie anotó qué contestó, y mañana si se anotó «No contestó» (30/12/2026). Quien avisa que vuelve tal día queda en pausa hasta ese día, sin cambiar de grupo.
    · Recuperar: 10 por día, mitad gente a la que nunca se le escribió y mitad para insistir. */
 (raiz=>{
  'use strict';
  const DIA=864e5,ARG=3*36e5;
- const REGLAS={por_dia:10,entre:9,dejo:45,veces:3,primera:7,volvio:30,tarde:14,espera:15,compra:30,esperas:{'Compró en otro lado':30,'No trabajamos el producto':90},particulares:true,fuera_de_zona:true};
+ const REGLAS={por_dia:10,entre:9,habitual:3,dejo:45,veces:3,primera:7,volvio:30,tarde:14,espera:15,compra:30,esperas:{'Compró en otro lado':30,'No trabajamos el producto':90},particulares:true,fuera_de_zona:true};
  // Título, color (g-…), familia y la regla en una frase.
  const GRUPOS={
   nueva:['Nueva','nueva','sin','Escribió por primera vez y nadie le contestó.'],charla:['En charla','charla','sin','Le contestamos y hablamos hace menos de 9 días.'],nr:['No respondió más','nr','sin','Nuestro mensaje fue el último y pasaron 9 días.'],
@@ -70,7 +70,7 @@
   const retraso=Math.max(0,dif(hoy,esperada)),fuera=hoy>=dejoEl,i=gaps.findLastIndex((g,k)=>k>0&&g>=limite),regreso=i<0?'':fechas[i+1],vuelta=!!regreso&&dif(hoy,regreso)<=R.volvio;
   const noQuiere=!!pausa&&/^no quiere m[aá]s/i.test(pausa.nota||'')||chats.some(k=>k.no_insistir),grupo=noQuiere?'noquiere':una?'una':fuera?tocado?'dejo':'paso':retraso?'atr':vuelta?'vol':'hab';
   const insiste=!!contacto&&(contacto>ult&&contacto>=sumar(calculada,-2)&&(!acordada||acordada<=contacto)||sinRta),sinFecha=!!pausa&&!pausa.revision,vieja=una&&fuera;
-  let proxima=noQuiere||sinFecha?'':sinDomingo(insiste&&!(sinRta&&acordada>contacto)?sumar(contacto,sinRta&&!una&&!fuera?1:R.entre):acordada||calculada),col='';
+  let proxima=noQuiere||sinFecha?'':sinDomingo(insiste&&!(sinRta&&acordada>contacto)?sumar(contacto,una||fuera?R.entre:sinRta?1:R.habitual):acordada||calculada),col='';
   if(w.espera||w.reclamo||w.pedido)col='contestar';
   else if(proxima&&proxima<=hoy)col=vieja||grupo==='dejo'||grupo==='paso'?'recuperar':una?'segunda':retraso>R.tarde&&!tocado&&!acordada?'recuperar':'toca';
   const hizo=[fila.escrito,registrado,w.recupero].includes(hoy)&&(tocado||contacto===hoy)||w.contesto;
