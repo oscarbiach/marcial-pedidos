@@ -207,9 +207,12 @@
 /* Lugar para el botón flotante de Marcial, que si no tapa Siguiente y Guardar. */
 @media(min-width:768px){#tab-tarifas :is(.pe-pager,.pe-footer){padding-right:116px}}
 @container(max-width:850px){
- .pe-list tbody tr :is(th,td):nth-child(n):nth-child(n){text-align:left;padding:0}
+ .pe-list tbody tr :is(th,td):nth-child(n):nth-child(n){width:auto;text-align:left;padding:0}
  :is(#admin-modal,#tab-tarifas) .pe-list .pe-amount{text-align:left}
- :is(#admin-modal,#tab-tarifas) .pe-list .pe-amount:disabled{padding-left:0}
+ :is(#admin-modal,#tab-tarifas) .pe-list .pe-amount:disabled{min-height:24px;padding:0}
+ .pe-list tr:not(.pe-abierto) td[data-label]:before{margin-bottom:0}
+ .pe-list tbody td.pe-vacio{line-height:24px}
+ .pe-list td.pe-vacio:before{line-height:normal}
 }
 @container(max-width:1080px){
  .pe-base .pe-list tbody tr :is(th,td):nth-child(n):nth-child(n){text-align:left;padding:0}

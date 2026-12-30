@@ -170,6 +170,9 @@ test('en el teléfono se edita por tarjetas sin desplazamiento horizontal',async
   await expect(page.locator('#pe-message')).toHaveText('1 fila guardada en Sheets.');
   expect(await page.locator('#adm-precios').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
   expect(await page.locator('#pe-list').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+  // El nombre usa todo el ancho de la tarjeta y el lápiz queda a la derecha.
+  const [fila,boton]=await Promise.all([page.locator('#pe-body tr').first().boundingBox(),lapiz(page,'CUADRADA').boundingBox()]);
+  expect(fila.x+fila.width-boton.x-boton.width).toBeLessThan(20);
   await page.screenshot({path:testInfo.outputPath('grilla-celular.png')});
 });
 test('actualizar bloquea la edición durante la lectura y los valores equivalentes no ensucian la fila',async({page})=>{
