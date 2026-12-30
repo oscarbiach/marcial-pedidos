@@ -39,6 +39,7 @@ async function open(page, options={}) {
 }
 const cell=(page,field,name)=>page.getByLabel(field+' · '+name,{exact:true});
 const save=page=>page.getByRole('button',{name:'Guardar cambios',exact:true});
+test.use({timezoneId:'America/Argentina/Buenos_Aires'});
 test('muestra dos decimales, redondea ediciones y conserva la precisión de precios sin cambios',async({page})=>{
   const s=await open(page);
   await expect(cell(page,'Precio por kilo','CUADRADA')).toHaveValue('19875,00');
@@ -322,6 +323,7 @@ test('respeta el costo cargado sin IVA, los protegidos, la alícuota desconocida
  for(const l of ['Costo con IVA','IVA','Margen','Precio con IVA'])await expect(f(l,'Neto')).toBeDisabled();
 });
 test('los seis importes entran sin desplazamiento en celular, tableta y PC',async({page},info)=>{
+ await page.clock.setFixedTime('2026-12-30T15:00:00Z');
  await open(page,{base:true,products:[{...picada(),ultimo:{en:'2026-12-02T15:00:00Z',autor:'Oscar'}},base('B','Bondiola con un nombre bastante largo feteada x 5 kg',{costo:1234567.89,margen:20,recargo:25,iva:21,venta:1543209.86})]});
  for(const [w,h] of [[360,800],[820,1100],[1180,800],[1366,768],[1440,900]]){
   await page.setViewportSize({width:w,height:h});
