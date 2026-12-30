@@ -8,11 +8,11 @@
 //
 // Al cambiar el HTML hay que subirle el número a CACHE: eso borra el
 // cache viejo y obliga a bajar todo de nuevo.
-const CACHE = 'dm-marcial-pedidos-301226-v44';
+const CACHE = 'dm-marcial-pedidos-301226-v45';
 
 const SHELL = [
   './reparto-cola.js?v=ruta3012', './viajes.js?v=ruta3012', './viajes.css?v=ruta3012',
-  './operacion.js?v=compras2912', './operacion.css?v=compras2912', './feteo.js?v=chips2812', './feteo.css?v=chips2812', './feteo-avisos.js?v=feteo2812', './compras.js?v=lector2912', './tareas.js?v=tareas2912', './tareas.css?v=tareas2912',
+  './operacion.js?v=vencimientos3012', './operacion.css?v=vencimientos3012', './feteo.js?v=chips2812', './feteo.css?v=chips2812', './feteo-avisos.js?v=feteo2812', './compras.js?v=lector2912', './vencimientos.js?v=vencimientos3012', './vencimientos.css?v=vencimientos3012', './alertas.js?v=vencimientos3012', './tareas.js?v=tareas2912', './tareas.css?v=tareas2912',
   './comprobantes-revisiones.js?v=1',
   './comprobantes.js?v=calma2612',
   './comprobantes.css?v=3143163',
@@ -89,11 +89,11 @@ const SHELL = [
   './turnos.css?v=157',
   './reparto-vivo.css?v=frente2412',
   './reparto-red.js?v=117',
-  './gestion.js?v=tareas2912',
+  './gestion.js?v=vencimientos3012',
   './gestion.css?v=250',
   './bonificaciones-cliente.js?v=calma2812',
-  './puestos.js?v=compras2912',
-  './inicio-equipo.css?v=1','./inicio-equipo.js?v=compras2912',
+  './puestos.js?v=vencimientos3012',
+  './inicio-equipo.css?v=1','./inicio-equipo.js?v=vencimientos3012',
   './asistente.js?v=18145',
   './admin.js?v=tar272',
   './precios-editor.js?v=302',
@@ -118,7 +118,7 @@ const SHELL = [
   './calendario.css?v=211226r',
   './calendario.js?v=limpieza2112',
   './pantallas-compactas.css?v=211',
-  './navegacion.js?v=compras2912',
+  './navegacion.js?v=vencimientos3012',
   './marca/iconos.svg?v=170',
   './pedidos-fijos.js?v=170'
 ];

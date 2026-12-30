@@ -43,10 +43,10 @@
   try{const data=await rpc('notas_leer');if(epoch!==S.epoch)return;S.notes=Array.isArray(data)?data:[];S.nError='';S.notasT=performance.now();}
   catch(e){if(epoch===S.epoch)S.nError=error(e);}finally{if(epoch===S.epoch){S.nLoading=false;badge();renderNotes();if(S.nAgain){S.nAgain=false;loadNotes();}}}
  }
- // Un renglón por módulo: las tareas propias (tareas.js) y lo que falta en Feteo, solo para administradores (feteo-avisos.js). Las notas siguen una por una.
- const avisos=()=>{const t=window.Tareas?.aviso(),f=window.FeteoAvisos?.texto();return [t&&{clase:' g-a-tarea',icono:'clipboard-list',rotulo:'Tareas',accion:'ver-tareas',...t},f&&{clase:'',icono:'scissors',rotulo:'Feteo',accion:'ver-feteo',...f}].filter(Boolean);};
- // Quien tiene Tareas prendido ve la campanita aunque no tenga las notas.
- const campana=()=>notaPermite('avisos')||!!window.Tareas?.permitido();
+ // Un renglón por módulo: las tareas propias (tareas.js), los vencimientos (alertas.js) y lo que falta en Feteo, solo para administradores (feteo-avisos.js). Las notas siguen una por una.
+ const avisos=()=>{const t=window.Tareas?.aviso(),v=window.Alertas?.aviso(),f=window.FeteoAvisos?.texto();return [t&&{clase:' g-a-tarea',icono:'clipboard-list',rotulo:'Tareas',accion:'ver-tareas',...t},v&&{clase:' g-a-'+v.tipo,icono:v.tipo==='vencido'?'triangle-alert':'calendar-clock',rotulo:'Vencimientos',accion:'ver-alerta',...v},f&&{clase:'',icono:'scissors',rotulo:'Feteo',accion:'ver-feteo',...f}].filter(Boolean);};
+ // Quien tiene Tareas o Alertas prendido ve la campanita aunque no tenga las notas.
+ const campana=()=>notaPermite('avisos')||!!window.Tareas?.permitido()||!!window.Alertas?.permitido();
  function badge(){const b=$('notas-bell');if(!b)return;const con=notaPermite('avisos'),n=con?S.notes.filter(n=>n.estado==='pendiente'&&(!n.fecha||n.fecha<=hoyArg())).length:0,a=avisos();b.querySelector('b').textContent=n+a.length||'';b.title=[!con?'':S.nError?'Notas: no se pudo actualizar':n+' notas pendientes para hoy',...a.map(x=>x.rotulo+': '+x.titulo.toLowerCase())].filter(Boolean).join('. ')||'Notificaciones';b.setAttribute('aria-label',b.title);}
  function renderCat(){
   const root=$('gestion-productos');if(!root||!(window.PuestosMarcial?.seccion('productos')??admin()))return;
@@ -133,6 +133,7 @@
   if(a==='bell'){toggleBell();return;}
   if(a==='cerrar-bell'){closeBell(true);return;}
   if(a==='ver-feteo'){closeBell();goTab('feteo');return;}
+  if(a==='ver-alerta'){closeBell();window.Alertas?.abrir();return;}
   if(a==='ver-tareas'){closeBell();window.Tareas?.abrir();return;}
   if(a==='avisos-frente'){closeBell();window.AvisosFrente?.abrir();return;}
   if(a==='nuevo-producto'&&accionCat(a))productForm();

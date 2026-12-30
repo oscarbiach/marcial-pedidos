@@ -1,8 +1,8 @@
-/* Piezas compartidas por los módulos de Operación: Feteo, Compras y Tareas.
+/* Piezas compartidas por los módulos de Operación: Feteo, Compras, Vencimientos, Alertas y Tareas.
    Los permisos se controlan también en la base. */
 (()=>{
  'use strict';
- const TABS=['feteo','compras','tareas'],MEDIDAS=['caja','unidad','kg','tira'],BALDE='marcial-operacion';
+ const TABS=['feteo','compras','vencimientos','alertas','tareas'],MEDIDAS=['caja','unidad','kg','tira'],BALDE='marcial-operacion';
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const clave=v=>String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
@@ -191,7 +191,7 @@
    if(op==='actualizar')return cargar(tab);
    if(op==='reintentar'){
     const p=pendiente(tab);if(!p)return pintar(tab);b.disabled=true;
-    try{await guardar(tab,p.texto,p.fn,p.args);toast('Guardado');if(!['feteo','compras','tareas'].includes(tab))reload();}catch(err){toast(err.message);}
+    try{await guardar(tab,p.texto,p.fn,p.args);toast('Guardado');if(!TABS.includes(tab))reload();}catch(err){toast(err.message);}
     return cargar(tab);
    }
    try{await m.accion?.(op,b);}catch(err){toast(err.message)}

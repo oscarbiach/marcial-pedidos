@@ -1,5 +1,5 @@
-/* Feteo, ventas y retiros, compras y alertas. Usa los valores de marca/tokens.css. */
-:is(#pcNav,#bottomNav) :is([data-tab="feteo"],[data-tab="retiros"],[data-tab="compras"],[data-tab="alertas"],[data-tab="tareas"]):not([data-puesto-visible="si"]){display:none!important}
+/* Feteo, ventas y retiros, compras, vencimientos y alertas. Usa los valores de marca/tokens.css. */
+:is(#pcNav,#bottomNav) :is([data-tab="feteo"],[data-tab="retiros"],[data-tab="compras"],[data-tab="vencimientos"],[data-tab="alertas"],[data-tab="tareas"]):not([data-puesto-visible="si"]){display:none!important}
 body:is(.con-alertas,.con-tareas) #notas-bell{display:inline-flex!important}
 .op{max-width:920px;margin:0 auto;color:var(--m-tinta);font-family:var(--m-fuente)}
 .op h2,.op-dialogo h2{font-size:var(--m-t-xl);margin:0}

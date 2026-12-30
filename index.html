@@ -1712,6 +1712,8 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
       <button data-tab="notas" onclick="goTab('notas')">Notas</button>
       <button data-tab="feteo" onclick="goTab('feteo')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-scissors"/></svg>Feteo</button>
       <button data-tab="compras" onclick="goTab('compras')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-receipt-text"/></svg>Compras</button>
+      <button data-tab="vencimientos" onclick="goTab('vencimientos')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-calendar-clock"/></svg>Vencimientos</button>
+      <button data-tab="alertas" onclick="goTab('alertas')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-triangle-alert"/></svg>Alertas</button>
       <button data-tab="tareas" onclick="goTab('tareas')"><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-clipboard-list"/></svg>Tareas</button>
       <!-- Fijos, Muestras y Visitar ocultos hasta nuevo
            aviso (para reactivar alguno, descomentar acá, en el bottomNav
@@ -1866,6 +1868,8 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     <div id="tab-pagos" class="tab-panel"><div id="pgv-raiz"></div></div>
     <div id="tab-feteo" class="tab-panel"></div>
     <div id="tab-compras" class="tab-panel"></div>
+    <div id="tab-vencimientos" class="tab-panel"></div>
+    <div id="tab-alertas" class="tab-panel"></div>
     <div id="tab-tareas" class="tab-panel"></div>
     <div id="tab-notas" class="tab-panel"><div id="gestion-notas" class="gestion"></div></div>
 
@@ -1888,6 +1892,8 @@ body:has(.nav-mas[aria-expanded="true"]) #installBar.show {display:none;}
     <button data-tab="notas" class="bn-item" onclick="goTab('notas')"><span>☷</span>Notas</button>
     <button data-tab="feteo" class="bn-item" onclick="goTab('feteo')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-scissors"/></svg></span>Feteo</button>
     <button data-tab="compras" class="bn-item" onclick="goTab('compras')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-receipt-text"/></svg></span>Compras</button>
+    <button data-tab="vencimientos" class="bn-item" onclick="goTab('vencimientos')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-calendar-clock"/></svg></span>Vencimientos</button>
+    <button data-tab="alertas" class="bn-item" onclick="goTab('alertas')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-triangle-alert"/></svg></span>Alertas</button>
     <button data-tab="tareas" class="bn-item" onclick="goTab('tareas')"><span><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-clipboard-list"/></svg></span>Tareas</button>
     <!-- Fijos, Muestras y Visitar ocultos hasta nuevo aviso:
     <button data-tab="fijos" class="bn-item" onclick="goTab('fijos')"><span>📌</span>Fijos</button>
@@ -3155,6 +3161,7 @@ function loadData(silencioso) {
       stateGeneracion++;
       reencuadrarHistorialTrasRefresco();
       if (window.SegUI) SegUI.alRefrescar();
+      window.Vencimientos?.alRefrescar();
       ultimoRefresh = Date.now();
       fallosSeguidos = 0; proximoAutomatico = 0;
       refrescando = false;
@@ -3261,6 +3268,7 @@ function reload(manual) {
       restaurarCola();
       renderPedidos();
       if (window.SegUI) SegUI.alRefrescar();
+      window.Vencimientos?.alRefrescar();
       pintarFrescura();
       soltarBoton();
       refrescando = false;
@@ -3390,7 +3398,7 @@ window.addEventListener('online', () => { proximoAutomatico = 0; refrescarSiCorr
 // ═══════════════════════════════════════════════════════════════
 //  TABS
 // ═══════════════════════════════════════════════════════════════
-const TAB_TITLES = { inicio:'Inicio', feteo:'Feteo', compras:'Compras', tareas:'Tareas', tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Tesorería', pagos:'Tesorería', llegadas:'Llegadas de proveedores' };
+const TAB_TITLES = { inicio:'Inicio', feteo:'Feteo', compras:'Compras', vencimientos:'Vencimientos', alertas:'Alertas', tareas:'Tareas', tarifas:'Precios', cargar:'Cargar Pedido', pedidos:'Pedidos', reparto:'Reparto', mapa:'Mapa', clientes:'Clientes', whatsapp:'Precios', stock:'Stock', notas:'Notas', bitacora:'Bitácora', comprobantes:'Tesorería', pagos:'Tesorería', llegadas:'Llegadas de proveedores' };
 
 function setTab(tab) {
   window.cerrarMenuSecciones?.();
@@ -6627,12 +6635,12 @@ function abrirInstalar() {
 <script src="balanza.js?v=117"></script>
 <script src="reparto-red.js?v=117"></script>
 <script src="turnos.js?v=170"></script>
-<script src="gestion.js?v=tareas2912"></script>
+<script src="gestion.js?v=vencimientos3012"></script>
 <script src="auditoria.js?v=239"></script>
 <script src="bonificaciones-cliente.js?v=calma2812"></script>
 <script src="precios-editor.js?v=302"></script>
 <script src="puesto-pasillo-personal.js?v=205"></script>
-<script src="puestos.js?v=compras2912"></script><script defer src="asistente.js?v=18145"></script>
+<script src="puestos.js?v=vencimientos3012"></script><script defer src="asistente.js?v=18145"></script>
 <script src="admin.js?v=tar272"></script>
 <script src="comprobantes-revisiones.js?v=1"></script>
 <script src="comprobantes.js?v=calma2612"></script>
@@ -6646,18 +6654,21 @@ function abrirInstalar() {
 <script src="ruta-repartidor.js?v=252"></script>
 <link rel="stylesheet" href="viajes.css?v=ruta3012">
 <script src="reparto-cola.js?v=ruta3012"></script>
-<link rel="stylesheet" href="operacion.css?v=compras2912">
+<link rel="stylesheet" href="operacion.css?v=vencimientos3012">
 <link rel="stylesheet" href="feteo.css?v=chips2812">
-<script src="operacion.js?v=compras2912"></script>
+<script src="operacion.js?v=vencimientos3012"></script>
 <script src="feteo.js?v=chips2812"></script>
 <script src="feteo-avisos.js?v=feteo2812"></script>
 <script src="compras.js?v=lector2912"></script>
+<link rel="stylesheet" href="vencimientos.css?v=vencimientos3012">
+<script src="vencimientos.js?v=vencimientos3012"></script>
+<script src="alertas.js?v=vencimientos3012"></script>
 <link rel="stylesheet" href="tareas.css?v=tareas2912">
 <script src="tareas.js?v=tareas2912"></script>
 <script src="viajes.js?v=ruta3012"></script>
 <script src="reparto-vivo.js?v=remito2812"></script>
-<script src="navegacion.js?v=compras2912"></script>
+<script src="navegacion.js?v=vencimientos3012"></script>
 <script src="aviso-frente.js?v=1"></script>
-<script src="inicio-equipo.js?v=compras2912"></script>
+<script src="inicio-equipo.js?v=vencimientos3012"></script>
 </body>
 </html>

@@ -99,7 +99,7 @@ document.head.append(estilo);
 function aplicarControles(){
  const css=[];
  for(const [clave,selector] of Object.entries(controles)){
-   if(clave==='notas.avisos'&&reglas['menu.tareas']===true)continue; // la campanita también avisa las tareas
+   if(clave==='notas.avisos'&&(reglas['menu.alertas']===true||reglas['menu.tareas']===true))continue; // la campanita también avisa las tareas y los vencimientos
    if(reglas[clave]===false)css.push('html body :is('+selector+'){display:none!important}');
  }
  estilo.textContent=css.join('\n');
@@ -309,6 +309,8 @@ function aplicarControles(){
     ['Comprobantes','file-text','menu.comprobantes comprobantes'],
     ['Feteo','scissors','menu.feteo feteo'],
     ['Compras','receipt-text','menu.compras compras'],
+    ['Vencimientos','calendar-clock','menu.vencimientos'],
+    ['Alertas','triangle-alert','menu.alertas'],
     ['Tareas','clipboard-list','menu.tareas tareas'],
     ['Llegadas','calendar-days','menu.llegadas llegadas'],
     ['Pagos','wallet','menu.pagos pagos'],
@@ -528,7 +530,7 @@ function aplicarControles(){
       if(k==='menu.mapa'||k==='menu.pagos')return ['Oscar','Joaquin','Thiago'].includes(quien);
       if(k==='menu.llegadas'||k==='menu.notas')return ['Oscar','Joaquin','Thiago','PASILLO'].includes(quien);
       if(k==='menu.bitacora')return ['Oscar','Joaquin','Juan Marcos'].includes(quien);
-      if(['menu.feteo','menu.compras','menu.tareas'].includes(k))return false;
+      if(['menu.feteo','menu.compras','menu.vencimientos','menu.alertas','menu.tareas'].includes(k))return false;
       if(k==='menu.reparto')return quien!=='Juan Marcos';
       if(k==='menu.stock')return ['Oscar','Joaquin','Juan Marcos','PASILLO'].includes(quien);
       if(['menu.clientes','menu.whatsapp'].includes(k))return ['Oscar','Joaquin','Juan Marcos','Charly','PASILLO','Thiago'].includes(quien)&&!(k==='menu.whatsapp'&&quien==='Thiago');
