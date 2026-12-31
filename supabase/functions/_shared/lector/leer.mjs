@@ -41,7 +41,9 @@ function elegir(c,a){
   const dif=distintos(i,j).filter(k=>k!=='codigo'&&!(c.seguros[n]&&(k==='cantidad'||k==='precio')))
   return dif.length&&!(todo&&!dif.includes('vence')&&!dif.includes('kilos'))?{...i,dudoso:true}:i
  })
- const lectura={...c.lectura,items}
+ // El económico suele copiar las anotaciones a mano que el preciso pasa por alto: no se pierden.
+ const aMano=l=>l.avisos.filter(x=>x.startsWith('Escrito a mano')),avisos=par&&!aMano(c.lectura).length?[...c.lectura.avisos,...aMano(a.lectura)]:c.lectura.avisos
+ const lectura={...c.lectura,items,avisos}
  return {...lectura,avisos:foto(lectura,c)}
 }
 function foto(l,r){

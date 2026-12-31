@@ -26,7 +26,7 @@ Si no contesta en un minuto, lee el lector gratuito del propio equipo, que solo 
 - `supabase/functions/_shared/lector/`: `ia.mjs` es la única puerta a la IA (OpenAI o Claude), `remito.mjs` dice qué copiar y controla las cuentas, `leer.mjs` decide cuándo alcanza el modelo económico y cuándo entra el preciso.
 - La IA solo copia lo que ve. Los números, las fechas, los CUIT y las sumas los resuelve `numeros.mjs`. Lo que no cierra queda marcado para revisar.
 - Las mismas fotos no se leen ni se pagan dos veces. Tope: 200 lecturas por día.
-- Cambiar de proveedor: cargar `ANTHROPIC_API_KEY` en los secretos de Supabase y poner `LECTOR_IA=claude`. Si el elegido se queda sin crédito, sigue solo con el otro cuando su clave está cargada.
+- Lee Claude (`ANTHROPIC_API_KEY` en los secretos de Supabase). Para volver a OpenAI, `LECTOR_IA=openai`. Si el elegido se queda sin crédito, sigue solo con el otro cuando su clave está cargada.
 - Cada lectura queda en `lecturas_ia`, con lo que costó. `select lecturas_ia_resumen(30)` y `select compra_lectura_aciertos(60)` dicen cuánto se gastó y qué hubo que corregir, por proveedor. Se corren a pedido.
 
 ## Consultas
