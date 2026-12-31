@@ -262,11 +262,3 @@
 @media(prefers-reduced-motion:reduce){.ft *,.ft-ventana,.ft-ventana *{animation:none!important;transition-property:opacity,background-color,color!important}}
 /* En celular y tablet, los botones flotantes taparían los kilos y el botón de guardar. */
 body:has(#tab-feteo.active .ft:not(.ft-pc)) :is(#marcial-asistente,#installBar){display:none!important}
-/* Campanita: la fila de lo que falta en Feteo. */
-.g-bell-popover .g-aviso{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;margin-bottom:10px;padding:9px 12px;border:1px solid #bfe0ea;border-radius:14px;background:#fff;text-align:left;font-weight:500}
-.g-aviso>i{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#dff2f7;color:#0f6680}
-.g-aviso>span{flex:1;min-width:0}.g-aviso b,.g-aviso>span>span{display:block}.g-aviso small{color:#0f6680;font-size:12px;font-weight:750}
-.g-aviso b{font-size:15px;line-height:1.35}.g-aviso>span>span{color:#52667f;font-size:13px;line-height:1.4}
-#notas-bell.g-suena svg{transform-origin:50% 10%;animation:g-suena .7s ease-in-out}
-@keyframes g-suena{20%{transform:rotate(16deg)}40%{transform:rotate(-14deg)}60%{transform:rotate(9deg)}80%{transform:rotate(-5deg)}}
-@media(prefers-reduced-motion:reduce){#notas-bell.g-suena svg{animation:none}}

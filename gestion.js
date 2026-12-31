@@ -18,7 +18,7 @@
   S.accesoNotas=oficina();
   S.aliasT=S.notasT=undefined;S.vivo=false;S.nAgain=false;S.nq='';S.noteMode='pendiente';$('gestion-notas')?.replaceChildren();
   S.who=state.who;S.epoch++;S.cat=null;S.notes=[];S.aliases={};S.catError=S.nError='';S.busy=false;S.catLoading=S.nLoading=false;
-  closeBell();$('gestion-modal')?.remove();if(nuevaSesion)window.AdminUI?.reiniciar();if(S.channel)sb.removeChannel(S.channel);S.channel=null;
+  $('nota-ventana')?.remove();closeBell();$('gestion-modal')?.remove();if(nuevaSesion)window.AdminUI?.reiniciar();if(S.channel)sb.removeChannel(S.channel);S.channel=null;
   badge();aliases();
   if(oficina()){loadNotes();
    // SUBSCRIBED confirma el canal; el mensaje «system» confirma los cambios de la base.
@@ -44,7 +44,7 @@
   catch(e){if(epoch===S.epoch)S.nError=error(e);}finally{if(epoch===S.epoch){S.nLoading=false;badge();renderNotes();if(S.nAgain){S.nAgain=false;loadNotes();}}}
  }
  // Un renglón por módulo: las tareas propias (tareas.js), quién espera en WhatsApp (clientes.js), los vencimientos (alertas.js) y lo que falta en Feteo, solo para administradores (feteo-avisos.js). Las notas siguen una por una.
- const avisos=()=>{const t=window.Tareas?.aviso(),m=window.Clientes?.aviso(),v=window.Alertas?.aviso(),f=window.FeteoAvisos?.texto();return [t&&{clase:' g-a-tarea',icono:'clipboard-list',rotulo:'Tareas',accion:'ver-tareas',...t},m&&{clase:' g-a-mensaje',icono:'message-circle',rotulo:'WhatsApp',accion:'ver-mensajes',...m},v&&{clase:' g-a-'+v.tipo,icono:v.tipo==='vencido'?'triangle-alert':'calendar-clock',rotulo:'Vencimientos',accion:'ver-alerta',...v},f&&{clase:'',icono:'scissors',rotulo:'Feteo',accion:'ver-feteo',...f}].filter(Boolean);};
+ const avisos=()=>{const t=window.Tareas?.aviso(),m=window.Clientes?.aviso(),v=window.Alertas?.aviso(),f=window.FeteoAvisos?.texto();return [t&&{rotulo:'Tareas',accion:'ver-tareas',...t},m&&{rotulo:'WhatsApp',accion:'ver-mensajes',...m},v&&{rotulo:'Vencimientos',accion:'ver-alerta',...v},f&&{tipo:'feteo',rotulo:'Feteo',accion:'ver-feteo',...f}].filter(Boolean);};
  // Quien tiene Tareas o Alertas prendido o ve los chats ve la campanita aunque no tenga las notas.
  const campana=()=>notaPermite('avisos')||!!window.Tareas?.permitido()||!!window.Clientes?.permitido()||!!window.Alertas?.permitido();
  function badge(){const b=$('notas-bell');if(!b)return;const con=notaPermite('avisos'),n=con?S.notes.filter(n=>n.estado==='pendiente'&&(!n.fecha||n.fecha<=hoyArg())).length:0,a=avisos();b.querySelector('b').textContent=n+a.length||'';b.title=[!con?'':S.nError?'Notas: no se pudo actualizar':n+' notas pendientes para hoy',...a.map(x=>x.rotulo+': '+x.titulo.toLowerCase())].filter(Boolean).join('. ')||'Notificaciones';b.setAttribute('aria-label',b.title);}
@@ -60,24 +60,46 @@
   root.querySelector('[data-g="detectar"]').textContent=S.catLoading?'Buscando…':'Detectar pendientes';root.querySelectorAll('button').forEach(b=>{b.disabled=S.busy||S.catLoading;if(accionesCat[b.dataset.g])b.hidden=!accionCat(b.dataset.g);});
  }
  function noteCards(list){return list.map(n=>`<article class="g-note"><div class="g-note-top"><b>${esc(n.cliente||'Nota general')}</b>${n.fecha?`<span class="${n.fecha<hoyArg()&&n.estado==='pendiente'?'g-due':''}">${esc(fmtDate(n.fecha))}</span>`:''}</div><p>${esc(n.texto)}</p><div class="g-note-bottom"><span>${esc(n.autor)}</span><div class="g-actions"><button data-g="editar-nota" data-id="${n.id}">Editar</button><button data-g="estado-nota" data-id="${n.id}" data-state="${n.estado==='pendiente'?'resuelta':'pendiente'}">${n.estado==='pendiente'?'✓ Resolver':'Reabrir'}</button>${n.estado!=='archivada'?`<button data-g="estado-nota" data-id="${n.id}" data-state="archivada">Archivar</button>`:''}</div></div></article>`).join('');}
+ // Ícono de cada clase de aviso. El color va en gestion.css.
+ const AVISOS={mensaje:'message-circle',tarea:'clipboard-list',feteo:'scissors',vence:'calendar-clock',vencido:'triangle-alert',reparto:'truck',nota:'notebook-pen'};
+ // La nota entera, con sus acciones, en una ventana al centro.
+ function verNota(id){
+  $('nota-ventana')?.remove();const v=document.createElement('div');v.id='nota-ventana';v.className='g-modal';v.dataset.id=id;v.setAttribute('role','dialog');v.setAttribute('aria-modal','true');v.setAttribute('aria-label','Nota');
+  v.addEventListener('click',e=>{if(e.target===v||e.target.closest('[data-cerrar-nota]'))cerrarNota();});
+  v.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const els=[...v.querySelectorAll('button:not(:disabled)')].filter(b=>b.offsetParent);if(e.shiftKey&&document.activeElement===els[0]){e.preventDefault();els.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===els.at(-1)){e.preventDefault();els[0].focus();}});
+  document.body.appendChild(v);renderNota();v.querySelector('button')?.focus();
+ }
+ function cerrarNota(){const v=$('nota-ventana');if(!v)return;const id=v.dataset.id;v.remove();($('notas-popover')?.querySelector(`[data-g="ver-nota"][data-id="${id}"]`)||$('notas-popover')?.querySelector('button')||$('notas-bell'))?.focus();}
+ function renderNota(){
+  const v=$('nota-ventana');if(!v)return;const n=S.notes.find(n=>n.id===v.dataset.id&&n.estado==='pendiente');if(!n||!notaPermite('avisos')){cerrarNota();return;}
+  const html=`<div class="gestion g-nota-hoja"><button type="button" class="g-nota-x" data-cerrar-nota aria-label="Cerrar">✕</button>${noteCards([n])}</div>`;
+  if(v._html!==html){v.innerHTML=html;v._html=html;}v.querySelectorAll('[data-g]').forEach(b=>b.disabled=S.busy);
+ }
  function closeBell(focus=false){$('notas-popover')?.remove();$('notas-bell')?.setAttribute('aria-expanded','false');if(focus)$('notas-bell')?.focus();}
  function positionBell(){const panel=$('notas-popover'),bell=$('notas-bell');if(!panel||!bell)return;const r=bell.getBoundingClientRect();panel.style.top=Math.max(8,r.bottom+8)+'px';panel.style.right=Math.min(Math.max(8,innerWidth-r.right),Math.max(8,innerWidth-panel.offsetWidth-8))+'px';panel.style.maxHeight=Math.max(120,innerHeight-r.bottom-24)+'px';}
  function renderBell(){
   const panel=$('notas-popover');if(!panel)return;if(!campana()){closeBell();return;}
-  const con=notaPermite('avisos'),list=(con?S.notes:[]).filter(n=>n.estado==='pendiente').sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||'')),a=avisos();
-  panel.innerHTML=`<div class="g-bell-head"><h2 id="g-bell-title">Notificaciones</h2><button data-g="cerrar-bell" aria-label="Cerrar notificaciones">✕</button></div><div class="g-bell-list">${con&&S.nError?`<p role="alert" class="g-error">${esc(S.nError)}</p><button data-g="actualizar-notas">Reintentar</button>`:''}${a.map(x=>`<button class="g-aviso${x.clase}" data-g="${x.accion}"><i><svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-${x.icono}"/></svg></i><span><small>${x.rotulo}</small><b>${esc(x.titulo)}</b><span>${esc(x.texto)}</span></span></button>`).join('')}${con?noteCards(list)||`<p class="g-empty">${S.nLoading?'Cargando…':S.nError?'':'No tenés notas pendientes.'}</p>`:a.length?'':'<p class="g-empty">No hay nada pendiente.</p>'}</div><div class="g-bell-footer">${con?'<button data-g="nueva-nota">+ Nueva nota</button>':''}${window.AvisosFrente?.permitido()?'<button data-g="avisos-frente">Avisos de FRENTE</button>':''}</div>`;
-  panel.querySelectorAll('[data-g="estado-nota"],[data-g="editar-nota"],[data-g="nueva-nota"]').forEach(b=>b.disabled=S.busy);positionBell();
+  const conNotas=notaPermite('avisos');
+  const list=(conNotas?S.notes:[]).filter(n=>n.estado==='pendiente').sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''));
+  const ico=n=>`<svg class="ico" aria-hidden="true"><use href="marca/iconos.svg#i-${n}"/></svg>`;
+  const fila=(tipo,datos,rotulo,titulo,texto,fecha='',vencida=false)=>`<button class="g-aviso g-a-${tipo}" ${datos}><i>${ico(AVISOS[tipo])}</i><span><small>${esc(rotulo)}${fecha?`<em class="${vencida?'g-a-tarde':''}">${esc(fecha)}</em>`:''}</small><b>${esc(titulo)}</b><span>${esc(texto)}</span></span></button>`;
+  const filas=avisos().map(a=>fila(a.tipo,`data-g="${a.accion}"`,a.rotulo,a.titulo,a.texto)).join('')+
+   list.map(n=>fila('nota',`data-g="ver-nota" data-id="${n.id}"`,'Nota',n.cliente||'Nota general',n.texto,n.fecha?fmtDate(n.fecha):'',n.fecha<hoyArg())).join('');
+  const html=`<div class="g-bell-head"><h2 id="g-bell-title">Notificaciones</h2><button data-g="cerrar-bell" aria-label="Cerrar notificaciones">✕</button></div><div class="g-bell-list">${conNotas&&S.nError?`<p role="alert" class="g-error">${esc(S.nError)}</p><button data-g="actualizar-notas">Reintentar</button>`:''}${filas||`<p class="g-empty">${S.nLoading?'Cargando…':conNotas&&S.nError?'':'No hay nada pendiente.'}</p>`}</div><div class="g-bell-footer">${conNotas?'<button data-g="nueva-nota">+ Nueva nota</button>':''}${window.Alertas?.permitido()?'<button data-g="ver-alerta">Ver alertas</button>':''}${window.AvisosFrente?.permitido()?'<button data-g="avisos-frente">Avisos de FRENTE</button>':''}</div>`;
+  // Si no cambió nada no se vuelve a armar: así no se pierde el lugar ni se repite la animación.
+  if(panel._html!==html){const arriba=panel.querySelector('.g-bell-list')?.scrollTop||0;panel.innerHTML=html;panel._html=html;panel.querySelector('.g-bell-list').scrollTop=arriba;}
+  panel.querySelectorAll('[data-g="nueva-nota"]').forEach(b=>b.disabled=S.busy);positionBell();
  }
  function toggleBell(){
   if(!campana())return;if($('notas-popover')){closeBell();return;}
-  const panel=document.createElement('section');panel.id='notas-popover';panel.className='gestion g-bell-popover';panel.setAttribute('role','dialog');panel.setAttribute('aria-labelledby','g-bell-title');
+  const panel=document.createElement('section');panel.id='notas-popover';panel.className='gestion g-bell-popover g-abre';setTimeout(()=>panel.classList.remove('g-abre'),1200);panel.setAttribute('role','dialog');panel.setAttribute('aria-labelledby','g-bell-title');
   document.body.appendChild(panel);$('notas-bell').setAttribute('aria-expanded','true');renderBell();panel.querySelector('button').focus();loadNotes();
  }
- document.addEventListener('pointerdown',e=>{if(!e.target.closest('#notas-popover,#notas-bell,#gestion-modal'))closeBell();});
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('notas-popover')&&!$('gestion-modal')){closeBell(true);e.stopPropagation();}});
+ document.addEventListener('pointerdown',e=>{if(!e.target.closest('#notas-popover,#notas-bell,#gestion-modal,#nota-ventana'))closeBell();});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('nota-ventana')&&!$('gestion-modal')){cerrarNota();e.stopPropagation();return;}if(e.key==='Escape'&&$('notas-popover')&&!$('gestion-modal')){closeBell(true);e.stopPropagation();}});
  window.addEventListener('resize',positionBell);window.addEventListener('scroll',positionBell,true);
  function renderNotes(){
-  renderBell();
+  renderBell();renderNota();
   const root=$('gestion-notas');if(!root||!oficina())return;
   if(!root.querySelector('.g-tools'))root.innerHTML=`<div class="g-head"><h2>Notas</h2><button data-g="nueva-nota" class="g-primary">+ Nueva nota</button></div><div class="g-tools"><input id="g-notas-buscar" type="search" placeholder="Buscar cliente o nota…" aria-label="Buscar notas"><button data-g="actualizar-notas" aria-label="Actualizar notas">↻</button></div><div class="g-tabs"></div><div class="g-error" role="alert"></div><div class="g-list"></div>`;
   root.querySelector('.g-tabs').innerHTML=[['pendiente','Pendientes'],['resuelta','Resueltas'],['archivada','Archivadas']].map(([m,t])=>`<button data-g="nota-modo" data-mode="${m}" aria-pressed="${S.noteMode===m}">${t} <b>${S.notes.filter(n=>n.estado===m).length}</b></button>`).join('');
@@ -132,10 +154,11 @@
   const b=e.target.closest('[data-g]');if(!b||b.disabled)return;const a=b.dataset.g;if(!accionCat(a))return;
   if(a==='bell'){toggleBell();return;}
   if(a==='cerrar-bell'){closeBell(true);return;}
+  if(a==='ver-nota'){verNota(b.dataset.id);return;}
   if(a==='ver-feteo'){closeBell();goTab('feteo');return;}
   if(a==='ver-alerta'){closeBell();window.Alertas?.abrir();return;}
-  if(a==='ver-mensajes'){closeBell();window.Clientes?.abrir();return;}
   if(a==='ver-tareas'){closeBell();window.Tareas?.abrir();return;}
+  if(a==='ver-mensajes'){closeBell();window.Clientes?.abrir();return;}
   if(a==='avisos-frente'){closeBell();window.AvisosFrente?.abrir();return;}
   if(a==='nuevo-producto'&&accionCat(a))productForm();
   if(a==='editar-producto'&&accionCat(a)){const p=S.cat?.productos.find(p=>p.id===b.dataset.id);if(p)productForm(p);}

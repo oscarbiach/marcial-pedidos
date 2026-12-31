@@ -60,7 +60,7 @@ body:is(.con-alertas,.con-tareas) #notas-bell{display:inline-flex!important}
 .op-item>div>span{color:var(--m-tinta-2)}
 [data-items]{margin-bottom:14px}
 .op-medios{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
-.op-medios label{position:relative}
+.op-medios label{position:relative}.op-medios label:last-child:nth-child(odd){grid-column:1/-1}
 .op-medios input{position:absolute;opacity:0;inset:0}
 .op-medios span{display:flex;align-items:center;justify-content:center;min-height:48px;padding:6px;border:1px solid var(--m-linea-2);border-radius:var(--m-r-md);font-weight:650;text-align:center;cursor:pointer}
 .op-medios input:checked+span{background:var(--m-marino-800);border-color:var(--m-marino-800);color:var(--m-sobre-marino)}

@@ -46,6 +46,7 @@
   ['mapa','Mapa','Ubicaciones y rutas','map-pin'],
   ['tareas','Tareas','Lo que hay que hacer','clipboard-list'],
   ['feteo','Feteo','Pedidos de feteo y pesos','scissors'],
+  ['retiros','Ventas y retiros','Anotar en la puerta','hand-coins'],
   ['compras','Compras','Facturas y remitos con foto','receipt-text'],
   ['vencimientos','Vencimientos','Lotes y fechas','calendar-clock'],
   ['alertas','Alertas','Qué sacar y qué vender ya','triangle-alert'],

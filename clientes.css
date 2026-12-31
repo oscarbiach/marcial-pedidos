@@ -195,5 +195,3 @@ body:has(#sc-toast:not([hidden])) #toast{margin-bottom:64px}
  .cl-escribe textarea,.cl-nota textarea,#cl-ficha select{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){.cl-esq i{animation:none}#cl-raiz *,#cl-ficha *{transition:none!important}}
-/* Su renglón en la campanita. */
-.g-bell-popover .g-a-mensaje{border-color:#BFE0CD}.g-a-mensaje>i{background:#E2F4EA;color:#17613E}.g-a-mensaje small{color:#17613E}

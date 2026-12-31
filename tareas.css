@@ -28,8 +28,6 @@
 .ta-plegados{margin-top:18px}.ta-plegados .ta-mas{margin:0;border-top:1px solid #C3D0E0}.ta-plegados .ta-mas[open]{padding-bottom:16px}
 .ta-mas h4{margin:12px 4px 6px;font-size:16px}.ta-mas .ta-antes{gap:6px}.ta-antes li{display:flex;gap:8px;padding:0 4px;font-size:16px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
 .ta-antes svg{flex:none;margin-top:3px;color:var(--m-ok)}.ta-antes .ta-no,.ta-antes .ta-no svg{color:var(--m-error-tinta)}
-/* Su renglón en la campanita */
-.g-bell-popover .g-a-tarea{border-color:#C3D0E0}.g-a-tarea>i{background:#DFE7F1;color:#102842}.g-a-tarea small{color:#102842}
 /* Dar una tarea */
 .ta-form{padding:28px;border-radius:18px;background:var(--m-superficie);box-shadow:var(--m-sombra-1)}.ta .ta-form h3{margin:0 0 22px;font-size:26px;font-weight:800}
 .ta-que{display:block;margin:0 0 24px}.ta-que>span,.ta-grupo legend{display:block;margin:0 0 9px;padding:0;font-size:17px;font-weight:750}
