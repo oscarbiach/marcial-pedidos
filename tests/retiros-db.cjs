@@ -155,6 +155,11 @@ const PUESTOS={Oscar:'Administrador',Joaquin:'Administrador',Thiago:'Administrad
   fila(cat[0],8875.4,'kg'),fila(cat[1],43516,'kg'),fila(cat[2],12110,'unidad'),fila(cat[3],700,'unidad','otro',cat[3].nombre.toUpperCase()),fila(cat[4],10,'unidad'),fila(cat[4],20,'unidad',cat[4].codigo,'Otra')])]);
  r=await rpc(JM,'retiro_precios',null);assert.deepEqual([0,1,2,3,4].map(n=>r.precios[cat[n].nombre]),[[8875,'kg',true],[43516,'unidad',true],[12110,'caja',false],[700,'unidad',false],undefined]);
  assert.ok(!/costo/.test(JSON.stringify(r)));assert.equal((await rpc(JM,'retiro_precios',r.revision)).igual,true);
+ // El ajuste de velocidad deja los mismos precios y los mismos permisos.
+ const permisos=()=>uno("select proacl::text a,prosecdef d,md5(prosrc) m from pg_proc where proname='retiro_precio_lista'"),lento=await permisos();
+ for(let v=0;v<2;v++)await correr(leer('supabase/migrations/20261231160000_retiros_precios_rapidos.sql'));
+ const rapido=await permisos();assert.deepEqual([rapido.a,rapido.d],[lento.a,lento.d]);assert.notEqual(rapido.m,lento.m);
+ assert.equal((await rpc(JM,'retiro_precios',r.revision)).igual,true);await falla(como(TH,'select * from retiro_precio_lista()'),/permission denied/);
  await db.query("insert into bonif_acuerdos(destino,clave,producto,modo,porcentaje,objetivo,lista,version,autor,por_caja,lista_origen) values($1,'x','X','porcentaje',10,null,null,gen_random_uuid(),$2,true,'v'),($1,$3,'Y','precio',5,650,700,gen_random_uuid(),$2,false,null)",['c/'+cl.id,ids.Oscar,cat[3].nombre.toLowerCase()]);
  await db.query("insert into marcial_roles.lista_vinculos(destino,clave,codigo,descripcion,medida) values($1,'x',$2,'D','kg')",['c/'+cl.id,cat[0].codigo]);
  assert.deepEqual((await rpc(JM,'retiro_ficha',cl.nombre,null)),{bonif:{[cat[0].nombre]:{pct:10,precio:null,caja:true},[cat[3].nombre]:{pct:5,precio:650,caja:false}},pesos:{}});
